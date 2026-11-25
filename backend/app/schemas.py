@@ -1613,6 +1613,88 @@ class TestAdminApiKeyResponse(BaseModel):
     detail: str
 
 
+PresentationRenderMode = Literal["visual_deck", "hybrid"]
+PresentationDeckFormat = Literal["presenter", "detailed"]
+PresentationLengthPreset = Literal["short", "standard", "long"]
+PresentationSlideType = Literal[
+    "cover", "agenda", "kpi", "bullets", "cards", "infographic", "quote", "conclusion"
+]
+
+
+class PresentationTextBlockInput(BaseModel):
+    title: str = Field(default="", max_length=160)
+    content: str = Field(min_length=1, max_length=60_000)
+
+
+class PresentationCreateOrPlanRequest(BaseModel):
+    title: str = Field(default="", max_length=240)
+    prompt: str = Field(default="", max_length=16_000)
+    render_mode: PresentationRenderMode = "visual_deck"
+    deck_format: PresentationDeckFormat = "presenter"
+    length_preset: PresentationLengthPreset = "standard"
+    style_preset: str = Field(default="notebook_editorial", max_length=40)
+    custom_style: str = Field(default="", max_length=1200)
+    language: str = Field(default="fr", min_length=2, max_length=32)
+    text_model: str | None = Field(default=None, max_length=160)
+    image_model: str | None = Field(default=None, max_length=160)
+    text_blocks: list[PresentationTextBlockInput] = Field(default_factory=list, max_length=12)
+    attachment_ids: list[str] = Field(default_factory=list, max_length=12)
+    visual_doc_ids: list[str] = Field(default_factory=list, max_length=8)
+    saved_video_ids: list[str] = Field(default_factory=list, max_length=8)
+
+
+class PresentationUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=240)
+    subtitle: str | None = Field(default=None, max_length=300)
+    render_mode: PresentationRenderMode | None = None
+    style_preset: str | None = Field(default=None, max_length=40)
+    custom_style: str | None = Field(default=None, max_length=1200)
+    image_model: str | None = Field(default=None, max_length=160)
+
+
+class PresentationRenderRequest(BaseModel):
+    only_missing: bool = True
+    image_model: str | None = Field(default=None, max_length=160)
+
+
+class PresentationSlideCreateRequest(BaseModel):
+    slide_type: PresentationSlideType = "bullets"
+    title: str = Field(min_length=1, max_length=240)
+    subtitle: str = Field(default="", max_length=280)
+    category: str = Field(default="", max_length=80)
+    content_json: dict[str, Any] = Field(default_factory=dict)
+    speaker_notes: str = Field(default="", max_length=4000)
+    image_prompt: str = Field(default="", max_length=3000)
+
+
+class PresentationSlideUpdateRequest(BaseModel):
+    slide_type: PresentationSlideType | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=240)
+    subtitle: str | None = Field(default=None, max_length=280)
+    category: str | None = Field(default=None, max_length=80)
+    content_json: dict[str, Any] | None = None
+    speaker_notes: str | None = Field(default=None, max_length=4000)
+    image_prompt: str | None = Field(default=None, max_length=3000)
+
+
+class PresentationSlidesReorderRequest(BaseModel):
+    slide_ids: list[str] = Field(min_length=1, max_length=24)
+
+    @field_validator("slide_ids")
+    @classmethod
+    def unique_slide_ids(cls, values: list[str]) -> list[str]:
+        cleaned = [v.strip() for v in values if isinstance(v, str) and v.strip()]
+        if not cleaned or len(cleaned) != len(set(cleaned)):
+            raise ValueError("Liste d'identifiants de diapositives invalide ou dupliquée.")
+        return cleaned
+
+
+class PresentationRegenerateSlideRequest(BaseModel):
+    image_prompt: str | None = Field(default=None, max_length=3000)
+    image_model: str | None = Field(default=None, max_length=160)
+
+
+
 
 
 

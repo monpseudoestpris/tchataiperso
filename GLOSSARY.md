@@ -47,6 +47,13 @@ Ce glossaire fige les termes métier canoniques du projet **cLAIr** (`tchataiper
 - **Backend** : Champ `canvas_files` dans `routers/messages.py` et `routers/pages.py`.
 - **Frontend** : Composant `CodeCanvas` (`components/code-canvas.tsx`), types `CanvasFile` (`lib/code-canvas.ts`) et `WebPageCanvasFile` (`lib/api.ts`).
 
+### 4 bis. Présentation Studio façon NotebookLM (`Presentation` / `PresentationSlide`)
+- **Définition métier** : Dossier de présentation persistant multi-sources (consigne, texte libre, fichiers PDF/DOCX/DOC/MD/CSV, `VisualDocument`, `SavedVideo`) orchestré par un LLM Architecte produisant une **Bible Visuelle** (`visual_bible`) et un storyboard éditable, puis illustré en `16:9` par un modèle d'image (**Nano Banana Pro** `google/gemini-3-pro-image` par défaut sur Google Cloud). Deux modes de rendu : **Planches Visuelles 16:9** (`visual_deck`, planche graphique complète avec texte intégré et notes d'orateur séparées) et **Diaporama Hybride** (`hybrid`, mise en page HTML/CSS nette + illustrations IA).
+- **DB Principale (`models.py`)** : Tables `presentations` (`Presentation`) et `presentation_slides` (`PresentationSlide`, reliée à `generated_images.id` avec `ON DELETE SET NULL`, migration Alembic `0034_add_presentations_studio`).
+- **Backend** : `/api/presentations/*` (`routers/presentations.py`, `presentation_studio.py`, `presentation_export.py`, `doc_legacy.py`) **vs** l'export HTML rapide de conversation `GET /api/conversations/{id}/presentation` (`presentation_html.py`).
+- **Frontend** : `PresentationStudioModal`, `PresentationSourcesPanel`, `PresentationStageViewer`, types `PresentationSummary` / `PresentationDetail` (`lib/api.ts`).
+- **Règle d'alignement** : Ne pas confondre le **Studio Présentations** persistant (`/api/presentations`) avec le diaporama HTML éphémère de tchat/rapport (`presentation_html.py`) ; tout appel image sur un modèle `google/*` passe exclusivement par Google Cloud (`ADR-0003` / `ADR-0008`).
+
 ---
 
 ## 2. Marchés Financiers & Entrepôt Boursier

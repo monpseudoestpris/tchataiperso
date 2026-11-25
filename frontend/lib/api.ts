@@ -3660,3 +3660,389 @@ export async function detachVisualDocFromConversation(
   });
 }
 
+// === Studio Présentations façon NotebookLM ===
+
+export type PresentationRenderMode = "visual_deck" | "hybrid";
+export type PresentationDeckFormat = "presenter" | "detailed";
+export type PresentationLengthPreset = "short" | "standard" | "long";
+export type PresentationSlideType =
+  | "cover"
+  | "agenda"
+  | "kpi"
+  | "bullets"
+  | "cards"
+  | "infographic"
+  | "quote"
+  | "conclusion";
+
+export type PresentationStylePreset = {
+  id: string;
+  name: string;
+  tagline: string;
+  is_dark: boolean;
+  colors: {
+    bg: string;
+    surface: string;
+    ink: string;
+    muted: string;
+    accent: string;
+  };
+  art_direction: string;
+};
+
+export type PresentationFormatOption = {
+  id: PresentationDeckFormat;
+  name: string;
+  description: string;
+};
+
+export type PresentationLengthOption = {
+  id: PresentationLengthPreset;
+  name: string;
+  min_slides: number;
+  max_slides: number;
+  target: number;
+};
+
+export type PresentationPresetCatalog = {
+  styles: PresentationStylePreset[];
+  formats: PresentationFormatOption[];
+  lengths: PresentationLengthOption[];
+  preferred_image_model: string;
+  nano_banana_pro_id: string;
+  preferred_text_model: string;
+};
+
+export type PresentationSlideBullet = {
+  bold: string;
+  text: string;
+};
+
+export type PresentationSlideKpi = {
+  value: string;
+  label: string;
+};
+
+export type PresentationSlideCard = {
+  title: string;
+  badge?: string;
+  text: string;
+};
+
+export type PresentationSlideContent = {
+  agenda_items?: string[];
+  bullets?: PresentationSlideBullet[];
+  kpis?: PresentationSlideKpi[];
+  cards?: PresentationSlideCard[];
+  quote?: string;
+  author?: string;
+  takeaway?: string;
+  takeaways?: string[];
+};
+
+export type PresentationSlideItem = {
+  id: string;
+  presentation_id: string;
+  position: number;
+  slide_type: PresentationSlideType;
+  title: string;
+  subtitle: string;
+  category: string;
+  content_json: PresentationSlideContent;
+  speaker_notes: string;
+  image_prompt: string;
+  generated_image_id: string | null;
+  image_url: string | null;
+  image_download_url: string | null;
+  image_status: "none" | "pending" | "generating" | "ready" | "error";
+  image_error: string;
+  updated_at: string;
+};
+
+export type PresentationSourceMeta = {
+  kind: "text" | "attachment" | "visual_doc" | "saved_video";
+  id: string;
+  title: string;
+  chars?: number;
+  mime_type?: string;
+  page_count?: number;
+  url?: string;
+};
+
+export type PresentationSummary = {
+  id: string;
+  title: string;
+  subtitle: string;
+  render_mode: PresentationRenderMode;
+  deck_format: PresentationDeckFormat;
+  length_preset: PresentationLengthPreset;
+  style_preset: string;
+  language: string;
+  text_model: string;
+  image_model: string;
+  status: "draft_plan" | "generating" | "ready" | "error";
+  slides_count: number;
+  ready_images_count: number;
+  cover_image_url: string | null;
+  sources_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PresentationDetail = PresentationSummary & {
+  prompt: string;
+  custom_style: string;
+  error_message: string;
+  visual_bible: {
+    palette?: string[];
+    typography?: string;
+    visual_motif?: string;
+    motif?: string;
+  };
+  sources_meta: PresentationSourceMeta[];
+  slides: PresentationSlideItem[];
+  pdf_url: string;
+  html_url: string;
+  html_download_url: string;
+};
+
+export type PresentationCreatePayload = {
+  title?: string;
+  prompt?: string;
+  render_mode: PresentationRenderMode;
+  deck_format: PresentationDeckFormat;
+  length_preset: PresentationLengthPreset;
+  style_preset: string;
+  custom_style?: string;
+  language?: string;
+  text_model?: string;
+  image_model?: string;
+  text_blocks?: { title: string; content: string }[];
+  attachment_ids?: string[];
+  visual_doc_ids?: string[];
+  saved_video_ids?: string[];
+};
+
+export type PresentationStreamEvent =
+  | { type: "status"; data: { stage?: string; message?: string } }
+  | { type: "plan_ready"; data: { presentation: PresentationDetail } }
+  | { type: "slide_started"; data: { slide_id: string; position: number; title: string; total: number } }
+  | {
+      type: "slide_ready";
+      data: { slide: PresentationSlideItem; completed: number; total_targets: number; total: number };
+    }
+  | { type: "slide_error"; data: { slide_id: string; position: number; error: string } }
+  | { type: "done"; data: { presentation: PresentationDetail } };
+
+export async function fetchPresentationPresets(): Promise<PresentationPresetCatalog> {
+  return api<PresentationPresetCatalog>("/presentations/presets");
+}
+
+export async function fetchPresentations(): Promise<PresentationSummary[]> {
+  return api<PresentationSummary[]>("/presentations");
+}
+
+export async function fetchPresentation(id: string, signal?: AbortSignal): Promise<PresentationDetail> {
+  return api<PresentationDetail>(`/presentations/${id}`, { signal });
+}
+
+export async function uploadPresentationSource(file: File): Promise<Attachment> {
+  const form = new FormData();
+  form.append("file", file);
+  return api<Attachment>("/presentations/upload-source", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export async function createPresentationPlan(
+  payload: PresentationCreatePayload,
+  signal?: AbortSignal,
+): Promise<PresentationDetail> {
+  return api<PresentationDetail>("/presentations/plan", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function updatePresentation(
+  id: string,
+  body: {
+    title?: string;
+    subtitle?: string;
+    render_mode?: PresentationRenderMode;
+    style_preset?: string;
+    custom_style?: string;
+    image_model?: string;
+  },
+): Promise<PresentationDetail> {
+  return api<PresentationDetail>(`/presentations/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deletePresentation(id: string): Promise<void> {
+  return api<void>(`/presentations/${id}`, { method: "DELETE" });
+}
+
+export async function addPresentationSlide(
+  presentationId: string,
+  body: {
+    slide_type?: PresentationSlideType;
+    title: string;
+    subtitle?: string;
+    category?: string;
+    content_json?: PresentationSlideContent;
+    speaker_notes?: string;
+    image_prompt?: string;
+  },
+): Promise<PresentationDetail> {
+  return api<PresentationDetail>(`/presentations/${presentationId}/slides`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updatePresentationSlide(
+  presentationId: string,
+  slideId: string,
+  body: {
+    slide_type?: PresentationSlideType;
+    title?: string;
+    subtitle?: string;
+    category?: string;
+    content_json?: PresentationSlideContent;
+    speaker_notes?: string;
+    image_prompt?: string;
+  },
+): Promise<PresentationSlideItem> {
+  return api<PresentationSlideItem>(`/presentations/${presentationId}/slides/${slideId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deletePresentationSlide(
+  presentationId: string,
+  slideId: string,
+): Promise<PresentationDetail> {
+  return api<PresentationDetail>(`/presentations/${presentationId}/slides/${slideId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function reorderPresentationSlides(
+  presentationId: string,
+  slideIds: string[],
+): Promise<PresentationDetail> {
+  return api<PresentationDetail>(`/presentations/${presentationId}/slides/reorder`, {
+    method: "POST",
+    body: JSON.stringify({ slide_ids: slideIds }),
+  });
+}
+
+export async function regeneratePresentationSlide(
+  presentationId: string,
+  slideId: string,
+  body: { image_prompt?: string; image_model?: string },
+): Promise<PresentationSlideItem> {
+  return api<PresentationSlideItem>(
+    `/presentations/${presentationId}/slides/${slideId}/regenerate`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+async function readPresentationSse(
+  url: string,
+  body: unknown,
+  signal: AbortSignal,
+  onEvent: (event: PresentationStreamEvent) => void,
+): Promise<void> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) throw await responseError(response);
+  if (!response.body) throw new Error("Le serveur ne fournit aucun flux de présentation.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let completed = false;
+
+  function consume(frame: string) {
+    let eventName = "message";
+    const lines: string[] = [];
+    for (const line of frame.split(/\r?\n/)) {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim();
+      if (line.startsWith("data:")) lines.push(line.slice(5).replace(/^ /, ""));
+    }
+    if (!lines.length) return;
+    const data = JSON.parse(lines.join("\n"));
+    if (eventName === "error") {
+      throw new Error((data as { message?: string }).message ?? "Échec de la génération de la présentation.");
+    }
+    if (
+      eventName === "status" ||
+      eventName === "plan_ready" ||
+      eventName === "slide_started" ||
+      eventName === "slide_ready" ||
+      eventName === "slide_error" ||
+      eventName === "done"
+    ) {
+      if (eventName === "done") completed = true;
+      onEvent({ type: eventName, data } as PresentationStreamEvent);
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let match: RegExpMatchArray | null;
+      while ((match = buffer.match(/\r?\n\r?\n/))) {
+        const index = match.index!;
+        consume(buffer.slice(0, index));
+        buffer = buffer.slice(index + match[0].length);
+      }
+      if (done) break;
+    }
+    if (buffer.trim()) consume(buffer);
+    if (!completed) {
+      throw new Error("Le flux de génération de la présentation a été interrompu.");
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+export async function streamPresentationGeneration(
+  payload: PresentationCreatePayload,
+  signal: AbortSignal,
+  onEvent: (event: PresentationStreamEvent) => void,
+): Promise<void> {
+  return readPresentationSse("/api/presentations/generate-stream", payload, signal, onEvent);
+}
+
+export async function streamPresentationRender(
+  presentationId: string,
+  body: { only_missing?: boolean; image_model?: string },
+  signal: AbortSignal,
+  onEvent: (event: PresentationStreamEvent) => void,
+): Promise<void> {
+  return readPresentationSse(
+    `/api/presentations/${presentationId}/render-stream`,
+    body,
+    signal,
+    onEvent,
+  );
+}
+
+

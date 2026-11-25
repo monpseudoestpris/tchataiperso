@@ -30,6 +30,7 @@ from .routers import (
     memories,
     messages,
     pages,
+    presentations,
     research_reports,
     settings as settings_router,
     skills,
@@ -169,6 +170,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(agent_teams.router)
     app.include_router(topics.router)
     app.include_router(pages.router)
+    app.include_router(presentations.router)
     app.include_router(hermes.router)
     app.include_router(hermes_mcp.router)
     app.include_router(videos.router)

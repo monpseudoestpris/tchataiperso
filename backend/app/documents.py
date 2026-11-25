@@ -15,6 +15,7 @@ import pypdfium2 as pdfium
 
 from . import providers
 from .config import Settings
+from .doc_legacy import LegacyDocError, extract_legacy_doc_text
 from .schemas import DocumentExtraction, ExtractedPage
 
 MAX_EXTRACTED_CHARS = 40000
@@ -153,6 +154,11 @@ def inspect_document(content: bytes, filename: str) -> tuple[str, str]:
             return "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "\n".join(paragraphs)[:MAX_EXTRACTED_CHARS]
         except Exception as exc:
             raise HTTPException(422, "Document Word invalide ou trop volumineux après décompression.") from exc
+    if suffix == ".doc":
+        try:
+            return "application/msword", extract_legacy_doc_text(content, max_chars=MAX_EXTRACTED_CHARS)
+        except LegacyDocError as exc:
+            raise HTTPException(422, str(exc)) from exc
     if suffix in {".txt", ".md", ".csv", ".json"}:
         try:
             text = content.decode("utf-8-sig")
@@ -161,7 +167,7 @@ def inspect_document(content: bytes, filename: str) -> tuple[str, str]:
             return "text/plain", text[:MAX_EXTRACTED_CHARS]
         except (UnicodeDecodeError, ValueError) as exc:
             raise HTTPException(422, "Le document texte doit être encodé en UTF-8.") from exc
-    raise HTTPException(415, "Formats acceptés : PDF, DOCX, TXT, MD, CSV, JSON, PNG, JPEG et WebP.")
+    raise HTTPException(415, "Formats acceptés : PDF, DOCX, DOC, TXT, MD, CSV, JSON, PNG, JPEG et WebP.")
 
 
 def extraction_text(extraction: dict | DocumentExtraction, limit: int | None = None) -> str:

@@ -23,6 +23,8 @@ from .models import (
     GeneratedSound,
     LearnReport,
     Message,
+    Presentation,
+    PresentationSlide,
     Skill,
     TopicEvent,
     TopicMemory,
@@ -627,6 +629,72 @@ def stock_moat_json(item: FinanceStockMoat) -> dict:
         "summary_markdown": item.summary_markdown or "",
         "created_at": stamp(item.created_at),
     }
+
+
+def presentation_slide_json(slide: PresentationSlide) -> dict:
+    img = slide.generated_image
+    return {
+        "id": slide.id,
+        "presentation_id": slide.presentation_id,
+        "position": slide.position,
+        "slide_type": slide.slide_type or "bullets",
+        "title": slide.title or "",
+        "subtitle": slide.subtitle or "",
+        "category": slide.category or "",
+        "content_json": slide.content_json if isinstance(slide.content_json, dict) else {},
+        "speaker_notes": slide.speaker_notes or "",
+        "image_prompt": slide.image_prompt or "",
+        "generated_image_id": slide.generated_image_id,
+        "image_url": f"/api/images/{img.id}/file" if img is not None else None,
+        "image_download_url": f"/api/images/{img.id}/file?download=1" if img is not None else None,
+        "image_status": slide.image_status or "pending",
+        "image_error": slide.image_error or "",
+        "updated_at": stamp(slide.updated_at),
+    }
+
+
+def presentation_summary_json(pres: Presentation) -> dict:
+    slides = pres.slides or []
+    ready_count = sum(1 for s in slides if s.image_status == "ready" and s.generated_image_id)
+    cover_img = next((s.generated_image for s in slides if s.generated_image is not None), None)
+    return {
+        "id": pres.id,
+        "title": pres.title or "Nouvelle présentation",
+        "subtitle": pres.subtitle or "",
+        "render_mode": pres.render_mode or "visual_deck",
+        "deck_format": pres.deck_format or "presenter",
+        "length_preset": pres.length_preset or "standard",
+        "style_preset": pres.style_preset or "notebook_editorial",
+        "language": pres.language or "fr",
+        "text_model": pres.text_model or "",
+        "image_model": pres.image_model or "google/gemini-3-pro-image",
+        "status": pres.status or "draft_plan",
+        "slides_count": len(slides),
+        "ready_images_count": ready_count,
+        "cover_image_url": f"/api/images/{cover_img.id}/file" if cover_img is not None else None,
+        "sources_count": len(pres.sources_meta) if isinstance(pres.sources_meta, list) else 0,
+        "created_at": stamp(pres.created_at),
+        "updated_at": stamp(pres.updated_at),
+    }
+
+
+def presentation_detail_json(pres: Presentation) -> dict:
+    base = presentation_summary_json(pres)
+    base.update(
+        {
+            "prompt": pres.prompt or "",
+            "custom_style": pres.custom_style or "",
+            "error_message": pres.error_message or "",
+            "visual_bible": pres.visual_bible if isinstance(pres.visual_bible, dict) else {},
+            "sources_meta": pres.sources_meta if isinstance(pres.sources_meta, list) else [],
+            "slides": [presentation_slide_json(s) for s in (pres.slides or [])],
+            "pdf_url": f"/api/presentations/{pres.id}/pdf",
+            "html_url": f"/api/presentations/{pres.id}/html",
+            "html_download_url": f"/api/presentations/{pres.id}/html?download=1",
+        }
+    )
+    return base
+
 
 
 

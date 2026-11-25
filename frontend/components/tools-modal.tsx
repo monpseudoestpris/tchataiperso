@@ -14,6 +14,7 @@ import {
   Newspaper,
   Pause,
   Play,
+  Presentation,
   Sparkles,
   TrendingUp,
   Users,
@@ -40,10 +41,12 @@ export interface ToolsModalProps {
   onOpenHermes?: () => void;
   onOpenVisualDocs?: () => void;
   onOpenVideos?: () => void;
+  onOpenPresentations?: () => void;
   // Tool state badges
   canvasFilesCount: number;
   visualDocsCount?: number;
   savedVideosCount?: number;
+  presentationsCount?: number;
   isMultiAgentActive: boolean;
   // Memory toggle
   autoMemoryEnabled: boolean;
@@ -66,9 +69,11 @@ export function ToolsModal({
   onOpenHermes,
   onOpenVisualDocs,
   onOpenVideos,
+  onOpenPresentations,
   canvasFilesCount,
   visualDocsCount = 0,
   savedVideosCount = 0,
+  presentationsCount = 0,
   isMultiAgentActive,
   autoMemoryEnabled,
   onToggleAutoMemory,
@@ -164,6 +169,37 @@ export function ToolsModal({
           <div>
             <h3 className={styles.sectionTitle}>Studios & Espaces Dédiés</h3>
             <div className={styles.grid}>
+              {/* Studio Présentations façon NotebookLM */}
+              {onOpenPresentations && (
+                <button
+                  type="button"
+                  className={styles.toolCard}
+                  onClick={() => handleSelect(onOpenPresentations)}
+                  title="Ouvrir le Studio Présentations façon NotebookLM (PDF, Word .doc/.docx, notes et visuels 16:9 Nano Banana Pro)"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                      <Presentation size={19} />
+                    </div>
+                    {presentationsCount > 0 ? (
+                      <span className={`${styles.toolTag} ${styles.active}`}>
+                        {presentationsCount} deck{presentationsCount > 1 ? "s" : ""}
+                      </span>
+                    ) : (
+                      <span className={styles.toolTag}>NotebookLM · Nano Banana Pro</span>
+                    )}
+                  </div>
+                  <h4 className={styles.toolTitle}>Studio Présentations</h4>
+                  <p className={styles.toolDesc}>
+                    Transformez vos consignes, textes, PDF et fichiers .doc en présentations 16:9 illustrées avec styles prédéfinis et export PDF.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Créer une présentation</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+              )}
+
               {/* Mes Vidéos (YouTube · Transcripts & Résumés) */}
               {onOpenVideos && (
                 <button

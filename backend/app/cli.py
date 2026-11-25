@@ -69,6 +69,7 @@ def prepare_schema(settings: Settings) -> None:
         "0031_add_saved_videos",
         "0032_add_blog_topic_category",
         "0033_add_api_key_overrides",
+        "0034_add_presentations_studio",
     }:
         raise SystemExit(f"Révision de base non reconnue : {current}")
 

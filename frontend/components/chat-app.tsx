@@ -33,6 +33,7 @@ import { ResearchActivityModal } from "@/components/research-activity-modal";
 import type { ResearchActivity, ResearchRun } from "@/lib/research-activity";
 import { FamilyModal } from "@/components/family-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
+import { PresentationStudioModal } from "@/components/presentation-studio-modal";
 import { SoundStudioModal } from "@/components/sound-studio-modal";
 import { FinanceModal, type FinanceMainTab } from "@/components/finance-modal";
 import { MultiAgentModal } from "@/components/multi-agent-modal";
@@ -1423,6 +1424,8 @@ export function ChatApp() {
   const [memoryNotice, setMemoryNotice] = useState<string | null>(null);
   const [topicNotice, setTopicNotice] = useState<string | null>(null);
   const [toolsModalOpen, setToolsModalOpen] = useState(false);
+  const [presentationStudioOpen, setPresentationStudioOpen] = useState(false);
+  const [presentationsCount, setPresentationsCount] = useState(0);
   const [ttsVoice, setTtsVoice] = useState<string>(() => {
     if (typeof window !== "undefined") {
       return window.localStorage.getItem("clair_tts_voice") || "Aoede";
@@ -4398,9 +4401,11 @@ export function ChatApp() {
         setVisualDocModalOpen(true);
       }}
       onOpenVideos={() => setVideoLibraryOpen(true)}
+      onOpenPresentations={() => setPresentationStudioOpen(true)}
       canvasFilesCount={canvasFiles.length}
       visualDocsCount={activeVisualDocs.length}
       savedVideosCount={savedVideosCount}
+      presentationsCount={presentationsCount}
       isMultiAgentActive={multiAgentActive}
       autoMemoryEnabled={autoMemoryActive}
       onToggleAutoMemory={() => void toggleAutoMemory()}
@@ -4426,6 +4431,17 @@ export function ChatApp() {
         setAttachments(old => (old.length >= 5 ? old : [...old, att]));
       }}
       onCountChange={setSavedVideosCount}
+    />
+
+    <PresentationStudioModal
+      isOpen={presentationStudioOpen}
+      onClose={() => setPresentationStudioOpen(false)}
+      initialPrompt={draft.trim()}
+      models={config?.models ?? []}
+      imageModels={config?.image_models ?? []}
+      currentTextModel={model}
+      onRefreshModels={refreshModels}
+      onCountChange={setPresentationsCount}
     />
 
     <QuitAppModal

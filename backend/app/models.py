@@ -580,6 +580,64 @@ class ApiKeyOverride(Base):
     )
 
 
+class Presentation(Base):
+    """Présentation multi-sources façon NotebookLM avec plan structuré et visuels générés."""
+    __tablename__ = "presentations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(240), default="Nouvelle présentation")
+    subtitle: Mapped[str] = mapped_column(String(300), default="")
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    render_mode: Mapped[str] = mapped_column(String(24), default="visual_deck")  # visual_deck | hybrid
+    deck_format: Mapped[str] = mapped_column(String(24), default="presenter")    # detailed | presenter
+    length_preset: Mapped[str] = mapped_column(String(20), default="standard")   # short | standard | long
+    style_preset: Mapped[str] = mapped_column(String(40), default="notebook_editorial")
+    custom_style: Mapped[str] = mapped_column(Text, default="")
+    language: Mapped[str] = mapped_column(String(32), default="fr")
+    text_model: Mapped[str] = mapped_column(String(160), default="")
+    image_model: Mapped[str] = mapped_column(String(160), default="google/gemini-3-pro-image")
+    status: Mapped[str] = mapped_column(String(24), default="draft_plan")        # draft_plan | generating | ready | error
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    visual_bible: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources_meta: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    slides: Mapped[list["PresentationSlide"]] = relationship(
+        back_populates="presentation",
+        cascade="all, delete-orphan",
+        order_by="PresentationSlide.position",
+    )
+
+
+class PresentationSlide(Base):
+    """Diapositive individuelle (contenu structuré, notes d'orateur et visuel 16:9 associé)."""
+    __tablename__ = "presentation_slides"
+    __table_args__ = (UniqueConstraint("presentation_id", "position", name="uq_presentation_slides_pos"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    presentation_id: Mapped[str] = mapped_column(ForeignKey("presentations.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    slide_type: Mapped[str] = mapped_column(String(32), default="bullets")
+    title: Mapped[str] = mapped_column(String(240), default="")
+    subtitle: Mapped[str] = mapped_column(String(280), default="")
+    category: Mapped[str] = mapped_column(String(80), default="")
+    content_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    speaker_notes: Mapped[str] = mapped_column(Text, default="")
+    image_prompt: Mapped[str] = mapped_column(Text, default="")
+    generated_image_id: Mapped[str | None] = mapped_column(
+        ForeignKey("generated_images.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    image_status: Mapped[str] = mapped_column(String(24), default="pending")
+    image_error: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    presentation: Mapped[Presentation] = relationship(back_populates="slides")
+    generated_image: Mapped[GeneratedImage | None] = relationship()
+
+
+
 
 
 

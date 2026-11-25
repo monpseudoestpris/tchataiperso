@@ -163,6 +163,16 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
                     text("ALTER TABLE visual_documents ADD COLUMN external_links JSON NOT NULL DEFAULT '[]'")
                 )
 
+    if "presentations" in table_names:
+        pres_columns = {column["name"] for column in inspector.get_columns("presentations")}
+        with engine.begin() as conn:
+            if "custom_style" not in pres_columns:
+                conn.execute(text("ALTER TABLE presentations ADD COLUMN custom_style TEXT NOT NULL DEFAULT ''"))
+            if "visual_bible" not in pres_columns:
+                conn.execute(text("ALTER TABLE presentations ADD COLUMN visual_bible JSON NOT NULL DEFAULT '{}'"))
+            if "sources_meta" not in pres_columns:
+                conn.execute(text("ALTER TABLE presentations ADD COLUMN sources_meta JSON NOT NULL DEFAULT '[]'"))
+
     if "finance_watchlist_items" in table_names:
         wl_columns = {column["name"] for column in inspector.get_columns("finance_watchlist_items")}
         wl_uqs = {
