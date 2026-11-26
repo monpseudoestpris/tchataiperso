@@ -9,6 +9,7 @@ import {
   Globe2,
   GraduationCap,
   Languages,
+  Layers,
   ListOrdered,
   LoaderCircle,
   MessageSquarePlus,
@@ -31,6 +32,8 @@ function ActionIcon({ id }: { id: UrlImportAction }) {
   switch (id) {
     case "summarize":
       return <Sparkles size={14} />;
+    case "summarize_and_analyze":
+      return <Layers size={14} />;
     case "analyze":
       return <Brain size={14} />;
     case "key_points":

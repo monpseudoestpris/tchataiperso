@@ -15,6 +15,7 @@ import {
   Globe2,
   GraduationCap,
   Languages,
+  Layers,
   LineChart,
   ListOrdered,
   LoaderCircle,
@@ -88,6 +89,8 @@ export function normalizeMathMarkdown(content: string) {
 
 function YoutubeActionIcon({ id, size = 13 }: { id: YoutubeTranscriptAction; size?: number }) {
   switch (id) {
+    case "summarize_and_analyze":
+      return <Layers size={size} />;
     case "analyze":
       return <Brain size={size} />;
     case "key_points":

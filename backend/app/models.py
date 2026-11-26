@@ -551,6 +551,9 @@ class SavedVideo(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     video_id: Mapped[str] = mapped_column(String(32), index=True)
+    channel_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    published_at: Mapped[str] = mapped_column(String(64), default="")
+    is_unread: Mapped[bool] = mapped_column(Boolean, default=False)
     url: Mapped[str] = mapped_column(String(500))
     title: Mapped[str] = mapped_column(String(255))
     author: Mapped[str] = mapped_column(String(200), default="")
@@ -564,6 +567,28 @@ class SavedVideo(Base):
     summary_action: Mapped[str] = mapped_column(String(40), default="")
     summary_model: Mapped[str] = mapped_column(String(120), default="")
     analyses: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class YouTubeChannel(Base):
+    """Abonnement à une chaîne YouTube suivie dans « Mes Vidéos »."""
+    __tablename__ = "youtube_channels"
+    __table_args__ = (UniqueConstraint("user_id", "channel_id", name="uq_youtube_channels_user_channel"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    channel_id: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    handle: Mapped[str] = mapped_column(String(120), default="")
+    url: Mapped[str] = mapped_column(String(500))
+    thumbnail_url: Mapped[str] = mapped_column(String(500), default="")
+    default_action: Mapped[str] = mapped_column(String(40), default="summarize")
+    custom_prompt: Mapped[str] = mapped_column(Text, default="")
+    exclude_shorts: Mapped[bool] = mapped_column(Boolean, default=True)
+    seen_video_ids: Mapped[list] = mapped_column(JSON, default=list)
+    pending_videos: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

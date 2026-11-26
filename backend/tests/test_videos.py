@@ -180,6 +180,229 @@ class TestSavedVideosLibrary(unittest.TestCase):
             self.assertEqual(len(self.client_a.get("/api/videos").json()), 1)
             self.assertEqual(len(vid2["analyses"]), 2)
 
+            # Action combinée Résumer & Analyser
+            res3 = self.client_a.post(
+                f"/api/videos/{vid1['id']}/generate",
+                json={"action": "summarize_and_analyze"},
+            )
+            self.assertEqual(res3.status_code, 200)
+            vid3 = res3.json()
+            self.assertEqual(vid3["summary_action"], "summarize_and_analyze")
+            self.assertIn("Résumé & Analyse", vid3["summary_markdown"])
+
+    def test_youtube_channel_resolve_subscribe_refresh_shorts_live_pending_and_cap(self):
+        channel_id = "UCJulienFlotTest1234567890"
+        handle_html = (
+            '<html><head>'
+            '<meta property="og:title" content="Julien Flot - YouTube">'
+            '<meta property="og:image" content="https://yt3.googleusercontent.com/avatar.jpg">'
+            f'<link rel="canonical" href="https://www.youtube.com/@julienflot">'
+            '</head><body><script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"externalId":"'
+            + channel_id
+            + '"}}};</script></body></html>'
+        )
+        search_html = (
+            '<html><body><script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":'
+            '{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":['
+            '{"channelRenderer":{"channelId":"'
+            + channel_id
+            + '","title":{"simpleText":"Julien Flot"},"navigationEndpoint":{"browseEndpoint":{"canonicalBaseUrl":"/@julienflot"}},'
+            '"thumbnail":{"thumbnails":[{"url":"https://yt3.googleusercontent.com/avatar.jpg"}]},'
+            '"descriptionSnippet":{"runs":[{"text":"Analyse technique bourse"}]}}}]}}]}}}}};</script></body></html>'
+        )
+
+        # Flux initial : 3 vidéos (1 normale récente, 1 short, 1 plus ancienne)
+        atom_initial = f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>{channel_id}</yt:channelId>
+  <title>Julien Flot</title>
+  <link rel="alternate" href="https://www.youtube.com/channel/{channel_id}"/>
+  <entry>
+    <yt:videoId>vidInit0001</yt:videoId>
+    <title>Analyse CAC40 et Or</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidInit0001"/>
+    <published>2026-11-26T10:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidShort001</yt:videoId>
+    <title>Short rapide</title>
+    <link rel="alternate" href="https://www.youtube.com/shorts/vidShort001"/>
+    <published>2026-11-25T10:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidOlder001</yt:videoId>
+    <title>Ancienne vidéo ignorée au rattrapage</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidOlder001"/>
+    <published>2026-11-20T10:00:00+00:00</published>
+  </entry>
+</feed>"""
+
+        # 2e flux : 5 nouvelles vidéos + 1 live en cours + 1 vidéo sans sous-titres (pending) + 1 short par durée
+        atom_refresh_1 = f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>{channel_id}</yt:channelId>
+  <title>Julien Flot</title>
+  <entry>
+    <yt:videoId>vidLive0001</yt:videoId>
+    <title>Live en cours</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidLive0001"/>
+    <published>2026-11-26T18:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidPend0001</yt:videoId>
+    <title>Live terminé sans sous-titres encore</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidPend0001"/>
+    <published>2026-11-26T17:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidShortDur</yt:videoId>
+    <title>Short 45s non tagué /shorts/</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidShortDur"/>
+    <published>2026-11-26T16:30:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidNew00001</yt:videoId>
+    <title>Nouvelle Vidéo 1</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidNew00001"/>
+    <published>2026-11-26T16:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidNew00002</yt:videoId>
+    <title>Nouvelle Vidéo 2</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidNew00002"/>
+    <published>2026-11-26T15:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidNew00003</yt:videoId>
+    <title>Nouvelle Vidéo 3</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidNew00003"/>
+    <published>2026-11-26T14:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidNew00004</yt:videoId>
+    <title>Nouvelle Vidéo 4 (au-delà du cap de 3)</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidNew00004"/>
+    <published>2026-11-26T13:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidInit0001</yt:videoId>
+    <title>Analyse CAC40 et Or</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidInit0001"/>
+    <published>2026-11-26T10:00:00+00:00</published>
+  </entry>
+</feed>"""
+
+        state = {"feed": atom_initial, "pending_ready": False}
+        watch_html = '<!DOCTYPE html><html><head><script>"INNERTUBE_API_KEY": "AIzaSyChanTest"</script></head><body></body></html>'
+        sub_xml = '<transcript><text start="15.0" dur="4.0">Point bourse important.</text></transcript>'
+
+        async def fake_get(url, **kwargs):
+            url_str = str(url)
+            if "feeds/videos.xml" in url_str:
+                return httpx.Response(200, text=state["feed"], request=httpx.Request("GET", url_str))
+            if "results?search_query=" in url_str:
+                return httpx.Response(200, text=search_html, request=httpx.Request("GET", url_str))
+            if "/@julienflot" in url_str:
+                return httpx.Response(200, text=handle_html, request=httpx.Request("GET", url_str))
+            if "watch?v=" in url_str:
+                return httpx.Response(200, text=watch_html, request=httpx.Request("GET", url_str))
+            if "timedtext" in url_str:
+                return httpx.Response(200, text=sub_xml, request=httpx.Request("GET", url_str))
+            return httpx.Response(404, request=httpx.Request("GET", url_str))
+
+        async def fake_post(url, json=None, **kwargs):
+            vid = (json or {}).get("videoId") or "vidInit0001"
+            if vid == "vidLive0001":
+                payload = {
+                    "videoDetails": {"title": "Live en cours", "author": "Julien Flot", "channelId": channel_id, "lengthSeconds": "0", "isLive": True},
+                    "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": []}},
+                }
+            elif vid == "vidPend0001" and not state["pending_ready"]:
+                payload = {
+                    "videoDetails": {"title": "Live terminé sans sous-titres encore", "author": "Julien Flot", "channelId": channel_id, "lengthSeconds": "1800"},
+                    "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": []}},
+                }
+            elif vid == "vidShortDur":
+                payload = {
+                    "videoDetails": {"title": "Short 45s", "author": "Julien Flot", "channelId": channel_id, "lengthSeconds": "45"},
+                    "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": f"https://www.youtube.com/api/timedtext?v={vid}", "languageCode": "fr"}]}},
+                }
+            else:
+                payload = {
+                    "videoDetails": {"title": f"Titre {vid}", "author": "Julien Flot", "channelId": channel_id, "lengthSeconds": "720"},
+                    "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": f"https://www.youtube.com/api/timedtext?v={vid}", "languageCode": "fr"}]}},
+                }
+            return httpx.Response(200, json=payload, request=httpx.Request("POST", str(url)))
+
+        with patch("httpx.AsyncClient.get", side_effect=fake_get), \
+             patch("httpx.AsyncClient.post", side_effect=fake_post):
+            # 1. Résolution par nom libre et par @handle
+            r_name = self.client_a.post("/api/videos/channels/resolve", json={"query": "Julien Flot"})
+            self.assertEqual(r_name.status_code, 200)
+            self.assertEqual(r_name.json()["candidates"][0]["channel_id"], channel_id)
+
+            r_handle = self.client_a.post("/api/videos/channels/resolve", json={"query": "@julienflot"})
+            self.assertEqual(r_handle.status_code, 200)
+            self.assertEqual(r_handle.json()["candidates"][0]["channel_id"], channel_id)
+
+            # 2. Abonnement avec initial_import_count=1 et action summarize_and_analyze
+            sub_res = self.client_a.post(
+                "/api/videos/channels",
+                json={
+                    "channel_id": channel_id,
+                    "title": "Julien Flot",
+                    "handle": "@julienflot",
+                    "initial_import_count": 1,
+                    "default_action": "summarize_and_analyze",
+                    "exclude_shorts": True,
+                },
+            )
+            self.assertEqual(sub_res.status_code, 201)
+            sub_data = sub_res.json()
+            self.assertEqual(len(sub_data["imported_videos"]), 1)
+            init_vid = sub_data["imported_videos"][0]
+            self.assertEqual(init_vid["video_id"], "vidInit0001")
+            self.assertTrue(init_vid["is_unread"])
+            self.assertTrue(init_vid["has_summary"])
+            self.assertEqual(init_vid["summary_action"], "summarize_and_analyze")
+
+            # Isolation utilisateur B
+            self.assertEqual(self.client_b.get("/api/videos/channels").json(), [])
+            self.assertEqual(self.client_b.delete(f"/api/videos/channels/{sub_data['channel']['id']}").status_code, 404)
+
+            # Ouverture de la fiche -> efface is_unread
+            detail_res = self.client_a.get(f"/api/videos/{init_vid['id']}")
+            self.assertEqual(detail_res.status_code, 200)
+            self.assertFalse(detail_res.json()["is_unread"])
+
+            # 3. Actualisation avec 4 nouvelles vidéos + 1 live + 1 pending + 1 short par durée
+            state["feed"] = atom_refresh_1
+            ref1 = self.client_a.post("/api/videos/channels/refresh", json={})
+            self.assertEqual(ref1.status_code, 200)
+            ref1_data = ref1.json()
+            self.assertEqual(ref1_data["new_videos_count"], 4)
+            self.assertEqual(ref1_data["summarized_count"], 3)
+            self.assertEqual(ref1_data["pending_transcript_count"], 1)
+
+            by_vid = {v["video_id"]: v for v in ref1_data["new_videos"]}
+            self.assertTrue(by_vid["vidNew00001"]["has_summary"])
+            self.assertTrue(by_vid["vidNew00002"]["has_summary"])
+            self.assertTrue(by_vid["vidNew00003"]["has_summary"])
+            self.assertFalse(by_vid["vidNew00004"]["has_summary"])
+            self.assertTrue(by_vid["vidNew00004"]["has_transcript"])
+            self.assertNotIn("vidShortDur", by_vid)
+            self.assertNotIn("vidLive0001", by_vid)
+            self.assertNotIn("vidPend0001", by_vid)
+
+            # 4. Dès que les sous-titres de vidPend0001 apparaissent, le refresh suivant l'importe et le résume
+            state["pending_ready"] = True
+            ref2 = self.client_a.post("/api/videos/channels/refresh", json={})
+            self.assertEqual(ref2.status_code, 200)
+            ref2_data = ref2.json()
+            self.assertEqual(ref2_data["new_videos_count"], 1)
+            self.assertEqual(ref2_data["new_videos"][0]["video_id"], "vidPend0001")
+            self.assertTrue(ref2_data["new_videos"][0]["has_summary"])
+
 
 if __name__ == "__main__":
     unittest.main()

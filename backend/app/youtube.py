@@ -513,8 +513,13 @@ async def fetch_and_parse_youtube_video(
     ).model_dump()
     extraction["url"] = watch_url
     extraction["video_id"] = video_id
+    extraction["channel_id"] = str(video_details.get("channelId") or "")
     extraction["author"] = author
     extraction["duration"] = duration_str
+    extraction["length_seconds"] = length_sec
+    extraction["is_live_now"] = bool(video_details.get("isLive"))
+    extraction["is_upcoming"] = bool(video_details.get("isUpcoming"))
+    extraction["is_live_content"] = bool(video_details.get("isLiveContent"))
     extraction["lang_label"] = lang_label
     extraction["has_transcript"] = bool(transcript_text)
     extraction["transcript_segments"] = len(segments)

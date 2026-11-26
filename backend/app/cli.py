@@ -70,6 +70,8 @@ def prepare_schema(settings: Settings) -> None:
         "0032_add_blog_topic_category",
         "0033_add_api_key_overrides",
         "0034_add_presentations_studio",
+        "0035_add_dynamic_components",
+        "0036_add_youtube_channels",
     }:
         raise SystemExit(f"Révision de base non reconnue : {current}")
 

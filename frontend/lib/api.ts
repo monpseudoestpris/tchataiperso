@@ -884,9 +884,21 @@ export type SavedVideoAnalysis = {
   created_at: string;
 };
 
+export type SavedVideoAction =
+  | "summarize"
+  | "summarize_and_analyze"
+  | "analyze"
+  | "key_points"
+  | "study"
+  | "translate_fr"
+  | "custom";
+
 export type SavedVideoSummary = {
   id: string;
   video_id: string;
+  channel_id: string;
+  published_at: string;
+  is_unread: boolean;
   url: string;
   title: string;
   author: string;
@@ -911,9 +923,48 @@ export type SavedVideoDetail = SavedVideoSummary & {
   analyses: SavedVideoAnalysis[];
 };
 
-export async function fetchSavedVideos(query = ""): Promise<SavedVideoSummary[]> {
-  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
-  return api<SavedVideoSummary[]>(`/videos${qs}`);
+export type YouTubeChannelSubscription = {
+  id: string;
+  channel_id: string;
+  title: string;
+  handle: string;
+  url: string;
+  thumbnail_url: string;
+  default_action: "none" | SavedVideoAction;
+  custom_prompt: string;
+  exclude_shorts: boolean;
+  unread_count: number;
+  videos_count: number;
+  last_checked_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type YouTubeChannelCandidate = {
+  channel_id: string;
+  title: string;
+  handle: string;
+  url: string;
+  thumbnail_url: string;
+  description: string;
+};
+
+export type YouTubeRefreshResponse = {
+  refreshed_channels: number;
+  new_videos_count: number;
+  summarized_count: number;
+  pending_transcript_count: number;
+  errors: Array<{ channel_id: string; title: string; detail: string }>;
+  new_videos: SavedVideoSummary[];
+  channels: YouTubeChannelSubscription[];
+};
+
+export async function fetchSavedVideos(query = "", channelId = ""): Promise<SavedVideoSummary[]> {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query.trim());
+  if (channelId.trim()) params.set("channel_id", channelId.trim());
+  const qs = params.toString();
+  return api<SavedVideoSummary[]>(`/videos${qs ? `?${qs}` : ""}`);
 }
 
 export async function fetchSavedVideo(savedVideoId: string): Promise<SavedVideoDetail> {
@@ -922,7 +973,7 @@ export async function fetchSavedVideo(savedVideoId: string): Promise<SavedVideoD
 
 export async function importSavedVideo(body: {
   url: string;
-  action?: "none" | "summarize" | "analyze" | "key_points" | "study" | "translate_fr" | "custom";
+  action?: "none" | SavedVideoAction;
   custom_prompt?: string;
   model?: string | null;
 }): Promise<SavedVideoDetail> {
@@ -935,7 +986,7 @@ export async function importSavedVideo(body: {
 export async function generateSavedVideoAnalysis(
   savedVideoId: string,
   body: {
-    action: "summarize" | "analyze" | "key_points" | "study" | "translate_fr" | "custom";
+    action: SavedVideoAction;
     custom_prompt?: string;
     model?: string | null;
   },
@@ -954,6 +1005,7 @@ export async function updateSavedVideo(
     summary_action?: string;
     summary_model?: string;
     summary_prompt?: string;
+    is_unread?: boolean;
   },
 ): Promise<SavedVideoDetail> {
   return api<SavedVideoDetail>(`/videos/${savedVideoId}`, {
@@ -970,6 +1022,67 @@ export async function attachSavedVideoToChat(savedVideoId: string): Promise<Atta
 
 export async function deleteSavedVideo(savedVideoId: string): Promise<void> {
   await api<void>(`/videos/${savedVideoId}`, { method: "DELETE" });
+}
+
+export async function fetchYoutubeChannels(): Promise<YouTubeChannelSubscription[]> {
+  return api<YouTubeChannelSubscription[]>("/videos/channels");
+}
+
+export async function resolveYoutubeChannel(query: string): Promise<{ candidates: YouTubeChannelCandidate[] }> {
+  return api<{ candidates: YouTubeChannelCandidate[] }>("/videos/channels/resolve", {
+    method: "POST",
+    body: JSON.stringify({ query }),
+  });
+}
+
+export async function subscribeYoutubeChannel(body: {
+  channel_id: string;
+  title?: string;
+  handle?: string;
+  url?: string;
+  thumbnail_url?: string;
+  initial_import_count?: 0 | 1 | 3;
+  default_action?: "none" | SavedVideoAction;
+  custom_prompt?: string;
+  exclude_shorts?: boolean;
+  model?: string | null;
+}): Promise<{
+  channel: YouTubeChannelSubscription;
+  imported_videos: SavedVideoSummary[];
+  already_subscribed: boolean;
+}> {
+  return api("/videos/channels", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateYoutubeChannel(
+  channelDbId: string,
+  body: {
+    default_action?: "none" | SavedVideoAction;
+    custom_prompt?: string;
+    exclude_shorts?: boolean;
+  },
+): Promise<YouTubeChannelSubscription> {
+  return api<YouTubeChannelSubscription>(`/videos/channels/${channelDbId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteYoutubeChannel(channelDbId: string): Promise<void> {
+  await api<void>(`/videos/channels/${channelDbId}`, { method: "DELETE" });
+}
+
+export async function refreshYoutubeChannels(body: {
+  channel_id?: string | null;
+  model?: string | null;
+} = {}): Promise<YouTubeRefreshResponse> {
+  return api<YouTubeRefreshResponse>("/videos/channels/refresh", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export type ShutdownStatus = {

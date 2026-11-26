@@ -34,6 +34,16 @@ VIDEO_ACTION_SPECS: dict[str, dict[str, str]] = {
             "exemples ou chiffres marquants et repères temporels [MM:SS]."
         ),
     },
+    "summarize_and_analyze": {
+        "label": "Résumé & Analyse",
+        "prompt": (
+            "Produis en deux parties complètes et bien séparées sur l'intégralité de la vidéo « {title} » "
+            "(du début à la toute fin, sans rien omettre) :\n"
+            "1. **Résumé structuré** : synthèse globale, points clés organisés par thème, exemples ou chiffres marquants et repères temporels [MM:SS].\n"
+            "2. **Analyse critique approfondie** : thèse centrale et structure de l'argumentation, forces et preuves avancées, "
+            "nuances, limites ou angles morts, et enseignements concrets à retenir (avec repères temporels [MM:SS])."
+        ),
+    },
     "analyze": {
         "label": "Analyse approfondie",
         "prompt": (
@@ -101,6 +111,9 @@ def saved_video_json(item: SavedVideo, detail: bool = False) -> dict[str, Any]:
     data: dict[str, Any] = {
         "id": item.id,
         "video_id": item.video_id,
+        "channel_id": item.channel_id or "",
+        "published_at": item.published_at or "",
+        "is_unread": bool(item.is_unread),
         "url": item.url,
         "title": item.title,
         "author": item.author or "",
@@ -138,10 +151,15 @@ def upsert_saved_video_from_youtube(
     has_transcript: bool = False,
     transcript_segments: int = 0,
     transcript_markdown: str = "",
+    channel_id: str = "",
+    published_at: str = "",
+    mark_unread: bool | None = None,
 ) -> SavedVideo:
     """Crée ou met à jour une fiche SavedVideo pour (user_id, video_id) sans écraser les résumés existants."""
     clean_vid = (video_id or "").strip()[:32]
     clean_title = (title or f"Vidéo YouTube ({clean_vid})").strip()[:255]
+    clean_channel_id = (channel_id or "").strip()[:64]
+    clean_published_at = (published_at or "").strip()[:64]
     thumb = youtube_thumbnail_url(clean_vid)
 
     existing = db.scalar(
@@ -154,6 +172,12 @@ def upsert_saved_video_from_youtube(
         existing.author = (author or existing.author or "")[:200]
         existing.duration = (duration or existing.duration or "")[:32]
         existing.lang_label = (lang_label or existing.lang_label or "")[:120]
+        if clean_channel_id and not existing.channel_id:
+            existing.channel_id = clean_channel_id
+        if clean_published_at and not existing.published_at:
+            existing.published_at = clean_published_at
+        if mark_unread is not None:
+            existing.is_unread = bool(mark_unread)
         if thumb:
             existing.thumbnail_url = thumb
         if transcript_markdown and (has_transcript or not existing.transcript_markdown):
@@ -167,6 +191,9 @@ def upsert_saved_video_from_youtube(
     created = SavedVideo(
         user_id=user_id,
         video_id=clean_vid,
+        channel_id=clean_channel_id,
+        published_at=clean_published_at,
+        is_unread=bool(mark_unread),
         url=(url or f"https://www.youtube.com/watch?v={clean_vid}")[:500],
         title=clean_title,
         author=(author or "")[:200],
@@ -215,7 +242,7 @@ def record_video_analysis(
     current.insert(0, entry)
     item.analyses = current[:MAX_SAVED_ANALYSES]
 
-    if clean_action == "summarize" or not (item.summary_markdown or "").strip():
+    if clean_action in {"summarize", "summarize_and_analyze"} or not (item.summary_markdown or "").strip():
         item.summary_markdown = clean_md
         item.summary_action = clean_action
         item.summary_model = (model or "").strip()[:120]
@@ -303,7 +330,7 @@ async def generate_video_analysis(
                     "model": model_id,
                     "stream": False,
                     "temperature": 0.2,
-                    "max_tokens": 4096,
+                    "max_tokens": 6144 if clean_action == "summarize_and_analyze" else 4096,
                     "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},

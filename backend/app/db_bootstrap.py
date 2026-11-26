@@ -115,6 +115,17 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
             if "topic_category" not in blog_columns:
                 conn.execute(text("ALTER TABLE blogs ADD COLUMN topic_category VARCHAR(60) NOT NULL DEFAULT 'general'"))
 
+    if "saved_videos" in table_names:
+        sv_columns = {column["name"] for column in inspector.get_columns("saved_videos")}
+        with engine.begin() as conn:
+            if "channel_id" not in sv_columns:
+                conn.execute(text("ALTER TABLE saved_videos ADD COLUMN channel_id VARCHAR(64) NOT NULL DEFAULT ''"))
+            if "published_at" not in sv_columns:
+                conn.execute(text("ALTER TABLE saved_videos ADD COLUMN published_at VARCHAR(64) NOT NULL DEFAULT ''"))
+            if "is_unread" not in sv_columns:
+                conn.execute(text("ALTER TABLE saved_videos ADD COLUMN is_unread BOOLEAN NOT NULL DEFAULT FALSE"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_saved_videos_channel_id ON saved_videos (channel_id)"))
+
     if "web_pages" in table_names:
         wp_columns = {column["name"] for column in inspector.get_columns("web_pages")}
         with engine.begin() as conn:

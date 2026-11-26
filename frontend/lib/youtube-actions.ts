@@ -1,5 +1,6 @@
 export type YoutubeTranscriptAction =
   | "summarize"
+  | "summarize_and_analyze"
   | "analyze"
   | "key_points"
   | "study"
@@ -32,6 +33,14 @@ export const YOUTUBE_TRANSCRIPT_ACTIONS: readonly YoutubeActionMeta[] = [
     description: "Synthèse structurée, points clés par thème et repères [MM:SS].",
     submitLabel: "Extraire et résumer",
     toneClass: "is-summarize",
+  },
+  {
+    id: "summarize_and_analyze",
+    label: "Résumer & Analyser",
+    shortLabel: "Résumer & Analyser",
+    description: "Synthèse structurée complète suivie d'une analyse critique [MM:SS].",
+    submitLabel: "Résumer et analyser",
+    toneClass: "is-summarize-analyze",
   },
   {
     id: "analyze",
@@ -115,6 +124,8 @@ export function buildYoutubeActionPrompt(
   }
 
   switch (action) {
+    case "summarize_and_analyze":
+      return `Produis en deux parties complètes et bien séparées sur l'intégralité de ${targetLabel} (du début à la toute fin, sans rien omettre) : 1) Résumé structuré (synthèse globale, points clés par thème, exemples/chiffres marquants${timingHint}) ; 2) Analyse critique approfondie (thèse centrale, structure de l'argumentation, forces, nuances, limites ou angles morts et enseignements concrets${timingHint ? " avec repères [MM:SS]" : ""}).`;
     case "analyze":
       return `Fais une analyse approfondie et critique de l'intégralité de ${targetLabel} (du début à la toute fin) : thèse centrale et structure de l'argumentation, points forts et preuves avancées, nuances, limites ou angles morts, et enseignements concrets à retenir${timingHint ? " (avec repères temporels [MM:SS])" : ""}.`;
     case "key_points":
@@ -138,4 +149,31 @@ export function getUrlSubmitLabel(action: UrlImportAction, isYoutube: boolean): 
   }
   const found = YOUTUBE_TRANSCRIPT_ACTIONS.find((item) => item.id === action);
   return found ? found.submitLabel : "Extraire et joindre";
+}
+
+export function parseTimestampToSeconds(label: string): number | null {
+  const cleaned = (label || "").trim().replace(/^\[|\]$/g, "");
+  if (!/^\d{1,2}:\d{2}(?::\d{2})?$/.test(cleaned)) return null;
+  const parts = cleaned.split(":").map((part) => Number.parseInt(part, 10));
+  if (parts.some((n) => Number.isNaN(n) || n < 0)) return null;
+  if (parts.length === 2) {
+    const [m, s] = parts;
+    if (s >= 60) return null;
+    return m * 60 + s;
+  }
+  if (parts.length === 3) {
+    const [h, m, s] = parts;
+    if (m >= 60 || s >= 60) return null;
+    return h * 3600 + m * 60 + s;
+  }
+  return null;
+}
+
+export function injectTimestampLinks(markdown: string): string {
+  if (!markdown) return "";
+  return markdown.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\](?!\()/g, (full, ts: string) => {
+    const sec = parseTimestampToSeconds(ts);
+    if (sec === null) return full;
+    return `[⏱ ${ts}](#yt-seek-${sec})`;
+  });
 }

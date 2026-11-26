@@ -12,6 +12,7 @@ import {
   Film,
   GraduationCap,
   Languages,
+  Layers,
   ListOrdered,
   LoaderCircle,
   MessageSquare,
@@ -33,17 +34,22 @@ import {
   errorMessage,
   fetchSavedVideo,
   fetchSavedVideos,
+  fetchYoutubeChannels,
   generateSavedVideoAnalysis,
   importSavedVideo,
   updateSavedVideo,
   type Attachment,
   type SavedVideoDetail,
   type SavedVideoSummary,
+  type YouTubeChannelSubscription,
 } from "@/lib/api";
 import {
   YOUTUBE_TRANSCRIPT_ACTIONS,
+  injectTimestampLinks,
+  parseTimestampToSeconds,
   type YoutubeTranscriptAction,
 } from "@/lib/youtube-actions";
+import { VideoChannelsBar } from "./video-channels-bar";
 import styles from "./video-library-modal.module.css";
 
 type ImportActionOption = "none" | YoutubeTranscriptAction | "custom";
@@ -63,6 +69,8 @@ function formatShortDate(iso?: string): string {
 
 function ActionMiniIcon({ id }: { id: YoutubeTranscriptAction }) {
   switch (id) {
+    case "summarize_and_analyze":
+      return <Layers size={13} />;
     case "analyze":
       return <Brain size={13} />;
     case "key_points":
@@ -80,29 +88,46 @@ function ActionMiniIcon({ id }: { id: YoutubeTranscriptAction }) {
 export function VideoLibraryModal({
   open,
   defaultModel,
+  initialVideoId = null,
+  initialSearchQuery = "",
   onClose,
   onAttachToChat,
   onCountChange,
 }: {
   open: boolean;
   defaultModel?: string;
+  initialVideoId?: string | null;
+  initialSearchQuery?: string;
   onClose: () => void;
   onAttachToChat: (attachment: Attachment) => void;
   onCountChange?: (count: number) => void;
 }) {
   const [videos, setVideos] = useState<SavedVideoSummary[]>([]);
+  const [channels, setChannels] = useState<YouTubeChannelSubscription[]>([]);
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
+  const [selectedId, setSelectedId] = useState<string | null>(initialVideoId);
   const [detail, setDetail] = useState<SavedVideoDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const syncKey = `${open}:${initialVideoId ?? ""}:${initialSearchQuery}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    if (open) {
+      setSearchQuery(initialSearchQuery);
+      if (initialVideoId) setSelectedId(initialVideoId);
+    }
+  }
 
   const [activeTab, setActiveTab] = useState<"summary" | "transcript">("summary");
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | null>(null);
   const [rawTranscript, setRawTranscript] = useState(true);
   const [transcriptFilter, setTranscriptFilter] = useState("");
   const [showEmbed, setShowEmbed] = useState(false);
+  const [embedStartSec, setEmbedStartSec] = useState<number | null>(null);
 
   const [showImportBar, setShowImportBar] = useState(false);
   const [importUrl, setImportUrl] = useState("");
@@ -146,15 +171,17 @@ export function VideoLibraryModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void fetchSavedVideos()
-      .then((items) => {
+    void Promise.all([fetchSavedVideos(), fetchYoutubeChannels()])
+      .then(([items, channelItems]) => {
         if (cancelled) return;
         setVideos(items);
+        setChannels(channelItems);
         setError("");
         onCountChange?.(items.length);
-        setSelectedId((prev) =>
-          prev && items.some((v) => v.id === prev) ? prev : (items[0]?.id ?? null),
-        );
+        setSelectedId((prev) => {
+          if (initialVideoId && items.some((v) => v.id === initialVideoId)) return initialVideoId;
+          return prev && items.some((v) => v.id === prev) ? prev : (items[0]?.id ?? null);
+        });
       })
       .catch((err) => {
         if (!cancelled) setError(errorMessage(err));
@@ -165,7 +192,7 @@ export function VideoLibraryModal({
     return () => {
       cancelled = true;
     };
-  }, [open, onCountChange]);
+  }, [open, initialVideoId, onCountChange]);
 
   useEffect(() => {
     if (!open || !selectedId) return;
@@ -176,8 +203,23 @@ export function VideoLibraryModal({
         setDetail(loaded);
         setError("");
         setShowEmbed(false);
+        setEmbedStartSec(null);
         setRenaming(false);
         setSelectedAnalysisId(null);
+        setVideos((old) => {
+          const target = old.find((v) => v.id === loaded.id);
+          if (!target || !target.is_unread) return old;
+          if (target.channel_id) {
+            setChannels((prevChannels) =>
+              prevChannels.map((ch) =>
+                ch.channel_id === target.channel_id
+                  ? { ...ch, unread_count: Math.max(0, ch.unread_count - 1) }
+                  : ch,
+              ),
+            );
+          }
+          return old.map((v) => (v.id === loaded.id ? { ...v, is_unread: false } : v));
+        });
       })
       .catch((err) => {
         if (!cancelled) setError(errorMessage(err));
@@ -201,14 +243,21 @@ export function VideoLibraryModal({
 
   const filteredVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return videos;
-    return videos.filter(
-      (v) =>
+    return videos.filter((v) => {
+      if (selectedChannelId && v.channel_id !== selectedChannelId) return false;
+      if (!q) return true;
+      return (
         v.title.toLowerCase().includes(q) ||
         v.author.toLowerCase().includes(q) ||
-        v.url.toLowerCase().includes(q),
-    );
-  }, [videos, searchQuery]);
+        v.url.toLowerCase().includes(q)
+      );
+    });
+  }, [videos, searchQuery, selectedChannelId]);
+
+  const totalUnreadCount = useMemo(
+    () => channels.reduce((acc, ch) => acc + (ch.unread_count || 0), 0),
+    [channels],
+  );
 
   const filteredTranscriptInfo = useMemo(() => {
     const full = detail?.transcript_markdown || "";
@@ -226,6 +275,19 @@ export function VideoLibraryModal({
   }, [detail?.transcript_markdown, transcriptFilter]);
 
   if (!open) return null;
+
+  function handleSeekToSeconds(sec: number) {
+    if (!Number.isFinite(sec) || sec < 0) return;
+    setEmbedStartSec(Math.floor(sec));
+    setShowEmbed(true);
+  }
+
+  function handleSeekToTimestamp(label: string) {
+    const sec = parseTimestampToSeconds(label);
+    if (sec !== null) {
+      handleSeekToSeconds(sec);
+    }
+  }
 
   async function handleCopy(key: string, text: string) {
     try {
@@ -444,6 +506,7 @@ export function VideoLibraryModal({
                 aria-label="Action après import"
               >
                 <option value="summarize">Importer + Résumer</option>
+                <option value="summarize_and_analyze">Importer + Résumer &amp; Analyser</option>
                 <option value="analyze">Importer + Analyser</option>
                 <option value="key_points">Importer + Points clés &amp; Chapitres</option>
                 <option value="study">Importer + Fiche &amp; Quiz</option>
@@ -482,8 +545,21 @@ export function VideoLibraryModal({
         )}
 
         <div className={styles.body}>
-          {/* Colonne gauche : Liste des vidéos */}
+          {/* Colonne gauche : Chaînes suivies + Liste des vidéos */}
           <aside className={styles.sidebar} aria-label="Liste de mes vidéos">
+            <VideoChannelsBar
+              channels={channels}
+              selectedChannelId={selectedChannelId}
+              defaultModel={defaultModel}
+              totalUnread={totalUnreadCount}
+              onSelectChannel={setSelectedChannelId}
+              onChannelsUpdated={setChannels}
+              onVideosChanged={async (selectVideoId) => {
+                await loadList(selectVideoId);
+              }}
+              onError={setError}
+            />
+
             <div className={styles.searchWrap}>
               <Search size={14} />
               <input
@@ -535,6 +611,9 @@ export function VideoLibraryModal({
                           <span>· {formatShortDate(vid.updated_at)}</span>
                         </div>
                         <div className={styles.videoItemBadges}>
+                          {vid.is_unread && (
+                            <span className={`${styles.badge} ${styles.badgeUnread}`}>Nouveau</span>
+                          )}
                           {vid.has_summary ? (
                             <span className={`${styles.badge} ${styles.badgeSummary}`}>Résumé prêt</span>
                           ) : (
@@ -665,7 +744,8 @@ export function VideoLibraryModal({
                 {showEmbed && detail.video_id && (
                   <div className={styles.embedBox}>
                     <iframe
-                      src={`https://www.youtube-nocookie.com/embed/${detail.video_id}`}
+                      key={`${detail.video_id}:${embedStartSec ?? "init"}`}
+                      src={`https://www.youtube-nocookie.com/embed/${detail.video_id}${embedStartSec !== null ? `?start=${embedStartSec}&autoplay=1` : ""}`}
                       title={detail.title}
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
@@ -790,7 +870,33 @@ export function VideoLibraryModal({
 
                     {displayedSummary ? (
                       <div className={`${styles.markdownBody} markdown`}>
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayedSummary}</ReactMarkdown>
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            a: ({ href, children }) => {
+                              if (href && href.startsWith("#yt-seek-")) {
+                                const sec = Number.parseInt(href.slice("#yt-seek-".length), 10);
+                                return (
+                                  <button
+                                    type="button"
+                                    className={styles.timestampBtn}
+                                    onClick={() => handleSeekToSeconds(sec)}
+                                    title="Ouvrir le lecteur YouTube à ce repère"
+                                  >
+                                    {children}
+                                  </button>
+                                );
+                              }
+                              return (
+                                <a href={href} target="_blank" rel="noopener noreferrer">
+                                  {children}
+                                </a>
+                              );
+                            },
+                          }}
+                        >
+                          {injectTimestampLinks(displayedSummary)}
+                        </ReactMarkdown>
                       </div>
                     ) : (
                       <div className={styles.emptySummaryBox}>
@@ -859,11 +965,59 @@ export function VideoLibraryModal({
                     </div>
 
                     {rawTranscript ? (
-                      <pre className={styles.transcriptPre}>{filteredTranscriptInfo.text}</pre>
+                      <div className={styles.transcriptPre}>
+                        {filteredTranscriptInfo.text.split("\n").map((line, idx) => {
+                          const match = line.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/);
+                          if (!match) {
+                            return (
+                              <div key={idx} className={styles.transcriptLine}>
+                                {line || "\u00A0"}
+                              </div>
+                            );
+                          }
+                          return (
+                            <div key={idx} className={styles.transcriptLine}>
+                              <button
+                                type="button"
+                                className={styles.timestampBtn}
+                                onClick={() => handleSeekToTimestamp(match[1])}
+                                title={`Lire à ${match[1]}`}
+                              >
+                                [{match[1]}]
+                              </button>{" "}
+                              <span>{match[2]}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : (
                       <div className={`${styles.markdownBody} markdown`}>
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {filteredTranscriptInfo.text}
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            a: ({ href, children }) => {
+                              if (href && href.startsWith("#yt-seek-")) {
+                                const sec = Number.parseInt(href.slice("#yt-seek-".length), 10);
+                                return (
+                                  <button
+                                    type="button"
+                                    className={styles.timestampBtn}
+                                    onClick={() => handleSeekToSeconds(sec)}
+                                    title="Ouvrir le lecteur YouTube à ce repère"
+                                  >
+                                    {children}
+                                  </button>
+                                );
+                              }
+                              return (
+                                <a href={href} target="_blank" rel="noopener noreferrer">
+                                  {children}
+                                </a>
+                              );
+                            },
+                          }}
+                        >
+                          {injectTimestampLinks(filteredTranscriptInfo.text)}
                         </ReactMarkdown>
                       </div>
                     )}
