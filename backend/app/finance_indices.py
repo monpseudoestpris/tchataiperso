@@ -1711,12 +1711,23 @@ def search_finance_catalog(
     if not clean:
         return []
     db_path = warehouse_db_path(settings)
-    results = search_warehouse_catalog(db_path, clean, limit=limit)
+    cached_syms = get_cached_symbols_set(db_path)
+    from .finance_commodities import search_commodities_catalog
+
+    commodity_hits = search_commodities_catalog(clean, cached_syms)
+    results = list(commodity_hits[:limit])
     if len(results) >= limit:
         return results
 
     seen = {str(r.get("eod_ticker") or r.get("symbol")).upper() for r in results}
-    cached_syms = get_cached_symbols_set(db_path)
+    for r in search_warehouse_catalog(db_path, clean, limit=limit):
+        sym = str(r.get("eod_ticker") or r.get("symbol") or "").upper()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        results.append(r)
+        if len(results) >= limit:
+            return results
 
     if len(results) < limit:
         from .finance_warehouse import search_exchange_symbols

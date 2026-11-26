@@ -540,8 +540,9 @@ async def fetch_watchlist_quotes(
     items: list[Any],
     *,
     refresh: bool = False,
+    timeframe: str = "day",
 ) -> list[dict[str, Any]]:
-    """Enrichit les actions suivies avec leur cours et évolutions 1J, 1S, 1M, 3M et 1A."""
+    """Enrichit les actions suivies avec leur cours, évolutions 1J/1S/1M/3M/1A et indicateurs multi-unités."""
     if not items:
         return []
     eod_key = (
@@ -559,4 +560,12 @@ async def fetch_watchlist_quotes(
             _fetch_single_watchlist_quote(settings, item, eod_key, sem, client, refresh=refresh)
             for item in items
         ]
-        return list(await asyncio.gather(*tasks))
+        results = list(await asyncio.gather(*tasks))
+
+    from .finance_watchlist_indicators import enrich_watchlist_items_with_indicators
+
+    return enrich_watchlist_items_with_indicators(
+        warehouse_db_path(settings),
+        results,
+        timeframe=timeframe,
+    )

@@ -41,10 +41,12 @@ import { FinanceMoatPanel } from "@/components/finance-moat-panel";
 import { FinanceNewsPanel } from "@/components/finance-news-panel";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
 import { FinanceScreenerPanel } from "@/components/finance-screener-panel";
+import { FinanceCommoditiesStrip } from "@/components/finance-commodities-strip";
 import { FinanceSyncPanel } from "@/components/finance-sync-panel";
 import { FinanceStatements } from "@/components/finance-statements";
 import { FinanceTvChart } from "@/components/finance-tv-chart";
 import { FinanceWatchlistTable } from "@/components/finance-watchlist-table";
+import { loadSavedWatchlistColumns, saveWatchlistColumns } from "@/lib/finance-watchlist-columns";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -126,6 +128,7 @@ import {
   type Model,
   type PrincipalIndexInfo,
   type QuarterlyReport,
+  type ScreenerTimeframe,
   type StockDividendItem,
   type WarehouseOverview,
   type WatchlistItem,
@@ -469,6 +472,14 @@ export function FinanceModal({
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem(WATCHLIST_SIDEBAR_WIDE_KEY) === "1";
   });
+  const [watchlistFullscreen, setWatchlistFullscreen] = useState<boolean>(false);
+  const [watchlistTimeframe, setWatchlistTimeframe] = useState<ScreenerTimeframe>("day");
+  const [watchlistColumns, setWatchlistColumns] = useState<string[]>(() => loadSavedWatchlistColumns());
+
+  function handleChangeWatchlistColumns(next: string[]) {
+    setWatchlistColumns(next);
+    saveWatchlistColumns(next);
+  }
 
   function toggleWatchlistSidebar(force?: boolean) {
     setWatchlistSidebarOpen(prev => {
@@ -666,12 +677,16 @@ export function FinanceModal({
           setChartFullscreen(false);
           return;
         }
+        if (watchlistFullscreen) {
+          setWatchlistFullscreen(false);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, modelModalOpen, helpOpen, indicatorModalOpen, fullscreenTickerOpen, chartFullscreen, onClose]);
+  }, [isOpen, modelModalOpen, helpOpen, indicatorModalOpen, fullscreenTickerOpen, chartFullscreen, watchlistFullscreen, onClose]);
 
   const visibleCatalogMatches = searchFocused && query.trim().length >= 2 ? catalogMatches : [];
 
@@ -714,9 +729,10 @@ export function FinanceModal({
         true,
         listParam,
         forceRefreshWatchlist,
+        watchlistTimeframe,
       ).catch(async () => {
         if (listParam) {
-          return fetchWatchlistState(!alreadySeeded, true, null, forceRefreshWatchlist);
+          return fetchWatchlistState(!alreadySeeded, true, null, forceRefreshWatchlist, watchlistTimeframe);
         }
         throw new Error("Impossible de charger les listes de suivi depuis la base de données.");
       });
@@ -763,7 +779,7 @@ export function FinanceModal({
     }
     setWatchlistLoading(true);
     try {
-      const wlState = await fetchWatchlistState(false, true, listId || null);
+      const wlState = await fetchWatchlistState(false, true, listId || null, false, watchlistTimeframe);
       setWatchlist(wlState.items || []);
       setWatchlists(wlState.lists || []);
       const resolvedId = wlState.active_list_id || listId || null;
@@ -771,6 +787,18 @@ export function FinanceModal({
       if (typeof window !== "undefined" && resolvedId) {
         window.localStorage.setItem(WATCHLIST_ACTIVE_LIST_KEY, resolvedId);
       }
+    } finally {
+      setWatchlistLoading(false);
+    }
+  }
+
+  async function handleChangeWatchlistTimeframe(nextTf: ScreenerTimeframe) {
+    setWatchlistTimeframe(nextTf);
+    setWatchlistLoading(true);
+    try {
+      const wlState = await fetchWatchlistState(false, true, activeListId || null, false, nextTf);
+      setWatchlist(wlState.items || []);
+      setWatchlists(wlState.lists || []);
     } finally {
       setWatchlistLoading(false);
     }
@@ -1055,6 +1083,7 @@ export function FinanceModal({
 
   async function handleSelectWatchlistStock(item: WatchlistItem) {
     const target = item.eod_ticker || item.yahoo_symbol || item.symbol;
+    setWatchlistFullscreen(false);
     setQuery(item.name || item.symbol);
     if (mainTab === "search_indices") {
       setMainTab("fundamentals");
@@ -1641,6 +1670,27 @@ export function FinanceModal({
             const rawTarget = data.financial_stats.analysts.target_mean;
             const hasValidTarget = rawTarget && rawTarget !== "N/A" && rawTarget.trim() !== "";
             const hasOpinions = !!data.financial_stats.analysts.opinions_count;
+            const isNonEquityInstrument =
+              /\.(FOREX|INDX|CC)$/i.test(data.eod_ticker || data.symbol || "") ||
+              data.exchange === "FOREX" ||
+              data.exchange === "INDX";
+            if (isNonEquityInstrument && !hasOpinions && !hasValidTarget && recInfo.tone === "neutral") {
+              return (
+                <div className="finance-analyst-badge-hero">
+                  <div className="finance-analyst-hero-header">
+                    <span className="finance-analyst-hero-label">Couverture Marché</span>
+                  </div>
+                  <div className="finance-analyst-hero-body">
+                    <span className="finance-rec-pill tone-neutral">
+                      {data.exchange === "INDX" ? "Indice" : "Marché Spot"}
+                    </span>
+                    <span className="finance-analyst-hero-no-target">
+                      Hors couverture analystes actions
+                    </span>
+                  </div>
+                </div>
+              );
+            }
             return (
               <div className="finance-analyst-badge-hero">
                 <div className="finance-analyst-hero-header">
@@ -1906,7 +1956,7 @@ export function FinanceModal({
                       <input
                         type="text"
                         className="finance-search-input"
-                        placeholder="Rechercher une action, un fonds EUFUND, un ISIN ou ticker (ex. Air Liquide, NVDA, FR0013202132.EUFUND)..."
+                        placeholder="Rechercher une action, matière première (Or, Argent, Brent…), fonds EUFUND, ISIN ou ticker..."
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                         onFocus={() => setSearchFocused(true)}
@@ -2003,6 +2053,17 @@ export function FinanceModal({
                       switchMainTab("data_sync");
                     }}
                     onOpenMinorTier={handleOpenMinorTier}
+                  />
+
+                  <FinanceCommoditiesStrip
+                    selectedSymbol={data?.eod_ticker || data?.yahoo_symbol || data?.symbol || null}
+                    disabled={loading}
+                    onSelectCommodity={(ticker, displayName) => {
+                      setQuery(displayName);
+                      setSearchFocused(false);
+                      void loadDetails(ticker);
+                    }}
+                    onAddWatchlist={ticker => handleAddWatchlistStock(ticker)}
                   />
                 </div>
 
@@ -3047,6 +3108,11 @@ export function FinanceModal({
                   selectedSymbol={data?.eod_ticker || data?.yahoo_symbol || data?.symbol || null}
                   inSidebar
                   sidebarWide={watchlistSidebarWide}
+                  timeframe={watchlistTimeframe}
+                  onChangeTimeframe={tf => void handleChangeWatchlistTimeframe(tf)}
+                  selectedColumns={watchlistColumns}
+                  onChangeColumns={handleChangeWatchlistColumns}
+                  onToggleFullscreen={() => setWatchlistFullscreen(true)}
                   onToggleSidebarWide={toggleWatchlistSidebarWide}
                   onCollapseSidebar={() => toggleWatchlistSidebar(false)}
                   onSelectList={listId => void handleSelectWatchlistTab(listId)}
@@ -3077,6 +3143,40 @@ export function FinanceModal({
             )}
           </aside>
         </div>
+
+        {watchlistFullscreen && (
+          <div
+            className="finance-watchlist-fullscreen-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Liste de suivi en plein écran"
+          >
+            <FinanceWatchlistTable
+              lists={watchlists}
+              activeListId={activeListId}
+              items={watchlist}
+              loading={watchlistLoading}
+              selectedSymbol={data?.eod_ticker || data?.yahoo_symbol || data?.symbol || null}
+              isFullscreen
+              timeframe={watchlistTimeframe}
+              onChangeTimeframe={tf => void handleChangeWatchlistTimeframe(tf)}
+              selectedColumns={watchlistColumns}
+              onChangeColumns={handleChangeWatchlistColumns}
+              onToggleFullscreen={() => setWatchlistFullscreen(false)}
+              onSelectList={listId => void handleSelectWatchlistTab(listId)}
+              onCreateList={handleCreateWatchlist}
+              onRenameList={handleRenameWatchlist}
+              onDeleteList={handleDeleteWatchlist}
+              onSelectStock={item => void handleSelectWatchlistStock(item)}
+              onAddStock={handleAddWatchlistStock}
+              onUpdateItemNote={handleUpdateWatchlistItemNote}
+              onRemoveStock={handleRemoveWatchlistStock}
+              onReorderItems={handleReorderWatchlistItems}
+              onRefresh={() => void loadWorkspaceData(true)}
+              onSeedDefaults={handleSeedDefaults}
+            />
+          </div>
+        )}
 
         {/* Footer actions */}
         <div className="finance-modal-footer">

@@ -1,13 +1,53 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronDown, ChevronUp, FolderPlus, GripVertical, LineChart, LoaderCircle, PanelRightClose, Pencil, Plus, RefreshCw, Sparkles, StickyNote, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FolderPlus,
+  GripVertical,
+  LineChart,
+  LoaderCircle,
+  Maximize2,
+  Minimize2,
+  PanelRightClose,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  StickyNote,
+  Trash2,
+  X,
+} from "lucide-react";
 
 import { FinanceHoverTip } from "@/components/finance-info-tip";
-import type { FinanceWatchlistMeta, WatchlistItem } from "@/lib/api";
+import { FinanceWatchlistColumnPicker } from "@/components/finance-watchlist-column-picker";
+import type { FinanceWatchlistMeta, ScreenerTimeframe, WatchlistItem } from "@/lib/api";
+import {
+  WATCHLIST_COLUMN_BY_KEY,
+  compareWatchlistItemsByColumn,
+  formatWatchlistCellValue,
+  getWatchlistCellRawValue,
+  hasTechnicalColumns,
+  loadSavedWatchlistColumns,
+  saveWatchlistColumns,
+  type WatchlistColumnDef,
+} from "@/lib/finance-watchlist-columns";
 import styles from "./finance-watchlist-table.module.css";
 
-type SortKey = "name" | "price" | "change_1d_pct" | "change_1w_pct" | "change_1m_pct" | "change_3m_pct" | "change_1y_pct";
+const TIMEFRAME_PILLS: ReadonlyArray<{ key: ScreenerTimeframe; label: string }> = [
+  { key: "day", label: "Jour" },
+  { key: "week", label: "Sem." },
+  { key: "month", label: "Mois" },
+  { key: "quarter", label: "3M" },
+];
 
 type FinanceWatchlistTableProps = {
   lists: FinanceWatchlistMeta[];
@@ -17,6 +57,12 @@ type FinanceWatchlistTableProps = {
   selectedSymbol?: string | null;
   inSidebar?: boolean;
   sidebarWide?: boolean;
+  isFullscreen?: boolean;
+  timeframe?: ScreenerTimeframe;
+  onChangeTimeframe?: (tf: ScreenerTimeframe) => void;
+  selectedColumns?: string[];
+  onChangeColumns?: (next: string[]) => void;
+  onToggleFullscreen?: () => void;
   onToggleSidebarWide?: () => void;
   onCollapseSidebar?: () => void;
   onSelectList: (listId: string) => void;
@@ -32,17 +78,83 @@ type FinanceWatchlistTableProps = {
   onSeedDefaults: () => Promise<void>;
 };
 
-function ReturnCell({ value }: { value: number | null }) {
-  if (value == null || !Number.isFinite(value)) {
+function WatchlistSparkline({ points }: { points?: number[] }) {
+  if (!points || points.length < 2) {
     return <span className="finance-perf-na">—</span>;
   }
-  const cls = value > 0 ? "is-up" : value < 0 ? "is-down" : "is-flat";
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = max - min || 1;
+  const w = 68;
+  const h = 22;
+  const coords = points
+    .map((p, i) => {
+      const x = (i / (points.length - 1)) * w;
+      const y = h - 2 - ((p - min) / span) * (h - 4);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  const isUp = points[points.length - 1] >= points[0];
   return (
-    <span className={`finance-perf-pill ${cls}`}>
-      {value > 0 ? "+" : ""}
-      {value.toFixed(2)}%
-    </span>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className={styles.sparkline} aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke={isUp ? "var(--status-success-ink, #10b981)" : "var(--status-danger-ink, #f43f5e)"}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={coords}
+      />
+    </svg>
   );
+}
+
+function IndicatorCell({ col, item }: { col: WatchlistColumnDef; item: WatchlistItem }) {
+  if (col.format === "sparkline") {
+    return <WatchlistSparkline points={item.sparkline} />;
+  }
+  const raw = getWatchlistCellRawValue(item, col.key);
+  if (col.key === "price") {
+    if (typeof raw !== "number" || !Number.isFinite(raw)) {
+      return <span className="finance-perf-na">—</span>;
+    }
+    return (
+      <strong className={`finance-wl-price ${styles.tabular}`}>
+        {raw.toFixed(2)} <small>{item.currency}</small>
+      </strong>
+    );
+  }
+  const formatted = formatWatchlistCellValue(col, raw);
+  if (formatted.text === "—") {
+    return <span className="finance-perf-na">—</span>;
+  }
+  if (formatted.pill) {
+    const cls =
+      formatted.tone === "up"
+        ? "is-up"
+        : formatted.tone === "down"
+          ? "is-down"
+          : formatted.tone === "warn"
+            ? styles.pillWarn
+            : "is-flat";
+    return <span className={`finance-perf-pill ${styles.tabular} ${cls}`}>{formatted.text}</span>;
+  }
+  if (col.format === "text") {
+    return (
+      <span className={styles.textCell} title={formatted.text}>
+        {formatted.text}
+      </span>
+    );
+  }
+  const toneClass =
+    formatted.tone === "up"
+      ? styles.toneUp
+      : formatted.tone === "down"
+        ? styles.toneDown
+        : formatted.tone === "warn"
+          ? styles.toneWarn
+          : "";
+  return <span className={`${styles.metricValue} ${styles.tabular} ${toneClass}`}>{formatted.text}</span>;
 }
 
 export function FinanceWatchlistTable({
@@ -53,6 +165,12 @@ export function FinanceWatchlistTable({
   selectedSymbol,
   inSidebar = false,
   sidebarWide = false,
+  isFullscreen = false,
+  timeframe = "day",
+  onChangeTimeframe,
+  selectedColumns: controlledColumns,
+  onChangeColumns: onControlledColumnsChange,
+  onToggleFullscreen,
   onToggleSidebarWide,
   onCollapseSidebar,
   onSelectList,
@@ -68,13 +186,14 @@ export function FinanceWatchlistTable({
   onSeedDefaults,
 }: FinanceWatchlistTableProps) {
   const [newQuery, setNewQuery] = useState("");
+  const [filterText, setFilterText] = useState("");
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey | null>(null);
+  const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [creatingList, setCreatingList] = useState(false);
   const [newListName, setNewListName] = useState("");
@@ -84,29 +203,60 @@ export function FinanceWatchlistTable({
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
+  const [internalColumns, setInternalColumns] = useState<string[]>(() => loadSavedWatchlistColumns());
+  const selectedColumns = controlledColumns ?? internalColumns;
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const activeList = useMemo(
     () => lists.find(l => l.id === activeListId) || lists[0] || null,
     [lists, activeListId],
   );
 
-  const sortedItems = useMemo(() => {
-    if (!sortKey) return items;
-    return [...items].sort((a, b) => {
-      if (sortKey === "name") {
-        const cmp = a.name.localeCompare(b.name, "fr");
-        return sortDir === "asc" ? cmp : -cmp;
-      }
-      const va = a[sortKey];
-      const vb = b[sortKey];
-      if (va == null && vb == null) return 0;
-      if (va == null) return 1;
-      if (vb == null) return -1;
-      return sortDir === "asc" ? va - vb : vb - va;
-    });
-  }, [items, sortKey, sortDir]);
+  const activeColumnDefs = useMemo(() => {
+    const defs: WatchlistColumnDef[] = [];
+    for (const key of selectedColumns) {
+      const def = WATCHLIST_COLUMN_BY_KEY.get(key);
+      if (def) defs.push(def);
+    }
+    return defs;
+  }, [selectedColumns]);
 
-  function toggleSort(key: SortKey) {
+  const showTimeframeBar = useMemo(
+    () => Boolean(onChangeTimeframe && hasTechnicalColumns(selectedColumns)),
+    [onChangeTimeframe, selectedColumns],
+  );
+
+  function handleColumnsChange(next: string[]) {
+    if (onControlledColumnsChange) {
+      onControlledColumnsChange(next);
+    } else {
+      setInternalColumns(next);
+      saveWatchlistColumns(next);
+    }
+    if (sortKey && sortKey !== "name" && !next.includes(sortKey)) {
+      setSortKey(null);
+    }
+  }
+
+  const filteredItems = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      it =>
+        it.name.toLowerCase().includes(q) ||
+        it.symbol.toLowerCase().includes(q) ||
+        (it.exchange || "").toLowerCase().includes(q) ||
+        (it.sector || "").toLowerCase().includes(q) ||
+        (it.note || "").toLowerCase().includes(q),
+    );
+  }, [items, filterText]);
+
+  const sortedItems = useMemo(() => {
+    if (!sortKey) return filteredItems;
+    return [...filteredItems].sort((a, b) => compareWatchlistItemsByColumn(a, b, sortKey, sortDir));
+  }, [filteredItems, sortKey, sortDir]);
+
+  function toggleSort(key: string) {
     if (sortKey === key) {
       if (sortDir === "desc") {
         setSortDir("asc");
@@ -115,7 +265,7 @@ export function FinanceWatchlistTable({
       }
     } else {
       setSortKey(key);
-      setSortDir(key === "name" ? "asc" : "desc");
+      setSortDir(key === "name" || key === "sector" ? "asc" : "desc");
     }
   }
 
@@ -148,7 +298,7 @@ export function FinanceWatchlistTable({
     }
   }
 
-  const canReorder = Boolean(onReorderItems && sortKey === null && items.length > 1);
+  const canReorder = Boolean(onReorderItems && sortKey === null && !filterText.trim() && items.length > 1);
 
   async function commitReorder(nextIds: string[]) {
     if (!onReorderItems || reordering) return;
@@ -247,7 +397,7 @@ export function FinanceWatchlistTable({
     }
   }
 
-  function renderSortIcon(key: SortKey) {
+  function renderSortIcon(key: string) {
     if (sortKey !== key) return null;
     return sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />;
   }
@@ -298,12 +448,14 @@ export function FinanceWatchlistTable({
     }
   }
 
+  const totalColSpan = activeColumnDefs.length + 1;
+
   return (
     <section
-      className={`finance-watchlist-section ${inSidebar ? "is-sidebar" : ""}`}
+      className={`finance-watchlist-section ${inSidebar ? "is-sidebar" : ""} ${isFullscreen ? styles.fullscreenSection : ""}`}
       aria-label="Tableau de suivi des actions et fonds"
     >
-      <div className="finance-watchlist-header">
+      <div className={`finance-watchlist-header ${isFullscreen ? styles.fullscreenHeader : ""}`}>
         <div className="finance-watchlist-title">
           <span className="chart-icon-wrap">
             <LineChart size={15} />
@@ -312,12 +464,27 @@ export function FinanceWatchlistTable({
             <strong>
               {activeList ? `${activeList.name} (${items.length})` : `Mon suivi (${items.length})`}
             </strong>
-            <small>Cliquez sur une ligne pour charger la courbe et les indicateurs</small>
+            <small>
+              {isFullscreen
+                ? "Vue plein écran personnalisable — cliquez sur une valeur pour ouvrir son analyse"
+                : "Cliquez sur une ligne pour charger la courbe et les indicateurs"}
+            </small>
           </div>
         </div>
 
         {inSidebar && (
           <div className="finance-wl-sidebar-head-btns">
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                className="finance-wl-sidebar-icon-btn"
+                onClick={onToggleFullscreen}
+                title="Afficher la liste de suivi en plein écran"
+                aria-label="Afficher la liste de suivi en plein écran"
+              >
+                <Maximize2 size={13} />
+              </button>
+            )}
             {onToggleSidebarWide && (
               <button
                 type="button"
@@ -343,7 +510,7 @@ export function FinanceWatchlistTable({
           </div>
         )}
 
-        <div className="finance-watchlist-controls">
+        <div className={`finance-watchlist-controls ${isFullscreen ? styles.fullscreenControls : ""}`}>
           <form className="finance-watchlist-add-form" onSubmit={handleAddSubmit}>
             <input
               type="text"
@@ -358,16 +525,90 @@ export function FinanceWatchlistTable({
             </button>
           </form>
 
-          <button
-            type="button"
-            className="finance-watchlist-refresh-btn"
-            onClick={onRefresh}
-            disabled={loading}
-            title="Actualiser les cours et évolutions"
-          >
-            <RefreshCw size={13} className={loading ? "spin" : ""} />
-            <span>Actualiser</span>
-          </button>
+          {isFullscreen && (
+            <div className={styles.filterInputWrap}>
+              <Search size={13} className={styles.filterIcon} aria-hidden="true" />
+              <input
+                type="text"
+                value={filterText}
+                onChange={e => setFilterText(e.target.value)}
+                placeholder="Filtrer dans la liste…"
+                className={styles.filterInput}
+                aria-label="Filtrer les valeurs affichées"
+              />
+              {filterText && (
+                <button
+                  type="button"
+                  className={styles.filterClearBtn}
+                  onClick={() => setFilterText("")}
+                  aria-label="Effacer le filtre"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className={styles.toolbarGroup}>
+            {showTimeframeBar && onChangeTimeframe && (
+              <div className={styles.tfSwitcher} role="group" aria-label="Unité des indicateurs techniques">
+                {TIMEFRAME_PILLS.map(tf => (
+                  <button
+                    key={tf.key}
+                    type="button"
+                    className={`${styles.tfBtn} ${timeframe === tf.key ? styles.tfBtnActive : ""}`}
+                    onClick={() => onChangeTimeframe(tf.key)}
+                    title={`Calculer les indicateurs techniques en unité ${tf.label}`}
+                  >
+                    {tf.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className={styles.pickerAnchor}>
+              <button
+                type="button"
+                className={`${styles.columnsBtn} ${pickerOpen ? styles.columnsBtnActive : ""}`}
+                onClick={() => setPickerOpen(prev => !prev)}
+                aria-expanded={pickerOpen}
+                title="Choisir et réordonner les indicateurs affichés"
+              >
+                <SlidersHorizontal size={13} />
+                <span>Indicateurs ({selectedColumns.length})</span>
+              </button>
+              {pickerOpen && (
+                <FinanceWatchlistColumnPicker
+                  selectedColumns={selectedColumns}
+                  onChangeColumns={handleColumnsChange}
+                  onClose={() => setPickerOpen(false)}
+                />
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="finance-watchlist-refresh-btn"
+              onClick={onRefresh}
+              disabled={loading}
+              title="Actualiser les cours et évolutions"
+            >
+              <RefreshCw size={13} className={loading ? "spin" : ""} />
+              <span>Actualiser</span>
+            </button>
+
+            {isFullscreen && onToggleFullscreen && (
+              <button
+                type="button"
+                className={styles.exitFullscreenBtn}
+                onClick={onToggleFullscreen}
+                title="Quitter le plein écran (Échap)"
+              >
+                <Minimize2 size={14} />
+                <span>Quitter le plein écran</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -497,71 +738,71 @@ export function FinanceWatchlistTable({
         </div>
       )}
 
-      <div className="finance-table-wrapper finance-watchlist-table-wrap">
-        <table className="finance-data-table finance-watchlist-table">
+      <div className={`finance-table-wrapper finance-watchlist-table-wrap ${isFullscreen ? styles.fullscreenTableWrap : ""}`}>
+        <table className={`finance-data-table finance-watchlist-table ${isFullscreen ? styles.fullscreenTable : ""}`}>
           <thead>
             <tr>
-              <th>
+              <th className={isFullscreen ? styles.stickyColHead : undefined}>
                 <button type="button" className="finance-sort-btn" onClick={() => toggleSort("name")}>
                   Action {renderSortIcon("name")}
                 </button>
               </th>
-              <th className="is-num">
-                <button type="button" className="finance-sort-btn" onClick={() => toggleSort("price")}>
-                  Cours {renderSortIcon("price")}
-                </button>
-              </th>
-              <th className="is-num">
-                <FinanceHoverTip termKey="var_day" delayMs={200}>
-                  <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1d_pct")}>
-                    Jour {renderSortIcon("change_1d_pct")}
-                  </button>
-                </FinanceHoverTip>
-              </th>
-              <th className="is-num">
-                <FinanceHoverTip termKey="perf_horizon" delayMs={200}>
-                  <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1w_pct")}>
-                    Semaine {renderSortIcon("change_1w_pct")}
-                  </button>
-                </FinanceHoverTip>
-              </th>
-              <th className="is-num">
-                <FinanceHoverTip termKey="perf_horizon" delayMs={200}>
-                  <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1m_pct")}>
-                    Mois {renderSortIcon("change_1m_pct")}
-                  </button>
-                </FinanceHoverTip>
-              </th>
-              <th className="is-num">
-                <FinanceHoverTip termKey="perf_horizon" delayMs={200}>
-                  <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_3m_pct")}>
-                    3 Mois {renderSortIcon("change_3m_pct")}
-                  </button>
-                </FinanceHoverTip>
-              </th>
-              <th className="is-num">
-                <FinanceHoverTip termKey="perf_horizon" delayMs={200}>
-                  <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1y_pct")}>
-                    Année {renderSortIcon("change_1y_pct")}
-                  </button>
-                </FinanceHoverTip>
-              </th>
+              {activeColumnDefs.map(col => {
+                const alignClass =
+                  col.align === "center"
+                    ? styles.colCenter
+                    : col.align === "left"
+                      ? styles.colLeft
+                      : "is-num";
+                const labelNode =
+                  col.sortable !== false ? (
+                    <button
+                      type="button"
+                      className="finance-sort-btn"
+                      onClick={() => toggleSort(col.key)}
+                      title={col.description}
+                    >
+                      {col.shortLabel} {renderSortIcon(col.key)}
+                    </button>
+                  ) : (
+                    <span className={styles.nonSortHead} title={col.description}>
+                      {col.shortLabel}
+                    </span>
+                  );
+                return (
+                  <th key={col.key} className={alignClass}>
+                    {col.termKey ? (
+                      <FinanceHoverTip termKey={col.termKey} delayMs={200}>
+                        {labelNode}
+                      </FinanceHoverTip>
+                    ) : (
+                      labelNode
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
             {loading && items.length === 0 ? (
               <tr>
-                <td colSpan={7} className="finance-watchlist-empty-cell">
+                <td colSpan={totalColSpan} className="finance-watchlist-empty-cell">
                   <LoaderCircle size={16} className="spin" /> Chargement de votre liste de suivi…
                 </td>
               </tr>
             ) : sortedItems.length === 0 ? (
               <tr>
-                <td colSpan={7} className="finance-watchlist-empty-cell">
-                  <span>Aucune action dans votre suivi. Ajoutez un ticker ci-dessus ou </span>
-                  <button type="button" className="finance-inline-link-btn" onClick={() => void onSeedDefaults()}>
-                    <Sparkles size={12} /> charger la sélection type (CAC 40 & Tech)
-                  </button>
+                <td colSpan={totalColSpan} className="finance-watchlist-empty-cell">
+                  {filterText.trim() ? (
+                    <span>Aucune valeur ne correspond à « {filterText.trim()} ».</span>
+                  ) : (
+                    <>
+                      <span>Aucune action dans votre suivi. Ajoutez un ticker ci-dessus ou </span>
+                      <button type="button" className="finance-inline-link-btn" onClick={() => void onSeedDefaults()}>
+                        <Sparkles size={12} /> charger la sélection type (CAC 40 &amp; Tech)
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             ) : (
@@ -593,7 +834,7 @@ export function FinanceWatchlistTable({
                     onClick={() => onSelectStock(item)}
                     title={`Cliquer pour ouvrir la courbe et les indicateurs de ${item.name}`}
                   >
-                    <td>
+                    <td className={isFullscreen ? styles.stickyColCell : undefined}>
                       <div className={styles.identityCell}>
                         {canReorder && (
                           <span
@@ -729,30 +970,19 @@ export function FinanceWatchlistTable({
                         </div>
                       </div>
                     </td>
-                    <td className="is-num">
-                      {item.price != null ? (
-                        <strong className="finance-wl-price">
-                          {item.price.toFixed(2)} <small>{item.currency}</small>
-                        </strong>
-                      ) : (
-                        <span className="finance-perf-na">—</span>
-                      )}
-                    </td>
-                    <td className="is-num">
-                      <ReturnCell value={item.change_1d_pct} />
-                    </td>
-                    <td className="is-num">
-                      <ReturnCell value={item.change_1w_pct} />
-                    </td>
-                    <td className="is-num">
-                      <ReturnCell value={item.change_1m_pct} />
-                    </td>
-                    <td className="is-num">
-                      <ReturnCell value={item.change_3m_pct} />
-                    </td>
-                    <td className="is-num">
-                      <ReturnCell value={item.change_1y_pct} />
-                    </td>
+                    {activeColumnDefs.map(col => {
+                      const alignClass =
+                        col.align === "center"
+                          ? styles.colCenter
+                          : col.align === "left"
+                            ? styles.colLeft
+                            : "is-num";
+                      return (
+                        <td key={col.key} className={alignClass}>
+                          <IndicatorCell col={col} item={item} />
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })

@@ -2290,6 +2290,7 @@ DEFAULT_SYNC_PREFERENCES: dict[str, Any] = {
     "indx_catalog": True,
     "index_codes": [],
     "watchlists": False,
+    "commodities": False,
     "exchanges": [],
     "stock_price_exchanges": [],
     "full_data_exchanges": [],
@@ -2360,6 +2361,7 @@ def _normalize_sync_preferences(raw: dict[str, Any] | None) -> dict[str, Any]:
         "indx_catalog": bool(src.get("indx_catalog", DEFAULT_SYNC_PREFERENCES["indx_catalog"])),
         "index_codes": _clean_list(src.get("index_codes")),
         "watchlists": bool(src.get("watchlists", DEFAULT_SYNC_PREFERENCES["watchlists"])),
+        "commodities": bool(src.get("commodities", DEFAULT_SYNC_PREFERENCES["commodities"])),
         "exchanges": _clean_list(src.get("exchanges")),
         "stock_price_exchanges": _clean_list(src.get("stock_price_exchanges")),
         "full_data_exchanges": _clean_list(src.get("full_data_exchanges")),
@@ -2881,7 +2883,9 @@ DEFAULT_ETF_EXCHANGE_CODES: tuple[str, ...] = (
     "MC",
     "TO",
 )
-_EXCLUDED_ETF_EXCHANGES: frozenset[str] = frozenset({"ALL", "EUFUND", "CC", "INDX"})
+_EXCLUDED_ETF_EXCHANGES: frozenset[str] = frozenset(
+    {"ALL", "EUFUND", "CC", "INDX", "FOREX", "MONEY", "GBOND", "EUBOND"}
+)
 
 
 def resolve_symbol_asset_type(

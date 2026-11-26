@@ -209,6 +209,14 @@ def estimate_daily_sync_cost(prefs: dict[str, Any], daily_limit: int | None) -> 
         c = str(raw_c or "").strip().upper()
         if c and c not in bulk_codes:
             bulk_codes.append(c)
+    if prefs.get("commodities"):
+        lines.append(
+            {
+                "label": "Matières premières (12 cours EOD : Or, Argent, Platine, Brent, WTI…)",
+                "calls": 12 * endpoint_cost("eod"),
+            }
+        )
+
     if bulk_codes:
         lines.append(
             {

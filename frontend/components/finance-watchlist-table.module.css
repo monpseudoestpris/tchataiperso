@@ -176,7 +176,262 @@
   .sortResetBtn,
   .dragHandle,
   .rowActions,
-  .iconBtn {
+  .iconBtn,
+  .columnsBtn,
+  .tfBtn,
+  .exitFullscreenBtn {
     transition: none;
   }
+}
+
+/* Mode Plein Écran & Barre d'indicateurs personnalisables */
+.fullscreenSection {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  border-radius: var(--radius-lg, 14px);
+}
+
+.fullscreenHeader {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.fullscreenControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.filterInputWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 180px;
+  max-width: 240px;
+}
+
+.filterIcon {
+  position: absolute;
+  left: 9px;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+
+.filterInput {
+  width: 100%;
+  padding: 6px 26px 6px 28px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-size: 12px;
+}
+
+.filterInput:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.filterClearBtn {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.toolbarGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tfSwitcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  gap: 2px;
+}
+
+.tfBtn {
+  padding: 4px 7px;
+  border-radius: var(--radius-xs, 6px);
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.tfBtn:hover {
+  color: var(--ink-primary);
+}
+
+.tfBtnActive {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.pickerAnchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.columnsBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out;
+}
+
+.columnsBtn:hover,
+.columnsBtnActive {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.exitFullscreenBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out;
+}
+
+.exitFullscreenBtn:hover {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.fullscreenTableWrap {
+  flex: 1;
+  min-height: 0;
+  max-height: none !important;
+  overflow: auto;
+}
+
+.fullscreenTable {
+  width: 100%;
+  min-width: max-content;
+}
+
+.stickyColHead {
+  position: sticky;
+  left: 0;
+  z-index: 4 !important;
+  min-width: 240px;
+  max-width: 300px;
+  background: var(--bg-subtle);
+  box-shadow: 1px 0 0 var(--border-subtle);
+}
+
+.stickyColCell {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  min-width: 240px;
+  max-width: 300px;
+  background: var(--bg-surface);
+  box-shadow: 1px 0 0 var(--border-subtle);
+}
+
+:global(.finance-watchlist-row:hover) .stickyColCell {
+  background: var(--bg-subtle);
+}
+
+:global(.finance-watchlist-row.is-selected) .stickyColCell {
+  background: var(--accent-soft);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.colCenter {
+  text-align: center;
+}
+
+.colLeft {
+  text-align: left;
+}
+
+.nonSortHead {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.metricValue {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.toneUp {
+  color: var(--status-success-ink, #10b981);
+}
+
+.toneDown {
+  color: var(--status-danger-ink, #ef4444);
+}
+
+.toneWarn {
+  color: var(--status-warning-ink, #d97706);
+}
+
+.pillWarn {
+  background: var(--status-warning-bg, rgba(245, 158, 11, 0.14));
+  color: var(--status-warning-ink, #d97706);
+}
+
+.textCell {
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.sparkline {
+  display: inline-block;
+  vertical-align: middle;
 }

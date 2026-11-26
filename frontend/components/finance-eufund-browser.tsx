@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 
 const PAGE_STEP = 60;
+const PRIMARY_BROWSER_CODES = new Set(["EUFUND", "PA", "US", "XETRA", "LSE", "CC"]);
 
 const DEFAULT_EXCHANGES: SupportedExchangeInfo[] = [
   { code: "EUFUND", label: "Fonds EU", description: "Fonds européens OPCVM / SICAV", total: 0, synced_at: null },
@@ -158,6 +159,10 @@ export function FinanceEufundBrowser({
   const remaining = meta && !liveSource ? Math.max(0, meta.matched - items.length) : 0;
   const selectedUpper = (selectedSymbol || "").toUpperCase();
   const totalAllExchanges = supportedExchanges.reduce((acc, s) => acc + (s.total || 0), 0);
+  const quickExchanges = supportedExchanges.filter(
+    ex => PRIMARY_BROWSER_CODES.has(ex.code.toUpperCase()) || ex.code.toUpperCase() === exchange.toUpperCase(),
+  );
+  const secondaryExchanges = supportedExchanges.filter(ex => !PRIMARY_BROWSER_CODES.has(ex.code.toUpperCase()));
 
   return (
     <section className="finance-index-drawer finance-eufund-drawer" aria-label="Catalogue multi-marchés et fonds EODHD">
@@ -203,7 +208,7 @@ export function FinanceEufundBrowser({
 
       <div className="finance-index-drawer-filters">
         <div className="finance-timeframe-selector" role="group" aria-label="Choisir une place boursière">
-          {supportedExchanges.map(ex => (
+          {quickExchanges.map(ex => (
             <button
               key={ex.code}
               type="button"
@@ -225,6 +230,26 @@ export function FinanceEufundBrowser({
             {totalAllExchanges > 0 && <small> ({totalAllExchanges.toLocaleString("fr-FR")})</small>}
           </button>
         </div>
+
+        {secondaryExchanges.length > 0 && (
+          <select
+            className="finance-index-sector-select"
+            value={PRIMARY_BROWSER_CODES.has(exchange.toUpperCase()) || exchange === "ALL" ? "" : exchange}
+            onChange={e => {
+              if (e.target.value) handleSelectExchange(e.target.value);
+            }}
+            aria-label="Choisir parmi toutes les autres bourses EODHD"
+          >
+            <option value="">Autres bourses EODHD ({secondaryExchanges.length})…</option>
+            {secondaryExchanges.map(ex => (
+              <option key={ex.code} value={ex.code}>
+                {ex.flag ? `${ex.flag} ` : ""}
+                {ex.label}
+                {ex.total > 0 ? ` (${ex.total.toLocaleString("fr-FR")})` : ""}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <div className="finance-index-drawer-filters">

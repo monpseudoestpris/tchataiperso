@@ -62,7 +62,9 @@ _FINANCE_INTENT_RE = re.compile(
     r"watchlist|listes?\s+de\s+suivi|\bmoat\b|rapports?\s+trimestriels?|avis\s+d['’]experts?|"
     r"cac\s*40|sbf\s*120|s&p\s*500|sp\s*500|nasdaq(?:\s*100)?|dow\s+jones|\bdax\b|stoxx|russell|ftse|nikkei|"
     r"eufund|\betf\b|boursier|\bbourse\b|dividendes?|capitalisation|\bticker\b|\bisin\b|"
-    r"@finance|@bourse|cours\s+de\s+(?:l['’]action|bourse)|cotations?|"
+    r"matieres?\s+premieres?|\bor\s+spot\b|\bxauusd\b|\bxaueur\b|\bxagusd\b|\bxbrusd\b|\bbrent\b|\bwti\b|"
+    r"cours\s+de\s+(?:l['’]action|bourse|l['’]or|l['’]argent)|cours\s+du\s+(?:petrole|brent|wti|cuivre|ble|platine|palladium)|"
+    r"@finance|@bourse|cotations?|"
     r"\bactions?\s+(?:francaises?|europeennes?|americaines?|us|allemandes?|suisses?|japonaises?|tech|value|dividendes?|qui|avec|dont|du|de|dans|les|cotees?)"
     r")",
     re.IGNORECASE,

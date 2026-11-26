@@ -2390,7 +2390,11 @@ export type SupportedExchangeInfo = {
   label: string;
   description: string;
   country?: string;
+  flag?: string;
   currency?: string;
+  operating_mic?: string;
+  market_zone?: string;
+  search_terms?: string;
   total: number;
   estimated_total?: number;
   synced_at: string | null;
@@ -2494,6 +2498,7 @@ export type FinanceSyncPreferences = {
   indx_catalog: boolean;
   index_codes: string[];
   watchlists: boolean;
+  commodities?: boolean;
   exchanges: string[];
   /** Bourses dont les cours d'actions sont mis à jour chaque jour (sans forcer les fondamentaux). */
   stock_price_exchanges?: string[];
@@ -2541,6 +2546,9 @@ export type FinanceExchangeSourceStatus = {
   country: string;
   flag: string;
   currency: string;
+  market_zone?: string;
+  operating_mic?: string;
+  search_terms?: string;
   catalog_synced: boolean;
   counts_estimated?: boolean;
   synced_at: string | null;
@@ -2556,6 +2564,7 @@ export type FinanceExchangeSourceStatus = {
 export type FinanceSyncStateResponse = {
   preferences: FinanceSyncPreferences;
   full_exchange_coverage?: Record<string, { total: number; with_data: number }>;
+  commodities_summary?: { total: number; loaded_count: number };
   exchange_sources?: FinanceExchangeSourceStatus[];
   screener_summary?: {
     total_snapshots: number;
@@ -2612,6 +2621,7 @@ export async function updateFinanceSyncPreferences(
     | "indx_catalog"
     | "index_codes"
     | "watchlists"
+    | "commodities"
     | "exchanges"
     | "stock_price_exchanges"
     | "full_data_exchanges"
@@ -2639,10 +2649,46 @@ export async function runFinanceSyncNow(refresh = false): Promise<FinanceSyncSta
 export type FinanceSyncSourceKind =
   | "watchlists"
   | "major_indices"
+  | "commodities"
   | "index"
   | "stocks_exchange"
   | "etf_exchange"
   | "catalog_exchange";
+
+export type CommodityQuoteItem = {
+  code: string;
+  name: string;
+  short_name: string;
+  eod_ticker: string;
+  yahoo_symbol: string;
+  exchange: string;
+  currency: string;
+  unit: string;
+  category: "precious_metals" | "energy" | "industrial_agri";
+  kind: "spot" | "etf_proxy";
+  description: string;
+  cached: boolean;
+  last_price: number | null;
+  change_pct: number | null;
+  as_of: string | null;
+  source: string;
+};
+
+export type CommoditiesListResponse = {
+  items: CommodityQuoteItem[];
+  summary: { total: number; loaded_count: number };
+};
+
+export async function fetchFinanceCommodities(
+  includeQuotes = true,
+  refresh = false,
+): Promise<CommoditiesListResponse> {
+  const qs = new URLSearchParams({
+    include_quotes: String(includeQuotes),
+    ...(refresh ? { refresh: "true" } : {}),
+  });
+  return api<CommoditiesListResponse>(`/finance/commodities?${qs.toString()}`);
+}
 
 export async function runFinanceSyncSourceNow(body: {
   kind: FinanceSyncSourceKind;
@@ -2732,6 +2778,11 @@ export type WatchlistItem = {
   change_1y_pct: number | null;
   eod_synced_date?: string | null;
   loaded_from_cache?: boolean;
+  indicators?: Record<string, number | null>;
+  sparkline?: number[];
+  sector?: string;
+  has_fundamentals?: boolean;
+  timeframe?: "day" | "week" | "month" | "quarter";
 };
 
 export type WatchlistStateResponse = {
@@ -2745,6 +2796,7 @@ export async function fetchWatchlistState(
   includeQuotes = true,
   listId?: string | null,
   refresh = false,
+  timeframe?: "day" | "week" | "month" | "quarter",
 ): Promise<WatchlistStateResponse> {
   const qs = new URLSearchParams({
     seed_defaults: String(seedDefaults),
@@ -2752,6 +2804,7 @@ export async function fetchWatchlistState(
   });
   if (listId) qs.set("list_id", listId);
   if (refresh) qs.set("refresh", "true");
+  if (timeframe) qs.set("timeframe", timeframe);
   return api<WatchlistStateResponse>(`/finance/watchlist?${qs.toString()}`);
 }
 

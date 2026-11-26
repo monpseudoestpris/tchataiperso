@@ -302,12 +302,17 @@
   scrollbar-color: var(--border-strong) transparent;
 }
 
+:root .finance-modal-container .finance-modal-body > * {
+  flex-shrink: 0;
+}
+
 /* ==========================================================================
    3. Bannière Hero Quote (Private Banking Éditorial)
    ========================================================================== */
 
 :root .finance-modal-container .finance-hero-banner {
   position: relative;
+  flex-shrink: 0;
   overflow: hidden;
   padding: 20px 24px;
   border-radius: var(--radius-lg);
@@ -886,6 +891,23 @@
 
 :root .finance-modal-container .finance-watchlist-sidebar.is-collapsed {
   width: 44px;
+}
+
+:root .finance-modal-container .finance-watchlist-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px;
+  background: var(--bg-canvas);
+}
+
+:root .finance-modal-container .finance-watchlist-fullscreen-overlay > .finance-watchlist-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 :root .finance-modal-container .finance-watchlist-sidebar-scroll {

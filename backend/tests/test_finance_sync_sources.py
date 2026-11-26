@@ -292,3 +292,86 @@ def test_ensure_counts_and_secondary_index_nominal_counts(tmp_path: Path) -> Non
         assert by_ex["XETRA"]["counts_estimated"] is False
         assert get_screener_coverage(db_path)["total_snapshots"] == 0
 
+
+def test_full_eodhd_stock_markets_catalog_and_dynamic_merge(tmp_path: Path) -> None:
+    import pytest
+    from app.finance_sync_sources import validate_sync_source_target
+    from tests.test_api import authenticated_client
+
+    settings = _settings(tmp_path)
+    db_path = warehouse_db_path(settings)
+
+    # 1. Hors-ligne / avant appel API : les 75+ bourses d'actions/ETFs EODHD sont déjà disponibles
+    sources = get_unified_exchange_sources(db_path)
+    by_code = {s["code"]: s for s in sources}
+    assert len(by_code) >= 75
+    for expected in ("WAR", "VI", "LS", "ST", "CO", "OL", "HE", "NEO", "V", "F", "TSE", "HK", "AU", "SHG", "SHE", "KLSE", "SA", "MX", "JSE", "EGX", "KAR", "LIM"):
+        assert expected in by_code, f"Bourse EODHD manquante : {expected}"
+
+    assert by_code["WAR"]["country"] == "Pologne"
+    assert by_code["WAR"]["flag"] == "🇵🇱"
+    assert by_code["WAR"]["currency"] == "PLN"
+    assert by_code["WAR"]["market_zone"] == "europe"
+    assert by_code["WAR"]["operating_mic"] == "XWAR"
+    assert "Warsaw" in by_code["WAR"]["search_terms"]
+    assert "Varsovie" in by_code["WAR"]["search_terms"]
+
+    # Les catalogues virtuels non-actions sont exclus des sources Actions/ETFs
+    for virtual_code in ("EUFUND", "CC", "FOREX", "GBOND", "MONEY", "INDX", "ALL"):
+        assert virtual_code not in by_code
+
+    # Validation stricte des types de source
+    assert validate_sync_source_target("stocks_exchange", "war") == ("stocks_exchange", "WAR")
+    assert validate_sync_source_target("etf_exchange", "klse") == ("etf_exchange", "KLSE")
+    assert validate_sync_source_target("catalog_exchange", "forex") == ("catalog_exchange", "FOREX")
+    assert validate_sync_source_target("catalog_exchange", "gbond") == ("catalog_exchange", "GBOND")
+    with pytest.raises(ValueError):
+        validate_sync_source_target("stocks_exchange", "FOREX")
+    with pytest.raises(ValueError):
+        validate_sync_source_target("etf_exchange", "GBOND")
+
+    # 2. Fusion dynamique de bout en bout avec une nouvelle bourse renvoyée par /api/exchanges-list/
+    import httpx
+    from unittest.mock import MagicMock
+
+    def _fake_exchanges_resp(url: str) -> httpx.Response:
+        req = httpx.Request("GET", url)
+        if "/api/exchanges-list/" in url:
+            return httpx.Response(
+                200,
+                request=req,
+                json=[
+                    {
+                        "Code": "NEWX",
+                        "Name": "New Nordic Market",
+                        "Country": "Sweden",
+                        "Currency": "SEK",
+                        "OperatingMIC": "XNEW",
+                    }
+                ],
+            )
+        return httpx.Response(200, request=req, json=[])
+
+    fake_http = MagicMock()
+    fake_http.__aenter__ = AsyncMock(return_value=fake_http)
+    fake_http.__aexit__ = AsyncMock(return_value=None)
+    fake_http.get = AsyncMock(side_effect=_fake_exchanges_resp)
+
+    with (
+        authenticated_client(settings) as client,
+        patch("app.finance_funds.httpx.AsyncClient", return_value=fake_http),
+    ):
+        res = client.get("/api/finance/sync-preferences?refresh_catalogs=true")
+        assert res.status_code == 200
+        body = res.json()
+        ex_codes = {s["code"] for s in body["exchange_sources"]}
+        avail_codes = {e["code"] for e in body["available_exchanges"]}
+        assert {"WAR", "KLSE", "TSE", "NEWX"} <= ex_codes
+        assert {"EUFUND", "CC", "FOREX", "GBOND", "MONEY", "WAR", "NEWX"} <= avail_codes
+        newx = next(s for s in body["exchange_sources"] if s["code"] == "NEWX")
+        assert newx["country"] == "Suède"
+        assert newx["flag"] == "🇸🇪"
+        assert newx["operating_mic"] == "XNEW"
+
+
+

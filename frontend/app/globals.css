@@ -16301,6 +16301,10 @@ svg { flex-shrink: 0; }
   gap: 20px;
 }
 
+.finance-modal-body > * {
+  flex-shrink: 0;
+}
+
 .finance-wl-toggle-btn.active {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.45);
@@ -16518,6 +16522,7 @@ svg { flex-shrink: 0; }
 /* Bannière Hero Quote */
 .finance-hero-banner {
   display: flex;
+  flex-shrink: 0;
   justify-content: space-between;
   align-items: center;
   gap: 20px;

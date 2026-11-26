@@ -37,11 +37,15 @@ import {
   type SupportedExchangeInfo,
 } from "@/lib/api";
 
+import { FinanceExchangePicker, type ExchangePickerItem } from "./finance-exchange-picker";
 import { FinanceFundamentalsPlanCard } from "./finance-fundamentals-plan-card";
 import { FinanceSyncFooter } from "./finance-sync-footer";
 import styles from "./finance-sync-panel.module.css";
 
 const CORE_EXCHANGES = ["PA", "US", "XETRA", "LSE"];
+const CORE_EXCHANGE_SET = new Set(CORE_EXCHANGES);
+const DEFAULT_CATALOG_CODES = ["EUFUND", "CC"];
+const DEFAULT_CATALOG_SET = new Set(DEFAULT_CATALOG_CODES);
 
 type FinanceSyncPanelProps = {
   watchlists?: FinanceWatchlistMeta[];
@@ -152,6 +156,7 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
   const [indices, setIndices] = useState<FinanceSyncAvailableIndex[]>([]);
   const [exchanges, setExchanges] = useState<SupportedExchangeInfo[]>([]);
   const [exchangeSources, setExchangeSources] = useState<FinanceExchangeSourceStatus[]>([]);
+  const [commoditiesSummary, setCommoditiesSummary] = useState<{ total: number; loaded_count: number } | null>(null);
   const [screenerSummary, setScreenerSummary] = useState<FinanceSyncStateResponse["screener_summary"] | null>(null);
   const [warehouseSources, setWarehouseSources] = useState<FinanceWarehouseSourcesSummary | null>(null);
   const [liveProgress, setLiveProgress] = useState<FinanceSyncProgress | null>(null);
@@ -162,9 +167,12 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
   const [eodhdIndxLoading, setEodhdIndxLoading] = useState(false);
 
   const [addStockExchOpen, setAddStockExchOpen] = useState(false);
-  const [customStockCode, setCustomStockCode] = useState("");
   const [addEtfExchOpen, setAddEtfExchOpen] = useState(false);
-  const [customEtfCode, setCustomEtfCode] = useState("");
+  const [addCatalogExchOpen, setAddCatalogExchOpen] = useState(false);
+  const [pinnedStockCodes, setPinnedStockCodes] = useState<string[]>([]);
+  const [pinnedEtfCodes, setPinnedEtfCodes] = useState<string[]>([]);
+  const [pinnedCatalogCodes, setPinnedCatalogCodes] = useState<string[]>([]);
+  const [refreshingCatalogList, setRefreshingCatalogList] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -182,6 +190,7 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
     if (res.progress) setLiveProgress(res.progress);
     if (res.warehouse_sources) setWarehouseSources(res.warehouse_sources);
     if (res.exchange_sources) setExchangeSources(res.exchange_sources);
+    if (res.commodities_summary) setCommoditiesSummary(res.commodities_summary);
     if (res.screener_summary) setScreenerSummary(res.screener_summary);
     setIndices(res.available_indices || []);
     setExchanges(res.available_exchanges || []);
@@ -193,13 +202,31 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
       .then(res => {
         if (cancelled) return;
         applyStateResponse(res);
-        const needsCounts =
-          Boolean(res.warehouse_sources?.eodhd_configured) &&
-          ((res.exchange_sources || []).some(s => !s.catalog_synced) ||
-            (res.available_exchanges || []).some(e => (e.code === "EUFUND" || e.code === "CC") && e.total === 0));
+        const activeCodes = new Set<string>([
+          ...CORE_EXCHANGES,
+          ...DEFAULT_CATALOG_CODES,
+          ...(res.preferences?.stock_price_exchanges || []),
+          ...(res.preferences?.full_data_exchanges || []),
+          ...(res.preferences?.etf_exchanges || []),
+          ...(res.preferences?.exchanges || []),
+        ]);
+        const missingActiveCodes: string[] = [];
+        for (const src of res.exchange_sources || []) {
+          const upper = src.code.toUpperCase();
+          if (activeCodes.has(upper) && !src.catalog_synced) {
+            missingActiveCodes.push(upper);
+          }
+        }
+        for (const ex of res.available_exchanges || []) {
+          const upper = ex.code.toUpperCase();
+          if (activeCodes.has(upper) && ex.total === 0 && !missingActiveCodes.includes(upper)) {
+            missingActiveCodes.push(upper);
+          }
+        }
+        const needsCounts = Boolean(res.warehouse_sources?.eodhd_configured) && missingActiveCodes.length > 0;
         if (needsCounts && !precountTriggeredRef.current) {
           precountTriggeredRef.current = true;
-          ensureFinanceSyncCatalogCounts()
+          ensureFinanceSyncCatalogCounts(missingActiveCodes)
             .then(updated => {
               if (!cancelled) applyStateResponse(updated);
             })
@@ -298,6 +325,7 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
         indx_catalog: next.indx_catalog,
         index_codes: next.index_codes,
         watchlists: next.watchlists,
+        commodities: Boolean(next.commodities),
         exchanges: next.exchanges,
         stock_price_exchanges: next.stock_price_exchanges || [],
         full_data_exchanges: next.full_data_exchanges,
@@ -318,6 +346,34 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
     }
   }
 
+  function precountIfNeeded(code: string) {
+    const upper = code.toUpperCase();
+    if (!warehouseSources?.eodhd_configured) return;
+    const src = exchangeSources.find(s => s.code.toUpperCase() === upper);
+    const cat = exchanges.find(e => e.code.toUpperCase() === upper);
+    if ((src && src.catalog_synced) || (cat && cat.total > 0)) return;
+    ensureFinanceSyncCatalogCounts([upper])
+      .then(updated => applyStateResponse(updated))
+      .catch(() => {});
+  }
+
+  async function handleRefreshExchangesList() {
+    if (refreshingCatalogList || saving || isSyncActive) return;
+    setRefreshingCatalogList(true);
+    setError(null);
+    try {
+      const updated = await fetchFinanceSyncPreferences(true);
+      applyStateResponse(updated);
+      setSavedBanner(
+        `Liste officielle des places EODHD actualisée (${(updated.exchange_sources || []).length} bourses d'actions/ETFs).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Impossible d'actualiser la liste EODHD.");
+    } finally {
+      setRefreshingCatalogList(false);
+    }
+  }
+
   function toggleListCode(
     key: "index_codes" | "exchanges" | "stock_price_exchanges" | "etf_exchanges",
     code: string,
@@ -325,13 +381,21 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
     if (!prefs || saving || isSyncActive) return;
     const upper = code.toUpperCase();
     const current = prefs[key] || [];
-    const nextList = current.includes(upper) ? current.filter(c => c !== upper) : [...current, upper];
+    const adding = !current.includes(upper);
+    const nextList = adding ? [...current, upper] : current.filter(c => c !== upper);
+    if (key === "etf_exchanges") {
+      setPinnedEtfCodes(prev => (prev.includes(upper) ? prev : [...prev, upper]));
+    } else if (key === "exchanges") {
+      setPinnedCatalogCodes(prev => (prev.includes(upper) ? prev : [...prev, upper]));
+    }
     void persistPrefs({ ...prefs, [key]: nextList });
+    if (adding) precountIfNeeded(upper);
   }
 
   function toggleStockDailyExchange(code: string) {
     if (!prefs || saving || isSyncActive) return;
     const upper = code.toUpperCase();
+    setPinnedStockCodes(prev => (prev.includes(upper) ? prev : [...prev, upper]));
     const stockPrices = prefs.stock_price_exchanges || [];
     const fullData = prefs.full_data_exchanges || [];
     const isOn = stockPrices.includes(upper) || fullData.includes(upper);
@@ -345,6 +409,48 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
       void persistPrefs({
         ...prefs,
         stock_price_exchanges: [...stockPrices, upper],
+      });
+      precountIfNeeded(upper);
+    }
+  }
+
+  function removeStockExchangeRow(code: string) {
+    if (!prefs || saving || isSyncActive) return;
+    const upper = code.toUpperCase();
+    setPinnedStockCodes(prev => prev.filter(c => c !== upper));
+    const stockPrices = prefs.stock_price_exchanges || [];
+    const fullData = prefs.full_data_exchanges || [];
+    if (stockPrices.includes(upper) || fullData.includes(upper)) {
+      void persistPrefs({
+        ...prefs,
+        stock_price_exchanges: stockPrices.filter(c => c !== upper),
+        full_data_exchanges: fullData.filter(c => c !== upper),
+      });
+    }
+  }
+
+  function removeEtfExchangeRow(code: string) {
+    if (!prefs || saving || isSyncActive) return;
+    const upper = code.toUpperCase();
+    setPinnedEtfCodes(prev => prev.filter(c => c !== upper));
+    const etfs = prefs.etf_exchanges || [];
+    if (etfs.includes(upper)) {
+      void persistPrefs({
+        ...prefs,
+        etf_exchanges: etfs.filter(c => c !== upper),
+      });
+    }
+  }
+
+  function removeCatalogExchangeRow(code: string) {
+    if (!prefs || saving || isSyncActive) return;
+    const upper = code.toUpperCase();
+    setPinnedCatalogCodes(prev => prev.filter(c => c !== upper));
+    const cats = prefs.exchanges || [];
+    if (cats.includes(upper)) {
+      void persistPrefs({
+        ...prefs,
+        exchanges: cats.filter(c => c !== upper),
       });
     }
   }
@@ -525,8 +631,11 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
     const visible = new Set(CORE_EXCHANGES);
     for (const c of prefs?.stock_price_exchanges || []) visible.add(c.toUpperCase());
     for (const c of prefs?.full_data_exchanges || []) visible.add(c.toUpperCase());
+    for (const c of pinnedStockCodes) visible.add(c.toUpperCase());
     for (const s of exchangeSources) {
-      if (s.stocks_with_bars > 0 || s.stocks_with_fundamentals > 0) visible.add(s.code.toUpperCase());
+      if (s.stocks_with_bars > 0 || s.stocks_with_fundamentals > 0 || s.stocks_in_screener > 0) {
+        visible.add(s.code.toUpperCase());
+      }
     }
     return Array.from(visible).map(
       code =>
@@ -547,11 +656,12 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
           etf_with_bars: 0,
         },
     );
-  }, [exchangeSourceByCode, exchangeSources, prefs]);
+  }, [exchangeSourceByCode, exchangeSources, pinnedStockCodes, prefs]);
 
   const visibleEtfExchanges = useMemo(() => {
     const visible = new Set(CORE_EXCHANGES);
     for (const c of prefs?.etf_exchanges || []) visible.add(c.toUpperCase());
+    for (const c of pinnedEtfCodes) visible.add(c.toUpperCase());
     for (const s of exchangeSources) {
       if (s.etf_in_screener > 0 || s.etf_with_bars > 0) visible.add(s.code.toUpperCase());
     }
@@ -574,21 +684,65 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
           etf_with_bars: 0,
         },
     );
-  }, [exchangeSourceByCode, exchangeSources, prefs]);
+  }, [exchangeSourceByCode, exchangeSources, pinnedEtfCodes, prefs]);
 
-  const addableStockExchanges = useMemo(() => {
+  const stockPickerItems = useMemo<ExchangePickerItem[]>(() => {
     const shown = new Set(visibleStockExchanges.map(s => s.code));
-    return exchangeSources.filter(s => !shown.has(s.code));
+    return exchangeSources
+      .filter(s => !shown.has(s.code))
+      .map(s => {
+        const countLabel = s.catalog_synced
+          ? `${s.stocks_total.toLocaleString("fr-FR")} actions`
+          : s.stocks_total > 0
+            ? `≈ ${s.stocks_total.toLocaleString("fr-FR")} actions`
+            : "Catalogue EODHD";
+        return {
+          code: s.code,
+          label: s.label,
+          country: s.country,
+          flag: s.flag,
+          currency: s.currency,
+          marketZone: s.market_zone,
+          operatingMic: s.operating_mic,
+          searchTerms: s.search_terms,
+          countLabel,
+        };
+      });
   }, [exchangeSources, visibleStockExchanges]);
 
-  const addableEtfExchanges = useMemo(() => {
+  const etfPickerItems = useMemo<ExchangePickerItem[]>(() => {
     const shown = new Set(visibleEtfExchanges.map(s => s.code));
-    return exchangeSources.filter(s => !shown.has(s.code));
+    return exchangeSources
+      .filter(s => !shown.has(s.code))
+      .map(s => {
+        const countLabel = s.catalog_synced
+          ? `${s.etf_total.toLocaleString("fr-FR")} ETFs`
+          : s.etf_total > 0
+            ? `≈ ${s.etf_total.toLocaleString("fr-FR")} ETFs`
+            : "Catalogue EODHD";
+        return {
+          code: s.code,
+          label: s.label,
+          country: s.country,
+          flag: s.flag,
+          currency: s.currency,
+          marketZone: s.market_zone,
+          operatingMic: s.operating_mic,
+          searchTerms: s.search_terms,
+          countLabel,
+        };
+      });
   }, [exchangeSources, visibleEtfExchanges]);
 
   const catalogRows = useMemo(() => {
     const exchByCode = new Map(exchanges.map(e => [e.code.toUpperCase(), e]));
-    const codes = Array.from(new Set(["EUFUND", "CC", ...(prefs?.exchanges || [])]));
+    const codes = Array.from(
+      new Set([
+        ...DEFAULT_CATALOG_CODES,
+        ...(prefs?.exchanges || []).map(c => c.toUpperCase()),
+        ...pinnedCatalogCodes.map(c => c.toUpperCase()),
+      ]),
+    );
     return codes.map(code => {
       const info = exchByCode.get(code);
       const total = info?.total || 0;
@@ -598,15 +752,38 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
           ? total.toLocaleString("fr-FR")
           : estimatedTotal > 0
             ? `≈ ${estimatedTotal.toLocaleString("fr-FR")}`
-            : "0";
+            : null;
       return {
         code,
+        flag: info?.flag || "",
         label: info?.label || (code === "EUFUND" ? "Fonds Européens OPCVM" : code === "CC" ? "Cryptomonnaies" : code),
         total,
         countLabel,
       };
     });
-  }, [exchanges, prefs?.exchanges]);
+  }, [exchanges, pinnedCatalogCodes, prefs?.exchanges]);
+
+  const catalogPickerItems = useMemo<ExchangePickerItem[]>(() => {
+    const shown = new Set(catalogRows.map(c => c.code.toUpperCase()));
+    return exchanges
+      .filter(e => !shown.has(e.code.toUpperCase()) && e.code.toUpperCase() !== "ALL" && e.code.toUpperCase() !== "INDX")
+      .map(e => ({
+        code: e.code.toUpperCase(),
+        label: e.label,
+        country: e.country,
+        flag: e.flag || "🌐",
+        currency: e.currency,
+        marketZone: e.market_zone,
+        operatingMic: e.operating_mic,
+        searchTerms: `${e.search_terms || ""} ${e.description || ""}`,
+        countLabel:
+          e.total > 0
+            ? `${e.total.toLocaleString("fr-FR")} titres`
+            : e.estimated_total && e.estimated_total > 0
+              ? `≈ ${e.estimated_total.toLocaleString("fr-FR")} titres`
+              : "Liste EODHD",
+      }));
+  }, [catalogRows, exchanges]);
 
   const disabledAll = saving || isSyncActive;
 
@@ -790,6 +967,20 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                   disabled={disabledAll}
                 />
 
+                <SyncSourceRow
+                  title="Matières premières (Or, Argent, Platine, Brent, WTI, Gaz, Cuivre…)"
+                  badges={[
+                    { text: "FOREX + ETF", variant: "code" },
+                    { text: `${commoditiesSummary?.total ?? 12} matières`, variant: "info" },
+                  ]}
+                  meta={`${(commoditiesSummary?.loaded_count ?? 0).toLocaleString("fr-FR")} / ${(commoditiesSummary?.total ?? 12).toLocaleString("fr-FR")} historiques EOD en base (XAUUSD.FOREX, XAUEUR.FOREX, XAGUSD.FOREX, XBRUSD.FOREX, USO.US…)`}
+                  dailyEnabled={Boolean(prefs.commodities)}
+                  onToggleDaily={() => void persistPrefs({ ...prefs, commodities: !prefs.commodities })}
+                  onLoadNow={() => void handleRunSource("commodities")}
+                  loadingThis={busySourceKey === "commodities:"}
+                  disabled={disabledAll}
+                />
+
                 {extraIndexRows.map(idx => (
                   <SyncSourceRow
                     key={idx.code}
@@ -875,7 +1066,11 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                   onClick={() => setAddStockExchOpen(v => !v)}
                 >
                   <Plus size={12} />
-                  <span>{addStockExchOpen ? "Fermer" : "Ajouter une bourse d'actions"}</span>
+                  <span>
+                    {addStockExchOpen
+                      ? "Fermer"
+                      : `Ajouter une bourse d'actions (${stockPickerItems.length})`}
+                  </span>
                 </button>
               </div>
 
@@ -885,20 +1080,29 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                     (prefs.stock_price_exchanges || []).includes(src.code) ||
                     (prefs.full_data_exchanges || []).includes(src.code);
                   const hasFund = (prefs.full_data_exchanges || []).includes(src.code);
-                  const prefix = src.counts_estimated ? "≈ " : "";
-                  const totalTxt = `${prefix}${src.stocks_total.toLocaleString("fr-FR")}`;
-                  const meta = `${src.stocks_with_bars.toLocaleString("fr-FR")} / ${totalTxt} actions avec cours${
-                    src.catalog_synced
-                      ? ` · ${src.stocks_in_screener.toLocaleString("fr-FR")} au Screener`
-                      : " (non chargée)"
-                  }`;
+                  const hasKnownTotal = src.catalog_synced || src.stocks_total > 0;
+                  const prefix = src.counts_estimated && src.stocks_total > 0 ? "≈ " : "";
+                  const totalTxt = hasKnownTotal ? `${prefix}${src.stocks_total.toLocaleString("fr-FR")}` : null;
+                  const meta = totalTxt
+                    ? `${src.stocks_with_bars.toLocaleString("fr-FR")} / ${totalTxt} actions avec cours${
+                        src.catalog_synced
+                          ? ` · ${src.stocks_in_screener.toLocaleString("fr-FR")} au Screener`
+                          : " (catalogue non chargé)"
+                      }`
+                    : `${src.stocks_with_bars.toLocaleString("fr-FR")} action(s) chargée(s) · cliquez sur « Charger tout de suite » pour synchroniser ${src.code}`;
+                  const canRemove =
+                    !CORE_EXCHANGE_SET.has(src.code) &&
+                    src.stocks_with_bars === 0 &&
+                    src.stocks_with_fundamentals === 0 &&
+                    src.stocks_in_screener === 0;
                   return (
                     <SyncSourceRow
                       key={`stk-${src.code}`}
                       title={`${src.flag} Actions ${src.label}`}
                       badges={[
                         { text: src.code, variant: "code" },
-                        { text: `${totalTxt} actions`, variant: "info" },
+                        ...(src.currency ? [{ text: src.currency, variant: "code" as const }] : []),
+                        { text: totalTxt ? `${totalTxt} actions` : "Catalogue EODHD", variant: "info" },
                         ...(hasFund ? [{ text: "+ Fondamentaux", variant: "info" as const }] : []),
                       ]}
                       meta={meta}
@@ -907,63 +1111,28 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                       onLoadNow={() => void handleRunSource("stocks_exchange", src.code)}
                       loadingThis={busySourceKey === `stocks_exchange:${src.code}`}
                       disabled={disabledAll}
+                      onRemove={canRemove ? () => removeStockExchangeRow(src.code) : undefined}
+                      removeLabel={`Retirer Actions ${src.label}`}
                     />
                   );
                 })}
               </div>
 
               {addStockExchOpen && (
-                <div className={styles.addDrawer}>
-                  <div className={styles.chipGrid}>
-                    {addableStockExchanges.map(src => {
-                      const prefix = src.counts_estimated ? "≈ " : "";
-                      return (
-                        <button
-                          key={src.code}
-                          type="button"
-                          className={styles.chip}
-                          disabled={disabledAll}
-                          onClick={() => {
-                            toggleStockDailyExchange(src.code);
-                            setAddStockExchOpen(false);
-                          }}
-                        >
-                          <Plus size={11} />
-                          <span>
-                            {src.flag} {src.label} ({prefix}
-                            {src.stocks_total.toLocaleString("fr-FR")} actions)
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <form
-                    className={styles.addForm}
-                    onSubmit={e => {
-                      e.preventDefault();
-                      const clean = customStockCode.trim().toUpperCase();
-                      if (clean) {
-                        setCustomStockCode("");
-                        setAddStockExchOpen(false);
-                        void handleRunSource("stocks_exchange", clean);
-                      }
-                    }}
-                  >
-                    <input
-                      type="text"
-                      className={styles.input}
-                      value={customStockCode}
-                      onChange={e => setCustomStockCode(e.target.value.toUpperCase())}
-                      maxLength={12}
-                      placeholder="Code bourse EODHD (ex. SW, AS, MI, HK)…"
-                      aria-label="Code bourse d'actions à charger"
-                    />
-                    <button type="submit" className={styles.loadBtn} disabled={!customStockCode.trim() || disabledAll}>
-                      <Download size={12} />
-                      <span>Charger</span>
-                    </button>
-                  </form>
-                </div>
+                <FinanceExchangePicker
+                  items={stockPickerItems}
+                  mode="add"
+                  allowZoneFilter={true}
+                  disabled={disabledAll}
+                  refreshingList={refreshingCatalogList}
+                  onSelectCode={code => toggleStockDailyExchange(code)}
+                  onLoadCodeNow={code => {
+                    setPinnedStockCodes(prev => (prev.includes(code) ? prev : [...prev, code]));
+                    void handleRunSource("stocks_exchange", code);
+                  }}
+                  onRefreshList={() => void handleRefreshExchangesList()}
+                  onClose={() => setAddStockExchOpen(false)}
+                />
               )}
             </div>
 
@@ -978,20 +1147,29 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                   onClick={() => setAddEtfExchOpen(v => !v)}
                 >
                   <Plus size={12} />
-                  <span>{addEtfExchOpen ? "Fermer" : "Ajouter une bourse d'ETFs"}</span>
+                  <span>
+                    {addEtfExchOpen
+                      ? "Fermer"
+                      : `Ajouter une bourse d'ETFs (${etfPickerItems.length})`}
+                  </span>
                 </button>
               </div>
 
               <div className={styles.sourceList}>
                 {visibleEtfExchanges.map(src => {
                   const hasDaily = (prefs.etf_exchanges || []).includes(src.code);
-                  const prefix = src.counts_estimated ? "≈ " : "";
-                  const totalTxt = `${prefix}${src.etf_total.toLocaleString("fr-FR")}`;
-                  const meta = `${src.etf_with_bars.toLocaleString("fr-FR")} / ${totalTxt} ETFs avec cours${
-                    src.catalog_synced
-                      ? ` · ${src.etf_in_screener.toLocaleString("fr-FR")} au Screener`
-                      : " (non chargée)"
-                  }`;
+                  const hasKnownTotal = src.catalog_synced || src.etf_total > 0;
+                  const prefix = src.counts_estimated && src.etf_total > 0 ? "≈ " : "";
+                  const totalTxt = hasKnownTotal ? `${prefix}${src.etf_total.toLocaleString("fr-FR")}` : null;
+                  const meta = totalTxt
+                    ? `${src.etf_with_bars.toLocaleString("fr-FR")} / ${totalTxt} ETFs avec cours${
+                        src.catalog_synced
+                          ? ` · ${src.etf_in_screener.toLocaleString("fr-FR")} au Screener`
+                          : " (catalogue non chargé)"
+                      }`
+                    : `${src.etf_with_bars.toLocaleString("fr-FR")} ETF chargé(s) · cliquez sur « Charger tout de suite » pour synchroniser ${src.code}`;
+                  const canRemove =
+                    !CORE_EXCHANGE_SET.has(src.code) && src.etf_in_screener === 0 && src.etf_with_bars === 0;
                   return (
                     <SyncSourceRow
                       key={`etf-${src.code}`}
@@ -999,7 +1177,8 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                       badges={[
                         { text: "ETF", variant: "type" },
                         { text: src.code, variant: "code" },
-                        { text: `${totalTxt} ETFs`, variant: "info" },
+                        ...(src.currency ? [{ text: src.currency, variant: "code" as const }] : []),
+                        { text: totalTxt ? `${totalTxt} ETFs` : "Catalogue EODHD", variant: "info" },
                       ]}
                       meta={meta}
                       dailyEnabled={hasDaily}
@@ -1007,93 +1186,96 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                       onLoadNow={() => void handleRunSource("etf_exchange", src.code)}
                       loadingThis={busySourceKey === `etf_exchange:${src.code}`}
                       disabled={disabledAll}
+                      onRemove={canRemove ? () => removeEtfExchangeRow(src.code) : undefined}
+                      removeLabel={`Retirer ETF ${src.label}`}
                     />
                   );
                 })}
               </div>
 
               {addEtfExchOpen && (
-                <div className={styles.addDrawer}>
-                  <div className={styles.chipGrid}>
-                    {addableEtfExchanges.map(src => {
-                      const prefix = src.counts_estimated ? "≈ " : "";
-                      return (
-                        <button
-                          key={src.code}
-                          type="button"
-                          className={styles.chip}
-                          disabled={disabledAll}
-                          onClick={() => {
-                            toggleListCode("etf_exchanges", src.code);
-                            setAddEtfExchOpen(false);
-                          }}
-                        >
-                          <Plus size={11} />
-                          <span>
-                            {src.flag} {src.label} ({prefix}
-                            {src.etf_total.toLocaleString("fr-FR")} ETFs)
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <form
-                    className={styles.addForm}
-                    onSubmit={e => {
-                      e.preventDefault();
-                      const clean = customEtfCode.trim().toUpperCase();
-                      if (clean) {
-                        setCustomEtfCode("");
-                        setAddEtfExchOpen(false);
-                        void handleRunSource("etf_exchange", clean);
-                      }
-                    }}
-                  >
-                    <input
-                      type="text"
-                      className={styles.input}
-                      value={customEtfCode}
-                      onChange={e => setCustomEtfCode(e.target.value.toUpperCase())}
-                      maxLength={12}
-                      placeholder="Code bourse ETF EODHD (ex. SW, AS, MI, F)…"
-                      aria-label="Code bourse ETF à charger"
-                    />
-                    <button type="submit" className={styles.loadBtn} disabled={!customEtfCode.trim() || disabledAll}>
-                      <Download size={12} />
-                      <span>Charger</span>
-                    </button>
-                  </form>
-                </div>
+                <FinanceExchangePicker
+                  items={etfPickerItems}
+                  mode="add"
+                  allowZoneFilter={true}
+                  disabled={disabledAll}
+                  refreshingList={refreshingCatalogList}
+                  onSelectCode={code => toggleListCode("etf_exchanges", code)}
+                  onLoadCodeNow={code => {
+                    setPinnedEtfCodes(prev => (prev.includes(code) ? prev : [...prev, code]));
+                    void handleRunSource("etf_exchange", code);
+                  }}
+                  onRefreshList={() => void handleRefreshExchangesList()}
+                  onClose={() => setAddEtfExchOpen(false)}
+                />
               )}
             </div>
 
             {/* Fonds OPCVM & Catalogues de recherche */}
             <div className={styles.sectionGroup}>
               <div className={styles.groupHeader}>
-                <span className={styles.groupTitle}>Fonds OPCVM &amp; Catalogues de recherche</span>
+                <span className={styles.groupTitle}>Fonds OPCVM, Devises, Obligations &amp; Catalogues de recherche</span>
+                <button
+                  type="button"
+                  className={styles.ghostBtn}
+                  disabled={disabledAll}
+                  onClick={() => setAddCatalogExchOpen(v => !v)}
+                >
+                  <Plus size={12} />
+                  <span>
+                    {addCatalogExchOpen
+                      ? "Fermer"
+                      : `Ajouter un catalogue EODHD (${catalogPickerItems.length})`}
+                  </span>
+                </button>
               </div>
               <div className={styles.sourceList}>
-                {catalogRows.map(cat => (
-                  <SyncSourceRow
-                    key={`cat-${cat.code}`}
-                    title={cat.label}
-                    badges={[
-                      { text: cat.code, variant: "code" },
-                      { text: `${cat.countLabel} titres`, variant: "info" },
-                    ]}
-                    meta={
-                      cat.total > 0
-                        ? `${cat.total.toLocaleString("fr-FR")} instruments référencés`
-                        : `${cat.countLabel} instruments dans la liste · non chargée`
-                    }
-                    dailyEnabled={prefs.exchanges.includes(cat.code)}
-                    onToggleDaily={() => toggleListCode("exchanges", cat.code)}
-                    onLoadNow={() => void handleRunSource("catalog_exchange", cat.code)}
-                    loadingThis={busySourceKey === `catalog_exchange:${cat.code}`}
-                    disabled={disabledAll}
-                  />
-                ))}
+                {catalogRows.map(cat => {
+                  const canRemove = !DEFAULT_CATALOG_SET.has(cat.code) && cat.total === 0;
+                  return (
+                    <SyncSourceRow
+                      key={`cat-${cat.code}`}
+                      title={cat.flag ? `${cat.flag} ${cat.label}` : cat.label}
+                      badges={[
+                        { text: cat.code, variant: "code" },
+                        { text: cat.countLabel ? `${cat.countLabel} titres` : "Liste EODHD", variant: "info" },
+                      ]}
+                      meta={
+                        cat.total > 0
+                          ? `${cat.total.toLocaleString("fr-FR")} instruments référencés pour la recherche locale`
+                          : cat.countLabel
+                            ? `${cat.countLabel} instruments dans la liste · non chargée`
+                            : "Catalogue EODHD non chargé · cliquez sur « Charger tout de suite »"
+                      }
+                      dailyEnabled={prefs.exchanges.includes(cat.code)}
+                      onToggleDaily={() => toggleListCode("exchanges", cat.code)}
+                      onLoadNow={() => void handleRunSource("catalog_exchange", cat.code)}
+                      loadingThis={busySourceKey === `catalog_exchange:${cat.code}`}
+                      disabled={disabledAll}
+                      onRemove={canRemove ? () => removeCatalogExchangeRow(cat.code) : undefined}
+                      removeLabel={`Retirer le catalogue ${cat.label}`}
+                    />
+                  );
+                })}
               </div>
+
+              {addCatalogExchOpen && (
+                <FinanceExchangePicker
+                  items={catalogPickerItems}
+                  mode="add"
+                  allowZoneFilter={true}
+                  placeholder="Rechercher un catalogue EODHD (FOREX, GBOND, MONEY, EUFUND, CC, ou toute place boursière)…"
+                  disabled={disabledAll}
+                  refreshingList={refreshingCatalogList}
+                  onSelectCode={code => toggleListCode("exchanges", code)}
+                  onLoadCodeNow={code => {
+                    setPinnedCatalogCodes(prev => (prev.includes(code) ? prev : [...prev, code]));
+                    void handleRunSource("catalog_exchange", code);
+                  }}
+                  onRefreshList={() => void handleRefreshExchangesList()}
+                  onClose={() => setAddCatalogExchOpen(false)}
+                />
+              )}
             </div>
           </section>
 
@@ -1104,8 +1286,10 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
             watchlistStocksCount={totalWatchlistStocks}
             selectedIndicesStocksCount={selectedIndicesStocksCount}
             disabled={disabledAll}
+            refreshingList={refreshingCatalogList}
             refreshKey={usageRefreshKey}
             onChangePrefs={next => void persistPrefs(next)}
+            onRefreshList={() => void handleRefreshExchangesList()}
           />
 
           {/* Bloc 3 : En bas — Calls API, Données synchronisées & Maintenance */}

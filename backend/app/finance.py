@@ -811,18 +811,30 @@ async def search_eodhd_ticker(
     if not clean_q:
         return None
 
-    # If query already looks like CODE.EXCHANGE (e.g. STLA.US, MC.PA, FR0013202132.EUFUND)
+    # Résolution prioritaire d'une matière première connue (ex. "or", "argent", "brent", "XAUUSD.FOREX")
+    from .finance_commodities import build_commodity_eod_item, infer_forex_quote_currency, resolve_commodity_alias
+
+    comm_defn = resolve_commodity_alias(clean_q)
+    if comm_defn:
+        return build_commodity_eod_item(comm_defn)
+
+    # If query already looks like CODE.EXCHANGE (e.g. STLA.US, MC.PA, FR0013202132.EUFUND, EURUSD.FOREX)
     parsed = _parse_explicit_eod_ticker(clean_q)
     if parsed:
         code_u, exch_u = parsed
+        inferred_curr = (
+            infer_forex_quote_currency(code_u, "USD")
+            if exch_u == "FOREX"
+            else ("USD" if exch_u in ("US", "CC") else "EUR")
+        )
         return {
             "Code": code_u,
             "Exchange": exch_u,
             "Name": f"{code_u}.{exch_u}",
             "ticker": f"{code_u}.{exch_u}",
-            "Type": "Mutual Fund" if exch_u == "EUFUND" else "Common Stock",
+            "Type": "Mutual Fund" if exch_u == "EUFUND" else ("Currency" if exch_u == "FOREX" else "Common Stock"),
             "Country": "Europe" if exch_u == "EUFUND" else "Marché",
-            "Currency": "USD" if exch_u == "US" else "EUR",
+            "Currency": inferred_curr,
         }
 
     url = f"https://eodhd.com/api/search/{urllib.parse.quote(clean_q)}?api_token={urllib.parse.quote(api_key)}&fmt=json"
@@ -1642,9 +1654,19 @@ async def get_financial_dashboard_data(
                 follow_redirects=True,
                 timeout=15.0,
             ) as client:
+                from .finance_commodities import (
+                    build_commodity_eod_item,
+                    infer_forex_quote_currency,
+                    resolve_commodity_alias,
+                )
+
                 eod_item = None
                 ticker_candidate = None
-                if is_eodhd_url(clean_target):
+                comm_alias = resolve_commodity_alias(clean_target)
+                if comm_alias:
+                    eod_item = build_commodity_eod_item(comm_alias)
+                    ticker_candidate = eod_item["ticker"]
+                elif is_eodhd_url(clean_target):
                     ticker_candidate = extract_ticker_from_url(clean_target)
                 else:
                     parsed = _parse_explicit_eod_ticker(clean_target)
@@ -1779,10 +1801,16 @@ async def get_financial_dashboard_data(
                         eod_item = {**(eod_item or {}), **search_meta}
                 if eod_item is None and (rt_data or bars or eod_fund):
                     code_p, _, exch_p = ticker_candidate.partition(".")
+                    exch_up = exch_p.upper()
                     eod_item = {
                         "Code": code_p.upper(),
-                        "Exchange": exch_p.upper(),
+                        "Exchange": exch_up,
                         "ticker": ticker_candidate.upper(),
+                        **(
+                            {"Currency": infer_forex_quote_currency(code_p, "USD")}
+                            if exch_up == "FOREX"
+                            else {}
+                        ),
                     }
                 return eod_item, rt_data, bars, eod_fund
         except _FINANCE_SOURCE_ERRORS as e_exc:
@@ -1793,9 +1821,17 @@ async def get_financial_dashboard_data(
         try:
             client, crumb = await get_yahoo_crumb_and_client()
             try:
+                from .finance_commodities import resolve_commodity_alias
+
                 lookup = eod_symbol or clean_target
-                if lookup.endswith(".US"):
+                comm_fb = resolve_commodity_alias(lookup) or resolve_commodity_alias(clean_target)
+                if comm_fb and comm_fb.get("yahoo_symbol"):
+                    lookup = str(comm_fb["yahoo_symbol"])
+                elif lookup.endswith(".US"):
                     lookup = lookup[:-3]
+                elif lookup.upper().endswith(".FOREX"):
+                    pair = lookup.split(".", 1)[0].upper()
+                    lookup = f"{pair}=X"
 
                 top_q = None
                 if is_yahoo_finance_url(lookup):
@@ -1855,9 +1891,16 @@ async def get_financial_dashboard_data(
     is_eufund = str(eod_resolved_sym or clean_target).upper().endswith(".EUFUND") or (
         str((eod_item or {}).get("Exchange") or "").upper() == "EUFUND"
     )
+    is_forex_spot = str(eod_resolved_sym or clean_target).upper().endswith(".FOREX") or (
+        str((eod_item or {}).get("Exchange") or "").upper() == "FOREX"
+    )
 
     yahoo_top, yahoo_sum, yahoo_chart, yahoo_sym = (None, None, None, None)
-    need_yahoo_summary = (not is_eufund) and (eod_fund is None or (eod_rt is None and eod_fund is None))
+    need_yahoo_summary = (
+        (not is_eufund)
+        and not (is_forex_spot and (eod_rt is not None or bool(eod_bars)))
+        and (eod_fund is None or (eod_rt is None and eod_fund is None))
+    )
     if need_yahoo_summary and use_warehouse and not refresh:
         y_canonical = resolve_canonical_symbol(db_path, eod_resolved_sym or clean_target)
         y_snap = get_snapshot(

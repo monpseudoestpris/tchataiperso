@@ -1,0 +1,237 @@
+.strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 11px;
+  margin-top: 6px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.leftControls,
+.rightControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.catTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.catBtn,
+.refreshBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.catBtn:hover:not(:disabled),
+.refreshBtn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.catBtn:focus-visible,
+.refreshBtn:focus-visible,
+.pillMainBtn:focus-visible,
+.pillAddBtn:focus-visible {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.catBtnActive {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.refreshBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pillsGrid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pillWrap {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.pillWrap:hover {
+  border-color: var(--border-strong);
+}
+
+.pillWrapActive {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.pillMainBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.pillMainBtn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.pillMainBtn:disabled,
+.pillAddBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pillIcon {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.pillName {
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.pillWrapActive .pillName {
+  color: var(--accent-ink);
+}
+
+.kindTag {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs, 5px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.price {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.chgUp,
+.chgDown {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.chgUp {
+  color: var(--status-success-ink, var(--accent-ink));
+}
+
+.chgDown {
+  color: var(--status-danger-ink);
+}
+
+.pillAddBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  border: none;
+  border-left: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.pillAddBtn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.pillAdded {
+  color: var(--accent-ink);
+}
+
+.statusRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.errorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-xs, 6px);
+  border: 1px solid var(--status-danger-border, var(--border-subtle));
+  background: var(--status-danger-bg);
+  color: var(--status-danger-ink);
+  font-size: 11.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catBtn,
+  .refreshBtn,
+  .pillMainBtn,
+  .pillAddBtn {
+    transition: none;
+  }
+}

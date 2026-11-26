@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowUp, BarChart3, LoaderCircle, Play, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, BarChart3, LoaderCircle, Play, Plus, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   fetchFundamentalsQueue,
@@ -11,7 +11,10 @@ import {
   type FundamentalsQueueState,
 } from "@/lib/api";
 
+import { FinanceExchangePicker, type ExchangePickerItem } from "./finance-exchange-picker";
 import styles from "./finance-sync-panel.module.css";
+
+const CORE_FUND_EXCHANGES = new Set(["PA", "US", "XETRA", "LSE"]);
 
 const SOURCE_LABELS: Record<FinanceSyncPreferences["fundamentals_priority_order"][number], string> = {
   watchlists: "Mes listes de suivi",
@@ -32,26 +35,34 @@ export function FinanceFundamentalsPlanCard({
   watchlistStocksCount = 0,
   selectedIndicesStocksCount = 0,
   disabled,
+  refreshingList = false,
   refreshKey = 0,
   onChangePrefs,
+  onRefreshList,
 }: {
   prefs: FinanceSyncPreferences;
   exchangeSources?: FinanceExchangeSourceStatus[];
   watchlistStocksCount?: number;
   selectedIndicesStocksCount?: number;
   disabled: boolean;
+  refreshingList?: boolean;
   refreshKey?: number;
   onChangePrefs: (next: FinanceSyncPreferences) => void;
+  onRefreshList?: () => void;
 }) {
   const [state, setState] = useState<FundamentalsQueueState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const watchlistsOn = prefs.fundamentals_watchlists ?? true;
   const indicesOn = prefs.fundamentals_indices ?? true;
-  const fullDataSet = new Set((prefs.full_data_exchanges || []).map(c => c.toUpperCase()));
+  const fullDataSet = useMemo(
+    () => new Set((prefs.full_data_exchanges || []).map(c => c.toUpperCase())),
+    [prefs.full_data_exchanges],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +123,43 @@ export function FinanceFundamentalsPlanCard({
     }
   }
 
-  const selectableExchanges = exchangeSources;
+  const inlineExchanges = useMemo(() => {
+    const activePriceSet = new Set((prefs.stock_price_exchanges || []).map(c => c.toUpperCase()));
+    return exchangeSources.filter(
+      ex =>
+        CORE_FUND_EXCHANGES.has(ex.code) ||
+        fullDataSet.has(ex.code) ||
+        activePriceSet.has(ex.code) ||
+        ex.stocks_with_fundamentals > 0 ||
+        ex.stocks_with_bars > 0,
+    );
+  }, [exchangeSources, fullDataSet, prefs.stock_price_exchanges]);
+
+  const pickerItems = useMemo<ExchangePickerItem[]>(
+    () =>
+      exchangeSources.map(ex => {
+        const hasKnownTotal = ex.catalog_synced || ex.stocks_total > 0;
+        const totalLabel = hasKnownTotal
+          ? `${ex.counts_estimated ? "≈ " : ""}${ex.stocks_total.toLocaleString("fr-FR")}`
+          : "Catalogue EODHD";
+        return {
+          code: ex.code,
+          label: ex.label,
+          country: ex.country,
+          flag: ex.flag,
+          currency: ex.currency,
+          marketZone: ex.market_zone,
+          operatingMic: ex.operating_mic,
+          searchTerms: ex.search_terms,
+          countLabel: hasKnownTotal
+            ? `${ex.stocks_with_fundamentals.toLocaleString("fr-FR")} / ${totalLabel} bilans`
+            : "Catalogue EODHD",
+          active: fullDataSet.has(ex.code),
+        };
+      }),
+    [exchangeSources, fullDataSet],
+  );
+
   const s = state?.stats;
   const b = state?.budget;
 
@@ -228,29 +275,65 @@ export function FinanceFundamentalsPlanCard({
                 </label>
               )}
               {src === "full_exchanges" && (
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                  <strong>{SOURCE_LABELS.full_exchanges} :</strong>
-                  {selectableExchanges.map(ex => {
-                    const active = fullDataSet.has(ex.code);
-                    const totalLabel = `${ex.counts_estimated ? "≈ " : ""}${ex.stocks_total.toLocaleString("fr-FR")}`;
-                    const detail = ` (${ex.stocks_with_fundamentals.toLocaleString("fr-FR")} / ${totalLabel})`;
-                    return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                    <strong>{SOURCE_LABELS.full_exchanges} :</strong>
+                    {inlineExchanges.map(ex => {
+                      const active = fullDataSet.has(ex.code);
+                      const hasKnownTotal = ex.catalog_synced || ex.stocks_total > 0;
+                      const totalLabel = hasKnownTotal
+                        ? `${ex.counts_estimated ? "≈ " : ""}${ex.stocks_total.toLocaleString("fr-FR")}`
+                        : null;
+                      const detail = totalLabel
+                        ? ` (${ex.stocks_with_fundamentals.toLocaleString("fr-FR")} / ${totalLabel})`
+                        : ex.stocks_with_fundamentals > 0
+                          ? ` (${ex.stocks_with_fundamentals.toLocaleString("fr-FR")})`
+                          : "";
+                      return (
+                        <button
+                          key={ex.code}
+                          type="button"
+                          disabled={disabled}
+                          className={`${styles.chip} ${active ? styles.chipActive : ""}`}
+                          onClick={() => toggleFullExchange(ex.code)}
+                          title={`Inclure progressivement les fondamentaux de toutes les actions de ${ex.label}`}
+                        >
+                          <span>{ex.flag}</span>
+                          <span>
+                            {ex.code}
+                            {detail}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {pickerItems.length > inlineExchanges.length && (
                       <button
-                        key={ex.code}
                         type="button"
                         disabled={disabled}
-                        className={`${styles.chip} ${active ? styles.chipActive : ""}`}
-                        onClick={() => toggleFullExchange(ex.code)}
-                        title={`Inclure progressivement les fondamentaux de toutes les actions de ${ex.label}`}
+                        className={styles.ghostBtn}
+                        onClick={() => setPickerOpen(v => !v)}
+                        title="Choisir parmi l'ensemble des 75+ places boursières EODHD"
                       >
-                        <span>{ex.flag}</span>
+                        <Plus size={12} />
                         <span>
-                          {ex.code}
-                          {detail}
+                          {pickerOpen ? "Fermer" : `Toutes les bourses (${pickerItems.length})`}
                         </span>
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
+                  {pickerOpen && (
+                    <FinanceExchangePicker
+                      items={pickerItems}
+                      mode="toggle"
+                      allowZoneFilter={true}
+                      allowCustomCode={true}
+                      disabled={disabled}
+                      refreshingList={refreshingList}
+                      onSelectCode={code => toggleFullExchange(code)}
+                      onRefreshList={onRefreshList}
+                      onClose={() => setPickerOpen(false)}
+                    />
+                  )}
                 </div>
               )}
             </div>

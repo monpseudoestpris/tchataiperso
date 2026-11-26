@@ -343,7 +343,9 @@ async def list_eodhd_exchanges_catalog(
     *,
     refresh: bool = False,
 ) -> list[dict[str, Any]]:
-    """Récupère et met en cache (7j) la liste complète des bourses/listes EODHD (`/api/exchanges-list/`)."""
+    """Récupère et met en cache (7j) la liste complète des bourses/listes EODHD (`/api/exchanges-list/` + annuaire officiel)."""
+    from .finance_eodhd_exchanges import merge_eodhd_exchanges_catalog
+
     db_path = warehouse_db_path(settings)
     rows: list[dict[str, Any]] = []
     if not refresh:
@@ -378,14 +380,17 @@ async def list_eodhd_exchanges_catalog(
                             name = str(item.get("Name") or code).strip()
                             country = str(item.get("Country") or "").strip()
                             currency = str(item.get("Currency") or "").strip().upper()
-                            desc_parts = [p for p in (name, country, currency) if p]
+                            operating_mic = str(item.get("OperatingMIC") or "").strip()
+                            desc_parts = [p for p in (name, country, currency, operating_mic) if p]
                             rows.append(
                                 {
                                     "code": code,
+                                    "name": name,
                                     "label": f"{name} ({code})" if name.upper() != code else code,
                                     "description": " · ".join(desc_parts) or f"Marché {code}",
                                     "country": country,
                                     "currency": currency,
+                                    "operating_mic": operating_mic,
                                 }
                             )
                         if rows:
@@ -393,7 +398,7 @@ async def list_eodhd_exchanges_catalog(
         except Exception as exc:
             _logger.debug("EODHD exchanges-list fallback: %s", exc)
 
-    return rows
+    return merge_eodhd_exchanges_catalog(rows)
 
 
 async def get_daily_sync_state(
@@ -457,6 +462,7 @@ async def get_daily_sync_state(
         )
 
     src_breakdown = get_warehouse_eod_source_breakdown(db_path)
+    from .finance_commodities import get_commodities_sync_summary
     from .finance_exchange_full_sync import get_full_exchange_coverage
     from .finance_sync_sources import get_unified_exchange_sources
     from .finance_warehouse import get_screener_coverage
@@ -471,7 +477,12 @@ async def get_daily_sync_state(
     return {
         "preferences": prefs,
         "full_exchange_coverage": get_full_exchange_coverage(db_path, list(prefs.get("full_data_exchanges") or [])),
-        "exchange_sources": get_unified_exchange_sources(db_path, extra_codes=extra_exch_codes),
+        "commodities_summary": get_commodities_sync_summary(db_path),
+        "exchange_sources": get_unified_exchange_sources(
+            db_path,
+            extra_codes=extra_exch_codes,
+            available_eod_exchanges=eod_exchanges,
+        ),
         "screener_summary": {
             "total_snapshots": int(scr_cov.get("total_snapshots") or 0),
             "stock_count": int(scr_cov.get("stock_count") or 0),
@@ -553,30 +564,40 @@ async def run_daily_sync_now(
             seen_idx.add(c)
             target_index_codes.append(c)
 
+    from .finance_eodhd_exchanges import NON_EQUITY_EXCHANGE_CODES
+
     exch_codes: list[str] = []
     seen_exch: set[str] = set()
     full_data_codes = [
         str(c or "").strip().upper()
         for c in (prefs.get("full_data_exchanges") or [])
-        if _EXCHANGE_CODE_RE.fullmatch(str(c or "").strip().upper()) and str(c).strip().upper() not in ("ALL", "EUFUND", "CC")
+        if _EXCHANGE_CODE_RE.fullmatch(str(c or "").strip().upper())
+        and str(c).strip().upper() not in NON_EQUITY_EXCHANGE_CODES
     ]
     stock_price_codes = [
         str(c or "").strip().upper()
         for c in (prefs.get("stock_price_exchanges") or [])
-        if _EXCHANGE_CODE_RE.fullmatch(str(c or "").strip().upper()) and str(c).strip().upper() not in ("ALL", "EUFUND", "CC", "INDX")
+        if _EXCHANGE_CODE_RE.fullmatch(str(c or "").strip().upper())
+        and str(c).strip().upper() not in NON_EQUITY_EXCHANGE_CODES
     ]
     etf_exch_codes = [
         str(c or "").strip().upper()
         for c in (prefs.get("etf_exchanges") or [])
-        if _EXCHANGE_CODE_RE.fullmatch(str(c or "").strip().upper()) and str(c).strip().upper() not in ("ALL", "EUFUND", "CC", "INDX")
+        if _EXCHANGE_CODE_RE.fullmatch(str(c or "").strip().upper())
+        and str(c).strip().upper() not in NON_EQUITY_EXCHANGE_CODES
+    ]
+    catalog_only_codes = [
+        str(c or "").strip().upper()
+        for c in (prefs.get("exchanges") or [])
+        if _EXCHANGE_CODE_RE.fullmatch(str(c or "").strip().upper()) and str(c).strip().upper() != "ALL"
     ]
     stock_seed_codes = [
-        *(prefs.get("exchanges") or []),
+        *[c for c in catalog_only_codes if c not in NON_EQUITY_EXCHANGE_CODES],
         *stock_price_codes,
         *full_data_codes,
-        *parse_auto_sync_exchange_codes(settings),
+        *[c for c in parse_auto_sync_exchange_codes(settings) if c not in NON_EQUITY_EXCHANGE_CODES],
     ]
-    for code in [*stock_seed_codes, *etf_exch_codes]:
+    for code in [*catalog_only_codes, *stock_seed_codes, *etf_exch_codes]:
         clean_c = str(code or "").strip().upper()
         if clean_c and clean_c != "ALL" and _EXCHANGE_CODE_RE.fullmatch(clean_c) and clean_c not in seen_exch:
             seen_exch.add(clean_c)
@@ -592,6 +613,7 @@ async def run_daily_sync_now(
         + len(target_index_codes)
         + (1 if will_run_fundamentals else 0)
         + (1 if prefs.get("watchlists") else 0)
+        + (1 if prefs.get("commodities") else 0)
         + (1 if exch_codes else 0)
         + (1 if has_daily_bars_targets else 0)
     )
@@ -703,6 +725,26 @@ async def run_daily_sync_now(
                         summary["watchlist_items_count"] = len(enriched)
                 except Exception as exc:
                     summary["errors"].append(f"watchlists: {exc}")
+                completed_steps += 1
+                _update_sync_progress(completed_steps=completed_steps)
+
+            if prefs.get("commodities"):
+                from .finance_commodities import sync_commodities_eod
+
+                _update_sync_progress(
+                    phase="commodities",
+                    current_label="Mise à jour des matières premières (Or, Argent, Brent, WTI…)…",
+                    completed_steps=completed_steps,
+                )
+                try:
+                    comm_res = await sync_commodities_eod(settings, refresh=refresh)
+                    summary["commodities"] = {
+                        "loaded": int(comm_res.get("loaded") or 0),
+                        "cached": int(comm_res.get("cached") or 0),
+                        "calls": int(comm_res.get("calls") or 0),
+                    }
+                except Exception as exc:
+                    summary["errors"].append(f"commodities: {exc}")
                 completed_steps += 1
                 _update_sync_progress(completed_steps=completed_steps)
 
@@ -1548,28 +1590,34 @@ def _build_supported_exchanges_status(
     *,
     eod_exchanges: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
+    from .finance_eodhd_exchanges import build_exchange_catalog_entry, merge_eodhd_exchanges_catalog
     from .finance_sync_sources import ESTIMATED_CATALOG_COUNTS
 
     exch_map = meta.get("exchanges") or {}
-    eod_by_code = {str(e.get("code") or "").upper(): e for e in (eod_exchanges or []) if e.get("code")}
+    merged_eod = merge_eodhd_exchanges_catalog(eod_exchanges)
+    eod_by_code = {str(e.get("code") or "").upper(): e for e in merged_eod if e.get("code")}
     out: list[dict[str, Any]] = []
     known_codes: set[str] = set()
     for entry in SUPPORTED_EXCHANGE_CATALOGS:
         c = entry["code"]
         known_codes.add(c)
         info = exch_map.get(c) or {}
-        eod_meta = eod_by_code.get(c) or {}
+        eod_meta = eod_by_code.get(c) or build_exchange_catalog_entry(c)
         out.append(
             {
                 **entry,
-                "country": eod_meta.get("country") or "",
-                "currency": eod_meta.get("currency") or "",
+                "country": str(eod_meta.get("country") or ""),
+                "flag": str(eod_meta.get("flag") or "🌐"),
+                "currency": str(eod_meta.get("currency") or ""),
+                "operating_mic": str(eod_meta.get("operating_mic") or ""),
+                "market_zone": str(eod_meta.get("market_zone") or ""),
+                "search_terms": str(eod_meta.get("search_terms") or c),
                 "total": int(info.get("total") or 0),
                 "estimated_total": ESTIMATED_CATALOG_COUNTS.get(c, 0),
                 "synced_at": _iso_from_ts(info.get("fetched_at")),
             }
         )
-    for entry in sorted(eod_exchanges or [], key=lambda e: (str(e.get("country") or "ZZZ"), str(e.get("code") or ""))):
+    for entry in sorted(merged_eod, key=lambda e: (0 if not e.get("is_equity_exchange") else 1, str(e.get("country") or "ZZZ"), str(e.get("code") or ""))):
         c = str(entry.get("code") or "").upper()
         if not c or c in known_codes:
             continue
@@ -1581,7 +1629,11 @@ def _build_supported_exchanges_status(
                 "label": str(entry.get("label") or c),
                 "description": str(entry.get("description") or f"Marché {c}"),
                 "country": str(entry.get("country") or ""),
+                "flag": str(entry.get("flag") or "🌐"),
                 "currency": str(entry.get("currency") or ""),
+                "operating_mic": str(entry.get("operating_mic") or ""),
+                "market_zone": str(entry.get("market_zone") or ""),
+                "search_terms": str(entry.get("search_terms") or c),
                 "total": int(info.get("total") or 0),
                 "estimated_total": ESTIMATED_CATALOG_COUNTS.get(c, 0),
                 "synced_at": _iso_from_ts(info.get("fetched_at")),
@@ -1589,13 +1641,18 @@ def _build_supported_exchanges_status(
         )
     for c, info in sorted(exch_map.items()):
         if c not in known_codes:
+            eod_meta = build_exchange_catalog_entry(c)
             out.append(
                 {
                     "code": c,
-                    "label": c,
-                    "description": f"Marché {c}",
-                    "country": "",
-                    "currency": "",
+                    "label": str(eod_meta.get("label") or c),
+                    "description": str(eod_meta.get("description") or f"Marché {c}"),
+                    "country": str(eod_meta.get("country") or ""),
+                    "flag": str(eod_meta.get("flag") or "🌐"),
+                    "currency": str(eod_meta.get("currency") or ""),
+                    "operating_mic": str(eod_meta.get("operating_mic") or ""),
+                    "market_zone": str(eod_meta.get("market_zone") or ""),
+                    "search_terms": str(eod_meta.get("search_terms") or c),
                     "total": int(info.get("total") or 0),
                     "estimated_total": ESTIMATED_CATALOG_COUNTS.get(c, 0),
                     "synced_at": _iso_from_ts(info.get("fetched_at")),
@@ -1649,9 +1706,12 @@ async def list_exchange_catalog(
         limit=limit,
         offset=offset,
     )
+    snap_exch = get_snapshot(db_path, "EXCHANGES_LIST", "eodhd_exchanges_list")
+    cached_eod_exchanges = snap_exch["normalized"] if snap_exch and isinstance(snap_exch.get("normalized"), list) else None
+
     return {
         "exchange": exch,
-        "supported_exchanges": _build_supported_exchanges_status(meta),
+        "supported_exchanges": _build_supported_exchanges_status(meta, eod_exchanges=cached_eod_exchanges),
         "total": meta["total"],
         "matched": search_res["matched"],
         "offset": max(0, int(offset or 0)),

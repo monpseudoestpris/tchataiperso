@@ -491,6 +491,19 @@ async def get_principal_indices(
     return await list_principal_indices(settings, include_quotes=include_quotes, tier=tier)
 
 
+@router.get("/commodities")
+async def get_commodities_endpoint(
+    include_quotes: bool = Query(True, description="Inclure les cours et variations journalières"),
+    refresh: bool = Query(False, description="Forcer le rafraîchissement réseau des cotations"),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Liste les matières premières pré-configurées (Or, Argent, Platine, Brent, WTI, Gaz, Cuivre, Blé) depuis EODHD."""
+    from ..finance_commodities import list_commodities
+
+    return await list_commodities(settings, include_quotes=include_quotes, refresh=refresh)
+
+
 @router.get("/indices/eodhd-catalog")
 async def get_eodhd_indx_catalog_endpoint(
     q: str = Query("", max_length=80, description="Filtre par code, nom ou pays"),
@@ -1141,6 +1154,7 @@ async def get_watchlist(
     seed_defaults: bool = Query(False, description="Initialiser la liste par défaut si vide"),
     include_quotes: bool = Query(True, description="Calculer les cours et variations 1J/1S/1M/3M/1A"),
     refresh: bool = Query(False, description="Forcer la mise à jour réseau des cours"),
+    timeframe: str = Query("day", description="Unité des indicateurs techniques (day, week, month, quarter)"),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
@@ -1198,7 +1212,7 @@ async def get_watchlist(
             "lists": lists_payload,
             "items": [watchlist_item_json(item) for item in items],
         }
-    enriched = await fetch_watchlist_quotes(settings, items, refresh=refresh)
+    enriched = await fetch_watchlist_quotes(settings, items, refresh=refresh, timeframe=timeframe)
     return {
         "active_list_id": target.id,
         "lists": lists_payload,

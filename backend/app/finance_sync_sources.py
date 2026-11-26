@@ -9,6 +9,12 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 from .config import Settings
+from .finance_eodhd_exchanges import (
+    NON_EQUITY_EXCHANGE_CODES,
+    build_exchange_catalog_entry,
+    merge_eodhd_exchanges_catalog,
+    zone_sort_rank,
+)
 from .finance_eodhd_usage import fetch_eodhd_account_usage
 from .finance_warehouse import (
     DEFAULT_ETF_EXCHANGE_CODES,
@@ -26,9 +32,9 @@ from .finance_warehouse import (
 
 _logger = logging.getLogger("uvicorn.error")
 
-_EXCLUDED_EXCHANGES: frozenset[str] = frozenset({"ALL", "EUFUND", "CC", "INDX"})
+_EXCLUDED_EXCHANGES: frozenset[str] = NON_EQUITY_EXCHANGE_CODES
 VALID_SYNC_SOURCE_KINDS: frozenset[str] = frozenset(
-    {"watchlists", "major_indices", "index", "stocks_exchange", "etf_exchange", "catalog_exchange"}
+    {"watchlists", "major_indices", "commodities", "index", "stocks_exchange", "etf_exchange", "catalog_exchange"}
 )
 DEFAULT_DAILY_HYDRATE_BATCH = 80
 DEFAULT_SOURCE_HYDRATE_BATCH = 150
@@ -59,7 +65,7 @@ def validate_sync_source_target(kind: str, code: str | None = None) -> tuple[str
         raise ValueError(f"Type de source inconnu : {kind!r}")
     clean_code = _norm_sym(code or "") or None
 
-    if clean_kind in ("watchlists", "major_indices"):
+    if clean_kind in ("watchlists", "major_indices", "commodities"):
         return clean_kind, None
     if not clean_code:
         raise ValueError("Code cible requis pour ce type de source.")
@@ -77,9 +83,10 @@ def validate_sync_source_target(kind: str, code: str | None = None) -> tuple[str
 def get_unified_exchange_sources(
     db_path: Path,
     extra_codes: list[str] | None = None,
+    available_eod_exchanges: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Retourne par place boursière la couverture Actions (cours, fondamentaux) et ETFs (cours)."""
-    from .finance_geography import canonicalize_country, country_flag, exchange_display_label
+    from .finance_geography import canonicalize_country, country_flag, exchange_display_label, resolve_market_zone
 
     cat_stats: dict[str, dict[str, Any]] = {}
     scr_stats: dict[str, dict[str, int]] = {}
@@ -142,38 +149,57 @@ def get_unified_exchange_sources(
                     "etf_with_bars": int(r["etf_bars"] or 0),
                 }
 
+    eod_catalog = merge_eodhd_exchanges_catalog(available_eod_exchanges)
+    eod_by_code: dict[str, dict[str, Any]] = {
+        str(item["code"]).upper(): item
+        for item in eod_catalog
+        if item.get("is_equity_exchange") and str(item.get("code") or "").upper() not in _EXCLUDED_EXCHANGES
+    }
+
     extra_set = {
         _norm_sym(c)
         for c in (extra_codes or [])
         if _norm_sym(c) and _norm_sym(c) not in _EXCLUDED_EXCHANGES
     }
     default_order = {c: i for i, c in enumerate(DEFAULT_ETF_EXCHANGE_CODES)}
-    ordered_codes = sorted(
-        set(DEFAULT_ETF_EXCHANGE_CODES) | extra_set | discovered_codes,
-        key=lambda c: (0 if c in default_order else 1, default_order.get(c, 999), c),
-    )
+    all_codes = set(DEFAULT_ETF_EXCHANGE_CODES) | set(eod_by_code.keys()) | extra_set | discovered_codes
+
+    def _sort_key(c: str) -> tuple[int, int, int, str, str]:
+        if c in default_order:
+            return (0, default_order[c], 0, "", c)
+        is_active = 0 if (c in extra_set or c in discovered_codes) else 1
+        meta_entry = eod_by_code.get(c) or build_exchange_catalog_entry(c)
+        zone_rank = zone_sort_rank(str(meta_entry.get("market_zone") or ""))
+        return (1 + is_active, 999, zone_rank, str(meta_entry.get("country") or "ZZZ"), c)
+
+    ordered_codes = sorted(all_codes, key=_sort_key)
 
     out: list[dict[str, Any]] = []
     for code in ordered_codes:
         c_info = cat_stats.get(code) or {}
         s_info = scr_stats.get(code) or {}
+        eod_meta = eod_by_code.get(code) or build_exchange_catalog_entry(code)
         total_syms = int(c_info.get("total_symbols") or 0)
         stocks_in_scr = int(s_info.get("stocks_in_screener") or 0)
         etf_in_scr = int(s_info.get("etf_in_screener") or 0)
-        if code not in default_order and code not in extra_set and total_syms == 0 and stocks_in_scr == 0 and etf_in_scr == 0:
-            continue
-        country = canonicalize_country("", exchange=code)
+        country = str(eod_meta.get("country") or "") or canonicalize_country("", exchange=code)
+        market_zone = str(eod_meta.get("market_zone") or "") or resolve_market_zone(country, exchange=code)
         catalog_synced = total_syms > 0
         est_stocks, est_etfs = ESTIMATED_EXCHANGE_COUNTS.get(code, (0, 0))
         stocks_total = int(c_info.get("stocks_total") or 0) if catalog_synced else max(stocks_in_scr, est_stocks)
         etf_total = int(c_info.get("etf_total") or 0) if catalog_synced else max(etf_in_scr, est_etfs)
+        label = str(eod_meta.get("label") or "") or exchange_display_label(code)
+        currency = str(c_info.get("currency") or eod_meta.get("currency") or "").upper()
         out.append(
             {
                 "code": code,
-                "label": exchange_display_label(code),
+                "label": label,
                 "country": country,
-                "flag": country_flag(country) if country else "🌐",
-                "currency": str(c_info.get("currency") or ""),
+                "flag": country_flag(country) if country else str(eod_meta.get("flag") or "🌐"),
+                "currency": currency,
+                "market_zone": market_zone,
+                "operating_mic": str(eod_meta.get("operating_mic") or ""),
+                "search_terms": str(eod_meta.get("search_terms") or f"{code} {label} {country} {currency}"),
                 "catalog_synced": catalog_synced,
                 "counts_estimated": not catalog_synced,
                 "synced_at": _utc_iso(c_info["fetched_at"]) if c_info.get("fetched_at") is not None else None,
@@ -408,6 +434,12 @@ async def execute_single_sync_source(
         quotes_cnt = len(idx_res.get("indices") or [])
         msg = f"Grands indices : {quotes_cnt} cotation(s) et {ok_cnt}/{len(major_codes)} compositions actualisées."
         return {"kind": clean_kind, "quotes": quotes_cnt, "indices_ok": ok_cnt, "message": msg}
+
+    if clean_kind == "commodities":
+        from .finance_commodities import sync_commodities_eod
+
+        comm_res = await sync_commodities_eod(settings, refresh=True, on_progress=on_progress)
+        return {"kind": clean_kind, **comm_res}
 
     if clean_kind == "index":
         assert clean_code is not None
