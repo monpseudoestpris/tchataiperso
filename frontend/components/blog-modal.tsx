@@ -71,6 +71,7 @@ import {
 type BlogModalProps = {
   onClose: () => void;
   initialPrompt?: string;
+  initialBlogId?: string | null;
 };
 
 export type BlogCategoryDef = {
@@ -277,7 +278,7 @@ function getBlogTheme(themeId?: string): BlogThemeDef {
   return BLOG_THEMES.find(t => t.id === themeId) || BLOG_THEMES[0];
 }
 
-export function BlogModal({ onClose, initialPrompt = "" }: BlogModalProps) {
+export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }: BlogModalProps) {
   const [blogs, setBlogs] = useState<Blog[]>([]);
   const [selectedBlogId, setSelectedBlogId] = useState<string | null>(null);
   const [activeBlog, setActiveBlog] = useState<Blog | null>(null);
@@ -594,7 +595,9 @@ export function BlogModal({ onClose, initialPrompt = "" }: BlogModalProps) {
     fetchBlogs()
       .then(items => {
         setBlogs(items);
-        if (initialPrompt.trim()) {
+        if (initialBlogId && items.some(b => b.id === initialBlogId)) {
+          setSelectedBlogId(initialBlogId);
+        } else if (initialPrompt.trim()) {
           setIsCreating(true);
           setCreatePrompt(initialPrompt.trim());
         } else if (items.length > 0) {
@@ -610,7 +613,7 @@ export function BlogModal({ onClose, initialPrompt = "" }: BlogModalProps) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [initialPrompt]);
+  }, [initialBlogId, initialPrompt]);
 
   // Restore the saved visual style for the selected blog
   useEffect(() => {

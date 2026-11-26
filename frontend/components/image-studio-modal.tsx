@@ -447,17 +447,27 @@ function detectClosestAspectRatio(width: number, height: number): string {
 type ImageStudioModalProps = {
   config: Config | null;
   initialPrompt?: string;
+  initialTab?: StudioTab;
+  initialAspectRatio?: string;
+  initialImageId?: string | null;
   onClose: () => void;
 };
 
-export function ImageStudioModal({ config, initialPrompt = "", onClose }: ImageStudioModalProps) {
+export function ImageStudioModal({
+  config,
+  initialPrompt = "",
+  initialTab = "create",
+  initialAspectRatio = "1:1",
+  initialImageId = null,
+  onClose,
+}: ImageStudioModalProps) {
   const { isFavorite } = useModelFavorites("image");
   const [images, setImages] = useState<GeneratedImage[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialImageId);
   const [loadingGallery, setLoadingGallery] = useState(true);
   const [prompt, setPrompt] = useState(initialPrompt);
   const [previousPrompt, setPreviousPrompt] = useState<string | null>(null);
-  const [aspectRatio, setAspectRatio] = useState("1:1");
+  const [aspectRatio, setAspectRatio] = useState(initialAspectRatio || "1:1");
   const [styleCategory, setStyleCategory] = useState<StyleCategory>("all");
   const [busy, setBusy] = useState<"improve" | "generate" | "delete" | null>(null);
   const [error, setError] = useState("");
@@ -477,7 +487,7 @@ export function ImageStudioModal({ config, initialPrompt = "", onClose }: ImageS
   const [copiedBlockIndex, setCopiedBlockIndex] = useState<number | null>(null);
   const [copiedLayerizeJsonId, setCopiedLayerizeJsonId] = useState<string | null>(null);
   const [copiedSvgCodeId, setCopiedSvgCodeId] = useState<string | null>(null);
-  const [studioTab, setStudioTab] = useState<StudioTab>("create");
+  const [studioTab, setStudioTab] = useState<StudioTab>(initialTab);
   const [svgOperation, setSvgOperation] = useState<"generate" | "vectorize">("generate");
   const [upscaleModels, setUpscaleModels] = useState<UpscaleModelSpec[]>(FALLBACK_UPSCALE_MODELS);
   const [loadingUpscaleModels, setLoadingUpscaleModels] = useState(true);
@@ -604,7 +614,11 @@ export function ImageStudioModal({ config, initialPrompt = "", onClose }: ImageS
     api<GeneratedImage[]>("/images", { signal: controller.signal })
       .then(list => {
         setImages(list);
-        if (list.length > 0) setSelectedId(list[0].id);
+        if (initialImageId && list.some(img => img.id === initialImageId)) {
+          setSelectedId(initialImageId);
+        } else if (list.length > 0) {
+          setSelectedId(list[0].id);
+        }
       })
       .catch(err => {
         if (!controller.signal.aborted) setError(errorMessage(err));
@@ -613,7 +627,7 @@ export function ImageStudioModal({ config, initialPrompt = "", onClose }: ImageS
         if (!controller.signal.aborted) setLoadingGallery(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [initialImageId]);
 
   useEffect(() => {
     const controller = new AbortController();

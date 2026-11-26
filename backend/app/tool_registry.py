@@ -308,6 +308,14 @@ async def _handle_clair_create_page(args: BaseModel, ctx: ToolExecutionContext) 
             "status": "draft",
             "sources_count": len(args.sources),
             "ui_action": "open_pages",
+            "studio_action": {
+                "studio": "pages",
+                "action": "created_draft",
+                "title": f"Page cLAIr créée · {page_json['title']}",
+                "resource_id": str(page_json["id"]),
+                "tab": "pages",
+                "auto_open": True,
+            },
         },
     )
 

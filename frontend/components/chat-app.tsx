@@ -33,6 +33,7 @@ import { ResearchActivityModal } from "@/components/research-activity-modal";
 import type { ResearchActivity, ResearchRun } from "@/lib/research-activity";
 import { FamilyModal } from "@/components/family-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
+import { DynamicComponentsModal, type StudioPosture } from "@/components/dynamic-components-modal";
 import { PresentationStudioModal } from "@/components/presentation-studio-modal";
 import { SoundStudioModal } from "@/components/sound-studio-modal";
 import { FinanceModal, type FinanceMainTab } from "@/components/finance-modal";
@@ -54,11 +55,19 @@ import { QuickThemeToggle } from "@/components/quick-theme-toggle";
 import { SidebarCreativityPotentiometer } from "@/components/sidebar-creativity-potentiometer";
 import { WebPageModal } from "@/components/web-page-modal";
 import { VisualDocModal } from "@/components/visual-doc-modal";
+import { ChatStudioInlinePill, ChatToolActionCards, SlashCommandMenu } from "@/components/chat-tool-action-card";
+import {
+  filterSlashToolCommands,
+  findSlashCommandQuery,
+  parseClairStudioHref,
+  type ChatToolAction,
+  type SlashToolCommandSpec,
+} from "@/lib/chat-studio-dispatcher";
 import { VoiceFullscreenModal } from "@/components/voice-fullscreen-modal";
 import { VoiceRecorderButton } from "@/components/voice-recorder-button";
 import { VoiceSettingsMenu } from "@/components/voice-settings-menu";
 import { synthesizeSpeech } from "@/lib/voice-api";
-import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type FamilyGroupInfo, type FinancialDashboardData, type GeneratedSound, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
+import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchDynamicComponents, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type DynamicComponentSummary, type FamilyGroupInfo, type FinancialDashboardData, type GeneratedSound, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
 import { extractDocMetaFromImageSrc, isIncompleteLocalDocImage, isLocalVisualDocImage, linkifyPageCitations, parseAssetCitationHref, parsePageCitationHref, prepareStreamingVisualMarkdown } from "@/lib/visual-doc-markdown";
 import { collectConversationCanvasFiles, createZipBlob, extractCanvasFiles, hasExplicitCanvasFiles, triggerBlobDownload, type CanvasFile } from "@/lib/code-canvas";
 import { hasInteractiveLearnModules, stripInteractiveModulesForBody } from "@/lib/learn-parser";
@@ -424,6 +433,7 @@ const MessageView = memo(function MessageView({
   onOpenDeepSearchReport,
   onOpenLearnReport,
   onOpenFinanceModal,
+  onTriggerToolAction,
   onYoutubeAction,
   actionDisabled,
   onRegenerateExercise,
@@ -444,6 +454,7 @@ const MessageView = memo(function MessageView({
   onOpenDeepSearchReport?: (message: Message) => void;
   onOpenLearnReport?: (message: Message) => void;
   onOpenFinanceModal?: (queryOrSymbol?: string, directData?: FinancialDashboardData | null, tab?: FinanceMainTab | null) => void;
+  onTriggerToolAction?: (action: ChatToolAction) => void;
   onYoutubeAction?: (attachment: Attachment, action: YoutubeTranscriptAction) => void;
   actionDisabled?: boolean;
   onRegenerateExercise?: (prompt: string) => void;
@@ -514,12 +525,19 @@ const MessageView = memo(function MessageView({
   }, [exportOpen]);
   const isUser = message.role === "user";
   const sources = message.sources ?? [];
+  const studioActions = useMemo(
+    () =>
+      sources
+        .filter((source): source is Source & { studio_action: ChatToolAction } => source.provider === "clair_studio" && Boolean(source.studio_action))
+        .map(source => source.studio_action),
+    [sources],
+  );
   const imageSources = useMemo(
     () => sources.filter(source => source.media_type === "image" || source.provider === "searxng_images" || Boolean(source.img_src)),
     [sources],
   );
   const textSources = useMemo(
-    () => sources.filter(source => source.media_type !== "image" && source.provider !== "searxng_images" && !source.img_src),
+    () => sources.filter(source => source.provider !== "clair_studio" && source.media_type !== "image" && source.provider !== "searxng_images" && !source.img_src),
     [sources],
   );
   const autoSearchReason = sources.find(source => source.auto_search_reason)?.auto_search_reason;
@@ -721,6 +739,14 @@ const MessageView = memo(function MessageView({
             </button>
           );
         }
+        const studioLinkAction = parseClairStudioHref(href);
+        if (studioLinkAction && onTriggerToolAction) {
+          return (
+            <ChatStudioInlinePill action={studioLinkAction} onTriggerAction={onTriggerToolAction}>
+              {children}
+            </ChatStudioInlinePill>
+          );
+        }
         return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
       },
       img: ({ src, alt }) => (
@@ -783,8 +809,11 @@ const MessageView = memo(function MessageView({
         {canvasFiles.map(file => <button key={file.path} type="button" className="message-canvas-file-pill" onClick={() => onOpenCanvas?.(message.id, file.path, !isExplicitCanvas)} title={`Ouvrir ${file.path} dans le Canvas`}><FileCode2 size={12} /><span>{file.path}</span>{file.streaming && <LoaderCircle size={11} className="spin" />}</button>)}
       </div>
     </div>}
+    {!isUser && studioActions.length > 0 && onTriggerToolAction && (
+      <ChatToolActionCards actions={studioActions} onTriggerAction={onTriggerToolAction} />
+    )}
     {!!message.attachments?.length && <div className="message-attachments">{message.attachments.map(item => <AttachmentView key={item.id} attachment={item} onOpenFinanceModal={onOpenFinanceModal} onYoutubeAction={onYoutubeAction} actionDisabled={actionDisabled} />)}</div>}
-    {!!sources.length && <div className={`sources ${isLearnResult ? "sources-learn" : isDeepSearchResult ? "sources-deepsearch" : ""}`}>
+    {!!textSources.length || !!imageSources.length ? <div className={`sources ${isLearnResult ? "sources-learn" : isDeepSearchResult ? "sources-deepsearch" : ""}`}>
       <div className="sources-header">
         <p>
           {isLearnResult ? (
@@ -916,7 +945,7 @@ const MessageView = memo(function MessageView({
       {sources.some(source => source.provider === "yahoo_finance") && <p className="source-attribution source-attribution-finance"><TrendingUp size={12} />Cours de bourse et états financiers téléchargés en direct sur <a href="https://finance.yahoo.com" target="_blank" rel="noreferrer">Yahoo Finance<ExternalLink size={10} /></a>.</p>}
       {sources.some(source => source.provider === "eodhd") && <p className="source-attribution source-attribution-finance"><TrendingUp size={12} />Cotations et historique téléchargés en direct via <a href="https://eodhd.com" target="_blank" rel="noreferrer">EOD Historical Data<ExternalLink size={10} /></a>.</p>}
       {sources.some(source => source.provider === "duckduckgo_instant_answers") && <p className="source-attribution">Réponses instantanées fournies par <a href="https://duckduckgo.com" target="_blank" rel="noreferrer">DuckDuckGo<ExternalLink size={10} /></a>.</p>}
-    </div>}
+    </div> : null}
     {lightboxImage && (
       <div
         className="web-image-lightbox-backdrop"
@@ -1267,6 +1296,8 @@ export function ChatApp() {
   const [streamingConversationIds, setStreamingConversationIds] = useState<string[]>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [slashQuery, setSlashQuery] = useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
   const [model, setModel] = useState("");
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -1340,6 +1371,9 @@ export function ChatApp() {
   const liveCanvasFilesRef = useRef<CanvasFile[]>([]);
   const [imageStudioOpen, setImageStudioOpen] = useState(false);
   const [imageStudioPrompt, setImageStudioPrompt] = useState("");
+  const [imageStudioTab, setImageStudioTab] = useState<"create" | "upscale" | "svg">("create");
+  const [imageStudioRatio, setImageStudioRatio] = useState("1:1");
+  const [imageStudioInitialId, setImageStudioInitialId] = useState<string | null>(null);
   const [soundStudioOpen, setSoundStudioOpen] = useState(false);
   const [soundStudioPrompt, setSoundStudioPrompt] = useState("");
   const [soundStudioInitialTab, setSoundStudioInitialTab] = useState<"effects" | "music" | "library">("effects");
@@ -1351,11 +1385,13 @@ export function ChatApp() {
   const [showMultiAgentModal, setShowMultiAgentModal] = useState(false);
   const [blogModalOpen, setBlogModalOpen] = useState(false);
   const [blogModalSeedPrompt, setBlogModalSeedPrompt] = useState("");
+  const [blogModalInitialId, setBlogModalInitialId] = useState<string | null>(null);
   const [webPagesModalOpen, setWebPagesModalOpen] = useState(false);
   const [webPagesModalPrompt, setWebPagesModalPrompt] = useState<string | undefined>(undefined);
   const [webPagesModalTab, setWebPagesModalTab] = useState<"pages" | "apps">("pages");
   const [webPagesInitialPageId, setWebPagesInitialPageId] = useState<string | null>(null);
   const [hermesModalOpen, setHermesModalOpen] = useState(false);
+  const [hermesSeedPrompt, setHermesSeedPrompt] = useState("");
   const [visualDocModalOpen, setVisualDocModalOpen] = useState(false);
   const [visualDocModalTab, setVisualDocModalTab] = useState<"library" | "ingest">("library");
   const [visualDocModalInitialId, setVisualDocModalInitialId] = useState<string | null>(null);
@@ -1425,7 +1461,39 @@ export function ChatApp() {
   const [topicNotice, setTopicNotice] = useState<string | null>(null);
   const [toolsModalOpen, setToolsModalOpen] = useState(false);
   const [presentationStudioOpen, setPresentationStudioOpen] = useState(false);
+  const [presentationInitialId, setPresentationInitialId] = useState<string | null>(null);
+  const [presentationSeedPrompt, setPresentationSeedPrompt] = useState("");
+  const [presentationStylePreset, setPresentationStylePreset] = useState<string | null>(null);
+  const [presentationLengthPreset, setPresentationLengthPreset] = useState<"short" | "standard" | "long" | null>(null);
+  const [presentationRenderMode, setPresentationRenderMode] = useState<"visual_deck" | "hybrid" | null>(null);
   const [presentationsCount, setPresentationsCount] = useState(0);
+  const [componentsModalOpen, setComponentsModalOpen] = useState(false);
+  const [componentsInitialId, setComponentsInitialId] = useState<string | null>(null);
+  const [componentsPosture, setComponentsPosture] = useState<StudioPosture>("library");
+  const [componentsBuilderMode, setComponentsBuilderMode] = useState<"wizard" | "bricks">("wizard");
+  const [componentsSeedPrompt, setComponentsSeedPrompt] = useState("");
+  const [componentsSearchQuery, setComponentsSearchQuery] = useState("");
+  const [dynamicComponentsList, setDynamicComponentsList] = useState<DynamicComponentSummary[]>([]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    void fetchDynamicComponents()
+      .then(res => {
+        if (!cancelled) setDynamicComponentsList(res.components);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  const pinnedComponents = useMemo(
+    () => dynamicComponentsList.filter(c => c.is_pinned),
+    [dynamicComponentsList],
+  );
+  const [videoLibraryInitialId, setVideoLibraryInitialId] = useState<string | null>(null);
+  const [videoLibrarySearch, setVideoLibrarySearch] = useState("");
   const [ttsVoice, setTtsVoice] = useState<string>(() => {
     if (typeof window !== "undefined") {
       return window.localStorage.getItem("clair_tts_voice") || "Aoede";
@@ -2118,8 +2186,16 @@ export function ChatApp() {
     });
   }
 
-  function openImageStudio(seedPrompt = "") {
+  function openImageStudio(
+    seedPrompt = "",
+    tab: "create" | "upscale" | "svg" = "create",
+    ratio = "1:1",
+    imageId: string | null = null,
+  ) {
     setImageStudioPrompt(seedPrompt);
+    setImageStudioTab(tab);
+    setImageStudioRatio(ratio || "1:1");
+    setImageStudioInitialId(imageId);
     setImageStudioOpen(true);
     setSidebarOpen(false);
   }
@@ -2138,18 +2214,205 @@ export function ChatApp() {
     setSidebarOpen(false);
   }
 
-  function openBlogModal(seedPrompt = "") {
+  function openBlogModal(seedPrompt = "", blogId: string | null = null) {
     setBlogModalSeedPrompt(seedPrompt);
+    setBlogModalInitialId(blogId);
     setBlogModalOpen(true);
     setSidebarOpen(false);
   }
 
-  function openWebPagesModal(seedPrompt?: string) {
+  function openWebPagesModal(
+    seedPrompt?: string,
+    tab: "pages" | "apps" = "pages",
+    pageId: string | null = null,
+  ) {
     setWebPagesModalPrompt(seedPrompt);
-    setWebPagesModalTab("pages");
-    setWebPagesInitialPageId(null);
+    setWebPagesModalTab(tab);
+    setWebPagesInitialPageId(pageId);
     setWebPagesModalOpen(true);
     setSidebarOpen(false);
+  }
+
+  const filteredSlashCommands = useMemo(
+    () => (slashQuery === null ? [] : filterSlashToolCommands(slashQuery)),
+    [slashQuery],
+  );
+
+  function executeChatToolAction(action: ChatToolAction) {
+    setSidebarOpen(false);
+    setToolsModalOpen(false);
+
+    switch (action.studio) {
+      case "presentations": {
+        setPresentationInitialId(action.resource_id ?? null);
+        setPresentationSeedPrompt(action.prompt ?? "");
+        setPresentationStylePreset(action.style_preset ?? null);
+        setPresentationLengthPreset(
+          action.length_preset === "short" || action.length_preset === "standard" || action.length_preset === "long"
+            ? action.length_preset
+            : null,
+        );
+        setPresentationRenderMode(
+          action.render_mode === "visual_deck" || action.render_mode === "hybrid"
+            ? action.render_mode
+            : null,
+        );
+        setPresentationStudioOpen(true);
+        break;
+      }
+      case "pages": {
+        if (action.tab === "apps" || action.kind === "app") {
+          setComponentsInitialId(null);
+          setComponentsPosture(action.prompt ? "design" : "library");
+          setComponentsBuilderMode("wizard");
+          setComponentsSeedPrompt(action.prompt ?? "");
+          setComponentsSearchQuery("");
+          setComponentsModalOpen(true);
+          break;
+        }
+        openWebPagesModal(action.prompt ?? undefined, "pages", action.resource_id ?? null);
+        break;
+      }
+      case "components": {
+        setComponentsInitialId(action.resource_id ?? null);
+        const isWizard = action.tab === "wizard" || (!action.resource_id && Boolean(action.prompt));
+        setComponentsPosture(
+          action.resource_id
+            ? action.tab === "design"
+              ? "design"
+              : "use"
+            : isWizard
+              ? "design"
+              : "library",
+        );
+        setComponentsBuilderMode(isWizard ? "wizard" : "bricks");
+        setComponentsSeedPrompt(action.prompt ?? "");
+        setComponentsSearchQuery(action.query ?? "");
+        setComponentsModalOpen(true);
+        break;
+      }
+      case "finance": {
+        const validTabs: FinanceMainTab[] = [
+          "search_indices",
+          "fundamentals",
+          "chart_tech",
+          "screener",
+          "data_sync",
+          "trading_game",
+        ];
+        const fTab = validTabs.includes(action.tab as FinanceMainTab)
+          ? (action.tab as FinanceMainTab)
+          : null;
+        openFinanceModal(action.query ?? undefined, null, fTab);
+        break;
+      }
+      case "videos": {
+        setVideoLibraryInitialId(action.resource_id ?? null);
+        setVideoLibrarySearch(action.query ?? "");
+        setVideoLibraryOpen(true);
+        break;
+      }
+      case "sound": {
+        const sTab = action.tab === "effects" || action.tab === "music" || action.tab === "library"
+          ? action.tab
+          : "music";
+        openSoundStudio(action.prompt ?? "", sTab);
+        break;
+      }
+      case "images": {
+        const iTab = action.tab === "svg" ? "svg" : action.tab === "upscale" ? "upscale" : "create";
+        openImageStudio(action.prompt ?? "", iTab, action.aspect_ratio ?? "1:1", action.resource_id ?? null);
+        break;
+      }
+      case "visual_docs": {
+        setVisualDocModalInitialId(action.resource_id ?? activeVisualDocs[0]?.id ?? null);
+        setVisualDocModalTab(action.tab === "ingest" ? "ingest" : "library");
+        setVisualDocModalOpen(true);
+        break;
+      }
+      case "deep_search": {
+        setDeepSearchModalQuestion(action.prompt ?? "");
+        setDeepSearchModalReportId(action.resource_id ?? null);
+        setDeepSearchModalTab(action.tab === "reports" || Boolean(action.resource_id) ? "reports" : "plan");
+        setDeepSearchModalOpen(true);
+        break;
+      }
+      case "learn": {
+        setLearnModalQuestion(action.prompt ?? "");
+        setLearnModalReportId(action.resource_id ?? null);
+        setLearnModalTab(action.tab === "reports" || Boolean(action.resource_id) ? "reports" : "plan");
+        setLearnModalOpen(true);
+        break;
+      }
+      case "study": {
+        const sKind =
+          action.kind === "flashcards" || action.kind === "quiz" || action.kind === "cloze"
+            ? action.kind
+            : "all";
+        openStudyModal(sKind, action.prompt ?? "");
+        break;
+      }
+      case "canvas": {
+        setContextOpen(false);
+        setSkillsOpen(false);
+        if (action.prompt) setCodeMode(true);
+        setCanvasOpen(true);
+        break;
+      }
+      case "blogs": {
+        openBlogModal(action.prompt ?? "", action.resource_id ?? null);
+        break;
+      }
+      case "multi_agent": {
+        setShowMultiAgentModal(true);
+        break;
+      }
+      case "hermes": {
+        setHermesSeedPrompt(action.prompt ?? "");
+        setHermesModalOpen(true);
+        break;
+      }
+      case "topics": {
+        setTopicModalId(action.resource_id ?? activeTopicSpaceId ?? null);
+        setTopicModalOpen(true);
+        break;
+      }
+      case "memories": {
+        setCanvasOpen(false);
+        setSkillsOpen(false);
+        setContextTab("memories");
+        setContextOpen(true);
+        break;
+      }
+      case "skills": {
+        setContextOpen(false);
+        setCreativityOpen(false);
+        setSkillsOpen(true);
+        break;
+      }
+      case "voice_fullscreen": {
+        setVoiceFullscreenOpen(true);
+        break;
+      }
+      case "toolbox":
+      default: {
+        setToolsModalOpen(true);
+        break;
+      }
+    }
+  }
+
+  function applySlashCommand(spec: SlashToolCommandSpec) {
+    const insertText = `/${spec.command} `;
+    setDraft(insertText);
+    setSlashQuery(null);
+    setTimeout(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(insertText.length, insertText.length);
+      }
+    }, 0);
   }
 
   async function refreshConversations() { setConversations(await api<Conversation[]>("/conversations")); }
@@ -2550,6 +2813,7 @@ export function ChatApp() {
     const controller = new AbortController();
     setBusy("send"); setError(""); setStatus("Connexion au modèle…"); setDraft(""); setAttachments([]); setAtBottom(true);
     setMentionQuery(null);
+    setSlashQuery(null);
     let activeId = conversation?.id;
     let persisted = false;
     let assistantId = "";
@@ -2598,6 +2862,7 @@ export function ChatApp() {
         setCanvasOpen(true);
       }
       let accumulatedText = "";
+      const openedToolActionKeys = new Set<string>();
       await streamMessage(
         activeId,
         {
@@ -2687,6 +2952,39 @@ export function ChatApp() {
             }
           } else if (event.type === "research_activity") {
             if (useDeepSearch) appendResearchActivity(assistantId, event.data);
+          } else if (event.type === "tool_action") {
+            const act = event.data;
+            const dedupeKey = act.id || `${act.studio}:${act.resource_id ?? ""}:${act.tab ?? ""}:${act.prompt ?? ""}`;
+            if (act.studio === "presentations" && act.action === "created_plan") {
+              setPresentationsCount(c => c + 1);
+            } else if (act.studio === "components" && act.action === "created") {
+              void fetchDynamicComponents()
+                .then(res => setDynamicComponentsList(res.components))
+                .catch(() => undefined);
+            } else if (
+              act.studio === "videos"
+              && (act.action === "imported" || act.action === "subscribed" || act.action === "refreshed")
+            ) {
+              void fetchSavedVideos()
+                .then(list => setSavedVideosCount(list.length))
+                .catch(() => undefined);
+            } else if (act.studio === "visual_docs" && act.action === "attached" && conversationIdRef.current === activeId) {
+              void api<Conversation>(`/conversations/${activeId}`)
+                .then(fresh => {
+                  if (conversationIdRef.current === activeId) {
+                    setConversation(old => (old ? { ...old, visual_docs: fresh.visual_docs ?? old.visual_docs } : fresh));
+                  }
+                })
+                .catch(() => undefined);
+            }
+            if (
+              conversationIdRef.current === activeId
+              && act.auto_open !== false
+              && !openedToolActionKeys.has(dedupeKey)
+            ) {
+              openedToolActionKeys.add(dedupeKey);
+              executeChatToolAction(act);
+            }
           } else if (event.type === "delta") {
             const inProgress = streamingDeltasRef.current.get(activeId!);
             if (inProgress) {
@@ -2937,6 +3235,50 @@ export function ChatApp() {
   }
 
   function composerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (slashQuery !== null && filteredSlashCommands.length > 0) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setSlashIndex(i => (i + 1) % filteredSlashCommands.length);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setSlashIndex(i => (i - 1 + filteredSlashCommands.length) % filteredSlashCommands.length);
+        return;
+      }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        applySlashCommand(filteredSlashCommands[slashIndex]);
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+        const picked = filteredSlashCommands[slashIndex];
+        if (slashQuery.toLowerCase() !== picked.command.toLowerCase()) {
+          event.preventDefault();
+          applySlashCommand(picked);
+          return;
+        }
+        if (picked.directOpenWhenEmpty) {
+          event.preventDefault();
+          setDraft("");
+          setSlashQuery(null);
+          executeChatToolAction({
+            studio: picked.studio,
+            action: "open",
+            title: picked.label,
+            tab: picked.defaultTab ?? null,
+            kind: picked.defaultKind ?? null,
+            auto_open: true,
+          });
+          return;
+        }
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSlashQuery(null);
+        return;
+      }
+    }
     if (mentionQuery !== null && filteredMentionSkills.length > 0) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
@@ -3811,7 +4153,7 @@ export function ChatApp() {
               })() : (
                 <div className="welcome"><div className="welcome-eyebrow"><span /> UN PEU DE CLARTÉ, BEAUCOUP DE POSSIBILITÉS</div><BrandMark /><h1>Qu’avez-vous en tête<span> aujourd’hui ?</span></h1><p>Un espace pour vos questions, vos idées et vos projets.<br />Commencez quelque part. On avance ensemble.</p><div className="suggestions">{suggestions.map((item, index) => <button type="button" className="suggestion" key={item.title} disabled={working} onClick={() => { if (index === 3) { openImageStudio(item.prompt); } else if (index === 1) { openBlogModal(item.prompt); } else { setDraft(item.prompt); textareaRef.current?.focus(); } }}><span className={`suggestion-icon suggestion-icon-${index}`}><item.icon size={19} strokeWidth={1.6} /></span><strong>{item.title}</strong><span>{item.description}</span><ChevronRight size={15} className="suggestion-arrow" /></button>)}</div><div className="welcome-note"><Brain size={14} /><span>Les souvenirs que vous choisissez gardent le fil d’une conversation à l’autre.</span></div></div>
               )
-            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal("all")} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} />)}<div ref={bottomRef} /></div>}
+            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal("all")} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onTriggerToolAction={executeChatToolAction} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} />)}<div ref={bottomRef} /></div>}
           </div>
           {!atBottom && !!messages.length && <IconButton className="scroll-bottom" label="Aller aux derniers messages" onClick={() => { atBottomRef.current = true; setAtBottom(true); messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "smooth" }); }}><ArrowDown size={18} /></IconButton>}
 
@@ -3862,6 +4204,15 @@ export function ChatApp() {
             {showDuckDuckGoNotice && <div className="search-notice" id="web-search-hint" role="status"><Globe2 size={13} />DuckDuckGo fournit des réponses instantanées et des sujets associés ; couverture limitée.</div>}
             {needsVision && <div className="vision-notice" role="status"><CircleAlert size={13} />Pour analyser vos images, choisissez un modèle compatible avec la vision.</div>}
             {status && <div className="generation-status" role="status"><LoaderCircle size={13} className="spin" />{status}{streamingId && researchRuns[streamingId] && <button type="button" className="tool-button" onClick={() => setResearchActivityMessageId(streamingId)}>Voir l’activité</button>}</div>}
+
+            {slashQuery !== null && filteredSlashCommands.length > 0 && (
+              <SlashCommandMenu
+                commands={filteredSlashCommands}
+                selectedIndex={slashIndex}
+                onSelect={applySlashCommand}
+                onHoverIndex={setSlashIndex}
+              />
+            )}
 
             {mentionQuery !== null && (
               <div className="mention-autocomplete-menu" role="listbox" aria-label="Compétences disponibles">
@@ -4115,16 +4466,24 @@ export function ChatApp() {
                   el.style.height = "auto";
                   el.style.height = `${Math.min(Math.max(el.scrollHeight, 48), 180)}px`;
                   const cursorPos = el.selectionStart ?? val.length;
-                  const mention = findMentionQuery(val, cursorPos);
-                  if (mention) {
-                    setMentionQuery(mention.query);
-                    setMentionIndex(0);
-                  } else {
+                  const slash = findSlashCommandQuery(val, cursorPos);
+                  if (slash) {
+                    setSlashQuery(slash.query);
+                    setSlashIndex(0);
                     setMentionQuery(null);
+                  } else {
+                    setSlashQuery(null);
+                    const mention = findMentionQuery(val, cursorPos);
+                    if (mention) {
+                      setMentionQuery(mention.query);
+                      setMentionIndex(0);
+                    } else {
+                      setMentionQuery(null);
+                    }
                   }
                 }}
                 onKeyDown={composerKeyDown}
-                placeholder={activeVisualDocs.length > 0 ? `Posez une question sur « ${activeVisualDocs[0].title} » (symbole, carte, mise en place, exception de règle)…` : financeMode ? "Posez une question Finance (ex. actions françaises Piotroski > 5 et RSI < 40, ma watchlist, dossier Air Liquide)…" : codeMode ? "Décrivez l’application, le script ou le projet multi-fichiers à coder dans le Canvas…" : deepSearch ? "Quel sujet voulez-vous explorer en profondeur avec SearXNG ?" : learnMode ? "Sur quel sujet ou compétence souhaitez-vous concevoir un cours complet ?" : "Une question, une idée, ou tapez @ (ex. @prof, @feynman)…"}
+                placeholder={activeVisualDocs.length > 0 ? `Posez une question sur « ${activeVisualDocs[0].title} » (symbole, carte, mise en place, exception de règle)…` : financeMode ? "Posez une question Finance (ex. actions françaises Piotroski > 5 et RSI < 40, ma watchlist, dossier Air Liquide)…" : codeMode ? "Décrivez l’application, le script ou le projet multi-fichiers à coder dans le Canvas…" : deepSearch ? "Quel sujet voulez-vous explorer en profondeur avec SearXNG ?" : learnMode ? "Sur quel sujet ou compétence souhaitez-vous concevoir un cours complet ?" : "Une question, une idée, tapez / pour lancer un outil (/presentation, /pages, /finance, /youtube…) ou @ pour une compétence…"}
                 rows={2}
                 maxLength={20000}
                 disabled={working || !config}
@@ -4191,7 +4550,11 @@ export function ChatApp() {
     {blogModalOpen && (
       <BlogModal
         initialPrompt={blogModalSeedPrompt}
-        onClose={() => setBlogModalOpen(false)}
+        initialBlogId={blogModalInitialId}
+        onClose={() => {
+          setBlogModalOpen(false);
+          setBlogModalInitialId(null);
+        }}
       />
     )}
     {modelModalOpen && (
@@ -4250,7 +4613,19 @@ export function ChatApp() {
         }}
       />
     )}
-    {imageStudioOpen && <ImageStudioModal config={config} initialPrompt={imageStudioPrompt} onClose={() => setImageStudioOpen(false)} />}
+    {imageStudioOpen && (
+      <ImageStudioModal
+        config={config}
+        initialPrompt={imageStudioPrompt}
+        initialTab={imageStudioTab}
+        initialAspectRatio={imageStudioRatio}
+        initialImageId={imageStudioInitialId}
+        onClose={() => {
+          setImageStudioOpen(false);
+          setImageStudioInitialId(null);
+        }}
+      />
+    )}
     {soundStudioOpen && (
       <SoundStudioModal
         config={config}
@@ -4394,18 +4769,45 @@ export function ChatApp() {
       onOpenStudy={() => openStudyModal("all")}
       onOpenFinance={() => openFinanceModal()}
       onOpenWebPages={() => openWebPagesModal()}
-      onOpenHermes={() => setHermesModalOpen(true)}
+      onOpenComponents={() => {
+        setComponentsInitialId(null);
+        setComponentsPosture("library");
+        setComponentsSeedPrompt(draft.trim());
+        setComponentsSearchQuery("");
+        setComponentsModalOpen(true);
+      }}
+      onOpenComponentById={(compId) => {
+        setComponentsInitialId(compId);
+        setComponentsPosture("use");
+        setComponentsSeedPrompt("");
+        setComponentsSearchQuery("");
+        setComponentsModalOpen(true);
+      }}
+      onOpenHermes={() => {
+        setHermesSeedPrompt(draft.trim());
+        setHermesModalOpen(true);
+      }}
       onOpenVisualDocs={() => {
         setVisualDocModalInitialId(activeVisualDocs[0]?.id ?? null);
         setVisualDocModalTab("library");
         setVisualDocModalOpen(true);
       }}
-      onOpenVideos={() => setVideoLibraryOpen(true)}
-      onOpenPresentations={() => setPresentationStudioOpen(true)}
+      onOpenVideos={() => {
+        setVideoLibraryInitialId(null);
+        setVideoLibrarySearch("");
+        setVideoLibraryOpen(true);
+      }}
+      onOpenPresentations={() => {
+        setPresentationInitialId(null);
+        setPresentationSeedPrompt(draft.trim());
+        setPresentationStudioOpen(true);
+      }}
       canvasFilesCount={canvasFiles.length}
       visualDocsCount={activeVisualDocs.length}
       savedVideosCount={savedVideosCount}
       presentationsCount={presentationsCount}
+      componentsCount={dynamicComponentsList.length}
+      pinnedComponents={pinnedComponents}
       isMultiAgentActive={multiAgentActive}
       autoMemoryEnabled={autoMemoryActive}
       onToggleAutoMemory={() => void toggleAutoMemory()}
@@ -4426,7 +4828,12 @@ export function ChatApp() {
     <VideoLibraryModal
       open={videoLibraryOpen}
       defaultModel={model}
-      onClose={() => setVideoLibraryOpen(false)}
+      initialVideoId={videoLibraryInitialId}
+      initialSearchQuery={videoLibrarySearch}
+      onClose={() => {
+        setVideoLibraryOpen(false);
+        setVideoLibraryInitialId(null);
+      }}
       onAttachToChat={(att) => {
         setAttachments(old => (old.length >= 5 ? old : [...old, att]));
       }}
@@ -4435,13 +4842,50 @@ export function ChatApp() {
 
     <PresentationStudioModal
       isOpen={presentationStudioOpen}
-      onClose={() => setPresentationStudioOpen(false)}
-      initialPrompt={draft.trim()}
+      onClose={() => {
+        setPresentationStudioOpen(false);
+        setPresentationInitialId(null);
+      }}
+      initialPrompt={presentationSeedPrompt || draft.trim()}
+      initialPresentationId={presentationInitialId}
+      initialStylePreset={presentationStylePreset}
+      initialLengthPreset={presentationLengthPreset}
+      initialRenderMode={presentationRenderMode}
       models={config?.models ?? []}
       imageModels={config?.image_models ?? []}
       currentTextModel={model}
       onRefreshModels={refreshModels}
       onCountChange={setPresentationsCount}
+    />
+
+    <DynamicComponentsModal
+      isOpen={componentsModalOpen}
+      onClose={() => {
+        setComponentsModalOpen(false);
+        setComponentsInitialId(null);
+      }}
+      initialPosture={componentsPosture}
+      initialComponentId={componentsInitialId}
+      initialBuilderMode={componentsBuilderMode}
+      initialPrompt={componentsSeedPrompt}
+      initialSearchQuery={componentsSearchQuery}
+      conversationId={conversation?.id ?? null}
+      models={config?.models ?? []}
+      currentModel={model}
+      onRefreshModels={refreshModels}
+      onComponentsChanged={setDynamicComponentsList}
+      onOpenBridgedResource={(res) => {
+        setComponentsModalOpen(false);
+        if (res.target === "chat" && res.conversation_id) {
+          void refreshConversations();
+          void openConversation(res.conversation_id);
+        } else if (res.target === "page" && res.page_id) {
+          openWebPagesModal(undefined, "pages", res.page_id);
+        } else if (res.target === "presentation" && res.presentation_id) {
+          setPresentationInitialId(res.presentation_id);
+          setPresentationStudioOpen(true);
+        }
+      }}
     />
 
     <QuitAppModal
@@ -4488,6 +4932,11 @@ export function ChatApp() {
       models={config?.models ?? []}
       currentModel={model}
       onRefreshModels={refreshModels}
+      onOpenComponents={() => {
+        setComponentsInitialId(null);
+        setComponentsPosture("library");
+        setComponentsModalOpen(true);
+      }}
       onOpenInCanvas={(files, appTitle, appBricks, pageId) => {
         setCanvasImportedApp({
           pageId,
@@ -4506,10 +4955,13 @@ export function ChatApp() {
     {hermesModalOpen && (
       <HermesAgentModal
         isOpen={hermesModalOpen}
-        onClose={() => setHermesModalOpen(false)}
+        onClose={() => {
+          setHermesModalOpen(false);
+          setHermesSeedPrompt("");
+        }}
         models={config?.models ?? []}
         currentModel={model}
-        initialPrompt={draft.trim()}
+        initialPrompt={hermesSeedPrompt || draft.trim()}
         onRefreshModels={refreshModels}
         onInsertIntoChat={(text) => {
           setDraft((prev) => (prev ? `${prev}\n\n${text}` : text));

@@ -1,4 +1,7 @@
 import type { ResearchActivity } from "./research-activity";
+import type { ChatToolAction } from "./chat-studio-dispatcher";
+
+export type { ChatToolAction };
 
 export type SamplingParameters = {
   temperature?: number | null;
@@ -293,6 +296,7 @@ export type Source = {
   image_source?: string;
   resolution?: string;
   media_type?: "web" | "image";
+  studio_action?: ChatToolAction;
 };
 export type AgentPersonaConfig = {
   id?: string;
@@ -750,6 +754,7 @@ export type StreamEvent =
   | { type: "status"; data: { message: string } }
   | { type: "thought"; data: { text: string } }
   | { type: "research_activity"; data: ResearchActivity }
+  | { type: "tool_action"; data: ChatToolAction }
   | { type: "delta"; data: { text: string } }
   | {
       type: "done";
@@ -758,6 +763,7 @@ export type StreamEvent =
         conversation: Conversation;
         deep_search_report_id?: string | null;
         learn_report_id?: string | null;
+        tool_actions?: ChatToolAction[];
         memories?: Memory[];
         new_memories?: string[];
         deleted_memories?: string[];
@@ -841,7 +847,7 @@ export async function streamMessage(
     }
     if (!lines.length) return;
     const data = JSON.parse(lines.join("\n"));
-    if (["meta", "status", "thought", "research_activity", "delta", "done", "error"].includes(event)) {
+    if (["meta", "status", "thought", "research_activity", "tool_action", "delta", "done", "error"].includes(event)) {
       if (event === "done") completed = true;
       if (event === "error") throw new Error(data.message ?? "La génération a échoué.");
       onEvent({ type: event, data } as StreamEvent);

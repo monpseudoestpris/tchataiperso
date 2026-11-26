@@ -57,6 +57,10 @@ export type PresentationStudioModalProps = {
   isOpen: boolean;
   onClose: () => void;
   initialPrompt?: string;
+  initialPresentationId?: string | null;
+  initialStylePreset?: string | null;
+  initialLengthPreset?: PresentationLengthPreset | null;
+  initialRenderMode?: PresentationRenderMode | null;
   models: Model[];
   imageModels: ImageModel[];
   currentTextModel: string;
@@ -68,6 +72,10 @@ export function PresentationStudioModal({
   isOpen,
   onClose,
   initialPrompt = "",
+  initialPresentationId = null,
+  initialStylePreset = null,
+  initialLengthPreset = null,
+  initialRenderMode = null,
   models,
   imageModels,
   currentTextModel,
@@ -107,6 +115,22 @@ export function PresentationStudioModal({
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [stageTab, setStageTab] = useState<"deck" | "outline">("deck");
   const [presenterOpen, setPresenterOpen] = useState(false);
+
+  const openSyncKey = `${isOpen}:${initialPresentationId ?? ""}:${initialPrompt}:${initialStylePreset ?? ""}:${initialLengthPreset ?? ""}:${initialRenderMode ?? ""}`;
+  const [prevOpenSyncKey, setPrevOpenSyncKey] = useState(openSyncKey);
+  if (openSyncKey !== prevOpenSyncKey) {
+    setPrevOpenSyncKey(openSyncKey);
+    if (isOpen) {
+      if (initialPrompt) setPrompt(initialPrompt);
+      if (initialStylePreset) setStylePreset(initialStylePreset);
+      if (initialLengthPreset) setLengthPreset(initialLengthPreset);
+      if (initialRenderMode) setRenderMode(initialRenderMode);
+      if (!initialPresentationId && initialPrompt) {
+        setActivePresentation(null);
+        setMobilePane("sources");
+      }
+    }
+  }
 
   const [busyState, setBusyState] = useState<"idle" | "planning" | "streaming">("idle");
   const [streamStatusText, setStreamStatusText] = useState("");
@@ -156,6 +180,15 @@ export function PresentationStudioModal({
         if (!selectedTextModel && presetCat.preferred_text_model) {
           setSelectedTextModel(presetCat.preferred_text_model);
         }
+        if (initialPresentationId) {
+          const detail = await fetchPresentation(initialPresentationId).catch(() => null);
+          if (!cancelled && detail) {
+            setActivePresentation(detail);
+            setActiveSlideIndex(0);
+            setStageTab(detail.status === "draft_plan" ? "outline" : "deck");
+            setMobilePane("stage");
+          }
+        }
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
       } finally {
@@ -169,7 +202,7 @@ export function PresentationStudioModal({
       streamAbortRef.current?.abort();
       detailAbortRef.current?.abort();
     };
-  }, [isOpen, onCountChange, selectedTextModel]);
+  }, [isOpen, initialPresentationId, onCountChange, selectedTextModel]);
 
   const filteredPresentations = useMemo(() => {
     const q = librarySearch.trim().toLowerCase();

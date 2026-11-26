@@ -26,6 +26,13 @@ from ..multi_agent import execute_multi_agent_contradictory_debate, execute_mult
 from ..deps import check_model, claim, current_user, get_conversation, get_sessions, get_settings, get_upload_dir
 from ..documents import extraction_text
 from ..finance import process_message_finance_inquiries
+from ..chat_studio_agent import (
+    detect_studio_tool_domains,
+    parse_explicit_slash_command,
+    run_deterministic_studio_turn,
+    stream_studio_chat_turn,
+)
+from ..chat_studio_tools import StudioToolContext
 from ..finance_chat_agent import (
     should_enable_finance_tools,
     should_suppress_auto_web_search,
@@ -279,6 +286,20 @@ async def send_message(
                     "sources": past.sources if isinstance(past.sources, list) else [],
                     "has_finance_attachment": has_fin_att,
                 })
+            raw_studio_domains = (
+                detect_studio_tool_domains(body.content)
+                if not body.deep_search and not body.learn_mode and not body.multi_agent
+                else set()
+            )
+            has_explicit_slash = parse_explicit_slash_command(body.content) is not None
+            use_studio_tools = bool(
+                raw_studio_domains
+                and (
+                    has_explicit_slash
+                    or settings.demo_mode
+                    or providers.stream_chat is _DEFAULT_STREAM_CHAT
+                )
+            )
             use_finance_tools = (
                 not settings.demo_mode
                 and not body.deep_search
@@ -415,6 +436,7 @@ async def send_message(
         accumulated = ""
         accumulated_thought = ""
         sources = []
+        emitted_tool_actions: list[dict[str, Any]] = []
         try:
             yield ": keepalive\n\n"
             yield sse("meta", {"user_message": user_message, "assistant_message_id": assistant_id})
@@ -659,6 +681,12 @@ async def send_message(
                         finance_mode=is_finance_active,
                         finance_tools_active=use_finance_tools,
                     )
+                ):
+                    auto_search_allowed = False
+                if auto_search_allowed and use_studio_tools and should_suppress_auto_web_search(
+                    body.content,
+                    finance_mode=True,
+                    finance_tools_active=True,
                 ):
                     auto_search_allowed = False
                 auto_search_reason = ""
@@ -1030,6 +1058,36 @@ async def send_message(
                             yield sse("delta", {"text": event["text"]})
                         elif event["type"] == "ping":
                             yield ": keepalive\n\n"
+            elif settings.demo_mode and use_studio_tools and not body.code_mode:
+                studio_ctx = StudioToolContext(
+                    settings=settings,
+                    sessions=sessions,
+                    user_id=user.id,
+                    conversation_id=conversation_id,
+                    upload_dir=upload_dir,
+                    model=model,
+                )
+                async for st_ev in run_deterministic_studio_turn(
+                    user_content=body.content.strip(),
+                    domains=raw_studio_domains,
+                    studio_ctx=studio_ctx,
+                ):
+                    ev_t = st_ev.get("type")
+                    if ev_t == "status":
+                        yield sse("status", {"message": st_ev.get("message") or ""})
+                    elif ev_t == "tool_action":
+                        act_payload = st_ev["action"]
+                        emitted_tool_actions.append(act_payload)
+                        yield sse("tool_action", act_payload)
+                    elif ev_t == "delta":
+                        ev_text = st_ev.get("text") or ""
+                        accumulated += ev_text
+                        yield sse("delta", {"text": ev_text})
+                    elif ev_t == "done":
+                        existing_urls = {s.get("url") for s in sources if isinstance(s, dict)}
+                        for ss in st_ev.get("sources") or []:
+                            if ss.get("url") not in existing_urls:
+                                sources.append(ss)
             elif settings.demo_mode:
                 if body.code_mode:
                     prompt_summary = (body.content.strip() or "Application de démonstration")[:80]
@@ -1128,6 +1186,7 @@ async def send_message(
                     canvas_files=[item.model_dump() for item in body.canvas_files] if body.canvas_files else None,
                     visual_docs=visual_docs_payload or None,
                     finance_tools_active=use_finance_tools,
+                    studio_tools_active=use_studio_tools,
                 )
                 use_two_step_section_writer = (
                     (body.deep_search or body.learn_mode)
@@ -1343,7 +1402,69 @@ async def send_message(
                         yield sse("status", {"message": f"{mode_prefix} · Contrôle documentaire terminé."})
 
                 else:
-                    if use_finance_tools:
+                    if use_studio_tools:
+                        studio_ctx = StudioToolContext(
+                            settings=settings,
+                            sessions=sessions,
+                            user_id=user.id,
+                            conversation_id=conversation_id,
+                            upload_dir=upload_dir,
+                            model=model,
+                        )
+                        fin_ctx_opt = (
+                            FinanceToolContext(settings=settings, sessions=sessions, user_id=user.id)
+                            if (use_finance_tools or "finance" in raw_studio_domains)
+                            else None
+                        )
+                        st_gen = stream_studio_chat_turn(
+                            settings=settings,
+                            model=model,
+                            messages=context,
+                            user_content=body.content.strip(),
+                            domains=raw_studio_domains,
+                            studio_ctx=studio_ctx,
+                            finance_ctx=fin_ctx_opt,
+                            include_finance_tools=use_finance_tools,
+                            enable_cache=user_prompt_cache,
+                            sampling_params=effective_sampling,
+                        ).__aiter__()
+                        st_pending: asyncio.Task | None = None
+                        while True:
+                            if st_pending is None:
+                                st_pending = asyncio.create_task(st_gen.__anext__())
+                            done_tasks, _ = await asyncio.wait([st_pending], timeout=2.0)
+                            if done_tasks:
+                                try:
+                                    st_ev = st_pending.result()
+                                    st_pending = None
+                                except StopAsyncIteration:
+                                    st_pending = None
+                                    break
+                                ev_type = st_ev.get("type")
+                                if ev_type == "status":
+                                    yield sse("status", {"message": st_ev.get("message") or ""})
+                                elif ev_type == "tool_action":
+                                    act_payload = st_ev["action"]
+                                    emitted_tool_actions.append(act_payload)
+                                    yield sse("tool_action", act_payload)
+                                elif ev_type == "thought":
+                                    ev_text = st_ev.get("text") or ""
+                                    accumulated_thought += ev_text
+                                    yield sse("thought", {"text": ev_text})
+                                elif ev_type == "delta":
+                                    ev_text = st_ev.get("text") or ""
+                                    accumulated += ev_text
+                                    if len(accumulated) > 240000:
+                                        raise providers.ProviderError("La réponse dépasse la limite autorisée")
+                                    yield sse("delta", {"text": ev_text})
+                                elif ev_type == "done":
+                                    existing_urls = {s.get("url") for s in sources if isinstance(s, dict)}
+                                    for ss in st_ev.get("sources") or []:
+                                        if ss.get("url") not in existing_urls:
+                                            sources.append(ss)
+                            else:
+                                yield ": keepalive\n\n"
+                    elif use_finance_tools:
                         tool_ctx = FinanceToolContext(
                             settings=settings,
                             sessions=sessions,
@@ -1633,6 +1754,7 @@ async def send_message(
                 "conversation": final_conv_json,
                 "deep_search_report_id": deep_search_report_id,
                 "learn_report_id": learn_report_id,
+                "tool_actions": emitted_tool_actions,
                 "memories": memory_result.get("all_memories"),
                 "new_memories": memory_result.get("new_memories", []),
                 "deleted_memories": memory_result.get("deleted_memories", []),
