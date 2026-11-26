@@ -20,6 +20,7 @@ from .routers import (
     attachments,
     auth,
     blogs,
+    components,
     conversations,
     family,
     finance as finance_router,
@@ -170,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(agent_teams.router)
     app.include_router(topics.router)
     app.include_router(pages.router)
+    app.include_router(components.router)
     app.include_router(presentations.router)
     app.include_router(hermes.router)
     app.include_router(hermes_mcp.router)

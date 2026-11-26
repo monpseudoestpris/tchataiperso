@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "katex/dist/katex.min.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 import "./design-tokens.css";
 import "./interface-themes.css";

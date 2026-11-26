@@ -13,7 +13,8 @@ from sqlalchemy.orm import sessionmaker
 
 from .base_prompt import BASE_USER_PROMPT
 from .config import Settings
-from .models import Base, User
+from .dynamic_component_manifest import convert_legacy_app_to_component_fields
+from .models import Base, DynamicComponent, User, WebPage
 
 
 def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Settings) -> None:
@@ -262,3 +263,40 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
     with sessions() as db:
         if not db.scalar(select(User.id).where(User.is_admin.is_(True), User.active.is_(True))):
             raise RuntimeError("Aucun administrateur actif; exécutez `python -m app.cli create-admin --username <identifiant>`. ")
+
+        # Migration idempotente des anciennes mini-apps `web_pages(kind='app')` vers `dynamic_components` (ADR-0009)
+        legacy_apps = list(db.scalars(select(WebPage).where(WebPage.kind == "app")))
+        if legacy_apps:
+            migrated_source_ids = set(
+                db.scalars(
+                    select(DynamicComponent.source_web_page_id).where(
+                        DynamicComponent.source_web_page_id.is_not(None)
+                    )
+                )
+            )
+            added_any = False
+            for app_page in legacy_apps:
+                if app_page.id in migrated_source_ids:
+                    continue
+                versions = app_page.versions or []
+                latest_ver = versions[0] if versions else None
+                converted = convert_legacy_app_to_component_fields(
+                    title=app_page.title,
+                    slug=app_page.slug,
+                    bricks=app_page.bricks if isinstance(app_page.bricks, list) else [],
+                    html_content=latest_ver.html_content if latest_ver else "",
+                    canvas_files=latest_ver.canvas_files if (latest_ver and isinstance(latest_ver.canvas_files, list)) else [],
+                    prompt_used=latest_ver.prompt_used if latest_ver else "",
+                )
+                db.add(
+                    DynamicComponent(
+                        user_id=app_page.user_id,
+                        source_web_page_id=app_page.id,
+                        created_at=app_page.created_at,
+                        updated_at=app_page.updated_at,
+                        **converted,
+                    )
+                )
+                added_any = True
+            if added_any:
+                db.commit()

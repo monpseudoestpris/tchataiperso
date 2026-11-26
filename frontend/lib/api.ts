@@ -778,6 +778,7 @@ import type { FundamentalsSchedule } from "./finance-api";
 
 export { ApiError, api, errorMessage };
 export * from "./finance-api";
+export * from "./dynamic-components";
 
 export function skillToSlug(name: string): string {
   return name

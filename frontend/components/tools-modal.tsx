@@ -15,6 +15,7 @@ import {
   Pause,
   Play,
   Presentation,
+  Puzzle,
   Sparkles,
   TrendingUp,
   Users,
@@ -22,6 +23,8 @@ import {
   X,
   ArrowRight,
 } from "lucide-react";
+import type { DynamicComponentSummary } from "@/lib/api";
+import { ComponentIcon } from "./dynamic-component-renderer";
 import styles from "./tools-modal.module.css";
 
 export interface ToolsModalProps {
@@ -38,6 +41,8 @@ export interface ToolsModalProps {
   onOpenStudy: () => void;
   onOpenFinance: () => void;
   onOpenWebPages?: () => void;
+  onOpenComponents?: () => void;
+  onOpenComponentById?: (id: string) => void;
   onOpenHermes?: () => void;
   onOpenVisualDocs?: () => void;
   onOpenVideos?: () => void;
@@ -47,6 +52,8 @@ export interface ToolsModalProps {
   visualDocsCount?: number;
   savedVideosCount?: number;
   presentationsCount?: number;
+  componentsCount?: number;
+  pinnedComponents?: DynamicComponentSummary[];
   isMultiAgentActive: boolean;
   // Memory toggle
   autoMemoryEnabled: boolean;
@@ -66,6 +73,8 @@ export function ToolsModal({
   onOpenStudy,
   onOpenFinance,
   onOpenWebPages,
+  onOpenComponents,
+  onOpenComponentById,
   onOpenHermes,
   onOpenVisualDocs,
   onOpenVideos,
@@ -74,6 +83,8 @@ export function ToolsModal({
   visualDocsCount = 0,
   savedVideosCount = 0,
   presentationsCount = 0,
+  componentsCount = 0,
+  pinnedComponents = [],
   isMultiAgentActive,
   autoMemoryEnabled,
   onToggleAutoMemory,
@@ -166,9 +177,71 @@ export function ToolsModal({
             </button>
           </div>
 
+          {pinnedComponents.length > 0 && onOpenComponentById && (
+            <div style={{ marginBottom: 20 }}>
+              <h3 className={styles.sectionTitle}>Mes Composants Épinglés</h3>
+              <div className={styles.grid}>
+                {pinnedComponents.map((comp) => (
+                  <button
+                    key={comp.id}
+                    type="button"
+                    className={styles.toolCard}
+                    onClick={() => handleSelect(() => onOpenComponentById(comp.id))}
+                    title={comp.tagline || comp.mission || comp.name}
+                  >
+                    <div className={styles.toolCardHeader}>
+                      <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                        <ComponentIcon icon={comp.icon} size={19} />
+                      </div>
+                      <span className={`${styles.toolTag} ${styles.active}`}>Épinglé</span>
+                    </div>
+                    <h4 className={styles.toolTitle}>{comp.name}</h4>
+                    <p className={styles.toolDesc}>
+                      {comp.tagline || comp.mission || "Composant dynamique personnalisé."}
+                    </p>
+                    <div className={styles.toolActionRow}>
+                      <span>Ouvrir le composant</span>
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div>
             <h3 className={styles.sectionTitle}>Studios & Espaces Dédiés</h3>
             <div className={styles.grid}>
+              {/* Mes Composants Dynamiques (Fabrique Briques Lego & Mode Wizard) */}
+              {onOpenComponents && (
+                <button
+                  type="button"
+                  className={styles.toolCard}
+                  onClick={() => handleSelect(onOpenComponents)}
+                  title="Ouvrir votre bibliothèque et fabrique de composants dynamiques (Mode Wizard & Briques Lego)"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                      <Puzzle size={19} />
+                    </div>
+                    {componentsCount > 0 ? (
+                      <span className={`${styles.toolTag} ${styles.active}`}>
+                        {componentsCount} outil{componentsCount > 1 ? "s" : ""}
+                      </span>
+                    ) : (
+                      <span className={styles.toolTag}>Wizard · Briques IA</span>
+                    )}
+                  </div>
+                  <h4 className={styles.toolTitle}>Mes Composants</h4>
+                  <p className={styles.toolDesc}>
+                    Créez vos propres outils IA dynamiques par assemblage de briques ou Wizard (Web, Finance, Docs, Médias, Tchat).
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Ouvrir la fabrique</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+              )}
               {/* Studio Présentations façon NotebookLM */}
               {onOpenPresentations && (
                 <button
@@ -534,7 +607,7 @@ export function ToolsModal({
 
         <footer className={styles.footer}>
           <span className={styles.footerHint}>
-            Astuce : vous pouvez aussi déclencher les modes de recherche directement depuis la barre de saisie.
+            Astuce : lancez n&apos;importe quel outil directement depuis le tchat en langage naturel ou en tapant / (ex. /presentation, /pages, /finance, /youtube).
           </span>
           <button type="button" className={styles.footerCloseBtn} onClick={onClose}>
             Fermer

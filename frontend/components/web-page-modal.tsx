@@ -73,6 +73,7 @@ export type WebPageModalProps = {
   currentModel?: string;
   onRefreshModels?: () => Promise<void>;
   onOpenInCanvas?: (files: CanvasFile[], title: string, bricks: PageBrick[], pageId: string) => void;
+  onOpenComponents?: () => void;
 };
 
 export type PagePresetDef = {
@@ -244,6 +245,7 @@ export function WebPageModal({
   currentModel,
   onRefreshModels,
   onOpenInCanvas,
+  onOpenComponents,
 }: WebPageModalProps) {
   const [pages, setPages] = useState<WebPage[]>([]);
   const [sidebarTab, setSidebarTab] = useState<"pages" | "apps">(initialTab);
@@ -703,11 +705,7 @@ export function WebPageModal({
     () => pages.filter((p) => (p.kind || "page") !== "app"),
     [pages],
   );
-  const appItems = useMemo(
-    () => pages.filter((p) => p.kind === "app"),
-    [pages],
-  );
-  const displayedSidebarItems = sidebarTab === "apps" ? appItems : pageItems;
+  const displayedSidebarItems = pageItems;
 
   async function loadPages(targetPageId?: string | null) {
     setLoading(true);
@@ -1675,25 +1673,29 @@ export function WebPageModal({
           {/* Sidebar */}
           <aside className={`${styles.sidebar} ${!sidebarOpen ? styles.collapsed : ""}`}>
             <div className={styles.sidebarHeader}>
-              <div className={styles.sidebarTabs} role="tablist" aria-label="Filtrer par type">
+              <div className={styles.sidebarTabs} role="tablist" aria-label="Navigation cLAIr Pages">
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={sidebarTab === "pages"}
-                  className={`${styles.sidebarTabBtn} ${sidebarTab === "pages" ? styles.active : ""}`}
+                  aria-selected={true}
+                  className={`${styles.sidebarTabBtn} ${styles.active}`}
                   onClick={() => setSidebarTab("pages")}
                 >
-                  <span>📄 Mes Pages ({pageItems.length})</span>
+                  <span>Mes Pages ({pageItems.length})</span>
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={sidebarTab === "apps"}
-                  className={`${styles.sidebarTabBtn} ${sidebarTab === "apps" ? styles.active : ""}`}
-                  onClick={() => setSidebarTab("apps")}
-                >
-                  <span>🧩 Mes Apps ({appItems.length})</span>
-                </button>
+                {onOpenComponents && (
+                  <button
+                    type="button"
+                    className={styles.sidebarTabBtn}
+                    onClick={() => {
+                      onClose();
+                      onOpenComponents();
+                    }}
+                    title="Les mini-applications sont désormais unifiées dans le Studio Mes Composants"
+                  >
+                    <span>Mes Composants →</span>
+                  </button>
+                )}
               </div>
               <button
                 type="button"
@@ -1705,7 +1707,7 @@ export function WebPageModal({
                 }}
               >
                 <Plus size={16} />
-                <span>{sidebarTab === "apps" ? "Nouvelle Page / App" : "Nouvelle Page Web"}</span>
+                <span>Nouvelle Page Web</span>
               </button>
             </div>
 

@@ -7,10 +7,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  createWebPage,
+  createDynamicComponent,
+  createEmptyManifest,
   errorMessage,
   executePageBrick,
-  updateWebPage,
+  updateDynamicComponent,
   type Model,
   type PageBrick,
   type WebPage,
@@ -108,10 +109,8 @@ export function CodeCanvas({
   onRunPrompt,
   models = [],
   currentModel,
-  conversationId,
   initialBricks,
   integratedPageId,
-  onIntegratedToPages,
   onFilesChange,
 }: CodeCanvasProps) {
   // User overrides (edited content or custom added files) and deleted custom paths
@@ -313,31 +312,34 @@ export function CodeCanvas({
     }));
 
     try {
-      let page: WebPage;
+      const manifestWithLegacy = {
+        ...createEmptyManifest(),
+        legacy_bricks: bricks as unknown as Record<string, unknown>[],
+      };
       if (savedAppId) {
-        page = await updateWebPage(savedAppId, {
-          title: title || "Application Canvas",
-          kind: "app",
-          html_content: compiledHtml,
+        await updateDynamicComponent(savedAppId, {
+          name: title || "Composant Canvas",
+          render_mode: "custom_html",
+          custom_html: compiledHtml,
           canvas_files: cleanCanvasFiles,
-          bricks,
-          prompt_used: "Mise à jour depuis Code Canvas",
+          manifest: manifestWithLegacy,
         });
       } else {
-        page = await createWebPage({
-          prompt: `Application Code Canvas : ${title || "Projet Canvas"}`,
-          title: title || "Application Canvas",
-          conversation_id: conversationId ?? undefined,
-          model: currentModel,
-          kind: "app",
-          html_content: compiledHtml,
+        const created = await createDynamicComponent({
+          name: title || "Composant Canvas",
+          tagline: "Mini-application interactive issue de Code Canvas",
+          mission: `Application interactive : ${title || "Projet Canvas"}`,
+          icon: "code-2",
+          accent_tone: "info",
+          model: currentModel || "auto",
+          render_mode: "custom_html",
+          custom_html: compiledHtml,
           canvas_files: cleanCanvasFiles,
-          bricks,
+          manifest: manifestWithLegacy,
         });
-        setSavedAppId(page.id);
+        setSavedAppId(created.id);
       }
-      setIntegrateStatus({ ok: "Application intégrée dans « Mes Apps » !" });
-      onIntegratedToPages?.(page);
+      setIntegrateStatus({ ok: "Enregistré dans « Mes Composants » !" });
     } catch (err) {
       setIntegrateStatus({ err: errorMessage(err) });
     } finally {
@@ -541,14 +543,14 @@ export function CodeCanvas({
             onClick={() => void handleIntegrateToMesApps()}
             title={
               !canIntegrateApp
-                ? "Ajoutez un fichier HTML/CSS/JS pour intégrer cette app dans cLAIr Pages"
+                ? "Ajoutez un fichier HTML/CSS/JS pour enregistrer dans Mes Composants"
                 : savedAppId
-                  ? "Mettre à jour l'application dans cLAIr Pages → Mes Apps"
-                  : "Intégrer cette application dans cLAIr Pages → Mes Apps"
+                  ? "Mettre à jour ce composant dans Mes Composants"
+                  : "Enregistrer cette application dans la bibliothèque Mes Composants"
             }
           >
             {integrating ? <LoaderCircle size={14} className="spin" /> : <Rocket size={14} />}
-            <span>{integrating ? "Intégration…" : savedAppId ? "MàJ Mes Apps" : "Intégrer à Mes Apps"}</span>
+            <span>{integrating ? "Sauvegarde…" : savedAppId ? "MàJ Composant" : "Vers Mes Composants"}</span>
           </button>
 
           <button
@@ -920,7 +922,12 @@ export function CodeCanvas({
           setPreviewNonce(n => n + 1);
           if (savedAppId) {
             try {
-              await updateWebPage(savedAppId, { bricks: nextBricks });
+              await updateDynamicComponent(savedAppId, {
+                manifest: {
+                  ...createEmptyManifest(),
+                  legacy_bricks: nextBricks as unknown as Record<string, unknown>[],
+                },
+              });
             } catch (err) {
               setIntegrateStatus({ err: errorMessage(err) });
             }

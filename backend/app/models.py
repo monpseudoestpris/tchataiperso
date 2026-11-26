@@ -637,6 +637,64 @@ class PresentationSlide(Base):
     generated_image: Mapped[GeneratedImage | None] = relationship()
 
 
+class DynamicComponent(Base):
+    """Composant dynamique réutilisable de la bibliothèque « Mes Composants » (ADR-0009)."""
+    __tablename__ = "dynamic_components"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(120), index=True, default="composant")
+    name: Mapped[str] = mapped_column(String(200), default="Nouveau composant")
+    tagline: Mapped[str] = mapped_column(String(280), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(60), default="productivite")
+    icon: Mapped[str] = mapped_column(String(40), default="puzzle")
+    accent_tone: Mapped[str] = mapped_column(String(24), default="accent")
+    mission: Mapped[str] = mapped_column(Text, default="")
+    system_prompt: Mapped[str] = mapped_column(Text, default="")
+    model: Mapped[str] = mapped_column(String(160), default="auto")
+    creativity: Mapped[float] = mapped_column(Float, default=0.35)
+    render_mode: Mapped[str] = mapped_column(String(24), default="native")  # native | custom_html
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_reusable_card: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_shared_template: Mapped[bool] = mapped_column(Boolean, default=False)
+    manifest_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    custom_html: Mapped[str] = mapped_column(Text, default="")
+    canvas_files: Mapped[list] = mapped_column(JSON, default=list)
+    user_state_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    version_number: Mapped[int] = mapped_column(Integer, default=1)
+    versions_history: Mapped[list] = mapped_column(JSON, default=list)
+    source_web_page_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    runs: Mapped[list["DynamicComponentRun"]] = relationship(
+        back_populates="component",
+        cascade="all, delete-orphan",
+        order_by="DynamicComponentRun.updated_at.desc()",
+    )
+
+
+class DynamicComponentRun(Base):
+    """Session d'exécution / discussion persistée d'un composant dynamique."""
+    __tablename__ = "dynamic_component_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    component_id: Mapped[str] = mapped_column(ForeignKey("dynamic_components.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(240), default="Session")
+    inputs_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    outputs_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    messages_json: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(24), default="completed")
+    model_used: Mapped[str] = mapped_column(String(160), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    component: Mapped[DynamicComponent] = relationship(back_populates="runs")
+
+
+
 
 
 
