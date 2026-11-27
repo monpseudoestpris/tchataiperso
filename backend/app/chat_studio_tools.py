@@ -239,12 +239,14 @@ class StudioVideosInput(BaseModel):
         "open_library",
         "subscribe_channel",
         "refresh_channels",
+        "backfill_channel",
         "list_channels",
     ] = "open_library"
     search_query: str = Field(default="", max_length=200, description="Filtre par titre, chaîne ou sujet dans Mes Vidéos.")
     video_id: str | None = Field(default=None, max_length=64, description="ID interne (`SavedVideo.id`) d'une vidéo sauvegardée.")
     youtube_url: str = Field(default="", max_length=2048, description="URL YouTube à importer dans la vidéothèque.")
-    channel_query: str = Field(default="", max_length=300, description="Nom, @handle ou URL d'une chaîne YouTube à suivre ou actualiser.")
+    channel_query: str = Field(default="", max_length=300, description="Nom, @handle ou URL d'une chaîne YouTube à suivre, actualiser ou rattraper.")
+    count: int = Field(default=5, ge=1, le=20, description="Nombre des dernières vidéos d'une chaîne à récupérer (1 à 20).")
     default_action: Literal[
         "none",
         "summarize",
@@ -725,7 +727,7 @@ async def _exec_finance(args: StudioFinanceInput, ctx: StudioToolContext) -> dic
 
 
 async def _exec_videos(args: StudioVideosInput, ctx: StudioToolContext) -> dict[str, Any]:
-    if args.operation in {"subscribe_channel", "refresh_channels", "list_channels"}:
+    if args.operation in {"subscribe_channel", "refresh_channels", "backfill_channel", "list_channels"}:
         return await exec_studio_videos_channel_op(args, ctx, ChatToolAction)
 
     if args.operation == "import_youtube" and args.youtube_url.strip():
@@ -753,6 +755,7 @@ async def _exec_videos(args: StudioVideosInput, ctx: StudioToolContext) -> dict[
                     has_transcript=bool(extraction.get("has_transcript")),
                     transcript_segments=int(extraction.get("transcript_segments") or 0),
                     transcript_markdown=full_md,
+                    channel_id=str(extraction.get("channel_id") or ""),
                 )
                 db.commit()
                 db.refresh(saved)
@@ -1643,7 +1646,7 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
         _exec_videos,
         _tool_spec(
             "studio_videos",
-            "Interroge, recherche, importe une URL YouTube, suit une chaîne YouTube (`subscribe_channel`), actualise les nouvelles sorties d'une chaîne (`refresh_channels`) ou ouvre l'espace « Mes Vidéos ».",
+            "Interroge, recherche, importe une URL YouTube, suit une chaîne YouTube (`subscribe_channel`), actualise les nouveautés (`refresh_channels`), récupère les X dernières vidéos d'une chaîne suivie (`backfill_channel`) ou ouvre « Mes Vidéos ».",
             StudioVideosInput,
         ),
     ),

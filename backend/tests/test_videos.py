@@ -207,6 +207,7 @@ class TestSavedVideosLibrary(unittest.TestCase):
             '{"channelRenderer":{"channelId":"'
             + channel_id
             + '","title":{"simpleText":"Julien Flot"},"navigationEndpoint":{"browseEndpoint":{"canonicalBaseUrl":"/@julienflot"}},'
+            + '"videoCountText":{"simpleText":"180 k abonnés"},"subscriberCountText":{"simpleText":"@julienflot"},'
             '"thumbnail":{"thumbnails":[{"url":"https://yt3.googleusercontent.com/avatar.jpg"}]},'
             '"descriptionSnippet":{"runs":[{"text":"Analyse technique bourse"}]}}}]}}]}}}}};</script></body></html>'
         )
@@ -340,6 +341,7 @@ class TestSavedVideosLibrary(unittest.TestCase):
             r_name = self.client_a.post("/api/videos/channels/resolve", json={"query": "Julien Flot"})
             self.assertEqual(r_name.status_code, 200)
             self.assertEqual(r_name.json()["candidates"][0]["channel_id"], channel_id)
+            self.assertEqual(r_name.json()["candidates"][0]["subscribers"], "180 k abonnés")
 
             r_handle = self.client_a.post("/api/videos/channels/resolve", json={"query": "@julienflot"})
             self.assertEqual(r_handle.status_code, 200)
@@ -402,6 +404,157 @@ class TestSavedVideosLibrary(unittest.TestCase):
             self.assertEqual(ref2_data["new_videos_count"], 1)
             self.assertEqual(ref2_data["new_videos"][0]["video_id"], "vidPend0001")
             self.assertTrue(ref2_data["new_videos"][0]["has_summary"])
+
+    def test_youtube_channel_backfill_x_latest_videos_skips_shorts_and_existing(self):
+        channel_id = "UCBackfillTest123456789012"
+        atom_feed = f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>{channel_id}</yt:channelId>
+  <title>Julien Flot</title>
+  <entry>
+    <yt:videoId>vidBack0001</yt:videoId>
+    <title>Vidéo Récente 1</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidBack0001"/>
+    <published>2026-11-27T08:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidBackShrt</yt:videoId>
+    <title>Short intercalé</title>
+    <link rel="alternate" href="https://www.youtube.com/shorts/vidBackShrt"/>
+    <published>2026-11-26T08:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidBack0002</yt:videoId>
+    <title>Vidéo Précédente 2</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidBack0002"/>
+    <published>2026-11-25T08:00:00+00:00</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidBack0003</yt:videoId>
+    <title>Vidéo Précédente 3</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=vidBack0003"/>
+    <published>2026-11-24T08:00:00+00:00</published>
+  </entry>
+</feed>"""
+        watch_html = '<html><head><script>"INNERTUBE_API_KEY": "AIzaSyBackfillKey"</script></head></html>'
+        sub_xml = '<transcript><text start="10.0" dur="3.0">Contenu analyse boursière.</text></transcript>'
+
+        async def fake_get(url, **kwargs):
+            u = str(url)
+            if "feeds/videos.xml" in u:
+                return httpx.Response(200, text=atom_feed, request=httpx.Request("GET", u))
+            if "watch?v=" in u:
+                return httpx.Response(200, text=watch_html, request=httpx.Request("GET", u))
+            if "timedtext" in u:
+                return httpx.Response(200, text=sub_xml, request=httpx.Request("GET", u))
+            return httpx.Response(404, request=httpx.Request("GET", u))
+
+        async def fake_post(url, json=None, **kwargs):
+            vid = (json or {}).get("videoId") or "vidBack0001"
+            payload = {
+                "videoDetails": {"title": f"Titre {vid}", "author": "Julien Flot", "channelId": channel_id, "lengthSeconds": "800"},
+                "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": f"https://www.youtube.com/api/timedtext?v={vid}", "languageCode": "fr"}]}},
+            }
+            return httpx.Response(200, json=payload, request=httpx.Request("POST", str(url)))
+
+        with patch("httpx.AsyncClient.get", side_effect=fake_get), \
+             patch("httpx.AsyncClient.post", side_effect=fake_post):
+            sub_res = self.client_a.post(
+                "/api/videos/channels",
+                json={"channel_id": channel_id, "title": "Julien Flot", "initial_import_count": 1},
+            )
+            self.assertEqual(sub_res.status_code, 201)
+            ch_db_id = sub_res.json()["channel"]["id"]
+            first_vid_id = sub_res.json()["imported_videos"][0]["id"]
+
+            # Marquer la première vidéo comme lue
+            self.assertEqual(self.client_a.get(f"/api/videos/{first_vid_id}").status_code, 200)
+
+            # Une vidéo importée via /api/attachments/url récupère aussi son channel_id
+            att_res = self.client_a.post(
+                "/api/attachments/url",
+                json={"url": "https://www.youtube.com/watch?v=vidBack0003", "save_to_library": True},
+            )
+            self.assertEqual(att_res.status_code, 201)
+            att_saved_id = att_res.json()["youtube_meta"]["saved_video_id"]
+            att_detail = self.client_a.get(f"/api/videos/{att_saved_id}").json()
+            self.assertEqual(att_detail["channel_id"], channel_id)
+
+            # Isolation user B
+            self.assertEqual(
+                self.client_b.post(f"/api/videos/channels/{ch_db_id}/backfill", json={"count": 3}).status_code,
+                404,
+            )
+
+            # Rattrapage des 3 dernières vidéos : saute le Short, conserve vidBack0001 sans re-générer, importe #2 et #3
+            back_res = self.client_a.post(
+                f"/api/videos/channels/{ch_db_id}/backfill",
+                json={"count": 3},
+            )
+            self.assertEqual(back_res.status_code, 200)
+            data = back_res.json()
+            self.assertEqual(data["requested_count"], 3)
+            self.assertEqual(data["already_present_count"], 1)
+            self.assertEqual(data["imported_count"], 2)
+            self.assertEqual(data["summarized_count"], 2)
+            vids = {v["video_id"]: v for v in data["videos"]}
+            self.assertEqual(set(vids.keys()), {"vidBack0001", "vidBack0002", "vidBack0003"})
+            self.assertFalse(vids["vidBack0001"]["is_unread"])
+            self.assertTrue(vids["vidBack0002"]["is_unread"])
+            self.assertTrue(vids["vidBack0003"]["is_unread"])
+
+    def test_youtube_channel_backfill_completes_rss_shorts_via_lockup_videos_tab(self):
+        channel_id = "UCShortsHeavyChan1234567"
+        atom_feed = f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>{channel_id}</yt:channelId>
+  <title>Thami Kabbaj</title>
+  <entry><yt:videoId>shrtOnly001</yt:videoId><title>Short 1</title><link rel="alternate" href="https://www.youtube.com/shorts/shrtOnly001"/></entry>
+  <entry><yt:videoId>longVid0001</yt:videoId><title>Longue RSS 1</title><link rel="alternate" href="https://www.youtube.com/watch?v=longVid0001"/></entry>
+  <entry><yt:videoId>shrtOnly002</yt:videoId><title>Short 2</title><link rel="alternate" href="https://www.youtube.com/shorts/shrtOnly002"/></entry>
+  <entry><yt:videoId>longVid0002</yt:videoId><title>Longue RSS 2</title><link rel="alternate" href="https://www.youtube.com/watch?v=longVid0002"/></entry>
+</feed>"""
+        videos_tab_html = (
+            '<html><body><script>var ytInitialData = {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":['
+            '{"tabRenderer":{"content":{"richGridRenderer":{"contents":['
+            '{"richItemRenderer":{"content":{"lockupViewModel":{"contentId":"longVid0001","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Longue RSS 1"}}}}}}},'
+            '{"richItemRenderer":{"content":{"lockupViewModel":{"contentId":"longVid0002","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Longue RSS 2"}}}}}}},'
+            '{"richItemRenderer":{"content":{"lockupViewModel":{"contentId":"longVid0003","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Longue Tab 3"}}}}}}},'
+            '{"richItemRenderer":{"content":{"lockupViewModel":{"contentId":"longVid0004","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","metadata":{"lockupMetadataViewModel":{"title":{"content":"Longue Tab 4"}}}}}}}'
+            ']}}}}]}}};</script></body></html>'
+        )
+        watch_html = '<html><head><script>"INNERTUBE_API_KEY": "AIzaSyLockupKey"</script></head></html>'
+        sub_xml = '<transcript><text start="5.0" dur="3.0">Contenu complet.</text></transcript>'
+
+        async def fake_get(url, **kwargs):
+            u = str(url)
+            if "feeds/videos.xml" in u:
+                return httpx.Response(200, text=atom_feed, request=httpx.Request("GET", u))
+            if f"/channel/{channel_id}/videos" in u:
+                return httpx.Response(200, text=videos_tab_html, request=httpx.Request("GET", u))
+            if "watch?v=" in u:
+                return httpx.Response(200, text=watch_html, request=httpx.Request("GET", u))
+            if "timedtext" in u:
+                return httpx.Response(200, text=sub_xml, request=httpx.Request("GET", u))
+            return httpx.Response(404, request=httpx.Request("GET", u))
+
+        async def fake_post(url, json=None, **kwargs):
+            vid = (json or {}).get("videoId") or "longVid0001"
+            payload = {
+                "videoDetails": {"title": f"Titre {vid}", "author": "Thami Kabbaj", "channelId": channel_id, "lengthSeconds": "900"},
+                "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": f"https://www.youtube.com/api/timedtext?v={vid}", "languageCode": "fr"}]}},
+            }
+            return httpx.Response(200, json=payload, request=httpx.Request("POST", str(url)))
+
+        with patch("httpx.AsyncClient.get", side_effect=fake_get), \
+             patch("httpx.AsyncClient.post", side_effect=fake_post):
+            sub_res = self.client_a.post(
+                "/api/videos/channels",
+                json={"channel_id": channel_id, "title": "Thami Kabbaj", "initial_import_count": 4},
+            )
+            self.assertEqual(sub_res.status_code, 201)
+            imported = {v["video_id"] for v in sub_res.json()["imported_videos"]}
+            self.assertEqual(imported, {"longVid0001", "longVid0002", "longVid0003", "longVid0004"})
 
 
 if __name__ == "__main__":

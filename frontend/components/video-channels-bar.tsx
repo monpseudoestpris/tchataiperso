@@ -2,17 +2,22 @@
 
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
   LoaderCircle,
   Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
+  SquarePlay,
   Trash2,
   Tv,
   X,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
+  backfillYoutubeChannelVideos,
   deleteYoutubeChannel,
   errorMessage,
   refreshYoutubeChannels,
@@ -20,6 +25,7 @@ import {
   subscribeYoutubeChannel,
   updateYoutubeChannel,
   type SavedVideoAction,
+  type SavedVideoSummary,
   type YouTubeChannelCandidate,
   type YouTubeChannelSubscription,
 } from "@/lib/api";
@@ -38,21 +44,46 @@ const CHANNEL_ACTION_OPTIONS: Array<{ value: ChannelActionOption; label: string 
   { value: "none", label: "Transcript seul (0 token)" },
 ];
 
+function formatDateShort(iso?: string): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleDateString("fr-FR", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  } catch {
+    return "";
+  }
+}
+
+function sortChannelVideos(items: SavedVideoSummary[]): SavedVideoSummary[] {
+  return [...items].sort((a, b) => {
+    const da = a.published_at || a.updated_at || "";
+    const db = b.published_at || b.updated_at || "";
+    return db.localeCompare(da);
+  });
+}
+
 export function VideoChannelsBar({
   channels,
+  videos,
   selectedChannelId,
+  selectedVideoId,
   defaultModel,
-  totalUnread,
   onSelectChannel,
+  onSelectVideo,
   onChannelsUpdated,
   onVideosChanged,
   onError,
 }: {
   channels: YouTubeChannelSubscription[];
+  videos: SavedVideoSummary[];
   selectedChannelId: string | null;
+  selectedVideoId: string | null;
   defaultModel?: string;
-  totalUnread: number;
   onSelectChannel: (channelId: string | null) => void;
+  onSelectVideo: (videoId: string) => void;
   onChannelsUpdated: (channels: YouTubeChannelSubscription[]) => void;
   onVideosChanged: (selectVideoId?: string | null) => Promise<void>;
   onError: (msg: string) => void;
@@ -62,13 +93,16 @@ export function VideoChannelsBar({
   const [resolving, setResolving] = useState(false);
   const [candidates, setCandidates] = useState<YouTubeChannelCandidate[]>([]);
   const [chosenCandidate, setChosenCandidate] = useState<YouTubeChannelCandidate | null>(null);
-  const [initialCount, setInitialCount] = useState<0 | 1 | 3>(1);
+  const [initialCount, setInitialCount] = useState<number>(1);
   const [defaultAction, setDefaultAction] = useState<ChannelActionOption>("summarize");
   const [customPrompt, setCustomPrompt] = useState("");
   const [excludeShorts, setExcludeShorts] = useState(true);
   const [subscribing, setSubscribing] = useState(false);
 
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshingTarget, setRefreshingTarget] = useState<string | null>(null);
+  const [backfillCount, setBackfillCount] = useState<number>(5);
+  const [backfillAction, setBackfillAction] = useState<"" | ChannelActionOption>("");
+  const [backfilling, setBackfilling] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
 
   const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
@@ -77,9 +111,22 @@ export function VideoChannelsBar({
   const [editExcludeShorts, setEditExcludeShorts] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const activeChannel = selectedChannelId
-    ? channels.find((ch) => ch.channel_id === selectedChannelId) || null
-    : null;
+  const videosByChannel = useMemo(() => {
+    const map = new Map<string, SavedVideoSummary[]>();
+    for (const vid of videos) {
+      if (!vid.channel_id) continue;
+      const list = map.get(vid.channel_id);
+      if (list) {
+        list.push(vid);
+      } else {
+        map.set(vid.channel_id, [vid]);
+      }
+    }
+    for (const [cid, list] of map.entries()) {
+      map.set(cid, sortChannelVideos(list));
+    }
+    return map;
+  }, [videos]);
 
   async function handleSearchChannel(event: FormEvent) {
     event.preventDefault();
@@ -146,14 +193,14 @@ export function VideoChannelsBar({
     }
   }
 
-  async function handleRefresh() {
-    if (refreshing || channels.length === 0) return;
-    setRefreshing(true);
+  async function handleRefresh(channel?: YouTubeChannelSubscription) {
+    if (refreshingTarget || backfilling || channels.length === 0) return;
+    setRefreshingTarget(channel ? channel.id : "__all__");
     setStatusMessage("");
     onError("");
     try {
       const res = await refreshYoutubeChannels({
-        channel_id: activeChannel?.id || null,
+        channel_id: channel?.id || null,
         model: defaultModel || undefined,
       });
       onChannelsUpdated(res.channels);
@@ -172,7 +219,7 @@ export function VideoChannelsBar({
           `${res.pending_transcript_count} vidéo(s) récente(s) encore sans sous-titres`,
         );
       } else {
-        setStatusMessage("Toutes vos chaînes sont à jour");
+        setStatusMessage(channel ? `${channel.title} est à jour` : "Toutes vos chaînes sont à jour");
       }
       if (res.errors.length > 0) {
         onError(`Certaines chaînes n'ont pas pu être vérifiées : ${res.errors.map((e) => e.title).join(", ")}`);
@@ -180,7 +227,32 @@ export function VideoChannelsBar({
     } catch (err) {
       onError(errorMessage(err));
     } finally {
-      setRefreshing(false);
+      setRefreshingTarget(null);
+    }
+  }
+
+  async function handleBackfill(ch: YouTubeChannelSubscription) {
+    if (backfilling || refreshingTarget) return;
+    const safeCount = Math.max(1, Math.min(20, Math.round(backfillCount || 5)));
+    setBackfilling(true);
+    setStatusMessage("");
+    onError("");
+    try {
+      const res = await backfillYoutubeChannelVideos(ch.id, {
+        count: safeCount,
+        action: backfillAction || undefined,
+        model: defaultModel || undefined,
+      });
+      onChannelsUpdated(res.channels);
+      const firstId = res.videos[0]?.id ?? undefined;
+      await onVideosChanged(firstId);
+      setStatusMessage(
+        `${res.videos.length} vidéo(s) vérifiée(s) pour ${ch.title} · ${res.imported_count} nouvelle(s), ${res.summarized_count} résumé(s)`,
+      );
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setBackfilling(false);
     }
   }
 
@@ -193,6 +265,9 @@ export function VideoChannelsBar({
     setEditAction((ch.default_action || "summarize") as ChannelActionOption);
     setEditCustomPrompt(ch.custom_prompt || "");
     setEditExcludeShorts(ch.exclude_shorts);
+    if (selectedChannelId !== ch.channel_id) {
+      onSelectChannel(ch.channel_id);
+    }
   }
 
   async function handleSaveChannelEdit(ch: YouTubeChannelSubscription) {
@@ -228,7 +303,7 @@ export function VideoChannelsBar({
       const remaining = channels.filter((item) => item.id !== ch.id);
       onChannelsUpdated(remaining);
       if (selectedChannelId === ch.channel_id) {
-        onSelectChannel(null);
+        onSelectChannel(remaining[0]?.channel_id ?? null);
       }
       setEditingChannelId(null);
       setStatusMessage(`Désabonné de ${ch.title}`);
@@ -239,16 +314,12 @@ export function VideoChannelsBar({
     }
   }
 
-  const editingChannel = editingChannelId
-    ? channels.find((c) => c.id === editingChannelId) || null
-    : null;
-
   return (
-    <div className={styles.channelsPanel}>
+    <div className={styles.channelsPanelFull}>
       <div className={styles.channelsHeader}>
         <span className={styles.channelsHeading}>
           <Tv size={13} />
-          <span>Chaînes suivies</span>
+          <span>Vos abonnements</span>
           <span className={styles.channelsCount}>{channels.length}</span>
         </span>
         <div className={styles.channelsHeaderActions}>
@@ -257,15 +328,11 @@ export function VideoChannelsBar({
               type="button"
               className={styles.channelIconActionBtn}
               onClick={() => void handleRefresh()}
-              disabled={refreshing}
-              title={
-                activeChannel
-                  ? `Vérifier les nouvelles vidéos de ${activeChannel.title}`
-                  : "Actualiser toutes les chaînes suivies"
-              }
+              disabled={Boolean(refreshingTarget) || backfilling}
+              title="Actualiser toutes les chaînes suivies"
             >
-              <RefreshCw size={12} className={refreshing ? "spin" : ""} />
-              <span>{refreshing ? "Check…" : "Actualiser"}</span>
+              <RefreshCw size={12} className={refreshingTarget === "__all__" ? "spin" : ""} />
+              <span>{refreshingTarget === "__all__" ? "Check…" : "Tout actualiser"}</span>
             </button>
           )}
           <button
@@ -322,7 +389,10 @@ export function VideoChannelsBar({
                     )}
                     <span className={styles.channelCandidateMeta}>
                       <strong>{cand.title}</strong>
-                      <small>{cand.handle || cand.channel_id}</small>
+                      <small>
+                        {cand.handle || cand.channel_id}
+                        {cand.subscribers ? ` · ${cand.subscribers}` : ""}
+                      </small>
                     </span>
                     {isSelected && <Check size={13} />}
                   </button>
@@ -331,16 +401,19 @@ export function VideoChannelsBar({
 
               <div className={styles.channelPrefsGrid}>
                 <label className={styles.channelPrefField}>
-                  <span>Rattrapage initial</span>
-                  <select
+                  <span>Dernières vidéos (0–20)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    className={styles.channelCountInput}
                     value={initialCount}
-                    onChange={(e) => setInitialCount(Number(e.target.value) as 0 | 1 | 3)}
+                    onChange={(e) => {
+                      const v = Number.parseInt(e.target.value, 10);
+                      setInitialCount(Number.isNaN(v) ? 0 : Math.max(0, Math.min(20, v)));
+                    }}
                     disabled={subscribing}
-                  >
-                    <option value={1}>1 dernière vidéo (recommandé)</option>
-                    <option value={3}>3 dernières vidéos</option>
-                    <option value={0}>0 (prochaines sorties seulement)</option>
-                  </select>
+                  />
                 </label>
 
                 <label className={styles.channelPrefField}>
@@ -398,113 +471,250 @@ export function VideoChannelsBar({
         </div>
       )}
 
-      {channels.length > 0 && (
-        <div className={styles.channelChipsRow} role="tablist" aria-label="Filtrer par chaîne suivie">
-          <button
-            type="button"
-            className={`${styles.channelChip} ${selectedChannelId === null ? styles.channelChipActive : ""}`}
-            onClick={() => onSelectChannel(null)}
-          >
-            <span>Toutes</span>
-            {totalUnread > 0 && <span className={styles.unreadPill}>{totalUnread}</span>}
-          </button>
+      {channels.length === 0 ? (
+        <div className={styles.emptyState}>
+          <Tv size={24} />
+          <strong>Aucune chaîne suivie</strong>
+          <p>
+            Cliquez sur <strong>Suivre</strong> ci-dessus pour ajouter une chaîne (ex. Julien Flot) et
+            retrouver ses vidéos et résumés ici.
+          </p>
+        </div>
+      ) : (
+        <div className={styles.channelsAccordionList}>
           {channels.map((ch) => {
-            const isActive = selectedChannelId === ch.channel_id;
+            const isExpanded = selectedChannelId === ch.channel_id;
+            const channelVideos = videosByChannel.get(ch.channel_id) || [];
+            const isEditingThis = editingChannelId === ch.id;
+            const isRefreshingThis = refreshingTarget === ch.id;
+
             return (
-              <div key={ch.id} className={styles.channelChipGroup}>
-                <button
-                  type="button"
-                  className={`${styles.channelChip} ${isActive ? styles.channelChipActive : ""}`}
-                  onClick={() => onSelectChannel(isActive ? null : ch.channel_id)}
-                  title={`${ch.title}${ch.last_checked_at ? ` · Vérifiée le ${new Date(ch.last_checked_at).toLocaleString("fr-FR")}` : ""}`}
-                >
-                  {ch.thumbnail_url ? (
-                    <img src={ch.thumbnail_url} alt="" className={styles.channelChipAvatar} />
-                  ) : null}
-                  <span className={styles.channelChipName}>{ch.title}</span>
-                  {ch.unread_count > 0 && <span className={styles.unreadPill}>{ch.unread_count}</span>}
-                </button>
-                <button
-                  type="button"
-                  className={styles.channelGearBtn}
-                  onClick={() => openChannelSettings(ch)}
-                  title={`Paramètres de ${ch.title}`}
-                  aria-label={`Paramètres de ${ch.title}`}
-                >
-                  <SlidersHorizontal size={11} />
-                </button>
-              </div>
+              <section
+                key={ch.id}
+                className={`${styles.channelCard} ${isExpanded ? styles.channelCardExpanded : ""}`}
+                aria-label={`Chaîne ${ch.title}`}
+              >
+                <div className={styles.channelCardHeader}>
+                  <button
+                    type="button"
+                    className={styles.channelCardHeaderBtn}
+                    aria-expanded={isExpanded}
+                    onClick={() => onSelectChannel(isExpanded ? null : ch.channel_id)}
+                  >
+                    <span className={styles.channelChevron}>
+                      {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    </span>
+                    {ch.thumbnail_url ? (
+                      <img src={ch.thumbnail_url} alt="" className={styles.channelAvatar} />
+                    ) : (
+                      <span className={styles.channelAvatarFallback}>
+                        {ch.title.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span className={styles.channelCardTitleBlock}>
+                      <span className={styles.channelCardTitleRow}>
+                        <strong>{ch.title}</strong>
+                        {ch.unread_count > 0 && (
+                          <span className={styles.unreadPill}>{ch.unread_count}</span>
+                        )}
+                      </span>
+                      <span className={styles.channelHandleLine}>
+                        {ch.handle || ch.channel_id} ·{" "}
+                        <span className={styles.tabularCount}>
+                          {channelVideos.length} vidéo{channelVideos.length > 1 ? "s" : ""}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <div className={styles.channelCardMetaRight}>
+                    <button
+                      type="button"
+                      className={styles.channelGearBtn}
+                      disabled={Boolean(refreshingTarget) || backfilling}
+                      onClick={() => void handleRefresh(ch)}
+                      title={`Vérifier les nouveautés de ${ch.title}`}
+                      aria-label={`Actualiser ${ch.title}`}
+                    >
+                      <RefreshCw size={12} className={isRefreshingThis ? "spin" : ""} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.channelGearBtn}
+                      onClick={() => openChannelSettings(ch)}
+                      title={`Paramètres de ${ch.title}`}
+                      aria-label={`Paramètres de ${ch.title}`}
+                    >
+                      <SlidersHorizontal size={12} />
+                    </button>
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className={styles.channelCardBody}>
+                    <div className={styles.channelBackfillBar}>
+                      <span className={styles.channelBackfillLabel}>Récupérer les</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        className={styles.channelCountInput}
+                        value={backfillCount}
+                        onChange={(e) => {
+                          const v = Number.parseInt(e.target.value, 10);
+                          setBackfillCount(Number.isNaN(v) ? 1 : Math.max(1, Math.min(20, v)));
+                        }}
+                        disabled={backfilling}
+                        aria-label="Nombre de dernières vidéos à récupérer"
+                      />
+                      <span className={styles.channelBackfillLabel}>dernières</span>
+                      <select
+                        className={styles.channelBackfillSelect}
+                        value={backfillAction}
+                        onChange={(e) => setBackfillAction(e.target.value as "" | ChannelActionOption)}
+                        disabled={backfilling}
+                        aria-label="Action IA pour le rattrapage"
+                      >
+                        <option value="">Action chaîne</option>
+                        {CHANNEL_ACTION_OPTIONS.filter((opt) => opt.value !== "custom").map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className={styles.channelBackfillBtn}
+                        disabled={backfilling || Boolean(refreshingTarget)}
+                        onClick={() => void handleBackfill(ch)}
+                        title={`Récupérer les ${backfillCount} dernières vidéos de ${ch.title}`}
+                      >
+                        {backfilling ? <LoaderCircle size={12} className="spin" /> : <Download size={12} />}
+                        <span>{backfilling ? "Import…" : "Récupérer"}</span>
+                      </button>
+                    </div>
+
+                    {isEditingThis && (
+                      <div className={styles.channelEditBox}>
+                        <div className={styles.channelEditHeader}>
+                          <strong>Réglages · {ch.title}</strong>
+                          <button
+                            type="button"
+                            className={styles.channelGearBtn}
+                            onClick={() => setEditingChannelId(null)}
+                            aria-label="Fermer les réglages"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                        <label className={styles.channelPrefField}>
+                          <span>Action IA par défaut</span>
+                          <select
+                            value={editAction}
+                            onChange={(e) => setEditAction(e.target.value as ChannelActionOption)}
+                            disabled={savingEdit}
+                          >
+                            {CHANNEL_ACTION_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {editAction === "custom" && (
+                          <input
+                            type="text"
+                            className={styles.channelInput}
+                            value={editCustomPrompt}
+                            onChange={(e) => setEditCustomPrompt(e.target.value)}
+                            placeholder="Consigne personnalisée…"
+                            disabled={savingEdit}
+                          />
+                        )}
+                        <label className={styles.channelCheckbox}>
+                          <input
+                            type="checkbox"
+                            checked={editExcludeShorts}
+                            onChange={(e) => setEditExcludeShorts(e.target.checked)}
+                            disabled={savingEdit}
+                          />
+                          <span>Ignorer les Shorts (≤ 90 s)</span>
+                        </label>
+                        <div className={styles.channelEditActions}>
+                          <button
+                            type="button"
+                            className={styles.channelConfirmBtn}
+                            disabled={savingEdit || (editAction === "custom" && !editCustomPrompt.trim())}
+                            onClick={() => void handleSaveChannelEdit(ch)}
+                          >
+                            {savingEdit ? <LoaderCircle size={12} className="spin" /> : <Check size={12} />}
+                            <span>Enregistrer</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.channelUnsubBtn}
+                            disabled={savingEdit}
+                            onClick={() => void handleUnsubscribe(ch)}
+                            title="Ne plus suivre cette chaîne"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {channelVideos.length === 0 ? (
+                      <div className={styles.channelEmptyVideos}>
+                        <SquarePlay size={16} />
+                        <span>
+                          Aucune vidéo enregistrée pour <strong>{ch.handle || ch.title}</strong>. Cliquez
+                          sur <strong>Récupérer</strong> ci-dessus (ou décochez <em>Ignorer les Shorts</em>{" "}
+                          dans ⚙ si cette chaîne publie uniquement des Shorts).
+                        </span>
+                      </div>
+                    ) : (
+                      <ul className={styles.channelCardVideos}>
+                        {channelVideos.map((vid) => {
+                          const isCurrent = vid.id === selectedVideoId;
+                          return (
+                            <li key={vid.id}>
+                              <button
+                                type="button"
+                                className={`${styles.channelVideoItem} ${isCurrent ? styles.channelVideoItemActive : ""}`}
+                                onClick={() => onSelectVideo(vid.id)}
+                                title={vid.title}
+                              >
+                                <div className={styles.channelVideoTitle}>{vid.title}</div>
+                                <div className={styles.videoItemMeta}>
+                                  {vid.duration && <span>{vid.duration}</span>}
+                                  {vid.duration && <span>·</span>}
+                                  <span>{formatDateShort(vid.published_at || vid.updated_at)}</span>
+                                </div>
+                                <div className={styles.videoItemBadges}>
+                                  {vid.is_unread && (
+                                    <span className={`${styles.badge} ${styles.badgeUnread}`}>Nouveau</span>
+                                  )}
+                                  {vid.has_summary ? (
+                                    <span className={`${styles.badge} ${styles.badgeSummary}`}>
+                                      Résumé prêt
+                                    </span>
+                                  ) : (
+                                    <span className={`${styles.badge} ${styles.badgePending}`}>
+                                      Sans résumé
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </section>
             );
           })}
-        </div>
-      )}
-
-      {editingChannel && (
-        <div className={styles.channelEditBox}>
-          <div className={styles.channelEditHeader}>
-            <strong>{editingChannel.title}</strong>
-            <button
-              type="button"
-              className={styles.channelGearBtn}
-              onClick={() => setEditingChannelId(null)}
-              aria-label="Fermer les réglages"
-            >
-              <X size={12} />
-            </button>
-          </div>
-          <label className={styles.channelPrefField}>
-            <span>Action IA par défaut</span>
-            <select
-              value={editAction}
-              onChange={(e) => setEditAction(e.target.value as ChannelActionOption)}
-              disabled={savingEdit}
-            >
-              {CHANNEL_ACTION_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {editAction === "custom" && (
-            <input
-              type="text"
-              className={styles.channelInput}
-              value={editCustomPrompt}
-              onChange={(e) => setEditCustomPrompt(e.target.value)}
-              placeholder="Consigne personnalisée…"
-              disabled={savingEdit}
-            />
-          )}
-          <label className={styles.channelCheckbox}>
-            <input
-              type="checkbox"
-              checked={editExcludeShorts}
-              onChange={(e) => setEditExcludeShorts(e.target.checked)}
-              disabled={savingEdit}
-            />
-            <span>Ignorer les Shorts (≤ 90 s)</span>
-          </label>
-          <div className={styles.channelEditActions}>
-            <button
-              type="button"
-              className={styles.channelConfirmBtn}
-              disabled={savingEdit || (editAction === "custom" && !editCustomPrompt.trim())}
-              onClick={() => void handleSaveChannelEdit(editingChannel)}
-            >
-              {savingEdit ? <LoaderCircle size={12} className="spin" /> : <Check size={12} />}
-              <span>Enregistrer</span>
-            </button>
-            <button
-              type="button"
-              className={styles.channelUnsubBtn}
-              disabled={savingEdit}
-              onClick={() => void handleUnsubscribe(editingChannel)}
-              title="Ne plus suivre cette chaîne"
-            >
-              <Trash2 size={12} />
-            </button>
-          </div>
         </div>
       )}
     </div>

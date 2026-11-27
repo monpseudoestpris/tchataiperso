@@ -23,6 +23,7 @@ import {
   Sparkles,
   SquarePlay,
   Trash2,
+  Tv,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
@@ -104,6 +105,8 @@ export function VideoLibraryModal({
 }) {
   const [videos, setVideos] = useState<SavedVideoSummary[]>([]);
   const [channels, setChannels] = useState<YouTubeChannelSubscription[]>([]);
+  const [sidebarMode, setSidebarMode] = useState<"videos" | "channels">("videos");
+  const [videoScope, setVideoScope] = useState<"all" | "standalone">("all");
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
@@ -171,16 +174,22 @@ export function VideoLibraryModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void Promise.all([fetchSavedVideos(), fetchYoutubeChannels()])
-      .then(([items, channelItems]) => {
+    void fetchYoutubeChannels()
+      .then(async (channelItems) => {
+        const items = await fetchSavedVideos();
         if (cancelled) return;
-        setVideos(items);
         setChannels(channelItems);
+        setVideos(items);
         setError("");
         onCountChange?.(items.length);
         setSelectedId((prev) => {
           if (initialVideoId && items.some((v) => v.id === initialVideoId)) return initialVideoId;
           return prev && items.some((v) => v.id === prev) ? prev : (items[0]?.id ?? null);
+        });
+        setSelectedChannelId((prev) => {
+          if (prev && channelItems.some((c) => c.channel_id === prev)) return prev;
+          const withVideos = channelItems.find((c) => items.some((v) => v.channel_id === c.channel_id));
+          return withVideos?.channel_id ?? channelItems[0]?.channel_id ?? null;
         });
       })
       .catch((err) => {
@@ -241,10 +250,22 @@ export function VideoLibraryModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, importing, generatingAction, onClose]);
 
+  const followedChannelIds = useMemo(
+    () => new Set(channels.map((ch) => ch.channel_id)),
+    [channels],
+  );
+
+  const standaloneCount = useMemo(
+    () => videos.filter((v) => !v.channel_id || !followedChannelIds.has(v.channel_id)).length,
+    [videos, followedChannelIds],
+  );
+
   const filteredVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return videos.filter((v) => {
-      if (selectedChannelId && v.channel_id !== selectedChannelId) return false;
+      if (videoScope === "standalone" && v.channel_id && followedChannelIds.has(v.channel_id)) {
+        return false;
+      }
       if (!q) return true;
       return (
         v.title.toLowerCase().includes(q) ||
@@ -252,7 +273,7 @@ export function VideoLibraryModal({
         v.url.toLowerCase().includes(q)
       );
     });
-  }, [videos, searchQuery, selectedChannelId]);
+  }, [videos, searchQuery, videoScope, followedChannelIds]);
 
   const totalUnreadCount = useMemo(
     () => channels.reduce((acc, ch) => acc + (ch.unread_count || 0), 0),
@@ -286,6 +307,33 @@ export function VideoLibraryModal({
     const sec = parseTimestampToSeconds(label);
     if (sec !== null) {
       handleSeekToSeconds(sec);
+    }
+  }
+
+  function selectChannelAndPreview(channelId: string | null) {
+    setSelectedChannelId(channelId);
+    if (!channelId) return;
+    const channelVids = videos
+      .filter((v) => v.channel_id === channelId)
+      .sort((a, b) => (b.published_at || b.updated_at || "").localeCompare(a.published_at || a.updated_at || ""));
+    const currentInChannel = channelVids.some((v) => v.id === selectedId);
+    if (!currentInChannel && channelVids[0]) {
+      setDetailLoading(true);
+      setSelectedId(channelVids[0].id);
+    }
+  }
+
+  function handleSwitchSidebarMode(mode: "videos" | "channels") {
+    setSidebarMode(mode);
+    if (mode === "channels") {
+      const targetCid =
+        (selectedChannelId && channels.some((c) => c.channel_id === selectedChannelId)
+          ? selectedChannelId
+          : null) ??
+        channels.find((c) => videos.some((v) => v.channel_id === c.channel_id))?.channel_id ??
+        channels[0]?.channel_id ??
+        null;
+      selectChannelAndPreview(targetCid);
     }
   }
 
@@ -545,89 +593,148 @@ export function VideoLibraryModal({
         )}
 
         <div className={styles.body}>
-          {/* Colonne gauche : Chaînes suivies + Liste des vidéos */}
-          <aside className={styles.sidebar} aria-label="Liste de mes vidéos">
-            <VideoChannelsBar
-              channels={channels}
-              selectedChannelId={selectedChannelId}
-              defaultModel={defaultModel}
-              totalUnread={totalUnreadCount}
-              onSelectChannel={setSelectedChannelId}
-              onChannelsUpdated={setChannels}
-              onVideosChanged={async (selectVideoId) => {
-                await loadList(selectVideoId);
-              }}
-              onError={setError}
-            />
-
-            <div className={styles.searchWrap}>
-              <Search size={14} />
-              <input
-                type="search"
-                className={styles.searchInput}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtrer par titre ou chaîne…"
-                aria-label="Rechercher dans mes vidéos"
-              />
+          {/* Colonne gauche : Onglets Mes Vidéos / Chaînes suivies */}
+          <aside className={styles.sidebar} aria-label="Liste de mes vidéos et chaînes suivies">
+            <div className={styles.sidebarTabs} role="tablist" aria-label="Navigation vidéothèque">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarMode === "videos"}
+                className={`${styles.sidebarTabBtn} ${sidebarMode === "videos" ? styles.sidebarTabBtnActive : ""}`}
+                onClick={() => handleSwitchSidebarMode("videos")}
+              >
+                <Film size={13} />
+                <span>Mes vidéos</span>
+                <span className={styles.sidebarTabCount}>{videos.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarMode === "channels"}
+                className={`${styles.sidebarTabBtn} ${sidebarMode === "channels" ? styles.sidebarTabBtnActive : ""}`}
+                onClick={() => handleSwitchSidebarMode("channels")}
+              >
+                <Tv size={13} />
+                <span>Chaînes suivies</span>
+                <span className={styles.sidebarTabCount}>{channels.length}</span>
+                {totalUnreadCount > 0 && (
+                  <span className={styles.unreadPill}>{totalUnreadCount}</span>
+                )}
+              </button>
             </div>
 
-            {listLoading && videos.length === 0 ? (
-              <div className={styles.emptyState}>
-                <LoaderCircle size={18} className="spin" />
-                <span>Chargement de vos vidéos…</span>
-              </div>
-            ) : filteredVideos.length === 0 ? (
-              <div className={styles.emptyState}>
-                <SquarePlay size={24} />
-                <strong>{videos.length === 0 ? "Aucune vidéo enregistrée" : "Aucun résultat"}</strong>
-                <p>
-                  {videos.length === 0
-                    ? "Importez une vidéo YouTube depuis ici ou depuis le tchat : son titre, son lien, son transcript intégral et son résumé seront conservés."
-                    : "Essayez un autre mot-clé."}
-                </p>
-              </div>
+            {sidebarMode === "channels" ? (
+              <VideoChannelsBar
+                channels={channels}
+                videos={videos}
+                selectedChannelId={selectedChannelId}
+                selectedVideoId={selectedId}
+                defaultModel={defaultModel}
+                onSelectChannel={selectChannelAndPreview}
+                onSelectVideo={(vidId) => {
+                  if (vidId !== selectedId) {
+                    setDetailLoading(true);
+                    setSelectedId(vidId);
+                  }
+                }}
+                onChannelsUpdated={setChannels}
+                onVideosChanged={async (selectVideoId) => {
+                  await loadList(selectVideoId);
+                }}
+                onError={setError}
+              />
             ) : (
-              <ul className={styles.videoList}>
-                {filteredVideos.map((vid) => {
-                  const isActive = vid.id === selectedId;
-                  return (
-                    <li key={vid.id}>
-                      <button
-                        type="button"
-                        className={`${styles.videoItem} ${isActive ? styles.videoItemActive : ""}`}
-                        onClick={() => {
-                          if (vid.id !== selectedId) {
-                            setDetailLoading(true);
-                            setSelectedId(vid.id);
-                          }
-                        }}
-                        title={vid.title}
-                      >
-                        <div className={styles.videoItemTitle}>{vid.title}</div>
-                        <div className={styles.videoItemMeta}>
-                          <span>{vid.author || "YouTube"}</span>
-                          {vid.duration && <span>· {vid.duration}</span>}
-                          <span>· {formatShortDate(vid.updated_at)}</span>
-                        </div>
-                        <div className={styles.videoItemBadges}>
-                          {vid.is_unread && (
-                            <span className={`${styles.badge} ${styles.badgeUnread}`}>Nouveau</span>
-                          )}
-                          {vid.has_summary ? (
-                            <span className={`${styles.badge} ${styles.badgeSummary}`}>Résumé prêt</span>
-                          ) : (
-                            <span className={`${styles.badge} ${styles.badgePending}`}>Sans résumé</span>
-                          )}
-                          <span className={styles.badge}>
-                            {vid.transcript_chars.toLocaleString("fr-FR")} car.
-                          </span>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <div className={styles.searchWrap}>
+                  <Search size={14} />
+                  <input
+                    type="search"
+                    className={styles.searchInput}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filtrer par titre ou chaîne…"
+                    aria-label="Rechercher dans mes vidéos"
+                  />
+                </div>
+
+                {channels.length > 0 && (
+                  <div className={styles.scopeFilterRow} role="group" aria-label="Périmètre des vidéos">
+                    <button
+                      type="button"
+                      className={`${styles.scopePill} ${videoScope === "all" ? styles.scopePillActive : ""}`}
+                      onClick={() => setVideoScope("all")}
+                    >
+                      Toutes ({videos.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.scopePill} ${videoScope === "standalone" ? styles.scopePillActive : ""}`}
+                      onClick={() => setVideoScope("standalone")}
+                      title="Masquer les vidéos issues des chaînes suivies"
+                    >
+                      Hors chaînes ({standaloneCount})
+                    </button>
+                  </div>
+                )}
+
+                {listLoading && videos.length === 0 ? (
+                  <div className={styles.emptyState}>
+                    <LoaderCircle size={18} className="spin" />
+                    <span>Chargement de vos vidéos…</span>
+                  </div>
+                ) : filteredVideos.length === 0 ? (
+                  <div className={styles.emptyState}>
+                    <SquarePlay size={24} />
+                    <strong>{videos.length === 0 ? "Aucune vidéo enregistrée" : "Aucun résultat"}</strong>
+                    <p>
+                      {videos.length === 0
+                        ? "Importez une vidéo YouTube depuis ici ou depuis le tchat : son titre, son lien, son transcript intégral et son résumé seront conservés."
+                        : "Essayez un autre mot-clé ou changez de filtre."}
+                    </p>
+                  </div>
+                ) : (
+                  <ul className={styles.videoList}>
+                    {filteredVideos.map((vid) => {
+                      const isActive = vid.id === selectedId;
+                      return (
+                        <li key={vid.id}>
+                          <button
+                            type="button"
+                            className={`${styles.videoItem} ${isActive ? styles.videoItemActive : ""}`}
+                            onClick={() => {
+                              if (vid.id !== selectedId) {
+                                setDetailLoading(true);
+                                setSelectedId(vid.id);
+                              }
+                            }}
+                            title={vid.title}
+                          >
+                            <div className={styles.videoItemTitle}>{vid.title}</div>
+                            <div className={styles.videoItemMeta}>
+                              <span>{vid.author || "YouTube"}</span>
+                              {vid.duration && <span>· {vid.duration}</span>}
+                              <span>· {formatShortDate(vid.published_at || vid.updated_at)}</span>
+                            </div>
+                            <div className={styles.videoItemBadges}>
+                              {vid.is_unread && (
+                                <span className={`${styles.badge} ${styles.badgeUnread}`}>Nouveau</span>
+                              )}
+                              {vid.has_summary ? (
+                                <span className={`${styles.badge} ${styles.badgeSummary}`}>Résumé prêt</span>
+                              ) : (
+                                <span className={`${styles.badge} ${styles.badgePending}`}>Sans résumé</span>
+                              )}
+                              <span className={styles.badge}>
+                                {vid.transcript_chars.toLocaleString("fr-FR")} car.
+                              </span>
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
             )}
           </aside>
 

@@ -42,6 +42,7 @@ _logger = logging.getLogger("uvicorn.error")
 
 CHANNEL_ID_RE = re.compile(r"^UC[a-zA-Z0-9_-]{20,30}$")
 MAX_AUTO_SUMMARIES_PER_REFRESH = 3
+MAX_BACKFILL_VIDEOS = 20
 MAX_SEEN_VIDEO_IDS = 250
 PENDING_TRANSCRIPT_TTL_HOURS = 48
 SHORT_MAX_SECONDS = 90
@@ -458,6 +459,18 @@ async def resolve_youtube_channel_candidates(settings: Settings, query_or_url: s
                         )
                         canon_base = str(nav.get("canonicalBaseUrl") or "").strip()
                         handle = canon_base.lstrip("/") if canon_base.startswith("/@") else ""
+                        sub_parts = [
+                            _runs_text(cr.get("videoCountText")),
+                            _runs_text(cr.get("subscriberCountText")),
+                        ]
+                        subscribers = ""
+                        for part in sub_parts:
+                            if not part:
+                                continue
+                            if part.startswith("@") and not handle:
+                                handle = part
+                            elif not part.startswith("@") and not subscribers:
+                                subscribers = part
                         ch_url = (
                             f"https://www.youtube.com{canon_base}"
                             if canon_base.startswith("/")
@@ -468,6 +481,7 @@ async def resolve_youtube_channel_candidates(settings: Settings, query_or_url: s
                                 "channel_id": cid,
                                 "title": _runs_text(cr.get("title")) or cid,
                                 "handle": handle,
+                                "subscribers": subscribers,
                                 "url": ch_url,
                                 "thumbnail_url": _pick_thumbnail(cr.get("thumbnail")),
                                 "description": _runs_text(cr.get("descriptionSnippet"))[:200],
@@ -582,6 +596,34 @@ def list_user_youtube_channels(db: Session, user_id: str) -> list[dict[str, Any]
     if not channels:
         return []
 
+    # Rattachement rétroactif non ambigu des vidéos importées avant l'abonnement (channel_id vide)
+    title_to_cids: dict[str, list[str]] = {}
+    for ch in channels:
+        key = (ch.title or "").strip().lower()
+        if key:
+            title_to_cids.setdefault(key, []).append(ch.channel_id)
+    unambiguous_title_map = {
+        key: cids[0] for key, cids in title_to_cids.items() if len(cids) == 1
+    }
+    if unambiguous_title_map:
+        unlinked_videos = list(
+            db.scalars(
+                select(SavedVideo).where(
+                    SavedVideo.user_id == user_id,
+                    SavedVideo.channel_id == "",
+                    SavedVideo.author != "",
+                )
+            )
+        )
+        linked_any = False
+        for sv in unlinked_videos:
+            matched_cid = unambiguous_title_map.get((sv.author or "").strip().lower())
+            if matched_cid:
+                sv.channel_id = matched_cid
+                linked_any = True
+        if linked_any:
+            db.commit()
+
     counts_rows = db.execute(
         select(
             SavedVideo.channel_id,
@@ -635,6 +677,89 @@ def _parse_iso_dt(raw: str | None) -> datetime | None:
         return None
 
 
+async def _fetch_channel_videos_tab_supplement(
+    channel_id: str,
+    existing_ids: set[str],
+    limit: int = 25,
+) -> list[dict[str, Any]]:
+    """Complète le flux Atom (limité à 15 entrées) via l'onglet `/videos` de la chaîne."""
+    clean_id = (channel_id or "").strip()
+    if not CHANNEL_ID_RE.fullmatch(clean_id):
+        return []
+    tab_url = f"https://www.youtube.com/channel/{clean_id}/videos"
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0, connect=5.0),
+            follow_redirects=True,
+            headers=_YT_HEADERS,
+        ) as client:
+            res = await client.get(tab_url)
+        if res.status_code != 200 or not res.content or len(res.content) > MAX_CHANNEL_HTML_BYTES:
+            return []
+        initial_data = _extract_yt_initial_data(res.text)
+        if not initial_data:
+            return []
+        lockups: list[dict[str, Any]] = []
+        _collect_renderers(initial_data, "lockupViewModel", lockups, limit=max(15, limit + 10))
+        vr_list: list[dict[str, Any]] = []
+        _collect_renderers(initial_data, "videoRenderer", vr_list, limit=max(10, limit + 5))
+    except Exception as exc:
+        _logger.debug("Complément onglet /videos ignoré pour %s: %s", clean_id, exc)
+        return []
+
+    out: list[dict[str, Any]] = []
+    seen = set(existing_ids)
+
+    for lvm in lockups:
+        ctype = str(lvm.get("contentType") or "")
+        if ctype and ctype != "LOCKUP_CONTENT_TYPE_VIDEO":
+            continue
+        vid_id = str(lvm.get("contentId") or "").strip()
+        if not vid_id or len(vid_id) != 11 or vid_id in seen:
+            continue
+        seen.add(vid_id)
+        lvm_meta = lvm.get("metadata", {}).get("lockupMetadataViewModel", {}) if isinstance(lvm.get("metadata"), dict) else {}
+        raw_title = lvm_meta.get("title", {}).get("content") if isinstance(lvm_meta.get("title"), dict) else ""
+        resolved_title = str(raw_title or "").strip() or _runs_text(lvm_meta.get("title")) or f"Vidéo YouTube ({vid_id})"
+        canonical_url = f"https://www.youtube.com/watch?v={vid_id}"
+        out.append(
+            {
+                "video_id": vid_id,
+                "title": resolved_title,
+                "url": canonical_url,
+                "raw_url": canonical_url,
+                "is_short_url": False,
+                "published_at": "",
+                "author": "",
+                "thumbnail_url": youtube_thumbnail_url(vid_id),
+            }
+        )
+        if len(out) >= limit:
+            return out
+
+    for vr in vr_list:
+        vid_id = str(vr.get("videoId") or "").strip()
+        if not vid_id or len(vid_id) != 11 or vid_id in seen:
+            continue
+        seen.add(vid_id)
+        canonical_url = f"https://www.youtube.com/watch?v={vid_id}"
+        out.append(
+            {
+                "video_id": vid_id,
+                "title": _runs_text(vr.get("title")) or f"Vidéo YouTube ({vid_id})",
+                "url": canonical_url,
+                "raw_url": canonical_url,
+                "is_short_url": False,
+                "published_at": "",
+                "author": "",
+                "thumbnail_url": youtube_thumbnail_url(vid_id),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
 async def _process_feed_entries(
     *,
     settings: Settings,
@@ -645,6 +770,8 @@ async def _process_feed_entries(
     candidate_entries: list[dict[str, Any]],
     pending_map: dict[str, str],
     auto_summary_budget: int,
+    max_eligible_count: int | None = None,
+    already_summarized_ids: set[str] | None = None,
     model: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], dict[str, str], int, int]:
     """
@@ -657,12 +784,41 @@ async def _process_feed_entries(
     summarized_count = 0
     pending_count = 0
     now_utc = datetime.now(timezone.utc)
+    summarized_set = already_summarized_ids or set()
 
     for entry in candidate_entries:
+        if max_eligible_count is not None and len(processed_records) >= max_eligible_count:
+            break
+
         vid_id = entry["video_id"]
         if exclude_shorts and entry.get("is_short_url"):
             newly_seen_ids.append(vid_id)
             updated_pending.pop(vid_id, None)
+            continue
+
+        if vid_id in summarized_set:
+            updated_pending.pop(vid_id, None)
+            newly_seen_ids.append(vid_id)
+            processed_records.append(
+                {
+                    "video_id": vid_id,
+                    "channel_id": channel_id,
+                    "published_at": str(entry.get("published_at") or ""),
+                    "url": str(entry["url"]),
+                    "title": str(entry.get("title") or f"Vidéo YouTube ({vid_id})"),
+                    "author": str(entry.get("author") or ""),
+                    "duration": "",
+                    "lang_label": "",
+                    "has_transcript": True,
+                    "transcript_segments": 0,
+                    "transcript_markdown": "",
+                    "generated_md": "",
+                    "used_model": "",
+                    "action": default_action,
+                    "custom_prompt": custom_prompt,
+                    "skip_mark_unread": True,
+                }
+            )
             continue
 
         _fn, _b, _m, full_md, extraction = await fetch_and_parse_youtube_video(
@@ -727,6 +883,7 @@ async def _process_feed_entries(
                 "used_model": used_model,
                 "action": used_action,
                 "custom_prompt": custom_prompt,
+                "skip_mark_unread": False,
             }
         )
 
@@ -754,7 +911,7 @@ def _persist_processed_records(
             transcript_markdown=rec["transcript_markdown"],
             channel_id=rec["channel_id"],
             published_at=rec["published_at"],
-            mark_unread=True,
+            mark_unread=None if rec.get("skip_mark_unread") else True,
         )
         if rec["generated_md"]:
             record_video_analysis(
@@ -784,19 +941,20 @@ async def subscribe_youtube_channel(
     exclude_shorts: bool = True,
     model: str | None = None,
 ) -> dict[str, Any]:
-    """Abonne l'utilisateur à une chaîne YouTube et réalise le rattrapage initial (0, 1 ou 3 vidéos)."""
+    """Abonne l'utilisateur à une chaîne YouTube et réalise le rattrapage initial (0 à 20 vidéos)."""
     clean_cid = (channel_id or "").strip()
     if not CHANNEL_ID_RE.fullmatch(clean_cid):
         raise HTTPException(422, "Identifiant de chaîne YouTube invalide.")
     clean_action = default_action if default_action in ALLOWED_CHANNEL_ACTIONS else "summarize"
     clean_custom = (custom_prompt or "").strip()[:2000]
-    import_limit = max(0, min(3, int(initial_import_count)))
+    import_limit = max(0, min(MAX_BACKFILL_VIDEOS, int(initial_import_count)))
 
     feed = await fetch_youtube_channel_feed(clean_cid)
     resolved_title = (title or feed["channel_title"] or clean_cid).strip()[:200]
     resolved_url = (url or feed["channel_url"] or f"https://www.youtube.com/channel/{clean_cid}").strip()[:500]
-    entries = feed["entries"]
+    entries = list(feed["entries"])
 
+    existing_id: str | None = None
     with sessions() as db:
         existing = db.scalar(
             select(YouTubeChannel).where(
@@ -817,16 +975,39 @@ async def subscribe_youtube_channel(
             existing.exclude_shorts = bool(exclude_shorts)
             existing.updated_at = now()
             db.commit()
-            channels = list_user_youtube_channels(db, user_id)
-            ch_json = next((c for c in channels if c["id"] == existing.id), youtube_channel_json(existing))
-            return {"channel": ch_json, "imported_videos": [], "already_subscribed": True}
+            existing_id = existing.id
+            if import_limit == 0:
+                channels = list_user_youtube_channels(db, user_id)
+                ch_json = next((c for c in channels if c["id"] == existing.id), youtube_channel_json(existing))
+                return {"channel": ch_json, "imported_videos": [], "already_subscribed": True}
+
+    if existing_id is not None:
+        backfill_res = await backfill_youtube_channel_videos(
+            sessions,
+            settings,
+            user_id,
+            channel_db_id=existing_id,
+            count=import_limit,
+            action=clean_action,
+            custom_prompt=clean_custom,
+            model=model,
+        )
+        return {
+            "channel": backfill_res["channel"],
+            "imported_videos": backfill_res["videos"],
+            "already_subscribed": True,
+        }
 
     eligible_entries = [
         e for e in entries if not (exclude_shorts and e.get("is_short_url"))
     ]
-    selected_entries = eligible_entries[:import_limit] if import_limit > 0 else []
-    selected_ids = {e["video_id"] for e in selected_entries}
-    older_ids = [e["video_id"] for e in entries if e["video_id"] not in selected_ids]
+    if import_limit > len(eligible_entries):
+        supp = await _fetch_channel_videos_tab_supplement(
+            clean_cid,
+            {e["video_id"] for e in entries},
+            limit=import_limit - len(eligible_entries) + 5,
+        )
+        eligible_entries.extend(supp)
 
     records, newly_seen, pending_map, _sum_count, _pend_count = await _process_feed_entries(
         settings=settings,
@@ -834,12 +1015,15 @@ async def subscribe_youtube_channel(
         default_action=clean_action,
         custom_prompt=clean_custom,
         exclude_shorts=exclude_shorts,
-        candidate_entries=selected_entries,
+        candidate_entries=eligible_entries if import_limit > 0 else [],
         pending_map={},
-        auto_summary_budget=MAX_AUTO_SUMMARIES_PER_REFRESH,
+        auto_summary_budget=max(MAX_AUTO_SUMMARIES_PER_REFRESH, import_limit),
+        max_eligible_count=import_limit if import_limit > 0 else 0,
         model=model,
     )
 
+    processed_ids = set(newly_seen)
+    older_ids = [e["video_id"] for e in entries if e["video_id"] not in processed_ids]
     all_seen = _append_seen_ids([], [*newly_seen, *older_ids])
     with sessions() as db:
         created = YouTubeChannel(
@@ -866,6 +1050,110 @@ async def subscribe_youtube_channel(
             "imported_videos": imported_videos,
             "already_subscribed": False,
         }
+
+
+async def backfill_youtube_channel_videos(
+    sessions: sessionmaker,
+    settings: Settings,
+    user_id: str,
+    *,
+    channel_db_id: str,
+    count: int = 5,
+    action: str | None = None,
+    custom_prompt: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """Récupère à la demande les X dernières vidéos (1 à 20) d'une chaîne déjà suivie."""
+    clean_target = (channel_db_id or "").strip()
+    clean_count = max(1, min(MAX_BACKFILL_VIDEOS, int(count)))
+
+    with sessions() as db:
+        ch = db.scalar(
+            select(YouTubeChannel).where(
+                YouTubeChannel.user_id == user_id,
+                or_(YouTubeChannel.id == clean_target, YouTubeChannel.channel_id == clean_target),
+            )
+        )
+        if not ch:
+            raise HTTPException(404, "Chaîne suivie introuvable.")
+        snap = {
+            "id": ch.id,
+            "channel_id": ch.channel_id,
+            "title": ch.title,
+            "default_action": ch.default_action or "summarize",
+            "custom_prompt": ch.custom_prompt or "",
+            "exclude_shorts": bool(ch.exclude_shorts),
+            "seen_video_ids": list(ch.seen_video_ids or []),
+            "pending_videos": dict(ch.pending_videos or {}),
+        }
+        existing_rows = list(
+            db.execute(
+                select(SavedVideo.video_id, SavedVideo.summary_markdown).where(
+                    SavedVideo.user_id == user_id,
+                )
+            ).all()
+        )
+        already_summarized_ids = {
+            str(vid) for vid, summary_md in existing_rows if str(summary_md or "").strip()
+        }
+
+    chosen_action = action if (action and action in ALLOWED_CHANNEL_ACTIONS) else snap["default_action"]
+    chosen_custom = custom_prompt.strip()[:2000] if custom_prompt is not None else snap["custom_prompt"]
+
+    feed = await fetch_youtube_channel_feed(snap["channel_id"])
+    entries = list(feed["entries"])
+    eligible_entries = [
+        e for e in entries if not (snap["exclude_shorts"] and e.get("is_short_url"))
+    ]
+    if len(eligible_entries) < clean_count:
+        supp = await _fetch_channel_videos_tab_supplement(
+            snap["channel_id"],
+            {e["video_id"] for e in entries},
+            limit=clean_count - len(eligible_entries) + 5,
+        )
+        eligible_entries.extend(supp)
+
+    records, newly_seen, updated_pending, sum_count, _pend_count = await _process_feed_entries(
+        settings=settings,
+        channel_id=snap["channel_id"],
+        default_action=chosen_action,
+        custom_prompt=chosen_custom,
+        exclude_shorts=snap["exclude_shorts"],
+        candidate_entries=eligible_entries,
+        pending_map=snap["pending_videos"],
+        auto_summary_budget=clean_count,
+        max_eligible_count=clean_count,
+        already_summarized_ids=already_summarized_ids,
+        model=model,
+    )
+
+    with sessions() as db:
+        ch_row = db.scalar(
+            select(YouTubeChannel).where(
+                YouTubeChannel.id == snap["id"],
+                YouTubeChannel.user_id == user_id,
+            )
+        )
+        if ch_row:
+            ch_row.seen_video_ids = _append_seen_ids(snap["seen_video_ids"], newly_seen)
+            ch_row.pending_videos = updated_pending
+            ch_row.last_checked_at = now()
+        saved_videos = _persist_processed_records(db, user_id, records)
+        db.commit()
+        channels = list_user_youtube_channels(db, user_id)
+        ch_json = next((c for c in channels if c["id"] == snap["id"]), None)
+
+    already_present_count = sum(1 for r in records if r.get("skip_mark_unread"))
+    imported_count = len(records) - already_present_count
+    return {
+        "channel": ch_json,
+        "requested_count": clean_count,
+        "imported_count": imported_count,
+        "already_present_count": already_present_count,
+        "summarized_count": sum_count,
+        "videos": saved_videos,
+        "channels": channels,
+    }
 
 
 async def refresh_youtube_channels(
@@ -998,6 +1286,8 @@ async def exec_studio_videos_channel_op(args: Any, ctx: Any, action_cls: Any) ->
             return {"error": "Précisez le nom, le @handle ou l'URL de la chaîne YouTube à suivre."}
         candidates = await resolve_youtube_channel_candidates(ctx.settings, raw_query)
         chosen = candidates[0]
+        raw_count = getattr(args, "count", 1)
+        init_count = max(0, min(MAX_BACKFILL_VIDEOS, int(raw_count if raw_count is not None else 1)))
         res = await subscribe_youtube_channel(
             ctx.sessions,
             ctx.settings,
@@ -1007,7 +1297,7 @@ async def exec_studio_videos_channel_op(args: Any, ctx: Any, action_cls: Any) ->
             handle=chosen["handle"],
             url=chosen["url"],
             thumbnail_url=chosen["thumbnail_url"],
-            initial_import_count=1,
+            initial_import_count=init_count,
             default_action=getattr(args, "default_action", "summarize") or "summarize",
             custom_prompt=getattr(args, "custom_prompt", "") or "",
             exclude_shorts=True,
@@ -1021,7 +1311,7 @@ async def exec_studio_videos_channel_op(args: Any, ctx: Any, action_cls: Any) ->
                 action="subscribed",
                 title=f"Chaîne suivie · {res['channel']['title']}"[:240],
                 subtitle=(
-                    f"Dernière vidéo importée et résumée : {imported[0]['title']}"[:280]
+                    f"{len(imported)} vidéo(s) importée(s) · Dernière : {imported[0]['title']}"[:280]
                     if imported
                     else "Abonnement enregistré dans Mes Vidéos"
                 ),
@@ -1036,6 +1326,55 @@ async def exec_studio_videos_channel_op(args: Any, ctx: Any, action_cls: Any) ->
             "imported_videos": imported,
             "ui_action": act,
         }
+
+    if op == "backfill_channel":
+        target_query = (getattr(args, "channel_query", "") or getattr(args, "search_query", "")).strip()
+        if not target_query:
+            return {"error": "Précisez le nom ou l'identifiant de la chaîne suivie à rattraper."}
+        with ctx.sessions() as db:
+            channels = list_user_youtube_channels(db, ctx.user_id)
+        if not channels:
+            return {"error": "Aucune chaîne YouTube n'est encore suivie."}
+        q_low = target_query.lower()
+        match = next(
+            (
+                c
+                for c in channels
+                if q_low in c["title"].lower()
+                or q_low in c["handle"].lower()
+                or c["channel_id"] == target_query
+            ),
+            None,
+        )
+        if not match:
+            return {"error": f"Aucune chaîne suivie ne correspond à « {target_query} ».", "channels": channels}
+        req_count = max(1, min(MAX_BACKFILL_VIDEOS, int(getattr(args, "count", 5) or 5)))
+        req_action = getattr(args, "default_action", None)
+        req_prompt = getattr(args, "custom_prompt", None)
+        res = await backfill_youtube_channel_videos(
+            ctx.sessions,
+            ctx.settings,
+            ctx.user_id,
+            channel_db_id=match["id"],
+            count=req_count,
+            action=req_action if req_action and req_action != "summarize" else None,
+            custom_prompt=req_prompt if req_prompt else None,
+            model=ctx.model,
+        )
+        vids = res["videos"]
+        first_vid = vids[0] if vids else None
+        act = ctx.record_action(
+            action_cls(
+                studio="videos",
+                action="backfilled",
+                title=f"{res['channel']['title']} · {len(vids)} dernière(s) vidéo(s)"[:240],
+                subtitle=f"{res['imported_count']} importée(s), {res['summarized_count']} résumé(s) IA prêt(s)",
+                cta_label="Ouvrir dans Mes Vidéos",
+                resource_id=str(first_vid["id"]) if first_vid else None,
+                auto_open=args.auto_open,
+            )
+        )
+        return {**res, "ui_action": act}
 
     # refresh_channels
     target_query = (getattr(args, "channel_query", "") or getattr(args, "search_query", "")).strip()

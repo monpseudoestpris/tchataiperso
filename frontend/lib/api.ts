@@ -950,6 +950,7 @@ export type YouTubeChannelCandidate = {
   channel_id: string;
   title: string;
   handle: string;
+  subscribers?: string;
   url: string;
   thumbnail_url: string;
   description: string;
@@ -962,6 +963,16 @@ export type YouTubeRefreshResponse = {
   pending_transcript_count: number;
   errors: Array<{ channel_id: string; title: string; detail: string }>;
   new_videos: SavedVideoSummary[];
+  channels: YouTubeChannelSubscription[];
+};
+
+export type YouTubeBackfillResponse = {
+  channel: YouTubeChannelSubscription | null;
+  requested_count: number;
+  imported_count: number;
+  already_present_count: number;
+  summarized_count: number;
+  videos: SavedVideoSummary[];
   channels: YouTubeChannelSubscription[];
 };
 
@@ -1047,7 +1058,7 @@ export async function subscribeYoutubeChannel(body: {
   handle?: string;
   url?: string;
   thumbnail_url?: string;
-  initial_import_count?: 0 | 1 | 3;
+  initial_import_count?: number;
   default_action?: "none" | SavedVideoAction;
   custom_prompt?: string;
   exclude_shorts?: boolean;
@@ -1086,6 +1097,21 @@ export async function refreshYoutubeChannels(body: {
   model?: string | null;
 } = {}): Promise<YouTubeRefreshResponse> {
   return api<YouTubeRefreshResponse>("/videos/channels/refresh", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function backfillYoutubeChannelVideos(
+  channelDbId: string,
+  body: {
+    count: number;
+    action?: "none" | SavedVideoAction;
+    custom_prompt?: string;
+    model?: string | null;
+  },
+): Promise<YouTubeBackfillResponse> {
+  return api<YouTubeBackfillResponse>(`/videos/channels/${channelDbId}/backfill`, {
     method: "POST",
     body: JSON.stringify(body),
   });

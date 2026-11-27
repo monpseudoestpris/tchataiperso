@@ -25,6 +25,7 @@ from ..serializers import attachment_json
 from ..youtube import extract_youtube_video_id, fetch_and_parse_youtube_video
 from ..youtube_channels import (
     ALLOWED_CHANNEL_ACTIONS,
+    backfill_youtube_channel_videos,
     list_user_youtube_channels,
     refresh_youtube_channels,
     resolve_youtube_channel_candidates,
@@ -86,10 +87,17 @@ class SubscribeChannelRequest(BaseModel):
     handle: str = Field(default="", max_length=120)
     url: str = Field(default="", max_length=500)
     thumbnail_url: str = Field(default="", max_length=500)
-    initial_import_count: int = Field(default=1, ge=0, le=3)
+    initial_import_count: int = Field(default=1, ge=0, le=20)
     default_action: VideoActionLiteral = "summarize"
     custom_prompt: str = Field(default="", max_length=2000)
     exclude_shorts: bool = True
+    model: str | None = Field(default=None, max_length=150)
+
+
+class BackfillChannelRequest(BaseModel):
+    count: int = Field(default=5, ge=1, le=20)
+    action: VideoActionLiteral | None = None
+    custom_prompt: str | None = Field(default=None, max_length=2000)
     model: str | None = Field(default=None, max_length=150)
 
 
@@ -189,6 +197,26 @@ async def refresh_user_youtube_channels(
         settings,
         user.id,
         target_channel_id=body.channel_id,
+        model=body.model,
+    )
+
+
+@router.post("/api/videos/channels/{channel_db_id}/backfill")
+async def backfill_user_youtube_channel(
+    channel_db_id: str,
+    body: BackfillChannelRequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    return await backfill_youtube_channel_videos(
+        sessions,
+        settings,
+        user.id,
+        channel_db_id=channel_db_id,
+        count=body.count,
+        action=body.action,
+        custom_prompt=body.custom_prompt,
         model=body.model,
     )
 

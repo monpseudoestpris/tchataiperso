@@ -153,6 +153,7 @@ _VIDEOS_RE = re.compile(
     r"(?:ouvre(?:-moi)?|ouvrir|lance|cherche|trouve|liste|montre|ajoute|importe|enregistre|sauvegarde)\b"
     r"[^\n.!?]{0,65}\b(?:bibliotheque\s+youtube|videotheque|mes\s+videos|videos?\s+youtube)|"
     r"(?:suis|suivre|abonne(?:-moi)?|abonner)\b[^\n.!?]{0,45}\bchaine(?:\s+youtube)?\b|"
+    r"(?:recupere|recupere-moi|importe|resume|analyse)\b[^\n.!?]{0,40}\b\d{1,2}\s+dernieres?\s+videos?\b|"
     r"(?:check|verifie|actualise|rafraichis|nouvelles?\s+videos?)\b[^\n.!?]{0,65}\b(?:chaines?(?:\s+youtube)?|youtube)\b)",
     re.IGNORECASE,
 )
@@ -405,6 +406,16 @@ def infer_fallback_studio_call(content: str, domains: set[str]) -> tuple[str, di
         return "studio_finance", {"tab": tab, "symbol_or_query": sym}
 
     if "videos" in domains:
+        m_backfill = re.search(r"\b(\d{1,2})\s+dernieres?\s+videos?\b", folded)
+        if m_backfill:
+            cnt = max(1, min(20, int(m_backfill.group(1))))
+            m_ch = re.search(
+                r"\b(?:de(?:\s+la)?|sur(?:\s+la)?)\s+(?:chaine(?:\s+youtube)?(?:\s+de)?\s+)?([^\n.!?]{2,80})$",
+                clean,
+                re.IGNORECASE,
+            )
+            ch_q = m_ch.group(1).strip(" \"'«»") if m_ch else ""
+            return "studio_videos", {"operation": "backfill_channel", "count": cnt, "channel_query": ch_q}
         if re.search(r"\b(?:suis|suivre|abonne|abonner)\b[^\n.!?]{0,40}\bchaine", folded):
             m_ch = re.search(r"\bchaine(?:\s+youtube)?(?:\s+de)?\s+([^\n.!?]{2,80})$", clean, re.IGNORECASE)
             ch_q = m_ch.group(1).strip(" \"'«»") if m_ch else clean

@@ -432,3 +432,13 @@ def test_studio_videos_channel_intent_and_execution(tmp_path: Path):
             assert res_ref["refreshed_channels"] == 1
             assert res_ref["new_videos_count"] == 0
             assert ctx_a.emitted_actions[-1].action == "refreshed"
+
+    back_msg = "Récupère les 3 dernières vidéos de la chaîne Julien Flot"
+    back_domains = detect_studio_tool_domains(back_msg)
+    assert "videos" in back_domains
+    back_call = infer_fallback_studio_call(back_msg, back_domains)
+    assert back_call is not None
+    assert back_call[0] == "studio_videos"
+    assert back_call[1]["operation"] == "backfill_channel"
+    assert back_call[1]["count"] == 3
+    assert "Julien Flot" in back_call[1]["channel_query"]

@@ -2963,7 +2963,12 @@ export function ChatApp() {
                 .catch(() => undefined);
             } else if (
               act.studio === "videos"
-              && (act.action === "imported" || act.action === "subscribed" || act.action === "refreshed")
+              && (
+                act.action === "imported"
+                || act.action === "subscribed"
+                || act.action === "refreshed"
+                || act.action === "backfilled"
+              )
             ) {
               void fetchSavedVideos()
                 .then(list => setSavedVideosCount(list.length))

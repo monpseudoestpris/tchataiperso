@@ -104,6 +104,7 @@ async def upload_url(
                     has_transcript=bool(extraction.get("has_transcript")),
                     transcript_segments=int(extraction.get("transcript_segments") or 0),
                     transcript_markdown=extracted,
+                    channel_id=str(extraction.get("channel_id") or ""),
                 )
                 extraction = {**extraction, "saved_video_id": saved.id}
             item = Attachment(
