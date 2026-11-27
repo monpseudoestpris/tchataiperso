@@ -163,7 +163,7 @@ def test_jarvis_turn_demo_mode_audio_and_persistence(tmp_path: Path):
     cfg = client.get("/api/config").json()
     assert "jarvis" in cfg
     assert cfg["jarvis"]["enabled"] is True
-    assert cfg["jarvis"]["default_google_voice"] == "Orus"
+    assert cfg["jarvis"]["default_google_voice"] == "Gacrux"
     # Invariance stricte du bloc historique `voice`
     assert cfg["voice"]["default_voice"] == "Aoede"
 
@@ -740,10 +740,20 @@ def test_jarvis_personas_catalog_default_british_butler(tmp_path: Path):
         build_jarvis_system_prompt,
         resolve_jarvis_persona,
     )
+    from app.voice import is_valid_voice_id
 
     assert DEFAULT_JARVIS_PERSONA_ID == "british_butler"
-    assert len(JARVIS_PERSONAS) >= 10
+    assert len(JARVIS_PERSONAS) == 11
+
+    # Chaque personnalité possède sa propre voix Google TTS valide et son propre visuel animé
+    voices = [p["default_google_voice"] for p in JARVIS_PERSONAS]
+    visuals = [p["visual_variant"] for p in JARVIS_PERSONAS]
+    assert len(set(voices)) == len(JARVIS_PERSONAS)
+    assert len(set(visuals)) == len(JARVIS_PERSONAS)
+    assert all(is_valid_voice_id(v) for v in voices)
+
     british = resolve_jarvis_persona("british_butler")
+    assert british["default_google_voice"] == "Gacrux"
     assert "majordome" in british["prompt"].lower()
     assert "vouvoi" in british["prompt"].lower()
 
@@ -755,8 +765,41 @@ def test_jarvis_personas_catalog_default_british_butler(tmp_path: Path):
     client = _setup_client(tmp_path)
     cfg = client.get("/api/config").json()
     assert cfg["jarvis"]["default_persona"] == "british_butler"
-    assert len(cfg["jarvis"]["personas"]) >= 10
+    assert len(cfg["jarvis"]["personas"]) == 11
     assert cfg["jarvis"]["personas"][0]["id"] == "british_butler"
+    assert cfg["jarvis"]["personas"][0]["default_google_voice"] == "Gacrux"
+    assert cfg["jarvis"]["personas"][0]["visual_variant"] == "british_butler"
+
+
+def test_lan_ca_certificate_endpoint_serves_public_cert_and_rejects_private_key(tmp_path: Path, monkeypatch):
+    client = _setup_client(tmp_path)
+
+    # 1. Fichier absent -> 404 explicite
+    missing_cert = tmp_path / "missing-ca.crt"
+    monkeypatch.setenv("CLAIR_LAN_CA_PATH", str(missing_cert))
+    r_missing = client.get("/api/system/lan-ca.crt")
+    assert r_missing.status_code == 404
+
+    # 2. Certificat public valide -> 200 x509
+    valid_cert = tmp_path / "clair-lan-ca.crt"
+    valid_cert.write_text("-----BEGIN CERTIFICATE-----\nMIIBFAKECERT==\n-----END CERTIFICATE-----\n", encoding="utf-8")
+    monkeypatch.setenv("CLAIR_LAN_CA_PATH", str(valid_cert))
+    r_ok = client.get("/api/system/lan-ca.crt")
+    assert r_ok.status_code == 200
+    assert r_ok.headers["content-type"].startswith("application/x-x509-ca-cert")
+    assert "BEGIN CERTIFICATE" in r_ok.text
+
+    # 3. Garde-fou adversarial : rejet strict (500) si une clé privée s'y glisse par erreur
+    leaked_file = tmp_path / "bad-ca.crt"
+    leaked_file.write_text(
+        "-----BEGIN CERTIFICATE-----\nFAKE\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nSECRET\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAIR_LAN_CA_PATH", str(leaked_file))
+    r_bad = client.get("/api/system/lan-ca.crt")
+    assert r_bad.status_code == 500
+    assert "SECRET" not in r_bad.text
+
 
 
 

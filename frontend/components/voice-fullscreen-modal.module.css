@@ -1,12 +1,14 @@
 .hudOverlay {
+  --persona-accent: #f5d076;
+  --persona-ring: #eab308;
   --hud-bg: #000000;
   --hud-surface: #030810;
   --hud-elevated: #07121e;
-  --hud-border: rgba(34, 211, 238, 0.18);
+  --hud-border: color-mix(in srgb, var(--persona-accent) 24%, transparent);
   --hud-ink: #e2f8ff;
-  --hud-muted: #7aa2b8;
-  --hud-accent: #19e3ff;
-  --hud-ring: #19e3ff;
+  --hud-muted: #8faec2;
+  --hud-accent: var(--persona-accent);
+  --hud-ring: var(--persona-ring);
   --hud-danger: #f87171;
 
   position: fixed;
@@ -32,15 +34,15 @@
   background: var(--hud-bg);
 }
 
-/* Couleur d'état sémantique du noyau HUD */
+/* Couleur d'état sémantique du noyau HUD (préserve la signature de la personnalité en écoute/parole) */
 .hudOverlay[data-phase="listening"] {
-  --hud-accent: #19e3ff;
-  --hud-ring: #19e3ff;
+  --hud-accent: var(--persona-accent);
+  --hud-ring: var(--persona-ring);
 }
 
 .hudOverlay[data-phase="thinking"] {
-  --hud-accent: #38bdf8;
-  --hud-ring: #38bdf8;
+  --hud-accent: color-mix(in srgb, var(--persona-accent) 70%, #ffffff);
+  --hud-ring: var(--persona-accent);
 }
 
 .hudOverlay[data-phase="tool_running"] {
@@ -49,8 +51,8 @@
 }
 
 .hudOverlay[data-phase="speaking"] {
-  --hud-accent: #22f2e6;
-  --hud-ring: #19e3ff;
+  --hud-accent: var(--persona-accent);
+  --hud-ring: var(--persona-ring);
 }
 
 .hudOverlay[data-phase="muted"],
@@ -319,8 +321,8 @@
   border-radius: 999px;
   background: radial-gradient(
     circle,
-    rgba(25, 227, 255, 0.28) 0%,
-    rgba(14, 165, 233, 0.1) 42%,
+    color-mix(in srgb, var(--hud-accent) 30%, transparent) 0%,
+    color-mix(in srgb, var(--hud-ring) 12%, transparent) 42%,
     rgba(0, 0, 0, 0) 70%
   );
   opacity: calc(0.52 + var(--audio-level) * 0.48);
@@ -334,7 +336,7 @@
   position: absolute;
   inset: 10%;
   border-radius: 999px;
-  border: 1.5px solid rgba(25, 227, 255, 0.52);
+  border: 1.5px solid color-mix(in srgb, var(--hud-accent) 55%, transparent);
   opacity: 0;
   pointer-events: none;
 }
@@ -367,6 +369,11 @@
 .holoImage {
   mix-blend-mode: screen;
   opacity: 0.86;
+}
+
+.holoFaceImage {
+  mix-blend-mode: screen;
+  opacity: 0.94;
 }
 
 .radarSweepGroup {
@@ -574,6 +581,105 @@
   50% {
     transform: scaleX(1.38) scaleY(1.9);
     opacity: 1;
+  }
+}
+
+/* Animations spécifiques aux 10 architectures visuelles des personnalités */
+.quantBarA {
+  transform-origin: 200px 210px;
+  animation: quantBounce 1.8s ease-in-out infinite;
+}
+
+.quantBarB {
+  transform-origin: 200px 210px;
+  animation: quantBounce 1.8s ease-in-out 0.9s infinite;
+}
+
+.tarsSlabA {
+  animation: tarsSlide 2.6s ease-in-out infinite;
+}
+
+.tarsSlabB {
+  animation: tarsSlide 2.6s ease-in-out 1.3s infinite;
+}
+
+.reactorWrap[data-core-phase="speaking"] .tarsSlabA,
+.reactorWrap[data-core-phase="thinking"] .tarsSlabA {
+  animation-duration: 0.85s;
+}
+
+.reactorWrap[data-core-phase="speaking"] .tarsSlabB,
+.reactorWrap[data-core-phase="thinking"] .tarsSlabB {
+  animation-duration: 0.85s;
+  animation-delay: 0.42s;
+}
+
+.atomOrbitA {
+  transform-origin: 200px 200px;
+  animation: hudArcDrift 5.4s linear infinite;
+}
+
+.atomOrbitB {
+  transform-origin: 200px 200px;
+  animation: hudCounterDrift 6.2s linear infinite;
+}
+
+.atomOrbitC {
+  transform-origin: 200px 200px;
+  animation: hudArcDrift 4.6s linear infinite;
+}
+
+.reactorWrap[data-core-phase="speaking"] .atomOrbitA,
+.reactorWrap[data-core-phase="speaking"] .atomOrbitB,
+.reactorWrap[data-core-phase="speaking"] .atomOrbitC {
+  animation-duration: 2.1s;
+}
+
+.helmWheelGroup {
+  transform-origin: 200px 200px;
+  animation: helmSway 5.5s ease-in-out infinite;
+}
+
+.reactorWrap[data-core-phase="speaking"] .helmWheelGroup {
+  animation-duration: 2.2s;
+}
+
+.vinylSpinGroup {
+  transform-origin: 200px 200px;
+  animation: hudArcDrift 9s linear infinite;
+}
+
+.reactorWrap[data-core-phase="speaking"] .vinylSpinGroup {
+  animation-duration: 3.8s;
+}
+
+@keyframes quantBounce {
+  0%,
+  100% {
+    transform: translateY(-4px) scaleY(0.95);
+  }
+  50% {
+    transform: translateY(5px) scaleY(1.08);
+  }
+}
+
+@keyframes tarsSlide {
+  0%,
+  100% {
+    transform: translateY(-10px);
+  }
+  50% {
+    transform: translateY(10px);
+  }
+}
+
+@keyframes helmSway {
+  0%,
+  100% {
+    transform: rotate(-28deg);
+  }
+  50% {
+    transform: rotate(28deg);
   }
 }
 
@@ -1146,6 +1252,12 @@
   color: var(--hud-ink);
 }
 
+.personaVoiceBadge {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--hud-accent);
+}
+
 .personaMeta small {
   font-size: 0.72rem;
   color: var(--hud-muted);
@@ -1155,6 +1267,84 @@
 .personaCheck {
   color: var(--hud-accent);
   flex-shrink: 0;
+}
+
+.httpsNoticeBanner {
+  width: min(720px, 94vw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(25, 227, 255, 0.42);
+  background: rgba(7, 22, 36, 0.88);
+  color: var(--hud-ink);
+}
+
+.httpsNoticeText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 280px;
+  font-size: 0.8rem;
+}
+
+.httpsNoticeText strong {
+  color: var(--hud-accent);
+  font-size: 0.85rem;
+}
+
+.httpsNoticeText span {
+  color: var(--hud-muted);
+  line-height: 1.4;
+}
+
+.httpsNoticeActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.httpsJumpBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--hud-accent);
+  color: #03111c;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: opacity 140ms ease;
+}
+
+.httpsJumpBtn:hover {
+  opacity: 0.9;
+}
+
+.caCertBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-elevated);
+  color: var(--hud-ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.caCertBtn:hover {
+  border-color: var(--hud-accent);
 }
 
 /* Saisie clavier discrète dans le tiroir */
@@ -1313,9 +1503,20 @@
   .headGroup,
   .eyesGlow,
   .mouthSlit,
+  .quantBarA,
+  .quantBarB,
+  .tarsSlabA,
+  .tarsSlabB,
+  .atomOrbitA,
+  .atomOrbitB,
+  .atomOrbitC,
+  .helmWheelGroup,
+  .vinylSpinGroup,
   .hudPillBtn,
   .financeHudPill,
   .personaOption,
+  .httpsJumpBtn,
+  .caCertBtn,
   .iconBtn,
   .primaryControlBtn,
   .secondaryControlBtn,

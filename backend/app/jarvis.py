@@ -6,6 +6,7 @@ import asyncio
 import base64
 from contextlib import suppress
 import logging
+import os
 import re
 import time
 from typing import Any, AsyncIterator
@@ -48,7 +49,7 @@ from .voice_sanitize import prepare_text_for_speech
 
 _logger = logging.getLogger("uvicorn.error")
 
-JARVIS_DEFAULT_GOOGLE_VOICE = "Orus"
+JARVIS_DEFAULT_GOOGLE_VOICE = resolve_jarvis_persona(DEFAULT_JARVIS_PERSONA_ID)["default_google_voice"]
 ELEVENLABS_TTS_MODEL = "eleven_flash_v2_5"
 ELEVENLABS_DEFAULT_VOICE_ID = "onwK4e9ZLuTAKqWW03F9"
 _ELEVENLABS_VOICE_ID_RE = re.compile(r"^[A-Za-z0-9]{10,40}$")
@@ -254,8 +255,13 @@ def build_jarvis_config_payload(settings: Settings) -> dict[str, Any]:
     google_tts_ready = has_tts_access(settings)
     rt_model = resolve_jarvis_realtime_model(settings, settings.default_model)
     def_voice = resolve_voice_name(settings, JARVIS_DEFAULT_GOOGLE_VOICE)
+    try:
+        https_port = int(os.environ.get("HTTPS_PORT", "3443") or 3443)
+    except ValueError:
+        https_port = 3443
     return {
         "enabled": bool(has_stt_access(settings) and (google_tts_ready or elevenlabs_ready)),
+        "https_port": https_port,
         "realtime_model": rt_model,
         "default_google_voice": def_voice,
         "default_tts_provider": "google" if google_tts_ready else ("elevenlabs" if elevenlabs_ready else "none"),
@@ -660,9 +666,13 @@ async def stream_jarvis_turn(
             else "google"
         )
         effective_voice = (voice or "").strip() or (
-            ELEVENLABS_DEFAULT_VOICE_ID
+            (active_persona.get("default_elevenlabs_voice") or ELEVENLABS_DEFAULT_VOICE_ID)
             if effective_tts_provider == "elevenlabs"
-            else (snapshot["default_voice"] or JARVIS_DEFAULT_GOOGLE_VOICE)
+            else (
+                active_persona.get("default_google_voice")
+                or snapshot["default_voice"]
+                or JARVIS_DEFAULT_GOOGLE_VOICE
+            )
         )
         llm_route_used = _describe_llm_route(settings, target_model)
         tts_route_used = (

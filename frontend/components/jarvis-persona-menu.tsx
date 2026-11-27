@@ -84,7 +84,12 @@ export function JarvisPersonaMenu({
                     {item.emoji}
                   </span>
                   <span className={styles.personaMeta}>
-                    <strong>{item.name}</strong>
+                    <strong>
+                      {item.name}{" "}
+                      <span className={styles.personaVoiceBadge}>
+                        · Voix {item.default_google_voice}
+                      </span>
+                    </strong>
                     <small>{item.tagline}</small>
                   </span>
                   {active && <Check size={14} className={styles.personaCheck} />}

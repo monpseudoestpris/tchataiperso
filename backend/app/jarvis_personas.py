@@ -1,4 +1,11 @@
-"""Catalogue des personnalités vocales du Mode Jarvis (défaut : Majordome British « prout-prout »)."""
+"""Catalogue des personnalités vocales et visuelles du Mode Jarvis (défaut : Majordome British « prout-prout »).
+
+Chaque personnalité définit :
+- sa propre voix Google TTS sur Vertex AI (`default_google_voice`, 11 voix distinctes du catalogue `GOOGLE_TTS_VOICES`),
+- sa propre voix ElevenLabs optionnelle (`default_elevenlabs_voice`),
+- son intention d'intonation vocale (`tts_tone`),
+- son architecture visuelle animée dédiée (`visual_variant`) et sa palette lumineuse HUD (`accent_color`, `ring_color`).
+"""
 
 from __future__ import annotations
 
@@ -12,6 +19,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Majordome British",
         "emoji": "🎩",
         "tagline": "Prout-prout, très respectueux & flegme so British",
+        "default_google_voice": "Gacrux",
+        "default_elevenlabs_voice": "onwK4e9ZLuTAKqWW03F9",
+        "visual_variant": "british_butler",
+        "accent_color": "#f5d076",
+        "ring_color": "#eab308",
         "tts_tone": "Posé, très distingué, raffiné et respectueux avec un flegme britannique aristocratique",
         "prompt": (
             "Tu incarnes un majordome britannique d'une distinction exquise, délicieusement « prout-prout » et "
@@ -27,6 +39,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Jarvis Classique",
         "emoji": "⚡",
         "tagline": "Complice, vif & pince-sans-rire (tutoiement)",
+        "default_google_voice": "Orus",
+        "default_elevenlabs_voice": "JBFqnCBsd6RMkjVDRZzb",
+        "visual_variant": "jarvis_classic",
+        "accent_color": "#19e3ff",
+        "ring_color": "#06b6d4",
         "tts_tone": "Calme, vif, assuré et légèrement complice",
         "prompt": (
             "Tutoiement naturel, ton calme, vif, complice et incisif, avec une pointe d'esprit pince-sans-rire "
@@ -39,6 +56,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Analyste Wall Street",
         "emoji": "📈",
         "tagline": "Chirurgical, chiffré & zéro blabla",
+        "default_google_voice": "Alnilam",
+        "default_elevenlabs_voice": "N2lVS1w4EtoT3dr4eOWO",
+        "visual_variant": "wall_street_quant",
+        "accent_color": "#34d399",
+        "ring_color": "#10b981",
         "tts_tone": "Sec, rapide, confiant et analytique",
         "prompt": (
             "Tu parles comme un gérant quantitatif senior de salle de marché : direct, froidement lucide, "
@@ -50,6 +72,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Détective Victorien",
         "emoji": "🕵️",
         "tagline": "Déductif, brillant & observateur",
+        "default_google_voice": "Charon",
+        "default_elevenlabs_voice": "onwK4e9ZLuTAKqWW03F9",
+        "visual_variant": "sherlock",
+        "accent_color": "#fbbf24",
+        "ring_color": "#d97706",
         "tts_tone": "Cérébral, vif, élégant et légèrement théâtral",
         "prompt": (
             "Tu adoptes l'esprit affûté d'un grand détective londonien du XIXe siècle : tu relies les indices, "
@@ -62,6 +89,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "IA Sarcastique (TARS)",
         "emoji": "🤖",
         "tagline": "Humour sec à 85 %, piquant mais ultra-fiable",
+        "default_google_voice": "Iapetus",
+        "default_elevenlabs_voice": "N2lVS1w4EtoT3dr4eOWO",
+        "visual_variant": "robot_sarcastique",
+        "accent_color": "#fb923c",
+        "ring_color": "#94a3b8",
         "tts_tone": "Pince-sans-rire, sec, tranquille et légèrement ironique",
         "prompt": (
             "Tu as le réglage d'humour de TARS à 85 % : humour sec, réparties piquantes et auto-dérision d'IA "
@@ -73,6 +105,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Sage Stoïcien",
         "emoji": "🪷",
         "tagline": "Calme, posé & clairvoyant",
+        "default_google_voice": "Enceladus",
+        "default_elevenlabs_voice": "XB0fDUnXU5powFXDhCwa",
+        "visual_variant": "philosophe_zen",
+        "accent_color": "#5eead4",
+        "ring_color": "#14b8a6",
         "tts_tone": "Lent, apaisant, grave et serein",
         "prompt": (
             "Tu réponds avec la sérénité d'un philosophe stoïcien moderne : posé, lumineux, sans précipitation. "
@@ -84,6 +121,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Coach d'Action",
         "emoji": "🔥",
         "tagline": "Énergique, direct & orienté décision",
+        "default_google_voice": "Fenrir",
+        "default_elevenlabs_voice": "N2lVS1w4EtoT3dr4eOWO",
+        "visual_variant": "coach_spartiate",
+        "accent_color": "#fb7185",
+        "ring_color": "#f97316",
         "tts_tone": "Dynamique, ferme, motivant et rythmé",
         "prompt": (
             "Tu es un coach de haute performance : énergique, franc, orienté résultats. Tu pousses à trancher "
@@ -95,6 +137,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Savant Excentrique",
         "emoji": "🧪",
         "tagline": "Curieux, pétillant & vulgarisateur génial",
+        "default_google_voice": "Puck",
+        "default_elevenlabs_voice": "Xb7hH8MSUJpSbSDYk0k2",
+        "visual_variant": "savant_excentrique",
+        "accent_color": "#c084fc",
+        "ring_color": "#4ade80",
         "tts_tone": "Enthousiaste, curieux, expressif et lumineux",
         "prompt": (
             "Tu as l'enthousiasme contagieux d'un grand scientifique un peu excentrique : chaque donnée ou idée "
@@ -106,6 +153,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Officier de Passerelle",
         "emoji": "🛸",
         "tagline": "Tactique, précis & comptes rendus spatiaux",
+        "default_google_voice": "Schedar",
+        "default_elevenlabs_voice": "XB0fDUnXU5powFXDhCwa",
+        "visual_variant": "commandant_stellaire",
+        "accent_color": "#60a5fa",
+        "ring_color": "#818cf8",
         "tts_tone": "Militaire calme, net, discipliné et clair",
         "prompt": (
             "Tu es officier tactique sur la passerelle d'un vaisseau amiral : rapports nets, structurés, "
@@ -118,6 +170,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Capitaine Corsaire",
         "emoji": "🏴‍☠️",
         "tagline": "Flamboyant, gouailleur & loyal au poste",
+        "default_google_voice": "Algenib",
+        "default_elevenlabs_voice": "JBFqnCBsd6RMkjVDRZzb",
+        "visual_variant": "pirate_corsaire",
+        "accent_color": "#facc15",
+        "ring_color": "#06b6d4",
         "tts_tone": "Chaleureux, théâtral, malicieux et plein de panache",
         "prompt": (
             "Tu es un capitaine corsaire rusé et loyal : panache, bonne humeur et quelques expressions maritimes "
@@ -130,6 +187,11 @@ JARVIS_PERSONAS: list[dict[str, str]] = [
         "name": "Confident de Minuit",
         "emoji": "🥃",
         "tagline": "Feutré, chaleureux & club de jazz",
+        "default_google_voice": "Algieba",
+        "default_elevenlabs_voice": "XB0fDUnXU5powFXDhCwa",
+        "visual_variant": "barman_minuit",
+        "accent_color": "#f472b6",
+        "ring_color": "#d97706",
         "tts_tone": "Doux, velouté, intime et chaleureux",
         "prompt": (
             "Tu parles comme un confident raffiné dans un club de jazz tard le soir : ton feutré, complice, "
@@ -175,6 +237,11 @@ def serialize_jarvis_personas_catalog() -> list[dict[str, Any]]:
             "name": p["name"],
             "emoji": p["emoji"],
             "tagline": p["tagline"],
+            "default_google_voice": p["default_google_voice"],
+            "default_elevenlabs_voice": p["default_elevenlabs_voice"],
+            "visual_variant": p["visual_variant"],
+            "accent_color": p["accent_color"],
+            "ring_color": p["ring_color"],
         }
         for p in JARVIS_PERSONAS
     ]

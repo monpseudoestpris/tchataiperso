@@ -5,7 +5,9 @@ import {
   BookOpen,
   Brain,
   Cpu,
+  Download,
   LoaderCircle,
+  Lock,
   MessageSquareText,
   Mic,
   MicOff,
@@ -24,6 +26,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
 } from "react";
 import {
   errorMessage,
@@ -35,6 +38,7 @@ import type { ChatToolAction } from "@/lib/chat-studio-dispatcher";
 import {
   ackJarvisReminder,
   ackJarvisTask,
+  buildLanHttpsUrl,
   DEFAULT_JARVIS_PERSONA_ID,
   FALLBACK_JARVIS_PERSONAS,
   fetchJarvisState,
@@ -209,12 +213,6 @@ function JarvisHudSession({
       jarvisConfig?.default_elevenlabs_voice || "onwK4e9ZLuTAKqWW03F9",
     ),
   );
-  const [jarvisGoogleVoice, setJarvisGoogleVoice] = useState<string>(() =>
-    readStoredPref(
-      "clair_jarvis_google_voice",
-      jarvisConfig?.default_google_voice || selectedVoice || "Orus",
-    ),
-  );
   const personaCatalog =
     jarvisConfig?.personas && jarvisConfig.personas.length > 0
       ? jarvisConfig.personas
@@ -225,6 +223,23 @@ function JarvisHudSession({
       jarvisConfig?.default_persona || DEFAULT_JARVIS_PERSONA_ID,
     ),
   );
+  const initialPersonaObj =
+    personaCatalog.find((p) => p.id === jarvisPersona) ?? personaCatalog[0];
+  const [jarvisGoogleVoice, setJarvisGoogleVoice] = useState<string>(() => {
+    const manualLock = readStoredPref("clair_jarvis_voice_manual_lock", "false") === "true";
+    if (manualLock) {
+      return readStoredPref(
+        "clair_jarvis_google_voice",
+        initialPersonaObj?.default_google_voice || jarvisConfig?.default_google_voice || selectedVoice || "Gacrux",
+      );
+    }
+    return (
+      initialPersonaObj?.default_google_voice ||
+      jarvisConfig?.default_google_voice ||
+      selectedVoice ||
+      "Gacrux"
+    );
+  });
 
   const [muted, setMuted] = useState(false);
   const [vadReady, setVadReady] = useState(false);
@@ -250,7 +265,7 @@ function JarvisHudSession({
     llm:
       jarvisConfig?.default_routes?.llm ||
       `Vertex AI · ${jarvisConfig?.realtime_model || "google/gemini-3.8-flash"}`,
-    tts: jarvisConfig?.default_routes?.tts || "Vertex AI · Google TTS (Orus)",
+    tts: `Vertex AI · Google TTS (${jarvisGoogleVoice})`,
   }));
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -878,6 +893,11 @@ function JarvisHudSession({
     } else {
       setJarvisGoogleVoice(nextId);
       writeStoredPref("clair_jarvis_google_voice", nextId);
+      writeStoredPref("clair_jarvis_voice_manual_lock", "true");
+      setRouteTelemetry((prev) => ({
+        ...prev,
+        tts: `Vertex AI · Google TTS (${nextId})`,
+      }));
       onSelectVoice(nextId);
     }
   }
@@ -886,6 +906,29 @@ function JarvisHudSession({
     setJarvisPersona(nextPersonaId);
     personaRef.current = nextPersonaId;
     writeStoredPref("clair_jarvis_persona", nextPersonaId);
+    writeStoredPref("clair_jarvis_voice_manual_lock", "false");
+
+    const matched = personaCatalog.find((p) => p.id === nextPersonaId);
+    if (matched) {
+      const nextGoogleVoice = matched.default_google_voice || "Gacrux";
+      setJarvisGoogleVoice(nextGoogleVoice);
+      googleVoiceRef.current = nextGoogleVoice;
+      writeStoredPref("clair_jarvis_google_voice", nextGoogleVoice);
+      onSelectVoice(nextGoogleVoice);
+
+      if (matched.default_elevenlabs_voice) {
+        setElevenVoiceId(matched.default_elevenlabs_voice);
+        elevenVoiceRef.current = matched.default_elevenlabs_voice;
+        writeStoredPref("clair_jarvis_eleven_voice", matched.default_elevenlabs_voice);
+      }
+
+      if (ttsProvider !== "elevenlabs" || !elevenlabsAvailable) {
+        setRouteTelemetry((prev) => ({
+          ...prev,
+          tts: `Vertex AI · Google TTS (${nextGoogleVoice})`,
+        }));
+      }
+    }
   }
 
   function cycleSpeed() {
@@ -934,12 +977,24 @@ function JarvisHudSession({
     phase === "thinking" || phase === "tool_running" || phase === "speaking";
   const runningBgTasks =
     jarvisState?.tasks.filter((t) => t.status === "running") ?? [];
+  const activePersonaObj =
+    personaCatalog.find((p) => p.id === jarvisPersona) ?? personaCatalog[0];
+  const httpsPort = jarvisConfig?.https_port || 3443;
+  const insecureOriginHttpsUrl = buildLanHttpsUrl(httpsPort);
 
   return (
     <div
       className={styles.hudOverlay}
       data-hud-theme={hudTheme}
       data-phase={muted && !isBusyOrSpeaking ? "muted" : phase}
+      style={
+        hudTheme === "stark" && activePersonaObj
+          ? ({
+              "--persona-accent": activePersonaObj.accent_color,
+              "--persona-ring": activePersonaObj.ring_color,
+            } as CSSProperties)
+          : undefined
+      }
       role="dialog"
       aria-modal="true"
       aria-label="Mode Jarvis — Assistant vocal temps réel"
@@ -1093,7 +1148,34 @@ function JarvisHudSession({
 
       <div className={styles.workspace}>
         <main className={styles.centerStage}>
-          {localError && (
+          {insecureOriginHttpsUrl && (
+            <div className={styles.httpsNoticeBanner} role="region" aria-label="Connexion HTTPS requise pour le microphone">
+              <div className={styles.httpsNoticeText}>
+                <strong>Microphone bloqué par le navigateur en HTTP sur le réseau local</strong>
+                <span>
+                  Bascule sur le port HTTPS sécurisé (<code>:{httpsPort}</code>) pour activer la voix et Jarvis.
+                  Sur mobile ou Safari, installe une seule fois le certificat local.
+                </span>
+              </div>
+              <div className={styles.httpsNoticeActions}>
+                <a href={insecureOriginHttpsUrl} className={styles.httpsJumpBtn}>
+                  <Lock size={13} />
+                  <span>Ouvrir en HTTPS (:{httpsPort})</span>
+                </a>
+                <a
+                  href="/api/system/lan-ca.crt"
+                  download="clair-lan-ca.crt"
+                  className={styles.caCertBtn}
+                  title="Télécharger le certificat public mkcert (clair-lan-ca.crt) pour ne plus avoir d'alerte navigateur"
+                >
+                  <Download size={13} />
+                  <span>Certificat CA</span>
+                </a>
+              </div>
+            </div>
+          )}
+
+          {localError && !insecureOriginHttpsUrl && (
             <div className={styles.errorBanner} role="alert">
               <span>{localError}</span>
               <div className={styles.errorActions}>
@@ -1128,6 +1210,9 @@ function JarvisHudSession({
             muted={muted}
             userSpeaking={userSpeakingNow}
             audioLevel={micLevel}
+            visualVariant={activePersonaObj?.visual_variant}
+            accentColor={activePersonaObj?.accent_color}
+            ringColor={activePersonaObj?.ring_color}
             statusNote={statusNote}
             titleHint={
               isBusyOrSpeaking

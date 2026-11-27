@@ -1,7 +1,8 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import type { JarvisPhase } from "@/lib/jarvis-stream";
+import type { JarvisPhase, JarvisVisualVariant } from "@/lib/jarvis-stream";
+import { JarvisPersonaVisual } from "./jarvis-persona-visuals";
 import styles from "./voice-fullscreen-modal.module.css";
 
 export interface JarvisHudCoreProps {
@@ -9,6 +10,9 @@ export interface JarvisHudCoreProps {
   muted: boolean;
   userSpeaking: boolean;
   audioLevel: number;
+  visualVariant?: JarvisVisualVariant;
+  accentColor?: string;
+  ringColor?: string;
   statusNote: string;
   titleHint: string;
   onClick: () => void;
@@ -19,6 +23,9 @@ export function JarvisHudCore({
   muted,
   userSpeaking,
   audioLevel,
+  visualVariant = "british_butler",
+  accentColor = "#f5d076",
+  ringColor = "#eab308",
   statusNote,
   titleHint,
   onClick,
@@ -35,7 +42,14 @@ export function JarvisHudCore({
     <div
       className={styles.reactorWrap}
       data-core-phase={coreState}
-      style={{ "--audio-level": clampedLevel } as CSSProperties}
+      data-visual-variant={visualVariant}
+      style={
+        {
+          "--audio-level": clampedLevel,
+          "--persona-accent": accentColor,
+          "--persona-ring": ringColor,
+        } as CSSProperties
+      }
     >
       <div className={styles.ambientGlow} aria-hidden="true" />
       <span className={styles.sonarWaveA} aria-hidden="true" />
@@ -48,7 +62,6 @@ export function JarvisHudCore({
         focusable="false"
       >
         <defs>
-          {/* Convertit les noirs de l'image en transparence alpha réelle (effet hologramme translucide) */}
           <filter id="jarvisHoloTransparency" colorInterpolationFilters="sRGB">
             <feColorMatrix
               type="matrix"
@@ -72,19 +85,19 @@ export function JarvisHudCore({
           </mask>
 
           <linearGradient id="jarvisRadarSweep" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#19e3ff" stopOpacity="0.34" />
-            <stop offset="45%" stopColor="#0ea5e9" stopOpacity="0.08" />
+            <stop offset="0%" stopColor={accentColor} stopOpacity="0.34" />
+            <stop offset="45%" stopColor={ringColor} stopOpacity="0.09" />
             <stop offset="100%" stopColor="#000000" stopOpacity="0" />
           </linearGradient>
 
           <radialGradient id="jarvisSpeakGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#e0faff" stopOpacity="1" />
-            <stop offset="42%" stopColor="#19e3ff" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#19e3ff" stopOpacity="0" />
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+            <stop offset="42%" stopColor={accentColor} stopOpacity="0.72" />
+            <stop offset="100%" stopColor={accentColor} stopOpacity="0" />
           </radialGradient>
         </defs>
 
-        {/* Couche 1 (arrière-plan visible à travers la transparence de l'hologramme) : balayage radar */}
+        {/* Balayage radar de fond commun à toutes les personnalités */}
         <g className={styles.radarSweepGroup}>
           <path
             d="M 200 200 L 200 18 A 182 182 0 0 1 356 108 Z"
@@ -94,109 +107,97 @@ export function JarvisHudCore({
             d="M 200 200 L 200 382 A 182 182 0 0 1 44 292 Z"
             fill="url(#jarvisRadarSweep)"
           />
-          <circle
-            cx="200"
-            cy="200"
-            r="134"
-            fill="none"
-            stroke="var(--hud-ring, #19e3ff)"
-            strokeWidth="1"
-            strokeDasharray="6 10"
-            strokeOpacity="0.34"
-          />
         </g>
 
-        {/* Couche 2 : Couronne externe d'arcs épais dynamiques */}
-        <g className={styles.outerArcsGroup}>
-          <circle
-            cx="200"
-            cy="200"
-            r="188"
-            fill="none"
-            stroke="var(--hud-ring, #19e3ff)"
-            strokeWidth="4.2"
-            strokeDasharray="112 64 38 82 142 74"
-            strokeOpacity="0.78"
-          />
-          <circle
-            cx="200"
-            cy="200"
-            r="195"
-            fill="none"
-            stroke="var(--hud-ring, #19e3ff)"
-            strokeWidth="1.2"
-            strokeDasharray="28 18 8 18"
-            strokeOpacity="0.48"
-          />
-        </g>
+        {visualVariant === "jarvis_classic" ? (
+          <>
+            <g className={styles.outerArcsGroup}>
+              <circle
+                cx="200"
+                cy="200"
+                r="188"
+                fill="none"
+                stroke="var(--hud-ring, #19e3ff)"
+                strokeWidth="4.2"
+                strokeDasharray="112 64 38 82 142 74"
+                strokeOpacity="0.78"
+              />
+              <circle
+                cx="200"
+                cy="200"
+                r="195"
+                fill="none"
+                stroke="var(--hud-ring, #19e3ff)"
+                strokeWidth="1.2"
+                strokeDasharray="28 18 8 18"
+                strokeOpacity="0.48"
+              />
+            </g>
 
-        {/* Couche 3 : Contre-couronne télémétrique rapide */}
-        <g className={styles.ticksGroup}>
-          <circle
-            cx="200"
-            cy="200"
-            r="174"
-            fill="none"
-            stroke="var(--hud-ring, #19e3ff)"
-            strokeWidth="2.4"
-            strokeDasharray="22 14 6 14 54 22"
-            strokeOpacity="0.62"
-          />
-          <circle
-            cx="200"
-            cy="200"
-            r="163"
-            fill="none"
-            stroke="var(--hud-ring, #19e3ff)"
-            strokeWidth="1.4"
-            strokeDasharray="2 8"
-            strokeOpacity="0.52"
-          />
-        </g>
+            <g className={styles.ticksGroup}>
+              <circle
+                cx="200"
+                cy="200"
+                r="174"
+                fill="none"
+                stroke="var(--hud-ring, #19e3ff)"
+                strokeWidth="2.4"
+                strokeDasharray="22 14 6 14 54 22"
+                strokeOpacity="0.62"
+              />
+              <circle
+                cx="200"
+                cy="200"
+                r="163"
+                fill="none"
+                stroke="var(--hud-ring, #19e3ff)"
+                strokeWidth="1.4"
+                strokeDasharray="2 8"
+                strokeOpacity="0.52"
+              />
+            </g>
 
-        {/* Couche 4 : Hologramme translucide Jarvis en lévitation / oscillation vivante */}
-        <g className={styles.headGroup} mask="url(#jarvisCircularFade)">
-          <image
-            className={styles.holoImage}
-            href="/jarvis-hud-core.webp"
-            x="6"
-            y="6"
-            width="388"
-            height="388"
-            filter="url(#jarvisHoloTransparency)"
-            preserveAspectRatio="xMidYMid slice"
-          />
+            <g className={styles.headGroup} mask="url(#jarvisCircularFade)">
+              <image
+                className={styles.holoImage}
+                href="/jarvis-hud-core.webp"
+                x="6"
+                y="6"
+                width="388"
+                height="388"
+                filter="url(#jarvisHoloTransparency)"
+                preserveAspectRatio="xMidYMid slice"
+              />
+              <g className={styles.eyesGlow}>
+                <ellipse cx="180" cy="203" rx="13" ry="6" fill="url(#jarvisSpeakGlow)" />
+                <ellipse cx="218" cy="203" rx="13" ry="6" fill="url(#jarvisSpeakGlow)" />
+              </g>
+              <ellipse
+                className={styles.mouthSlit}
+                cx="198.5"
+                cy="240.8"
+                rx="22"
+                ry="9"
+                fill="url(#jarvisSpeakGlow)"
+              />
+            </g>
 
-          {/* Halo oculaire réactif */}
-          <g className={styles.eyesGlow}>
-            <ellipse cx="180" cy="203" rx="13" ry="6" fill="url(#jarvisSpeakGlow)" />
-            <ellipse cx="218" cy="203" rx="13" ry="6" fill="url(#jarvisSpeakGlow)" />
-          </g>
-
-          {/* Fente vocale animée au rythme de la parole */}
-          <ellipse
-            className={styles.mouthSlit}
-            cx="198.5"
-            cy="240.8"
-            rx="22"
-            ry="9"
-            fill="url(#jarvisSpeakGlow)"
-          />
-        </g>
-
-        {/* Couche 5 : Anneau interne oscillant devant l'hologramme */}
-        <g className={styles.innerReticleGroup}>
-          <circle
-            cx="200"
-            cy="200"
-            r="108"
-            fill="none"
-            stroke="var(--hud-ring, #19e3ff)"
-            strokeWidth="1.6"
-            strokeDasharray="44 26 12 26"
-            strokeOpacity="0.55"
-          />
-        </g>
+            <g className={styles.innerReticleGroup}>
+              <circle
+                cx="200"
+                cy="200"
+                r="108"
+                fill="none"
+                stroke="var(--hud-ring, #19e3ff)"
+                strokeWidth="1.6"
+                strokeDasharray="44 26 12 26"
+                strokeOpacity="0.55"
+              />
+            </g>
+          </>
+        ) : (
+          <JarvisPersonaVisual variant={visualVariant} />
+        )}
       </svg>
 
       <button

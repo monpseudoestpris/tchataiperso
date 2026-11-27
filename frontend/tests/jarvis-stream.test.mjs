@@ -35,7 +35,33 @@ function loadJarvisStreamModule() {
 }
 
 test("consumeJarvisSseStream parses fragmented SSE chunks in order", async () => {
-  const { consumeJarvisSseStream } = loadJarvisStreamModule();
+  const { consumeJarvisSseStream, buildLanHttpsUrl, FALLBACK_JARVIS_PERSONAS } =
+    loadJarvisStreamModule();
+  assert.equal(FALLBACK_JARVIS_PERSONAS.length, 11);
+  assert.equal(
+    new Set(FALLBACK_JARVIS_PERSONAS.map((p) => p.default_google_voice)).size,
+    11,
+  );
+  assert.equal(
+    new Set(FALLBACK_JARVIS_PERSONAS.map((p) => p.visual_variant)).size,
+    11,
+  );
+  assert.equal(
+    buildLanHttpsUrl(
+      3443,
+      { protocol: "http:", hostname: "192.168.1.28", pathname: "/", search: "" },
+      false,
+    ),
+    "https://192.168.1.28:3443/",
+  );
+  assert.equal(
+    buildLanHttpsUrl(
+      3443,
+      { protocol: "http:", hostname: "localhost", pathname: "/", search: "" },
+      true,
+    ),
+    null,
+  );
   const encoder = new TextEncoder();
   const fragments = [
     'event: user_transcript\ndata: {"text":"Salut Jar',
@@ -223,9 +249,36 @@ test("Jarvis Stark HUD & local VAD satisfy modern-ui, zero-CDN and slash-command
     path.join(rootDir, "components", "jarvis-persona-menu.tsx"),
     "utf8",
   );
+  const personaVisualsSrc = fs.readFileSync(
+    path.join(rootDir, "components", "jarvis-persona-visuals.tsx"),
+    "utf8",
+  );
   assert.doesNotMatch(personaMenuSrc, /:\s*any\b/);
+  assert.doesNotMatch(personaVisualsSrc, /:\s*any\b/);
+  const { FALLBACK_JARVIS_PERSONAS } = loadJarvisStreamModule();
+  for (const p of FALLBACK_JARVIS_PERSONAS) {
+    if (p.visual_variant !== "jarvis_classic") {
+      assert.equal(
+        fs.existsSync(path.join(rootDir, "public", "jarvis-faces", `${p.visual_variant}.webp`)),
+        true,
+        `Missing holographic face asset: public/jarvis-faces/${p.visual_variant}.webp`,
+      );
+    }
+  }
   const streamSrc = fs.readFileSync(path.join(rootDir, "lib", "jarvis-stream.ts"), "utf8");
   assert.match(streamSrc, /DEFAULT_JARVIS_PERSONA_ID\s*=\s*"british_butler"/);
+
+  const lanSwitchSrc = fs.readFileSync(
+    path.join(rootDir, "components", "lan-https-switch-button.tsx"),
+    "utf8",
+  );
+  const lanSwitchCss = fs.readFileSync(
+    path.join(rootDir, "components", "lan-https-switch-button.module.css"),
+    "utf8",
+  );
+  assert.doesNotMatch(lanSwitchSrc, /:\s*any\b/);
+  assert.doesNotMatch(lanSwitchCss, /transition\s*:\s*all/i);
+  assert.match(lanSwitchCss, /prefers-reduced-motion:\s*reduce/);
 
   // Invariant anti-abort sur re-render parent : le cleanup d'avortement ne dépend d'aucun callback parent
   assert.match(hudSrc, /speechQueueRef\.current\?\.stopImmediate\(\);\s*\};\s*\},\s*\[\]\);/);
