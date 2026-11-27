@@ -1,110 +1,79 @@
 "use client";
 
 import {
-  ArrowUp,
   AudioLines,
   BookOpen,
-  Check,
+  Brain,
+  Cpu,
   LoaderCircle,
+  MessageSquareText,
   Mic,
+  MicOff,
   Pause,
   Play,
-  Plus,
+  Radio,
+  Rocket,
+  Sparkles,
   Square,
-  TrendingUp,
-  Volume2,
+  SunMoon,
   X,
+  Zap,
 } from "lucide-react";
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
-  type FormEvent,
-  type KeyboardEvent,
 } from "react";
-import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import {
-  ensureVisualDocFromFinanceReport,
   errorMessage,
-  fetchQuarterlyReports,
-  listVisualDocs,
+  type Conversation,
   type Message,
-  type QuarterlyReport,
   type VisualDocSummary,
 } from "@/lib/api";
+import type { ChatToolAction } from "@/lib/chat-studio-dispatcher";
 import {
-  linkifyPageCitations,
-  parsePageCitationHref,
-  prepareStreamingVisualMarkdown,
-} from "@/lib/visual-doc-markdown";
-import { transcribeAudio, type ToneOption, type VoiceOption } from "@/lib/voice-api";
-import {
-  formatSpeedLabel,
-  VOICE_SPEED_OPTIONS,
-  VoiceSettingsMenu,
-} from "@/components/voice-settings-menu";
+  ackJarvisReminder,
+  ackJarvisTask,
+  fetchJarvisState,
+  JarvisSpeechQueue,
+  streamJarvisTurn,
+  type JarvisBackgroundTaskItem,
+  type JarvisConfigPayload,
+  type JarvisModelMode,
+  type JarvisPhase,
+  type JarvisRouteTelemetry,
+  type JarvisTtsProvider,
+  type JarvisUserState,
+} from "@/lib/jarvis-stream";
+import { createJarvisVad, type JarvisVadHandle } from "@/lib/jarvis-vad";
+import { synthesizeSpeech, type ToneOption, type VoiceOption } from "@/lib/voice-api";
+import { VOICE_SPEED_OPTIONS, formatSpeedLabel } from "@/components/voice-settings-menu";
+import { JarvisHudCore } from "@/components/jarvis-hud-core";
+import { JarvisHudDrawer, type JarvisDrawerTab } from "@/components/jarvis-hud-drawer";
 import styles from "./voice-fullscreen-modal.module.css";
-
-const PREFERRED_MIME_TYPES = [
-  "audio/webm;codecs=opus",
-  "audio/webm",
-  "audio/ogg;codecs=opus",
-  "audio/mp4",
-];
-
-const SPEECH_START_RMS = 0.022;
-const SILENCE_RMS = 0.015;
-const SILENCE_AUTO_STOP_MS = 1800;
-const NO_SPEECH_TIMEOUT_MS = 25000;
-const MAX_RECORD_MS = 90000;
-
-function pickSupportedMimeType(): string {
-  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
-    return "";
-  }
-  for (const mime of PREFERRED_MIME_TYPES) {
-    if (MediaRecorder.isTypeSupported(mime)) return mime;
-  }
-  return "";
-}
-
-function extensionForMime(mime: string): string {
-  const base = mime.split(";")[0].toLowerCase();
-  if (base.includes("ogg")) return "ogg";
-  if (base.includes("mp4") || base.includes("m4a")) return "m4a";
-  if (base.includes("wav")) return "wav";
-  return "webm";
-}
-
-function stripThinkBlock(text: string): string {
-  if (!text) return "";
-  return text.replace(/^<think>[\s\S]*?<\/think>\s*/, "");
-}
-
-function formatTimer(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
 
 export interface VoiceFullscreenModalProps {
   isOpen: boolean;
   onClose: () => void;
+  conversationId: string | null;
   conversationTitle: string;
+  conversationModel: string;
   messages: Message[];
   streamingMessageId: string | null;
   working: boolean;
   activeVisualDocs: VisualDocSummary[];
+  onEnsureConversation: () => Promise<string>;
+  onConversationSynced: (updated: Conversation) => void;
+  onUserMessageCreated?: (msg: Message) => void;
+  onOpenFinanceLink?: (symbol?: string, tab?: "screener" | null) => void;
+  onTriggerToolAction?: (action: ChatToolAction) => void;
   onAttachVisualDoc: (doc: VisualDocSummary) => Promise<void>;
   onDetachVisualDoc: (docId: string) => Promise<void>;
   onSendText: (text: string) => Promise<void>;
   onStopStream: () => void;
-  // TTS / STT
+  // TTS / STT & Jarvis config
+  jarvisConfig?: JarvisConfigPayload;
   ttsEnabled: boolean;
   sttEnabled: boolean;
   sttProvider?: string | null;
@@ -129,330 +98,719 @@ export interface VoiceFullscreenModalProps {
 
 export function VoiceFullscreenModal(props: VoiceFullscreenModalProps) {
   if (!props.isOpen) return null;
-  return <VoiceFullscreenSession {...props} />;
+  return <JarvisHudSession {...props} />;
 }
 
-function VoiceFullscreenSession({
+function readStoredPref(key: string, fallback: string): string {
+  if (typeof window === "undefined") return fallback;
+  try {
+    return window.localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredPref(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignorer si mode privé strict
+  }
+}
+
+function playHudChime(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    const ctx = new Ctor();
+    const nowSec = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(660, nowSec);
+    osc.frequency.exponentialRampToValueAtTime(990, nowSec + 0.14);
+    gain.gain.setValueAtTime(0.001, nowSec);
+    gain.gain.exponentialRampToValueAtTime(0.08, nowSec + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, nowSec + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(nowSec);
+    osc.stop(nowSec + 0.3);
+    setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 450);
+  } catch {
+    // Ignorer si AudioContext indisponible
+  }
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function JarvisHudSession({
   onClose,
+  conversationId,
   conversationTitle,
+  conversationModel,
   messages,
-  streamingMessageId,
-  working,
   activeVisualDocs,
+  onEnsureConversation,
+  onConversationSynced,
+  onUserMessageCreated,
+  onOpenFinanceLink,
+  onTriggerToolAction,
   onAttachVisualDoc,
   onDetachVisualDoc,
-  onSendText,
-  onStopStream,
+  jarvisConfig,
   ttsEnabled,
   sttEnabled,
-  sttProvider,
   voices,
-  tones,
   selectedVoice,
   selectedTone,
   playbackSpeed,
-  autoReadEnabled,
-  speakingMessageId,
-  isSpeechPaused,
-  loadingTtsMessageId,
-  speechEndTick,
   onSelectVoice,
-  onSelectTone,
   onSelectSpeed,
-  onToggleAutoRead,
-  onTogglePauseSpeech,
   onStopSpeech,
   onSpeakMessage,
 }: VoiceFullscreenModalProps) {
-  const [handsFree, setHandsFree] = useState(true);
-  const [micPhase, setMicPhase] = useState<"idle" | "listening" | "transcribing">("idle");
+  const elevenlabsAvailable = Boolean(jarvisConfig?.tts_providers?.elevenlabs);
+  const googleTtsAvailable = Boolean(ttsEnabled || jarvisConfig?.tts_providers?.google);
+
+  const [hudTheme, setHudTheme] = useState<"stark" | "clair">(() =>
+    readStoredPref("clair_jarvis_hud_theme", "stark") === "clair" ? "clair" : "stark",
+  );
+  const [modelMode, setModelMode] = useState<JarvisModelMode>(() =>
+    readStoredPref("clair_jarvis_model_mode", "realtime") === "conversation"
+      ? "conversation"
+      : "realtime",
+  );
+  const [bargeInAuto, setBargeInAuto] = useState<boolean>(
+    () => readStoredPref("clair_jarvis_barge_in", "true") !== "false",
+  );
+  // Par défaut strictement Google TTS sur Vertex AI (zéro consommation ElevenLabs non sollicitée)
+  const [ttsProvider, setTtsProvider] = useState<JarvisTtsProvider>("google");
+  const [elevenVoiceId, setElevenVoiceId] = useState<string>(() =>
+    readStoredPref(
+      "clair_jarvis_eleven_voice",
+      jarvisConfig?.default_elevenlabs_voice || "onwK4e9ZLuTAKqWW03F9",
+    ),
+  );
+  const [jarvisGoogleVoice, setJarvisGoogleVoice] = useState<string>(() =>
+    readStoredPref(
+      "clair_jarvis_google_voice",
+      jarvisConfig?.default_google_voice || selectedVoice || "Orus",
+    ),
+  );
+
+  const [muted, setMuted] = useState(false);
+  const [vadReady, setVadReady] = useState(false);
+  const [vadEngine, setVadEngine] = useState<"silero" | "rms-fallback">("silero");
+  const [userSpeakingNow, setUserSpeakingNow] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [speechDetected, setSpeechDetected] = useState(false);
-  const [keyboardDraft, setKeyboardDraft] = useState("");
+
+  const [phase, setPhase] = useState<JarvisPhase>("idle");
+  const [statusNote, setStatusNote] = useState(() =>
+    sttEnabled
+      ? "Initialisation du capteur vocal…"
+      : "Reconnaissance vocale non configurée — utilise le clavier du panneau",
+  );
+  const [lastUserTranscript, setLastUserTranscript] = useState("");
+  const [liveSpokenText, setLiveSpokenText] = useState("");
+  const [activeSpokenSegment, setActiveSpokenSegment] = useState("");
+  const [hudMarkdown, setHudMarkdown] = useState("");
+  const [speechPaused, setSpeechPaused] = useState(false);
   const [localError, setLocalError] = useState("");
-  const [docPickerOpen, setDocPickerOpen] = useState(false);
-  const [availableVisualDocs, setAvailableVisualDocs] = useState<VisualDocSummary[]>([]);
-  const [availableFinanceReports, setAvailableFinanceReports] = useState<QuarterlyReport[]>([]);
-  const [loadingDocsList, setLoadingDocsList] = useState(false);
-  const [attachingId, setAttachingId] = useState<string | null>(null);
+  const [jarvisState, setJarvisState] = useState<JarvisUserState | null>(null);
+  const [routeTelemetry, setRouteTelemetry] = useState<JarvisRouteTelemetry>(() => ({
+    stt: jarvisConfig?.default_routes?.stt || "Voxtral (Mistral / OpenRouter)",
+    llm:
+      jarvisConfig?.default_routes?.llm ||
+      `Vertex AI · ${jarvisConfig?.realtime_model || "google/gemini-3.8-flash"}`,
+    tts: jarvisConfig?.default_routes?.tts || "Vertex AI · Google TTS (Orus)",
+  }));
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<JarvisDrawerTab>("transcript");
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
 
-  const transcriptRef = useRef<HTMLDivElement>(null);
-  const pickerRef = useRef<HTMLDivElement>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const cancelledRef = useRef(false);
-  const lastHandledSpeechEndRef = useRef(speechEndTick);
-  const handsFreeRef = useRef(handsFree);
   const mountedRef = useRef(true);
+  const mutedRef = useRef(muted);
+  const bargeInAutoRef = useRef(bargeInAuto);
+  const userSpeakingRef = useRef(userSpeakingNow);
+  const phaseRef = useRef(phase);
+  const vadRef = useRef<JarvisVadHandle | null>(null);
+  const speechQueueRef = useRef<JarvisSpeechQueue | null>(null);
+  const turnAbortRef = useRef<AbortController | null>(null);
+  const turnRunningRef = useRef(false);
+  const notifyingBgRef = useRef(false);
+
+  const conversationIdRef = useRef(conversationId);
+  const modelModeRef = useRef(modelMode);
+  const ttsProviderRef = useRef(ttsProvider);
+  const elevenVoiceRef = useRef(elevenVoiceId);
+  const googleVoiceRef = useRef(jarvisGoogleVoice);
+  const toneRef = useRef(selectedTone);
+  const parentCallbacksRef = useRef({
+    onClose,
+    onEnsureConversation,
+    onConversationSynced,
+    onUserMessageCreated,
+    onOpenFinanceLink,
+    onTriggerToolAction,
+    onStopSpeech,
+  });
 
   useEffect(() => {
-    handsFreeRef.current = handsFree;
-  }, [handsFree]);
+    mutedRef.current = muted;
+    bargeInAutoRef.current = bargeInAuto;
+    userSpeakingRef.current = userSpeakingNow;
+    phaseRef.current = phase;
+    conversationIdRef.current = conversationId;
+    modelModeRef.current = modelMode;
+    ttsProviderRef.current = ttsProvider;
+    elevenVoiceRef.current = elevenVoiceId;
+    googleVoiceRef.current = jarvisGoogleVoice;
+    toneRef.current = selectedTone;
+    parentCallbacksRef.current = {
+      onClose,
+      onEnsureConversation,
+      onConversationSynced,
+      onUserMessageCreated,
+      onOpenFinanceLink,
+      onTriggerToolAction,
+      onStopSpeech,
+    };
+  });
 
-  const isStreaming = Boolean(streamingMessageId);
-  const isSpeaking = Boolean(speakingMessageId);
-  const isLoadingTts = Boolean(loadingTtsMessageId);
-
-  const cleanupAudio = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    recorderRef.current = null;
-    setMicLevel(0);
-    setSpeechDetected(false);
+  useEffect(() => {
+    parentCallbacksRef.current.onStopSpeech();
   }, []);
 
-  const cancelListening = useCallback(() => {
-    cancelledRef.current = true;
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      try {
-        recorderRef.current.stop();
-      } catch {
-        // Ignorer
-      }
-    }
-    cleanupAudio();
-    setMicPhase("idle");
-    setElapsedSec(0);
-  }, [cleanupAudio]);
-
-  const finishListening = useCallback(() => {
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      cancelledRef.current = false;
-      try {
-        recorderRef.current.stop();
-      } catch {
-        cleanupAudio();
-        setMicPhase("idle");
-      }
-    }
-  }, [cleanupAudio]);
-
-  const startListening = useCallback(async () => {
-    if (!mountedRef.current || !sttEnabled) return;
-    if (recorderRef.current && recorderRef.current.state !== "inactive") return;
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setLocalError(
-        "L'accès au micro nécessite une connexion sécurisée (HTTPS ou localhost).",
-      );
+  const resumeListeningIfIdle = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (mutedRef.current || turnRunningRef.current || speechQueueRef.current?.isSpeaking()) {
       return;
     }
-    if (typeof MediaRecorder === "undefined") {
-      setLocalError("Enregistrement audio non pris en charge par ce navigateur.");
-      return;
-    }
+    vadRef.current?.setBargeInMode(false);
+    vadRef.current?.resume();
+    setPhase("listening");
+    setStatusNote("En écoute continue — parle librement");
+  }, []);
 
-    setLocalError("");
-    // Couper la voix de l'assistant si elle parle encore (barge-in)
-    if (isSpeaking || isLoadingTts) {
-      onStopSpeech();
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mountedRef.current) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      streamRef.current = stream;
-      chunksRef.current = [];
-      cancelledRef.current = false;
-
-      const mimeType = pickSupportedMimeType();
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
-
-      recorder.onstop = () => {
-        const wasCancelled = cancelledRef.current;
-        const recMime = recorder.mimeType || mimeType || "audio/webm";
-        const recordedChunks = chunksRef.current;
-        chunksRef.current = [];
-        cleanupAudio();
-
-        if (wasCancelled || !mountedRef.current) {
-          if (mountedRef.current) {
-            setMicPhase("idle");
-            setElapsedSec(0);
-          }
-          return;
-        }
-
-        const blob = new Blob(recordedChunks, { type: recMime });
-        if (blob.size < 300) {
-          setMicPhase("idle");
-          setElapsedSec(0);
-          return;
-        }
-
-        setMicPhase("transcribing");
-        const ext = extensionForMime(recMime);
-        void transcribeAudio(blob, `live.${ext}`, "fr")
-          .then(async (res) => {
-            const text = (res.text || "").trim();
-            setMicPhase("idle");
-            setElapsedSec(0);
-            if (!text) {
-              setLocalError("Aucune parole détectée. Parlez ou cliquez sur le micro pour réessayer.");
-              return;
-            }
-            await onSendText(text);
-          })
-          .catch((err) => {
-            setMicPhase("idle");
-            setElapsedSec(0);
-            setLocalError(errorMessage(err));
-          });
-      };
-
-      recorder.start(250);
-      setElapsedSec(0);
-      setMicPhase("listening");
-      const startedAt = Date.now();
-      timerRef.current = window.setInterval(() => {
-        setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
-      }, 500);
-
-      // Détection de niveau sonore et fin de parole automatique (Web Audio API)
-      try {
-        const AudioContextCtor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioContextCtor) {
-          const ctx = new AudioContextCtor();
-          audioCtxRef.current = ctx;
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 512;
-          source.connect(analyser);
-          const dataArray = new Uint8Array(analyser.fftSize);
-
-          let hasSpoken = false;
-          let silenceSince: number | null = null;
-
-          const tick = () => {
-            if (!recorderRef.current || recorderRef.current.state !== "recording") return;
-            analyser.getByteTimeDomainData(dataArray);
-            let sumSq = 0;
-            for (let i = 0; i < dataArray.length; i += 1) {
-              const norm = (dataArray[i] - 128) / 128;
-              sumSq += norm * norm;
-            }
-            const rms = Math.sqrt(sumSq / dataArray.length);
-            setMicLevel(Math.min(1, rms * 9));
-
-            const nowMs = Date.now();
-            if (rms >= SPEECH_START_RMS) {
-              if (!hasSpoken) {
-                hasSpoken = true;
-                setSpeechDetected(true);
-              }
-              silenceSince = null;
-            } else if (hasSpoken && rms < SILENCE_RMS) {
-              if (silenceSince === null) {
-                silenceSince = nowMs;
-              } else if (nowMs - silenceSince >= SILENCE_AUTO_STOP_MS) {
-                finishListening();
-                return;
-              }
-            }
-
-            if (!hasSpoken && nowMs - startedAt >= NO_SPEECH_TIMEOUT_MS) {
-              cancelListening();
-              return;
-            }
-            if (nowMs - startedAt >= MAX_RECORD_MS) {
-              finishListening();
-              return;
-            }
-
-            rafRef.current = requestAnimationFrame(tick);
-          };
-          rafRef.current = requestAnimationFrame(tick);
-        }
-      } catch {
-        // Repli manuel si AudioContext indisponible
-      }
-    } catch (err) {
-      cleanupAudio();
-      setMicPhase("idle");
-      if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
-        setLocalError("Accès au micro refusé. Autorisez le microphone dans le navigateur.");
-      } else {
-        setLocalError(errorMessage(err));
-      }
-    }
-  }, [cancelListening, cleanupAudio, finishListening, isLoadingTts, isSpeaking, onSendText, onStopSpeech, sttEnabled]);
-
-  // Nettoyage complet du micro au démontage de la session plein écran
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      cancelledRef.current = true;
-      if (recorderRef.current && recorderRef.current.state !== "inactive") {
-        try {
-          recorderRef.current.stop();
-        } catch {
-          // Ignorer lors du démontage
+    const queue = new JarvisSpeechQueue({
+      onStateChange: ({ speaking, paused, activeSegmentText }) => {
+        if (!mountedRef.current) return;
+        setSpeechPaused(paused);
+        if (activeSegmentText) {
+          setActiveSpokenSegment(activeSegmentText);
         }
-      }
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      if (timerRef.current !== null) window.clearInterval(timerRef.current);
-      if (audioCtxRef.current) void audioCtxRef.current.close().catch(() => {});
-      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
+        if (speaking) {
+          setPhase("speaking");
+          setStatusNote(
+            paused
+              ? "Voix en pause"
+              : bargeInAutoRef.current && !mutedRef.current
+                ? "Jarvis te répond — parle pour l'interrompre"
+                : "Jarvis te répond…",
+          );
+          if (bargeInAutoRef.current && !mutedRef.current) {
+            vadRef.current?.setBargeInMode(true);
+          } else {
+            vadRef.current?.pause();
+          }
+        }
+      },
+      onDrained: () => {
+        if (!mountedRef.current) return;
+        turnRunningRef.current = false;
+        vadRef.current?.setBargeInMode(false);
+        setActiveSpokenSegment("");
+        if (mutedRef.current) {
+          setPhase("idle");
+          setStatusNote("Microphone en pause");
+        } else {
+          vadRef.current?.resume();
+          setPhase("listening");
+          setStatusNote("À ton écoute — parle librement");
+        }
+      },
+      onError: (msg) => {
+        if (mountedRef.current) setLocalError(msg);
+      },
+    });
+    speechQueueRef.current = queue;
+    return () => {
+      queue.stopImmediate();
+      speechQueueRef.current = null;
     };
   }, []);
 
-  // Boucle Mains-Libres : réarmer automatiquement le micro quand la lecture TTS se termine
   useEffect(() => {
-    if (speechEndTick === lastHandledSpeechEndRef.current) return;
-    lastHandledSpeechEndRef.current = speechEndTick;
-    if (!handsFreeRef.current || !sttEnabled || working || isStreaming) return;
-    const timeoutId = window.setTimeout(() => {
-      if (mountedRef.current && handsFreeRef.current) {
-        void startListening();
+    speechQueueRef.current?.setPlaybackRate(playbackSpeed);
+  }, [playbackSpeed]);
+
+  const speakShortSystemNotice = useCallback(
+    async (spokenNotice: string) => {
+      if (!googleTtsAvailable) return;
+      try {
+        const blob = await synthesizeSpeech(
+          spokenNotice,
+          googleVoiceRef.current || "Orus",
+          toneRef.current,
+        );
+        if (!mountedRef.current || turnRunningRef.current || userSpeakingRef.current) return;
+        const b64 = await blobToBase64(blob);
+        speechQueueRef.current?.resetForNewTurn();
+        speechQueueRef.current?.enqueue(0, spokenNotice, b64, blob.type || "audio/wav");
+        speechQueueRef.current?.markStreamComplete();
+      } catch {
+        // Notification visuelle déjà affichée dans le HUD si le TTS échoue
       }
-    }, 450);
-    return () => window.clearTimeout(timeoutId);
-  }, [speechEndTick, sttEnabled, working, isStreaming, startListening]);
+    },
+    [googleTtsAvailable],
+  );
 
-  // Scroll automatique vers le bas lors des nouveaux tokens
-  useEffect(() => {
-    const el = transcriptRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+  const refreshJarvisState = useCallback(async () => {
+    try {
+      const st = await fetchJarvisState();
+      if (!mountedRef.current) return;
+      setJarvisState(st);
+
+      const canAnnounceNow =
+        !notifyingBgRef.current &&
+        !turnRunningRef.current &&
+        !userSpeakingRef.current &&
+        !speechQueueRef.current?.isSpeaking() &&
+        (phaseRef.current === "listening" || phaseRef.current === "idle");
+
+      if (!canAnnounceNow) return;
+
+      const unnotifiedTask = st.tasks.find(
+        (t) => (t.status === "completed" || t.status === "failed") && !t.notified,
+      );
+      if (unnotifiedTask) {
+        notifyingBgRef.current = true;
+        try {
+          await ackJarvisTask(unnotifiedTask.id);
+          if (!mountedRef.current) return;
+          playHudChime();
+          if (unnotifiedTask.result_markdown) {
+            setHudMarkdown(unnotifiedTask.result_markdown);
+            setDrawerTab("context");
+            setDrawerOpen(true);
+          }
+          if (unnotifiedTask.spoken_summary) {
+            setStatusNote(unnotifiedTask.spoken_summary);
+            await speakShortSystemNotice(unnotifiedTask.spoken_summary);
+          }
+          const updated = await fetchJarvisState();
+          if (mountedRef.current) setJarvisState(updated);
+        } finally {
+          notifyingBgRef.current = false;
+        }
+        return;
+      }
+
+      const unannouncedReminder = st.due_reminders.find((r) => !r.announced);
+      if (unannouncedReminder) {
+        notifyingBgRef.current = true;
+        try {
+          await ackJarvisReminder(unannouncedReminder.id);
+          if (!mountedRef.current) return;
+          playHudChime();
+          const notice = `Rappel programmé : ${unannouncedReminder.title}.`;
+          setStatusNote(notice);
+          setDrawerTab("actions");
+          setDrawerOpen(true);
+          await speakShortSystemNotice(notice);
+          const updated = await fetchJarvisState();
+          if (mountedRef.current) setJarvisState(updated);
+        } finally {
+          notifyingBgRef.current = false;
+        }
+      }
+    } catch {
+      // Ne pas polluer l'écran HUD en cas d'indisponibilité réseau transitoire
     }
-  }, [messages, streamingMessageId]);
+  }, [speakShortSystemNotice]);
 
-  // Raccourcis clavier (Escape pour fermer, Espace hors saisie pour parler/couper)
+  const refreshStateRef = useRef(refreshJarvisState);
+  useEffect(() => {
+    refreshStateRef.current = refreshJarvisState;
+  });
+
+  useEffect(() => {
+    const initialTimer = setTimeout(() => {
+      void refreshStateRef.current();
+    }, 150);
+    const interval = setInterval(() => {
+      void refreshStateRef.current();
+    }, 4000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
+  }, []);
+
+  const interruptJarvisNow = useCallback((rearmMic: boolean) => {
+    if (turnAbortRef.current) {
+      turnAbortRef.current.abort();
+      turnAbortRef.current = null;
+    }
+    speechQueueRef.current?.stopImmediate();
+    turnRunningRef.current = false;
+    vadRef.current?.setBargeInMode(false);
+    setUserSpeakingNow(false);
+    setActiveSpokenSegment("");
+    if (rearmMic && !mutedRef.current) {
+      vadRef.current?.resume();
+      setPhase("listening");
+      setStatusNote("Parole coupée — je t'écoute");
+    } else {
+      vadRef.current?.pause();
+      setPhase("idle");
+      setStatusNote(mutedRef.current ? "Microphone en pause" : "Prêt");
+    }
+  }, []);
+
+  const interruptForVocalBargeIn = useCallback(() => {
+    // Coupe immédiatement le flux SSE et la voix SANS mettre le VAD en pause afin de capturer la phrase en cours !
+    if (turnAbortRef.current) {
+      turnAbortRef.current.abort();
+      turnAbortRef.current = null;
+    }
+    speechQueueRef.current?.stopImmediate();
+    turnRunningRef.current = false;
+    setActiveSpokenSegment("");
+    setUserSpeakingNow(true);
+    setPhase("listening");
+    setStatusNote("Interruption vocale — je t'écoute…");
+  }, []);
+
+  const executeTurn = useCallback(
+    async (payload: { audioBlob?: Blob; filename?: string; text?: string }) => {
+      if (!mountedRef.current) return;
+      vadRef.current?.setBargeInMode(false);
+      vadRef.current?.pause();
+      setMicLevel(0);
+      setUserSpeakingNow(false);
+
+      if (turnAbortRef.current) {
+        turnAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      turnAbortRef.current = controller;
+      turnRunningRef.current = true;
+      speechQueueRef.current?.resetForNewTurn();
+
+      setLocalError("");
+      setLiveSpokenText("");
+      setActiveSpokenSegment("");
+      setPhase("thinking");
+      setStatusNote(payload.audioBlob ? "Transcription & réflexion…" : "Jarvis réfléchit…");
+      if (payload.text) {
+        setLastUserTranscript(payload.text);
+      }
+
+      let hasQueuedAnyAudio = false;
+      let clearedHudForTurn = false;
+      const effectiveProvider: JarvisTtsProvider =
+        ttsProviderRef.current === "elevenlabs" && elevenlabsAvailable ? "elevenlabs" : "google";
+      const chosenVoice =
+        effectiveProvider === "elevenlabs" ? elevenVoiceRef.current : googleVoiceRef.current;
+
+      try {
+        let targetConvId = conversationIdRef.current;
+        if (!targetConvId) {
+          targetConvId = await parentCallbacksRef.current.onEnsureConversation();
+          conversationIdRef.current = targetConvId;
+        }
+
+        await streamJarvisTurn(
+          {
+            conversationId: targetConvId,
+            audioBlob: payload.audioBlob,
+            audioFilename: payload.filename,
+            text: payload.text,
+            language: "fr",
+            modelMode: modelModeRef.current,
+            ttsProvider: effectiveProvider,
+            voice: chosenVoice,
+            tone: toneRef.current,
+            ttsEnabled: googleTtsAvailable || elevenlabsAvailable,
+            signal: controller.signal,
+          },
+          (ev) => {
+            if (!mountedRef.current || turnAbortRef.current !== controller) return;
+            switch (ev.type) {
+              case "status": {
+                if (ev.data.phase === "tool_running") {
+                  setPhase("tool_running");
+                } else if (!speechQueueRef.current?.isSpeaking()) {
+                  setPhase("thinking");
+                }
+                if (ev.data.message) setStatusNote(ev.data.message);
+                break;
+              }
+              case "route_info": {
+                setRouteTelemetry(ev.data);
+                break;
+              }
+              case "user_transcript": {
+                setLastUserTranscript(ev.data.text);
+                parentCallbacksRef.current.onUserMessageCreated?.(ev.data.message);
+                break;
+              }
+              case "spoken_delta": {
+                setLiveSpokenText((prev) => prev + ev.data.text);
+                break;
+              }
+              case "hud_delta": {
+                if (!clearedHudForTurn) {
+                  clearedHudForTurn = true;
+                  setHudMarkdown(ev.data.text);
+                } else {
+                  setHudMarkdown((prev) => prev + ev.data.text);
+                }
+                setDrawerTab("context");
+                setDrawerOpen(true);
+                break;
+              }
+              case "tool_action": {
+                const act = ev.data.action;
+                if (act.auto_open !== false && act.studio !== "voice_fullscreen") {
+                  parentCallbacksRef.current.onTriggerToolAction?.(act);
+                }
+                break;
+              }
+              case "audio_chunk": {
+                hasQueuedAnyAudio = true;
+                speechQueueRef.current?.enqueue(
+                  ev.data.index,
+                  ev.data.text,
+                  ev.data.audio_b64,
+                  ev.data.mime_type,
+                );
+                break;
+              }
+              case "tts_warning": {
+                setLocalError(ev.data.message);
+                break;
+              }
+              case "no_speech": {
+                if (ev.data.stt_route) {
+                  setRouteTelemetry((prev) => ({ ...prev, stt: ev.data.stt_route! }));
+                }
+                turnRunningRef.current = false;
+                resumeListeningIfIdle();
+                break;
+              }
+              case "done": {
+                setLiveSpokenText("");
+                parentCallbacksRef.current.onConversationSynced(ev.data.conversation);
+                void refreshStateRef.current();
+                break;
+              }
+              case "error": {
+                setLocalError(ev.data.message);
+                turnRunningRef.current = false;
+                resumeListeningIfIdle();
+                break;
+              }
+            }
+          },
+        );
+
+        if (!mountedRef.current || turnAbortRef.current !== controller) return;
+        speechQueueRef.current?.markStreamComplete();
+        if (!hasQueuedAnyAudio && !speechQueueRef.current?.isSpeaking()) {
+          turnRunningRef.current = false;
+          resumeListeningIfIdle();
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        const isAborted = err instanceof DOMException && err.name === "AbortError";
+        if (!isAborted) {
+          setLocalError(errorMessage(err));
+          turnRunningRef.current = false;
+          resumeListeningIfIdle();
+        }
+      } finally {
+        if (turnAbortRef.current === controller) {
+          turnAbortRef.current = null;
+        }
+      }
+    },
+    [elevenlabsAvailable, googleTtsAvailable, resumeListeningIfIdle],
+  );
+
+  const connectVadAsync = useCallback(async () => {
+    if (!sttEnabled) return;
+    try {
+      vadRef.current?.destroy();
+      const handle = await createJarvisVad({
+        onLevel: (lvl) => {
+          if (mountedRef.current) setMicLevel(lvl);
+        },
+        onBargeIn: () => {
+          if (!mountedRef.current || mutedRef.current || !bargeInAutoRef.current) return;
+          interruptForVocalBargeIn();
+        },
+        onSpeechStart: () => {
+          if (!mountedRef.current || mutedRef.current) return;
+          setUserSpeakingNow(true);
+          setPhase("listening");
+          setStatusNote("Voix détectée — je t'écoute…");
+        },
+        onVADMisfire: () => {
+          if (!mountedRef.current || mutedRef.current) return;
+          setUserSpeakingNow(false);
+          if (!turnRunningRef.current && !speechQueueRef.current?.isSpeaking()) {
+            setStatusNote("En écoute continue — parle librement");
+          }
+        },
+        onSpeechEnd: (blob, filename) => {
+          if (!mountedRef.current || mutedRef.current || turnRunningRef.current) return;
+          void executeTurn({ audioBlob: blob, filename });
+        },
+        onError: (msg) => {
+          if (mountedRef.current) setLocalError(msg);
+        },
+      });
+      if (!mountedRef.current) {
+        handle.destroy();
+        return;
+      }
+      vadRef.current = handle;
+      setVadEngine(handle.engine);
+      setVadReady(true);
+      setLocalError("");
+      if (mutedRef.current) {
+        handle.pause();
+        setPhase("idle");
+        setStatusNote("Microphone en pause");
+      } else {
+        setPhase("listening");
+        setStatusNote("En écoute continue — parle librement");
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setVadReady(false);
+      setPhase("idle");
+      if (
+        err instanceof DOMException &&
+        (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")
+      ) {
+        setLocalError("Accès au micro refusé par le navigateur. Autorise le microphone puis réessaie.");
+      } else {
+        setLocalError(errorMessage(err));
+      }
+      setStatusNote("Microphone indisponible");
+    }
+  }, [executeTurn, interruptForVocalBargeIn, sttEnabled]);
+
+  const connectVadRef = useRef(connectVadAsync);
+  useEffect(() => {
+    connectVadRef.current = connectVadAsync;
+  });
+
+  const retryBootVad = useCallback(() => {
+    setLocalError("");
+    setStatusNote("Initialisation du capteur vocal…");
+    void connectVadRef.current();
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void connectVadRef.current();
+    return () => {
+      mountedRef.current = false;
+      if (turnAbortRef.current) {
+        turnAbortRef.current.abort();
+        turnAbortRef.current = null;
+      }
+      vadRef.current?.destroy();
+      vadRef.current = null;
+      speechQueueRef.current?.stopImmediate();
+    };
+  }, []);
+
+  function handleToggleMute() {
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    mutedRef.current = nextMuted;
+    if (nextMuted) {
+      vadRef.current?.pause();
+      setUserSpeakingNow(false);
+      setMicLevel(0);
+      if (!turnRunningRef.current && !speechQueueRef.current?.isSpeaking()) {
+        setPhase("idle");
+        setStatusNote("Microphone coupé (Mute)");
+      }
+    } else if (speechQueueRef.current?.isSpeaking() && bargeInAuto) {
+      vadRef.current?.setBargeInMode(true);
+    } else if (!turnRunningRef.current && !speechQueueRef.current?.isSpeaking()) {
+      if (vadReady) {
+        vadRef.current?.resume();
+        setPhase("listening");
+        setStatusNote("En écoute continue — parle librement");
+      } else {
+        retryBootVad();
+      }
+    }
+  }
+
+  function toggleBargeInAuto() {
+    const next = !bargeInAuto;
+    setBargeInAuto(next);
+    bargeInAutoRef.current = next;
+    writeStoredPref("clair_jarvis_barge_in", next ? "true" : "false");
+    if (speechQueueRef.current?.isSpeaking()) {
+      if (next && !muted) {
+        vadRef.current?.setBargeInMode(true);
+      } else {
+        vadRef.current?.pause();
+      }
+    }
+  }
+
+  function handleCoreClick() {
+    if (phase === "speaking" || phase === "thinking" || phase === "tool_running") {
+      interruptJarvisNow(true);
+      return;
+    }
+    if (userSpeakingNow) {
+      vadRef.current?.flushNow();
+      return;
+    }
+    if (muted) {
+      handleToggleMute();
+      return;
+    }
+    if (!vadReady) {
+      retryBootVad();
+    }
+  }
+
   useEffect(() => {
     function onKeyDown(ev: globalThis.KeyboardEvent) {
       if (ev.key === "Escape") {
         if (lightbox) {
           setLightbox(null);
-        } else if (docPickerOpen) {
-          setDocPickerOpen(false);
+        } else if (drawerOpen) {
+          setDrawerOpen(false);
         } else {
           onClose();
         }
@@ -461,110 +819,50 @@ function VoiceFullscreenSession({
       const target = ev.target as HTMLElement | null;
       const isTyping =
         target &&
-        (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable);
+        (target.tagName === "TEXTAREA" ||
+          target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
       if (ev.code === "Space" && !isTyping) {
         ev.preventDefault();
-        if (micPhase === "listening") {
-          finishListening();
-        } else if (isStreaming) {
-          onStopStream();
-        } else if (isSpeaking || isLoadingTts) {
-          onStopSpeech();
-          void startListening();
-        } else if (micPhase === "idle" && !working) {
-          void startListening();
+        if (phase === "speaking" || phase === "thinking" || phase === "tool_running") {
+          interruptJarvisNow(true);
+        } else if (userSpeakingNow) {
+          vadRef.current?.flushNow();
+        } else {
+          handleToggleMute();
         }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    docPickerOpen,
-    finishListening,
-    isLoadingTts,
-    isSpeaking,
-    isStreaming,
-    lightbox,
-    micPhase,
-    onClose,
-    onStopSpeech,
-    onStopStream,
-    startListening,
-    working,
-  ]);
+  });
 
-  // Fermer le picker de documents sur clic extérieur
-  useEffect(() => {
-    if (!docPickerOpen) return;
-    function onDown(ev: MouseEvent) {
-      if (pickerRef.current && !pickerRef.current.contains(ev.target as Node)) {
-        setDocPickerOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [docPickerOpen]);
-
-  async function openDocPicker() {
-    if (docPickerOpen) {
-      setDocPickerOpen(false);
-      return;
-    }
-    setDocPickerOpen(true);
-    setLoadingDocsList(true);
-    try {
-      const [vdocs, finReports] = await Promise.all([
-        listVisualDocs().catch(() => [] as VisualDocSummary[]),
-        fetchQuarterlyReports().catch(() => [] as QuarterlyReport[]),
-      ]);
-      setAvailableVisualDocs(vdocs);
-      setAvailableFinanceReports(finReports);
-    } finally {
-      setLoadingDocsList(false);
-    }
+  function toggleHudTheme() {
+    const next = hudTheme === "stark" ? "clair" : "stark";
+    setHudTheme(next);
+    writeStoredPref("clair_jarvis_hud_theme", next);
   }
 
-  async function handleAttachFinanceReport(report: QuarterlyReport) {
-    setAttachingId(report.id);
-    setLocalError("");
-    try {
-      const vdoc = await ensureVisualDocFromFinanceReport(report.id);
-      await onAttachVisualDoc(vdoc);
-      setDocPickerOpen(false);
-    } catch (err) {
-      setLocalError(errorMessage(err));
-    } finally {
-      setAttachingId(null);
-    }
+  function toggleModelMode() {
+    const next: JarvisModelMode = modelMode === "realtime" ? "conversation" : "realtime";
+    setModelMode(next);
+    writeStoredPref("clair_jarvis_model_mode", next);
   }
 
-  async function handleKeyboardSubmit(ev: FormEvent) {
-    ev.preventDefault();
-    const text = keyboardDraft.trim();
-    if (!text || working || isStreaming) return;
-    if (micPhase === "listening") cancelListening();
-    if (isSpeaking) onStopSpeech();
-    setKeyboardDraft("");
-    await onSendText(text);
+  function handleChangeProvider(next: JarvisTtsProvider) {
+    setTtsProvider(next);
+    writeStoredPref("clair_jarvis_tts_provider", next);
   }
 
-  function handleKeyboardKeyDown(ev: KeyboardEvent<HTMLTextAreaElement>) {
-    if (ev.key === "Enter" && !ev.shiftKey) {
-      ev.preventDefault();
-      void handleKeyboardSubmit(ev as unknown as FormEvent);
-    }
-  }
-
-  function handleOrbClick() {
-    if (micPhase === "listening") {
-      finishListening();
-    } else if (isStreaming) {
-      onStopStream();
-    } else if (isSpeaking || isLoadingTts) {
-      onStopSpeech();
-      void startListening();
-    } else if (micPhase === "idle" && !working) {
-      void startListening();
+  function handleChangeVoice(nextId: string) {
+    if (ttsProvider === "elevenlabs" && elevenlabsAvailable) {
+      setElevenVoiceId(nextId);
+      writeStoredPref("clair_jarvis_eleven_voice", nextId);
+    } else {
+      setJarvisGoogleVoice(nextId);
+      writeStoredPref("clair_jarvis_google_voice", nextId);
+      onSelectVoice(nextId);
     }
   }
 
@@ -574,208 +872,190 @@ function VoiceFullscreenSession({
     onSelectSpeed(next);
   }
 
-  const attachedIds = new Set(activeVisualDocs.map((d) => d.id));
-  const lastAssistantIdx = messages.reduce(
-    (acc, msg, idx) => (msg.role === "assistant" ? idx : acc),
-    -1,
-  );
-
-  let orbClass = styles.orbButton;
-  let statusTitle = "Prêt à écouter";
-  let statusSub = "Cliquez sur le micro ou appuyez sur Espace pour parler (ou tapez ci-dessous).";
-
-  if (micPhase === "listening") {
-    orbClass = `${styles.orbButton} ${styles.orbListening}`;
-    statusTitle = speechDetected
-      ? `Je vous écoute… (${formatTimer(elapsedSec)})`
-      : `Micro actif — parlez maintenant (${formatTimer(elapsedSec)})`;
-    statusSub = speechDetected
-      ? "Envoi automatique après ~1,8 s de silence (ou cliquez sur le micro pour envoyer de suite)."
-      : "Détection automatique de votre voix active · Espace ou clic pour valider.";
-  } else if (micPhase === "transcribing") {
-    orbClass = `${styles.orbButton} ${styles.orbThinking}`;
-    statusTitle = "Transcription en cours…";
-    statusSub = sttProvider === "mistral" ? "Mistral Voxtral analyse votre voix." : "Analyse vocale en cours.";
-  } else if (isStreaming) {
-    orbClass = `${styles.orbButton} ${styles.orbThinking}`;
-    statusTitle = "cLAIr réfléchit et répond…";
-    statusSub = "La lecture vocale démarrera automatiquement à la fin de la réponse.";
-  } else if (isLoadingTts) {
-    orbClass = `${styles.orbButton} ${styles.orbThinking}`;
-    statusTitle = "Préparation de la voix…";
-    statusSub = `Synthèse Google (${selectedVoice}) en cours…`;
-  } else if (isSpeaking) {
-    orbClass = `${styles.orbButton} ${styles.orbSpeaking}`;
-    statusTitle = isSpeechPaused ? "Lecture en pause" : `cLAIr parle (${selectedVoice})`;
-    statusSub = handsFree
-      ? "Cliquez sur le micro ou Espace pour couper la parole · Le micro se réactivera ensuite."
-      : "Cliquez sur le micro ou Espace pour interrompre et poser une question.";
+  function handleInspectTaskInHud(task: JarvisBackgroundTaskItem) {
+    if (!task.result_markdown) return;
+    setHudMarkdown(task.result_markdown);
+    setDrawerTab("context");
+    setDrawerOpen(true);
   }
+
+  const lastAssistantMessage = [...messages].reverse().find((m) => m.role === "assistant");
+  const subtitleSpoken =
+    activeSpokenSegment ||
+    liveSpokenText ||
+    (phase === "speaking" && lastAssistantMessage ? lastAssistantMessage.content : "");
+
+  const stateBadgeLabel =
+    phase === "speaking"
+      ? speechPaused
+        ? "PAROLE EN PAUSE"
+        : "PAROLE"
+      : phase === "tool_running"
+        ? "EXÉCUTION D'OUTIL"
+        : phase === "thinking"
+          ? "RÉFLEXION"
+          : muted
+            ? "MICRO COUPÉ"
+            : userSpeakingNow
+              ? "VOIX DÉTECTÉE"
+              : phase === "listening"
+                ? "ÉCOUTE"
+                : "VEILLE";
+
+  const activeProvider: JarvisTtsProvider =
+    ttsProvider === "elevenlabs" && elevenlabsAvailable ? "elevenlabs" : "google";
+  const voiceCatalog =
+    activeProvider === "elevenlabs" ? (jarvisConfig?.elevenlabs_voices ?? []) : voices;
+  const currentVoiceId = activeProvider === "elevenlabs" ? elevenVoiceId : jarvisGoogleVoice;
+
+  const isBusyOrSpeaking =
+    phase === "thinking" || phase === "tool_running" || phase === "speaking";
+  const runningBgTasks =
+    jarvisState?.tasks.filter((t) => t.status === "running") ?? [];
 
   return (
     <div
-      className={styles.overlay}
+      className={styles.hudOverlay}
+      data-hud-theme={hudTheme}
+      data-phase={muted && !isBusyOrSpeaking ? "muted" : phase}
       role="dialog"
       aria-modal="true"
-      aria-label="Mode Vocal Plein Écran"
+      aria-label="Mode Jarvis — Assistant vocal temps réel"
     >
-      <header className={styles.header}>
-        <div className={styles.headerLeft}>
-          <span className={styles.badgeLive}>
-            <AudioLines size={15} />
-            <span>Mode Vocal Plein Écran</span>
+      <header className={styles.topBar}>
+        <div className={styles.topLeft}>
+          <span className={styles.jarvisBrand}>
+            <Radio size={14} />
+            <span>JARVIS</span>
           </span>
-          <span className={styles.convTitle} title={conversationTitle}>
-            {conversationTitle || "Nouvelle discussion"}
+          <span className={styles.convLabel} title={conversationTitle}>
+            {conversationTitle || "Session vocale"}
           </span>
-
-          <div className={styles.docsRow}>
-            {activeVisualDocs.map((doc) => (
-              <span key={doc.id} className={styles.docChip}>
-                <BookOpen size={12} />
-                <span>
-                  {doc.title} ({doc.page_count} p.)
-                </span>
-                <button
-                  type="button"
-                  className={styles.docChipRemove}
-                  onClick={() => void onDetachVisualDoc(doc.id)}
-                  title={`Détacher ${doc.title}`}
-                  aria-label={`Détacher ${doc.title}`}
-                >
-                  <X size={12} />
-                </button>
-              </span>
-            ))}
-
-            <div className={styles.docPickerWrap} ref={pickerRef}>
-              <button
-                type="button"
-                className={styles.headerBtn}
-                onClick={() => void openDocPicker()}
-                title="Attacher un Document Illustré ou un Rapport Financier à cette discussion vocale"
-              >
-                <Plus size={14} />
-                <span>Document / Finance</span>
-              </button>
-
-              {docPickerOpen && (
-                <div className={styles.docPickerPopover} role="menu">
-                  {loadingDocsList ? (
-                    <div className={styles.docPickerSection}>
-                      <LoaderCircle size={13} className="spin" /> Chargement…
-                    </div>
-                  ) : (
-                    <>
-                      <div className={styles.docPickerSection}>
-                        Documents Illustrés ({availableVisualDocs.length})
-                      </div>
-                      {availableVisualDocs.length === 0 ? (
-                        <div className={styles.docPickerItem}>
-                          <small>Aucun document illustré ingéré</small>
-                        </div>
-                      ) : (
-                        availableVisualDocs.map((doc) => {
-                          const attached = attachedIds.has(doc.id);
-                          return (
-                            <button
-                              key={doc.id}
-                              type="button"
-                              className={styles.docPickerItem}
-                              disabled={attached}
-                              onClick={async () => {
-                                await onAttachVisualDoc(doc);
-                                setDocPickerOpen(false);
-                              }}
-                            >
-                              <div className={styles.docPickerItemMain}>
-                                <strong>{doc.title}</strong>
-                                <small>
-                                  {doc.page_count} p. · {doc.figure_count} fig.
-                                </small>
-                              </div>
-                              {attached ? <Check size={14} /> : <BookOpen size={14} />}
-                            </button>
-                          );
-                        })
-                      )}
-
-                      <div className={styles.docPickerSection}>
-                        Rapports Financiers ({availableFinanceReports.length})
-                      </div>
-                      {availableFinanceReports.length === 0 ? (
-                        <div className={styles.docPickerItem}>
-                          <small>Aucun rapport financier archivé</small>
-                        </div>
-                      ) : (
-                        availableFinanceReports.map((rep) => (
-                          <button
-                            key={rep.id}
-                            type="button"
-                            className={styles.docPickerItem}
-                            disabled={attachingId === rep.id}
-                            onClick={() => void handleAttachFinanceReport(rep)}
-                          >
-                            <div className={styles.docPickerItemMain}>
-                              <strong>
-                                {rep.company_name || rep.symbol}
-                                {rep.period_label ? ` — ${rep.period_label}` : ""}
-                              </strong>
-                              <small>
-                                {rep.title}
-                                {rep.page_count ? ` · ${rep.page_count} p.` : ""}
-                              </small>
-                            </div>
-                            {attachingId === rep.id ? (
-                              <LoaderCircle size={14} className="spin" />
-                            ) : (
-                              <TrendingUp size={14} />
-                            )}
-                          </button>
-                        ))
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <span className={styles.vadChip} title="Moteur local de détection de voix">
+            {vadEngine === "silero" ? "Silero VAD" : "Web Audio"}
+          </span>
+          {runningBgTasks.length > 0 && (
+            <button
+              type="button"
+              className={styles.taskStatusBadge}
+              onClick={() => {
+                setDrawerTab("actions");
+                setDrawerOpen(true);
+              }}
+              title={runningBgTasks[0].step_title}
+            >
+              <LoaderCircle size={12} className="spin" />
+              <span>Hermes ({runningBgTasks.length})</span>
+            </button>
+          )}
         </div>
 
-        <div className={styles.headerRight}>
+        <div className={styles.topRight}>
           <button
             type="button"
-            className={`${styles.headerBtn} ${handsFree ? styles.headerBtnActive : ""}`}
-            onClick={() => setHandsFree((prev) => !prev)}
-            title="Mode Mains-Libres : réactive automatiquement le micro dès que cLAIr a fini de parler"
+            className={`${styles.hudPillBtn} ${bargeInAuto ? styles.hudPillAccent : ""}`}
+            onClick={toggleBargeInAuto}
+            aria-pressed={bargeInAuto}
+            title="Barge-in vocal automatique : coupe la parole de Jarvis dès que tu parles (~250 ms)"
           >
-            <Mic size={14} />
-            <span>Mains-libres {handsFree ? "ON" : "OFF"}</span>
+            <AudioLines size={13} />
+            <span>Barge-in</span>
           </button>
 
-          <VoiceSettingsMenu
-            ttsEnabled={ttsEnabled}
-            voices={voices}
-            tones={tones}
-            selectedVoice={selectedVoice}
-            selectedTone={selectedTone}
-            playbackSpeed={playbackSpeed}
-            autoReadEnabled={autoReadEnabled}
-            isSpeaking={false}
-            isPaused={false}
-            onSelectVoice={onSelectVoice}
-            onSelectTone={onSelectTone}
-            onSelectSpeed={onSelectSpeed}
-            onToggleAutoRead={onToggleAutoRead}
-            onTogglePause={onTogglePauseSpeech}
-            onStopSpeaking={onStopSpeech}
-          />
+          <button
+            type="button"
+            className={`${styles.hudPillBtn} ${modelMode === "realtime" ? styles.hudPillAccent : ""}`}
+            onClick={toggleModelMode}
+            title={
+              modelMode === "realtime"
+                ? `Profil Temps Réel actif (${jarvisConfig?.realtime_model || "Flash"}) — cliquer pour basculer sur le modèle de la discussion (${conversationModel})`
+                : `Modèle de la discussion actif (${conversationModel}) — cliquer pour revenir au profil Temps Réel Flash`
+            }
+          >
+            {modelMode === "realtime" ? <Zap size={13} /> : <Brain size={13} />}
+            <span>{modelMode === "realtime" ? "Temps réel" : "Modèle tchat"}</span>
+          </button>
+
+          {elevenlabsAvailable && (
+            <button
+              type="button"
+              className={`${styles.hudPillBtn} ${activeProvider === "elevenlabs" ? styles.hudPillAccent : ""}`}
+              onClick={() =>
+                handleChangeProvider(activeProvider === "elevenlabs" ? "google" : "elevenlabs")
+              }
+              title="Basculer entre Google Cloud TTS et ElevenLabs Flash v2.5"
+            >
+              <Cpu size={13} />
+              <span>{activeProvider === "elevenlabs" ? "ElevenLabs" : "Google TTS"}</span>
+            </button>
+          )}
+
+          {voiceCatalog.length > 0 && (
+            <select
+              className={styles.voiceSelect}
+              value={currentVoiceId}
+              onChange={(e) => handleChangeVoice(e.target.value)}
+              aria-label="Voix de Jarvis"
+              title="Choisir le timbre vocal de Jarvis"
+            >
+              {voiceCatalog.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name} — {v.tone}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             type="button"
-            className={styles.closeBtn}
+            className={styles.hudPillBtn}
+            onClick={cycleSpeed}
+            title="Vitesse de diction"
+          >
+            <span>{formatSpeedLabel(playbackSpeed)}</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.hudPillBtn}
+            onClick={() => {
+              setDrawerTab("actions");
+              setDrawerOpen((prev) => (drawerTab === "actions" ? !prev : true));
+            }}
+            title="Missions Hermes, Rappels, Notes rapides & Webhooks"
+          >
+            <Rocket size={13} />
+            <span>Actions</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.hudPillBtn}
+            onClick={() => {
+              setDrawerTab("docs");
+              setDrawerOpen((prev) => (drawerTab === "docs" ? !prev : true));
+            }}
+            title="Attacher ou consulter des Documents Illustrés et Rapports Financiers"
+          >
+            <BookOpen size={13} />
+            <span>Docs{activeVisualDocs.length > 0 ? ` (${activeVisualDocs.length})` : ""}</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={toggleHudTheme}
+            aria-label="Basculer entre le cockpit Stark sombre et le thème actif de cLAIr"
+            title={hudTheme === "stark" ? "Passer au thème actif cLAIr" : "Revenir au cockpit Stark sombre"}
+          >
+            <SunMoon size={15} />
+          </button>
+
+          <button
+            type="button"
+            className={styles.exitBtn}
             onClick={onClose}
-            title="Quitter le mode plein écran (Échap)"
+            title="Quitter le Mode Jarvis (Échap)"
           >
             <X size={15} />
             <span>Quitter</span>
@@ -783,241 +1063,179 @@ function VoiceFullscreenSession({
         </div>
       </header>
 
-      <main className={styles.main}>
-        <div className={styles.transcriptArea} ref={transcriptRef}>
-          {messages.length === 0 ? (
-            <div className={styles.emptyStage}>
-              <h2>
-                {activeVisualDocs.length > 0
-                  ? `Prêt à échanger sur « ${activeVisualDocs[0].title} »`
-                  : "Conversation vocale plein écran"}
-              </h2>
-              <p>
-                Appuyez sur le micro (ou la barre <strong>Espace</strong>) pour poser votre question à voix haute.
-                En mode <strong>Mains-libres</strong>, la question part automatiquement après un court silence et
-                la réponse est lue à voix haute avec ses schémas et tableaux à l&apos;écran.
-              </p>
-            </div>
-          ) : (
-            messages.map((msg, idx) => {
-              if (msg.role === "user") {
-                return (
-                  <div key={msg.id} className={styles.turnUser}>
-                    {msg.content}
-                  </div>
-                );
-              }
-              const isLatest = idx === lastAssistantIdx;
-              const isMsgStreaming = streamingMessageId === msg.id;
-              const rawBody = stripThinkBlock(msg.content);
-              const prepared = prepareStreamingVisualMarkdown(rawBody, isMsgStreaming);
-              const renderedMd =
-                activeVisualDocs.length > 0
-                  ? linkifyPageCitations(prepared, activeVisualDocs)
-                  : prepared;
-
-              return (
-                <article
-                  key={msg.id}
-                  className={`${styles.turnAssistant} ${isLatest ? styles.turnAssistantLatest : ""}`}
-                >
-                  <div className={styles.turnAssistantHeader}>
-                    <span>
-                      cLAIr {isMsgStreaming ? "· en train de répondre…" : ""}
-                    </span>
-                    {!isMsgStreaming && ttsEnabled && rawBody.trim() && (
-                      <button
-                        type="button"
-                        className={styles.headerBtn}
-                        onClick={() => onSpeakMessage(msg)}
-                      >
-                        {speakingMessageId === msg.id ? (
-                          isSpeechPaused ? <Play size={13} /> : <Pause size={13} />
-                        ) : (
-                          <Volume2 size={13} />
-                        )}
-                        <span>
-                          {speakingMessageId === msg.id
-                            ? (isSpeechPaused ? "Reprendre" : "Pause")
-                            : "Réécouter"}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                  <div className={styles.turnAssistantBody}>
-                    <ReactMarkdown
-                      remarkPlugins={[remarkGfm, remarkMath]}
-                      rehypePlugins={[rehypeKatex]}
-                      components={{
-                        a: ({ href, children }) => {
-                          const citation = parsePageCitationHref(href);
-                          if (citation) {
-                            const doc =
-                              activeVisualDocs.find((d) => d.slug === citation.slug) ??
-                              activeVisualDocs[0];
-                            return (
-                              <button
-                                type="button"
-                                className={styles.pageLinkBtn}
-                                onClick={() =>
-                                  setLightbox({
-                                    src: `/api/docs/${citation.slug}/page_${citation.page}.webp`,
-                                    title: `${doc?.title || "Document"} — Page ${citation.page}`,
-                                  })
-                                }
-                              >
-                                {children}
-                              </button>
-                            );
-                          }
-                          return (
-                            <a href={href} target="_blank" rel="noopener noreferrer">
-                              {children}
-                            </a>
-                          );
-                        },
-                        img: ({ src, alt }) => {
-                          const strSrc = typeof src === "string" ? src : "";
-                          if (!strSrc) return null;
-                          return (
-                            <img
-                              src={strSrc}
-                              alt={alt || "Illustration"}
-                              onClick={() =>
-                                setLightbox({ src: strSrc, title: alt || "Schéma" })
-                              }
-                            />
-                          );
-                        },
-                      }}
-                    >
-                      {renderedMd}
-                    </ReactMarkdown>
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-
-        <section className={styles.dock}>
+      <div className={styles.workspace}>
+        <main className={styles.centerStage}>
           {localError && (
             <div className={styles.errorBanner} role="alert">
               <span>{localError}</span>
-              <button
-                type="button"
-                className={styles.docChipRemove}
-                onClick={() => setLocalError("")}
-                aria-label="Fermer l'alerte"
-              >
-                <X size={14} />
-              </button>
+              <div className={styles.errorActions}>
+                {!vadReady && sttEnabled && (
+                  <button
+                    type="button"
+                    className={styles.retryBtn}
+                    onClick={retryBootVad}
+                  >
+                    Réessayer
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  onClick={() => setLocalError("")}
+                  aria-label="Fermer l'alerte"
+                >
+                  <X size={14} />
+                </button>
+              </div>
             </div>
           )}
 
-          <div className={styles.voiceStageRow}>
-            <div className={styles.orbArea}>
-              <button
-                type="button"
-                className={orbClass}
-                style={{ "--mic-level": micLevel } as CSSProperties}
-                disabled={!sttEnabled && micPhase === "idle" && !isSpeaking && !isStreaming}
-                onClick={handleOrbClick}
-                aria-label={statusTitle}
-                title={statusTitle}
-              >
-                {micPhase === "transcribing" || isLoadingTts ? (
-                  <LoaderCircle size={28} className="spin" />
-                ) : isStreaming ? (
-                  <Square size={22} fill="currentColor" />
-                ) : (
-                  <Mic size={28} />
-                )}
-              </button>
-              <div className={styles.statusText}>
-                <span className={styles.statusTitle}>{statusTitle}</span>
-                <span className={styles.statusSub}>{statusSub}</span>
-              </div>
-            </div>
-
-            <div className={styles.liveControls}>
-              {micPhase === "listening" && (
-                <>
-                  <button
-                    type="button"
-                    className={styles.headerBtn}
-                    onClick={cancelListening}
-                  >
-                    <X size={14} />
-                    <span>Annuler</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.headerBtn} ${styles.headerBtnActive}`}
-                    onClick={finishListening}
-                  >
-                    <Check size={14} />
-                    <span>Envoyer maintenant</span>
-                  </button>
-                </>
-              )}
-
-              {isSpeaking && (
-                <>
-                  <button
-                    type="button"
-                    className={`${styles.headerBtn} ${styles.headerBtnActive}`}
-                    onClick={onTogglePauseSpeech}
-                  >
-                    {isSpeechPaused ? <Play size={14} /> : <Pause size={14} />}
-                    <span>{isSpeechPaused ? "Reprendre" : "Pause"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.headerBtn}
-                    onClick={cycleSpeed}
-                    title="Changer la vitesse de lecture"
-                  >
-                    <span>{formatSpeedLabel(playbackSpeed)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.headerBtn}
-                    onClick={onStopSpeech}
-                  >
-                    <Square size={12} fill="currentColor" />
-                    <span>Arrêter</span>
-                  </button>
-                </>
-              )}
-            </div>
+          <div className={styles.stateHeader}>
+            <span className={styles.statePill}>{stateBadgeLabel}</span>
+            <p className={styles.stateNote}>{statusNote}</p>
           </div>
 
-          <form className={styles.keyboardForm} onSubmit={(e) => void handleKeyboardSubmit(e)}>
-            <textarea
-              className={styles.keyboardInput}
-              rows={1}
-              value={keyboardDraft}
-              onChange={(e) => setKeyboardDraft(e.target.value)}
-              onKeyDown={handleKeyboardKeyDown}
-              placeholder={
-                activeVisualDocs.length > 0
-                  ? `Ou tapez une question au clavier sur « ${activeVisualDocs[0].title} »…`
-                  : "Ou tapez votre message au clavier (Entrée pour envoyer)…"
-              }
-              disabled={working || isStreaming}
-            />
+          <JarvisHudCore
+            phase={phase}
+            muted={muted}
+            userSpeaking={userSpeakingNow}
+            audioLevel={micLevel}
+            statusNote={statusNote}
+            titleHint={
+              isBusyOrSpeaking
+                ? "Cliquer (ou Espace, ou parler en direct) pour couper la parole immédiatement"
+                : userSpeakingNow
+                  ? "Cliquer pour envoyer ta phrase sans attendre"
+                  : muted
+                    ? "Réactiver le micro"
+                    : "Noyau vocal Jarvis actif"
+            }
+            onClick={handleCoreClick}
+          />
+
+          <div className={styles.telemetryStrip} aria-label="Routage des modèles en direct">
+            <span className={styles.telemetryItem}>
+              <strong>OREILLE</strong> {routeTelemetry.stt}
+            </span>
+            <span className={styles.telemetrySep} aria-hidden="true">·</span>
+            <span className={styles.telemetryItem}>
+              <strong>CERVEAU</strong> {routeTelemetry.llm}
+            </span>
+            <span className={styles.telemetrySep} aria-hidden="true">·</span>
+            <span className={styles.telemetryItem}>
+              <strong>VOIX</strong> {routeTelemetry.tts}
+            </span>
+          </div>
+
+          <div className={styles.subtitlesZone} aria-live="polite">
+            {lastUserTranscript && (
+              <p className={styles.userCaption}>« {lastUserTranscript} »</p>
+            )}
+            {subtitleSpoken ? (
+              <p className={styles.jarvisCaption}>{subtitleSpoken}</p>
+            ) : (
+              !lastUserTranscript && (
+                <p className={styles.idleHint}>
+                  Parle naturellement : interroge le Screener boursier, le web, tes documents ou
+                  prends une note — Jarvis te répond à voix haute et affiche les tableaux sur le HUD.
+                </p>
+              )
+            )}
+          </div>
+
+          <div className={styles.controlsDock}>
             <button
-              type="submit"
-              className={styles.sendBtn}
-              disabled={!keyboardDraft.trim() || working || isStreaming}
+              type="button"
+              className={`${styles.primaryControlBtn} ${muted ? styles.controlMuted : ""}`}
+              onClick={handleToggleMute}
+              aria-pressed={muted}
             >
-              <ArrowUp size={16} />
-              <span>Envoyer</span>
+              {muted ? <MicOff size={18} /> : <Mic size={18} />}
+              <span>{muted ? "Réactiver le micro" : "Mute / Pause"}</span>
             </button>
-          </form>
-        </section>
-      </main>
+
+            {phase === "speaking" && (
+              <button
+                type="button"
+                className={styles.secondaryControlBtn}
+                onClick={() => speechQueueRef.current?.togglePause()}
+              >
+                {speechPaused ? <Play size={16} /> : <Pause size={16} />}
+                <span>{speechPaused ? "Reprendre" : "Suspendre voix"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`${styles.stopControlBtn} ${isBusyOrSpeaking ? styles.stopControlActive : ""}`}
+              disabled={!isBusyOrSpeaking}
+              onClick={() => interruptJarvisNow(true)}
+              title="Couper immédiatement la voix ou la réflexion (Barre Espace)"
+            >
+              <Square size={15} fill="currentColor" />
+              <span>Couper la parole</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.secondaryControlBtn} ${drawerOpen && drawerTab === "transcript" ? styles.controlActive : ""}`}
+              onClick={() => {
+                if (drawerOpen && drawerTab === "transcript") {
+                  setDrawerOpen(false);
+                } else {
+                  setDrawerTab("transcript");
+                  setDrawerOpen(true);
+                }
+              }}
+            >
+              <MessageSquareText size={16} />
+              <span>Transcription{messages.length > 0 ? ` (${messages.length})` : ""}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.secondaryControlBtn} ${drawerOpen && drawerTab === "context" ? styles.controlActive : ""}`}
+              onClick={() => {
+                if (drawerOpen && drawerTab === "context") {
+                  setDrawerOpen(false);
+                } else {
+                  setDrawerTab("context");
+                  setDrawerOpen(true);
+                }
+              }}
+            >
+              <Sparkles size={16} />
+              <span>Écran HUD</span>
+            </button>
+          </div>
+        </main>
+
+        <JarvisHudDrawer
+          isOpen={drawerOpen}
+          activeTab={drawerTab}
+          onSelectTab={setDrawerTab}
+          onClose={() => setDrawerOpen(false)}
+          messages={messages}
+          liveSpokenText={liveSpokenText}
+          hudMarkdown={hudMarkdown}
+          localError={localError}
+          isTurnRunning={isBusyOrSpeaking}
+          activeVisualDocs={activeVisualDocs}
+          jarvisState={jarvisState}
+          onRefreshJarvisState={refreshJarvisState}
+          onInspectTaskInHud={handleInspectTaskInHud}
+          onOpenFinanceLink={onOpenFinanceLink}
+          onTriggerToolAction={onTriggerToolAction}
+          onAttachVisualDoc={onAttachVisualDoc}
+          onDetachVisualDoc={onDetachVisualDoc}
+          onSubmitText={async (txt) => {
+            await executeTurn({ text: txt });
+          }}
+          onReplayMessage={onSpeakMessage}
+          onOpenLightbox={setLightbox}
+          onError={setLocalError}
+        />
+      </div>
 
       {lightbox && (
         <div
@@ -1031,7 +1249,7 @@ function VoiceFullscreenSession({
               <strong>{lightbox.title}</strong>
               <button
                 type="button"
-                className={styles.closeBtn}
+                className={styles.exitBtn}
                 onClick={() => setLightbox(null)}
               >
                 <X size={15} />

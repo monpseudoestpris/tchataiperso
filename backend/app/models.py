@@ -719,12 +719,51 @@ class DynamicComponentRun(Base):
     component: Mapped[DynamicComponent] = relationship(back_populates="runs")
 
 
+class JarvisNote(Base):
+    """Note rapide vocale ou écrite capturée via le Mode Jarvis, scopée par utilisateur."""
+
+    __tablename__ = "jarvis_notes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
+class JarvisReminder(Base):
+    """Rappel programmé via le Mode Jarvis avec échéance horodatée et suivi d'annonce."""
+
+    __tablename__ = "jarvis_reminders"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(240))
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class JarvisWebhook(Base):
+    """Webhook sortant pré-déclaré par l'utilisateur, déclenchable uniquement par `slug`."""
 
+    __tablename__ = "jarvis_webhooks"
+    __table_args__ = (UniqueConstraint("user_id", "slug", name="uq_jarvis_webhooks_user_slug"),)
 
-
-
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(64), index=True)
+    label: Mapped[str] = mapped_column(String(160))
+    target_url: Mapped[str] = mapped_column(String(600))
+    http_method: Mapped[str] = mapped_column(String(10), default="POST")
+    secret_header_name: Mapped[str] = mapped_column(String(80), default="")
+    secret_header_value: Mapped[str] = mapped_column(String(400), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    last_status_code: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

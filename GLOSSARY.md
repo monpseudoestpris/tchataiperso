@@ -158,6 +158,13 @@ Ce glossaire fige les termes métier canoniques du projet **cLAIr** (`tchataiper
 - **Frontend** : `lib/chat-studio-dispatcher.ts` (`SLASH_TOOL_COMMANDS`, `parseClairStudioHref`), `components/chat-tool-action-card.tsx` (`ChatToolActionCards`, `SlashCommandMenu`, `ChatStudioInlinePill`) et `executeChatToolAction` dans `components/chat-app.tsx`.
 - **Règle d'alignement** : L'ouverture automatique d'une modale s'effectue exclusivement à la réception de l'événement SSE live `tool_action` (`auto_open !== false`), jamais lors de la simple relecture de `messages.sources` au rechargement d'une conversation historique (où seule la carte cliquable `ChatToolActionCards` est affichée).
 
+### 14 ter. Mode Jarvis (`JarvisSession` / HUD Vocal Temps Réel, remplaçant le Mode Vocal Plein Écran)
+- **Définition métier** : Assistant vocal temps réel mains libres à faible latence (`< 1,5 s` au premier segment parlé), calibré pour l'oral (2–4 phrases directes en tutoiement naturel, sans Markdown parlé) et doté d'un cockpit **Stark HUD** minimaliste à 4 états (`listening`, `thinking`, `tool_running`, `speaking`) avec panneau visuel contextuel à déploiement conditionnel (`---HUD---` en V2), barge-in et capacités d'action.
+- **DB Principale (`models.py`)** : Persiste chaque tour dans la `Conversation` active (`messages`). En V2 (`0037_add_jarvis_personal_actions`), ajoute les tables scopées par `user_id` : `jarvis_notes` (`JarvisNote`), `jarvis_reminders` (`JarvisReminder`) et `jarvis_webhooks` (`JarvisWebhook`).
+- **Backend** : `jarvis.py` (prompt oral, résolution modèle Temps Réel Flash sans réflexion longue, découpeur de phrases en streaming, file parallèle TTS Google `Chirp3-HD`/`gemini-2.5-flash-tts` + ElevenLabs `eleven_flash_v2_5`), `routers/jarvis.py` (`POST /api/conversations/{id}/jarvis` en SSE : `user_transcript`, `status`, `speech_ack`, `spoken_delta`, `hud_delta`, `audio_chunk`, `done`, `no_speech`, `error`).
+- **Frontend** : `VoiceFullscreenModal` refondu en HUD Jarvis (`voice-fullscreen-modal.tsx` + sous-composants Sprout), client SSE et file audio séquentielle `lib/jarvis-stream.ts`, détection vocale locale Silero ONNX `lib/jarvis-vad.ts` (`public/vad/`, `@ricky0123/vad-web`), route proxy SSE sans tampon `app/api/conversations/[id]/jarvis/route.ts`, commandes `/jarvis` et `/vocal` (`studio = "voice_fullscreen"` conservé pour compatibilité).
+- **Règle d'alignement** : Ne jamais dupliquer un ancien « Mode Vocal » séparé de Jarvis (`ADR-0010`) ; les assets WASM/ONNX du VAD doivent être servis localement depuis `/vad/*` (zéro CDN externe) ; aucun webhook ne peut cibler une URL fournie librement par le LLM hors des entrées pré-enregistrées dans Paramètres.
+
 ---
 
 ## 4. Sécurité, Administration & Configuration

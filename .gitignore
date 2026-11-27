@@ -22,3 +22,7 @@ test-results/
 backend/app/assets/svg/tabler/
 backend/app/assets/svg/undraw/
 
+# Local Silero VAD ONNX/WASM assets (copied automatically from node_modules via predev/prebuild)
+frontend/public/vad/
+
+

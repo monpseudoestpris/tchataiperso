@@ -255,12 +255,21 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     directOpenWhenEmpty: true,
   },
   {
+    command: "jarvis",
+    studio: "voice_fullscreen",
+    label: "Mode Jarvis (HUD Vocal Temps Réel)",
+    description: "Assistant vocal mains-libres temps réel avec détection VAD et HUD Stark",
+    placeholderHint: "Activer le Mode Jarvis",
+    keywords: ["vocal", "voix", "micro", "oral", "stark", "hud"],
+    directOpenWhenEmpty: true,
+  },
+  {
     command: "vocal",
     studio: "voice_fullscreen",
-    label: "Mode Vocal Plein Écran",
-    description: "Dialogue vocal mains-libres en plein écran",
-    placeholderHint: "Démarrer la session vocale",
-    keywords: ["voix", "micro", "oral"],
+    label: "Mode Jarvis · Vocal Plein Écran",
+    description: "Alias rapide vers l'assistant vocal temps réel Jarvis",
+    placeholderHint: "Activer le Mode Jarvis",
+    keywords: ["jarvis", "voix", "micro", "oral"],
     directOpenWhenEmpty: true,
   },
   {
@@ -391,7 +400,7 @@ export function studioLabel(studio: StudioToolId): string {
     case "skills":
       return "Compétences";
     case "voice_fullscreen":
-      return "Mode Vocal Plein Écran";
+      return "Mode Jarvis";
     case "toolbox":
     default:
       return "Boîte à outils";

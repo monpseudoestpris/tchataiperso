@@ -98,6 +98,24 @@ export type Config = {
     default_tone?: string;
     stt_provider: string | null;
   };
+  jarvis?: {
+    enabled: boolean;
+    realtime_model: string;
+    default_google_voice: string;
+    default_tts_provider: "google" | "elevenlabs" | "none";
+    tts_providers: {
+      google: boolean;
+      elevenlabs: boolean;
+    };
+    elevenlabs_voices: { id: string; name: string; tone: string }[];
+    default_elevenlabs_voice: string;
+    stt_provider: string | null;
+    default_routes?: {
+      stt: string;
+      llm: string;
+      tts: string;
+    };
+  };
   google_cloud_mode?: string;
   search_providers?: string[];
   demo_mode: boolean;

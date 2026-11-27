@@ -109,6 +109,7 @@ _SLASH_COMMAND_MAP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "competences": ("workspace", "studio_workspace", {"target": "skills", "operation": "open"}),
     "skills": ("workspace", "studio_workspace", {"target": "skills", "operation": "open"}),
     "vocal": ("workspace", "studio_workspace", {"target": "voice_fullscreen", "operation": "open"}),
+    "jarvis": ("workspace", "studio_workspace", {"target": "voice_fullscreen", "operation": "open"}),
     "outils": ("workspace", "studio_workspace", {"target": "toolbox", "operation": "open"}),
 }
 

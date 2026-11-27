@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import math
 import re
+import struct
 import wave
 from typing import Any
 
@@ -17,8 +20,10 @@ from .google_cloud import (
     check_response,
     clean_secret,
     get_google_cloud_access_token,
+    is_google_model,
     json_body,
     normalize_google_model_id,
+    post_chat_completion,
     resolve_google_cloud_mode,
     vertex_api_host,
 )
@@ -26,9 +31,12 @@ from .voice_sanitize import prepare_text_for_speech, split_speech_chunks
 
 
 MISTRAL_TRANSCRIPTIONS_URL = "https://api.mistral.ai/v1/audio/transcriptions"
+OPENROUTER_VOXTRAL_MODEL = "mistralai/voxtral-small-24b-2507"
 MAX_STT_AUDIO_BYTES = 15 * 1024 * 1024  # 15 Mo
 _DEFAULT_SAMPLE_RATE = 24000
 _RATE_RE = re.compile(r"rate=(\d+)", flags=re.IGNORECASE)
+# Mémorise uniquement le hash SHA-256 d'une clé Mistral ayant renvoyé 401/403 pour éviter 300 ms de latence perdue à chaque tour
+_REJECTED_MISTRAL_KEY_HASHES: set[str] = set()
 
 GOOGLE_TTS_VOICES: list[dict[str, str]] = [
     {"id": "Aoede", "name": "Aoede", "tone": "Légère & naturelle"},
@@ -144,8 +152,19 @@ def has_tts_access(settings: Any) -> bool:
     return resolve_google_cloud_mode(settings) is not None
 
 
+def _has_usable_openrouter_key(settings: Any) -> bool:
+    return bool(_usable_api_key(getattr(settings, "llm_api_key", None)))
+
+
+def _is_mistral_key_currently_rejected(mistral_key: str) -> bool:
+    if not mistral_key:
+        return True
+    digest = hashlib.sha256(mistral_key.encode("utf-8")).hexdigest()
+    return digest in _REJECTED_MISTRAL_KEY_HASHES
+
+
 def resolve_stt_provider(settings: Any, requested: str | None = None) -> str | None:
-    """Détermine le fournisseur STT actif ('mistral', 'google' ou 'demo')."""
+    """Détermine le fournisseur STT actif ('mistral', 'voxtral_openrouter', 'google' ou 'demo')."""
     if settings is None:
         return None
     refresh = getattr(settings, "refresh_from_env_file", None)
@@ -154,20 +173,30 @@ def resolve_stt_provider(settings: Any, requested: str | None = None) -> str | N
     if getattr(settings, "demo_mode", False):
         return "demo"
 
-    has_mistral = bool(clean_secret(getattr(settings, "mistral_api_key", None)))
-    has_google = bool(clean_secret(getattr(settings, "google_api_key", None))) or (
+    mistral_key = _usable_api_key(getattr(settings, "mistral_api_key", None))
+    has_mistral_direct = bool(mistral_key) and not _is_mistral_key_currently_rejected(mistral_key)
+    has_voxtral_or = _has_usable_openrouter_key(settings)
+    has_google = bool(_usable_api_key(getattr(settings, "google_api_key", None))) or (
         resolve_google_cloud_mode(settings) is not None
     )
 
     pref = (requested or getattr(settings, "stt_provider", "auto") or "auto").strip().lower()
     if pref == "mistral":
-        return "mistral" if has_mistral else ("google" if has_google else None)
+        if has_mistral_direct:
+            return "mistral"
+        if has_voxtral_or:
+            return "voxtral_openrouter"
+        return "google" if has_google else None
+    if pref == "voxtral_openrouter":
+        return "voxtral_openrouter" if has_voxtral_or else ("google" if has_google else None)
     if pref == "google":
-        return "google" if has_google else ("mistral" if has_mistral else None)
+        return "google" if has_google else ("mistral" if has_mistral_direct else ("voxtral_openrouter" if has_voxtral_or else None))
 
-    # Mode auto : priorité Mistral Voxtral (spécialisé transcription rapide), repli Google Gemini
-    if has_mistral:
+    # Mode auto : priorité absolue Voxtral (Mistral Direct si clé valide, sinon Voxtral via OpenRouter), puis Google Vertex
+    if has_mistral_direct:
         return "mistral"
+    if has_voxtral_or:
+        return "voxtral_openrouter"
     if has_google:
         return "google"
     return None
@@ -259,7 +288,8 @@ async def _resolve_google_native_endpoints(
             # Les modèles Gemini TTS sur Vertex AI sont prioritairement stables en us-central1
             locations = ["us-central1", loc] if loc != "us-central1" else ["us-central1", "global"]
         else:
-            locations = [loc]
+            locations = [loc, "global", "us-central1"]
+            locations = list(dict.fromkeys(locations))
 
         for cand_model, api_ver in ordered_models:
             for candidate_loc in locations:
@@ -549,16 +579,70 @@ async def transcribe_audio(
 
     owns_client = client is None
     http_client = client or httpx.AsyncClient(timeout=httpx.Timeout(connect=20.0, read=90.0, write=60.0, pool=30.0))
+    is_auto_provider = not provider or provider.strip().lower() in {"auto", "mistral"}
     try:
         if resolved == "mistral":
-            return await _transcribe_with_mistral(
-                settings,
-                http_client,
-                audio_bytes=audio_bytes,
-                filename=safe_filename,
-                mime=mime,
-                language=clean_lang,
-            )
+            try:
+                return await _transcribe_with_mistral(
+                    settings,
+                    http_client,
+                    audio_bytes=audio_bytes,
+                    filename=safe_filename,
+                    mime=mime,
+                    language=clean_lang,
+                )
+            except ProviderError:
+                if is_auto_provider:
+                    if _has_usable_openrouter_key(settings) and mime in {"audio/wav", "audio/mpeg"}:
+                        try:
+                            return await _transcribe_with_openrouter_voxtral(
+                                settings,
+                                http_client,
+                                audio_bytes=audio_bytes,
+                                mime=mime,
+                                language=clean_lang,
+                            )
+                        except ProviderError:
+                            pass
+                    if resolve_stt_provider(settings, requested="google") == "google":
+                        return await _transcribe_with_google(
+                            settings,
+                            http_client,
+                            audio_bytes=audio_bytes,
+                            mime=mime,
+                            language=clean_lang,
+                        )
+                raise
+
+        if resolved == "voxtral_openrouter":
+            if mime in {"audio/wav", "audio/mpeg"}:
+                try:
+                    return await _transcribe_with_openrouter_voxtral(
+                        settings,
+                        http_client,
+                        audio_bytes=audio_bytes,
+                        mime=mime,
+                        language=clean_lang,
+                    )
+                except ProviderError:
+                    if is_auto_provider and resolve_stt_provider(settings, requested="google") == "google":
+                        return await _transcribe_with_google(
+                            settings,
+                            http_client,
+                            audio_bytes=audio_bytes,
+                            mime=mime,
+                            language=clean_lang,
+                        )
+                    raise
+            elif resolve_stt_provider(settings, requested="google") == "google":
+                return await _transcribe_with_google(
+                    settings,
+                    http_client,
+                    audio_bytes=audio_bytes,
+                    mime=mime,
+                    language=clean_lang,
+                )
+
         return await _transcribe_with_google(
             settings,
             http_client,
@@ -599,10 +683,129 @@ async def _transcribe_with_mistral(
     except httpx.HTTPError as exc:
         raise ProviderError(f"Impossible de joindre Mistral Voxtral ({type(exc).__name__}).") from None
 
+    if response.status_code in (401, 403):
+        _REJECTED_MISTRAL_KEY_HASHES.add(hashlib.sha256(mistral_key.encode("utf-8")).hexdigest())
     check_response(response, "Mistral Voxtral")
     data = json_body(response, "Mistral Voxtral")
     transcript = str(data.get("text") or "").strip()
-    return {"text": transcript, "provider": "mistral", "model": model}
+    return {
+        "text": transcript,
+        "provider": "mistral",
+        "model": model,
+        "route_label": f"Mistral Direct · {model}",
+    }
+
+
+def _is_pcm16_wav_silent(audio_bytes: bytes, rms_threshold: float = 75.0) -> bool:
+    """Filtre les segments WAV purement silencieux avant appel LLM audio pour éviter toute hallucination."""
+    if not audio_bytes.startswith(b"RIFF") or len(audio_bytes) < 64:
+        return False
+    try:
+        with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+            if wf.getsampwidth() != 2 or wf.getnframes() == 0:
+                return False
+            frames = wf.readframes(wf.getnframes())
+        sample_count = len(frames) // 2
+        if sample_count == 0:
+            return True
+        step = max(1, sample_count // 4000)
+        acc = 0.0
+        counted = 0
+        for idx in range(0, sample_count * 2 - 1, step * 2):
+            val = struct.unpack_from("<h", frames, idx)[0]
+            acc += float(val * val)
+            counted += 1
+        if counted == 0:
+            return True
+        rms = math.sqrt(acc / counted)
+        return rms < rms_threshold
+    except (wave.Error, struct.error, EOFError):
+        return False
+
+
+_VOXTRAL_EMPTY_MARKERS = frozenset({
+    "vide", "vide.", "(silence)", "[silence]", "silence", "silence.",
+    "aucune parole", "aucune parole.", "inaudible", "inaudible.",
+})
+
+
+async def _transcribe_with_openrouter_voxtral(
+    settings: Any,
+    http_client: httpx.AsyncClient,
+    *,
+    audio_bytes: bytes,
+    mime: str,
+    language: str,
+) -> dict[str, str]:
+    """Transcrit via le modèle Mistral Voxtral hébergé sur OpenRouter (`mistralai/voxtral-small-24b-2507`)."""
+    if mime == "audio/wav" and _is_pcm16_wav_silent(audio_bytes):
+        return {
+            "text": "",
+            "provider": "voxtral_openrouter",
+            "model": OPENROUTER_VOXTRAL_MODEL,
+            "route_label": f"OpenRouter · {OPENROUTER_VOXTRAL_MODEL}",
+        }
+
+    audio_format = "mp3" if mime == "audio/mpeg" else "wav"
+    model = str(getattr(settings, "stt_openrouter_model", OPENROUTER_VOXTRAL_MODEL) or OPENROUTER_VOXTRAL_MODEL).strip()
+    lang_label = "en français" if (not language or language.startswith("fr")) else f"(langue : {language})"
+    prompt_text = (
+        f"Transcris mot pour mot cet enregistrement {lang_label}, uniquement la phrase exacte prononcée "
+        "avec une ponctuation naturelle, sans guillemets ni commentaire."
+    )
+    payload: dict[str, Any] = {
+        "model": model,
+        "stream": False,
+        "temperature": 0.0,
+        "max_tokens": 450,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_audio",
+                        "input_audio": {
+                            "data": base64.b64encode(audio_bytes).decode("ascii"),
+                            "format": audio_format,
+                        },
+                    },
+                    {"type": "text", "text": prompt_text},
+                ],
+            }
+        ],
+    }
+    response = await post_chat_completion(settings, payload, client=http_client)
+    check_response(response, "Voxtral (OpenRouter)")
+    data = json_body(response, "Voxtral (OpenRouter)")
+    raw_content = ""
+    choices = data.get("choices")
+    if isinstance(choices, list) and choices:
+        msg = choices[0].get("message") if isinstance(choices[0], dict) else None
+        if isinstance(msg, dict) and isinstance(msg.get("content"), str):
+            raw_content = msg["content"]
+    cleaned = raw_content.strip().strip("«»\"'").strip()
+    if cleaned.lower() in _VOXTRAL_EMPTY_MARKERS:
+        cleaned = ""
+    return {
+        "text": cleaned,
+        "provider": "voxtral_openrouter",
+        "model": model,
+        "route_label": f"OpenRouter · {model}",
+    }
+
+
+def _candidate_google_stt_models(settings: Any) -> list[str]:
+    configured = str(getattr(settings, "stt_google_model", "") or "").strip()
+    default_llm = str(getattr(settings, "default_model", "") or "").strip()
+    candidates: list[str] = []
+    if configured and configured != "gemini-2.5-flash":
+        candidates.append(configured)
+    if default_llm and is_google_model(default_llm):
+        candidates.append("google/gemini-3.8-flash")
+        candidates.append(default_llm)
+    for fallback_id in ("google/gemini-3.8-flash", "google/gemini-3.5-flash-lite", "gemini-2.5-flash"):
+        candidates.append(fallback_id)
+    return list(dict.fromkeys(c for c in candidates if c))
 
 
 async def _transcribe_with_google(
@@ -613,8 +816,6 @@ async def _transcribe_with_google(
     mime: str,
     language: str,
 ) -> dict[str, str]:
-    model = str(getattr(settings, "stt_google_model", "gemini-2.5-flash") or "gemini-2.5-flash").strip()
-    url, headers = await _resolve_google_native_endpoint(settings, model)
     lang_hint = f" (langue attendue : {language})" if language else ""
     instruction = (
         f"Transcris fidèlement et mot pour mot cet enregistrement audio dans sa langue parlée{lang_hint}, "
@@ -640,12 +841,39 @@ async def _transcribe_with_google(
             "temperature": 0.0,
         },
     }
-    try:
-        response = await http_client.post(url, headers=headers, json=body)
-    except httpx.HTTPError as exc:
-        raise ProviderError(f"Impossible de joindre Google Gemini Audio ({type(exc).__name__}).") from None
 
-    check_response(response, "Google Gemini Audio")
+    attempt_errors: list[str] = []
+    response: httpx.Response | None = None
+    winning_model = "gemini-3.5-flash-lite"
+
+    for candidate_model in _candidate_google_stt_models(settings):
+        try:
+            targets = await _resolve_google_native_endpoints(settings, candidate_model, is_tts=False)
+        except ProviderError as exc:
+            attempt_errors.append(str(exc))
+            continue
+
+        for url, headers, _kind in targets:
+            try:
+                resp = await http_client.post(url, headers=headers, json=body)
+            except httpx.HTTPError as exc:
+                attempt_errors.append(f"{candidate_model} -> {type(exc).__name__}")
+                continue
+            if resp.is_success:
+                response = resp
+                winning_model = candidate_model
+                break
+            detail = _extract_safe_error_detail(resp)
+            attempt_errors.append(
+                f"{candidate_model} -> HTTP {resp.status_code}" + (f" ({detail})" if detail else "")
+            )
+        if response is not None:
+            break
+
+    if response is None:
+        summary = " | ".join(attempt_errors[:3]) or "aucune cible valide"
+        raise ProviderError(f"Google Gemini Audio indisponible ({summary}).")
+
     data = json_body(response, "Google Gemini Audio")
     parts_text: list[str] = []
     for cand in data.get("candidates") or []:
@@ -656,4 +884,10 @@ async def _transcribe_with_google(
             if isinstance(part, dict) and isinstance(part.get("text"), str):
                 parts_text.append(part["text"])
     transcript = " ".join(p.strip() for p in parts_text if p.strip()).strip()
-    return {"text": transcript, "provider": "google", "model": model}
+    route_prefix = "Vertex AI" if resolve_google_cloud_mode(settings) in ("vertex_oauth", "vertex_api_key") else "Google Gemini API"
+    return {
+        "text": transcript,
+        "provider": "google",
+        "model": winning_model,
+        "route_label": f"{route_prefix} · {winning_model}",
+    }

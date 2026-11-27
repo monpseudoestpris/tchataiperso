@@ -14,6 +14,7 @@ from ..deps import get_sessions, get_settings, require_admin
 from ..finance_funds import is_sync_task_running, stop_active_sync_task
 from ..finance_warehouse import checkpoint_warehouse, warehouse_db_path
 from ..google_cloud import has_llm_access
+from ..jarvis import build_jarvis_config_payload
 from ..models import User
 from ..sampling import PARAMETER_CATALOG
 from ..schemas import CONVERSATION_THEMES
@@ -82,6 +83,7 @@ def config(settings: Settings = Depends(get_settings)):
             "default_tone": "natural",
             "stt_provider": resolve_stt_provider(settings),
         },
+        "jarvis": build_jarvis_config_payload(settings),
     }
 
 
