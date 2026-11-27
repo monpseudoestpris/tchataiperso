@@ -105,9 +105,11 @@ export function ModelModal({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Focus search input on mount and handle Escape key
+  // Focus search input on mount (desktop / fine pointer only so mobile keyboard does not hide the list) and handle Escape key
   useEffect(() => {
-    searchInputRef.current?.focus();
+    if (typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches) {
+      searchInputRef.current?.focus();
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
@@ -228,6 +230,7 @@ export function ModelModal({
                 className="model-refresh-btn"
                 onClick={handleRefresh}
                 disabled={isRefreshing}
+                aria-label="Actualiser la liste des modèles"
                 title="Recharger la liste en direct depuis OpenRouter"
               >
                 <RefreshCw size={14} className={isRefreshing ? "spin-icon" : ""} />

@@ -395,12 +395,44 @@
 }
 
 @media (max-width: 640px) {
+  .backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .modal {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+
+  .header {
+    padding: max(12px, env(safe-area-inset-top)) 14px 10px;
+  }
+
+  .headerIcon,
+  .headerSubtitle {
+    display: none;
+  }
+
+  .headerTitle {
+    font-size: 18px;
+  }
+
+  .body {
+    padding: 14px;
+    gap: 14px;
+  }
+
   .memoryCard {
     flex-direction: column;
     align-items: flex-start;
   }
 
   .footer {
+    padding: 10px 14px max(10px, env(safe-area-inset-bottom));
     flex-direction: column;
     align-items: stretch;
   }

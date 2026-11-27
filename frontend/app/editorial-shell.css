@@ -1346,6 +1346,15 @@ body {
   z-index: var(--z-sticky);
 }
 
+.composer-area.is-collapsed {
+  padding-top: 6px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.chat-panel.is-composer-collapsed .scroll-bottom {
+  bottom: calc(68px + env(safe-area-inset-bottom));
+}
+
 .composer {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);

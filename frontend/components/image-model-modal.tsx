@@ -85,7 +85,9 @@ export function ImageModelModal({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    searchInputRef.current?.focus();
+    if (typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches) {
+      searchInputRef.current?.focus();
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
@@ -223,6 +225,7 @@ export function ImageModelModal({
                 className="model-refresh-btn"
                 onClick={handleRefresh}
                 disabled={isRefreshing}
+                aria-label="Actualiser la liste des modèles d'image"
                 title="Actualiser les modèles et tarifs en temps réel depuis OpenRouter"
               >
                 <RefreshCw size={14} className={isRefreshing ? "spin-icon" : ""} />

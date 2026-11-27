@@ -1,0 +1,186 @@
+.handleRow {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.handleButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: pan-y;
+  transition:
+    background-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    border-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    transform var(--dur-fast, 130ms) var(--ease-out, ease-out);
+}
+
+.handleButton:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.handleButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.grabberPill {
+  width: 24px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  display: inline-block;
+}
+
+.handleLabel {
+  line-height: 1;
+}
+
+.collapsedDock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  touch-action: pan-y;
+  animation: dockSlideIn 160ms var(--ease-out, ease-out);
+}
+
+@keyframes dockSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.expandButton {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    color var(--dur-fast, 130ms) var(--ease-out, ease-out);
+}
+
+.expandButton:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.expandButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.expandIcon {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.placeholderLabel,
+.draftPreview {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+
+.placeholderLabel {
+  color: var(--ink-muted);
+}
+
+.draftPreview {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+
+.stopButton {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 0;
+  background: var(--status-danger-ink);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity var(--dur-fast, 130ms) var(--ease-out, ease-out);
+}
+
+.stopButton:hover {
+  opacity: 0.9;
+}
+
+.stopButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .handleButton {
+    min-height: 32px;
+    padding: 4px 14px;
+  }
+
+  .expandButton {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collapsedDock {
+    animation: none;
+  }
+}
