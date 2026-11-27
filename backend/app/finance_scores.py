@@ -607,13 +607,32 @@ def _extract_fundamental_bundle(
     rec_val = _num(((eod_fund or {}).get("AnalystRatings") or {}).get("Rating"))
     fwd_rev_g = _pct_to_dec(hl.get("QuarterlyRevenueGrowthYOY"))
     fwd_eps_g = _pct_to_dec(cv.get("eps_growth_q_yoy"))
+    eps_rev_ratio: float | None = None
     if isinstance(est, dict):
-        # Tente d'extraire la révision / croissance estimée EODHD
+        # Tente d'extraire la révision 30j et la croissance estimée EODHD
         for _, v_est in est.items():
             if isinstance(v_est, dict) and v_est.get("period") in ("+1y", "0y"):
                 g_e = _pct_to_dec(v_est.get("growth"))
                 if g_e is not None and fwd_eps_g is None:
                     fwd_eps_g = g_e
+                cur_e = _num(v_est.get("epsTrendCurrent"))
+                ago_30 = _num(v_est.get("epsTrend30daysAgo"))
+                if eps_rev_ratio is None and cur_e is not None and ago_30 and ago_30 > 0:
+                    eps_rev_ratio = cur_e / ago_30
+
+    def _inc_net_ratio(vec: list[float | None], max_steps: int = 10) -> float | None:
+        pts = [v for v in vec[-(max_steps + 1):] if v is not None]
+        if len(pts) < 2:
+            return None
+        up = sum(1 for i in range(1, len(pts)) if pts[i] > 0 and pts[i] > pts[i - 1])
+        down = sum(1 for i in range(1, len(pts)) if pts[i] < pts[i - 1])
+        return (up - down) / float(len(pts) - 1)
+
+    eps_5y_avg = _avg_last([v for v in eps if v is not None and v > 0], 5)
+    pe_5y_avg = _div(current_price, eps_5y_avg) if (current_price and eps_5y_avg and eps_5y_avg > 0) else None
+    div_abs_l = [abs(x) if x is not None else None for x in div_paid]
+    eps_inc_ratio = _inc_net_ratio(eps, 10)
+    div_inc_ratio = _inc_net_ratio(div_abs_l, 10)
 
     price_m = _compute_price_metrics(bars, current_price)
     target_price = _num(cv.get("target_price"))
@@ -641,7 +660,10 @@ def _extract_fundamental_bundle(
         "iv_val": iv_val,
         "p_iv": p_iv,
         "pe": pe,
-        "pe_5y_avg": _div(_wavg_last([mcap / sh if (mcap and sh) else None for sh in shares_l], 5), _wavg_last(eps, 5)) if False else pe,
+        "pe_5y_avg": pe_5y_avg,
+        "eps_rev_ratio": eps_rev_ratio,
+        "eps_inc_ratio": eps_inc_ratio,
+        "div_inc_ratio": div_inc_ratio,
         "pb": pb,
         "peg": peg,
         "book_to_market": book_to_market,
@@ -1406,18 +1428,56 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         warnings=["7 critères listés (8e absent de la source) ; seuils de référence fixes faute de médiane sectorielle live."],
     )
 
-    # 18. Levermann Score [-11..+11]
+    # 18. Levermann Score [-13..+13] + composante continue normalisée
+    rec_lev: int | None = None
+    if d["analyst_rec"] is not None:
+        if verified:
+            rec_lev = 1 if d["analyst_rec"] >= 3.5 else (-1 if d["analyst_rec"] <= 2.2 else 0)
+        else:
+            rec_lev = 1 if d["analyst_rec"] > 2.5 else (-1 if d["analyst_rec"] < 1.51 else 0)
+    mom_cross_lev: int | None = None
+    if d["ret_6m"] is not None and d["ret_1y"] is not None:
+        if d["ret_6m"] > 0.05 and d["ret_1y"] < 0.05:
+            mom_cross_lev = 1
+        elif d["ret_6m"] < -0.05 and d["ret_1y"] > -0.05:
+            mom_cross_lev = -1
+        else:
+            mom_cross_lev = 0
+    rev_30_60_lev: int | None = None
+    if d["ret_30d"] is not None and d["ret_60d"] is not None:
+        if d["ret_30d"] < -0.03 and d["ret_60d"] < -0.06:
+            rev_30_60_lev = 1
+        elif d["ret_30d"] > 0.03 and d["ret_60d"] > 0.06:
+            rev_30_60_lev = -1
+        else:
+            rev_30_60_lev = 0
+
     lev_rules = [
         ("ROE (>20% +1 / <10% -1)", (1 if d["roe"] > 0.20 else (-1 if d["roe"] < 0.10 else 0)) if d["roe"] is not None else None),
         ("Marge EBIT (>12% +1 / <6% -1)", (1 if d["op_margin"] > 0.12 else (-1 if d["op_margin"] < 0.06 else 0)) if d["op_margin"] is not None else None),
         ("Equity ratio (>25% +1 / <15% -1)", (1 if d["equity_ratio"] > 0.25 else (-1 if d["equity_ratio"] < 0.15 else 0)) if d["equity_ratio"] is not None else None),
         ("P/E actuel (<12 +1 / >16 -1)", (1 if d["pe"] < 12.0 else (-1 if d["pe"] > 16.0 else 0)) if (d["pe"] is not None and d["pe"] > 0) else None),
-        ("Revisions BPA / Croissance fwd", (1 if d["fwd_eps_g"] > 0.05 else (-1 if d["fwd_eps_g"] < -0.05 else 0)) if d["fwd_eps_g"] is not None else None),
+        ("P/E sur BPA moy. 5A (<12 +1 / >16 -1)", (1 if d["pe_5y_avg"] < 12.0 else (-1 if d["pe_5y_avg"] > 16.0 else 0)) if (d["pe_5y_avg"] is not None and d["pe_5y_avg"] > 0) else None),
+        ("Consensus analystes", rec_lev),
+        ("Ratio révisions BPA 30j (>1,05 +1 / <0,95 -1)", (1 if d["eps_rev_ratio"] > 1.05 else (-1 if d["eps_rev_ratio"] < 0.95 else 0)) if d["eps_rev_ratio"] is not None else None),
         ("Perf 6 mois (>+5% +1 / <-5% -1)", (1 if d["ret_6m"] > 0.05 else (-1 if d["ret_6m"] < -0.05 else 0)) if d["ret_6m"] is not None else None),
         ("Perf 1 an (>+5% +1 / <-5% -1)", (1 if d["ret_1y"] > 0.05 else (-1 if d["ret_1y"] < -0.05 else 0)) if d["ret_1y"] is not None else None),
+        ("Inflexion momentum 6M vs 1A", mom_cross_lev),
+        ("Reversal court terme 30j/60j", rev_30_60_lev),
+        ("Croissance BPA fwd (>+5% +1 / <-5% -1)", (1 if d["fwd_eps_g"] > 0.05 else (-1 if d["fwd_eps_g"] < -0.05 else 0)) if d["fwd_eps_g"] is not None else None),
     ]
     lev_vals = [v for _, v in lev_rules if v is not None]
     lev_sum = sum(lev_vals) if lev_vals else None
+    lev_cont_raw, _, _ = _compute_log_weighted_score([
+        ("ROE", 1.0, d["roe"], -0.9, 1.5),
+        ("EBIT margin", 1.0, d["op_margin"], -0.9, 1.0),
+        ("Equity ratio", 1.0, d["equity_ratio"], 0.0, 1.0),
+        ("P/E", -0.2, d["pe"], 0.0, 80.0),
+        ("Perf 6M", 0.5, d["ret_6m"], -0.9, 2.0),
+        ("Perf 1A", 0.5, d["ret_1y"], -0.9, 3.0),
+        ("EPS fwd growth", 1.0, d["fwd_eps_g"], -0.9, 2.0),
+    ])
+    lev_norm = _weighted_log_normalize(lev_cont_raw + (0.35 * (lev_sum or 0)), 0.35) if lev_sum is not None else None
     results["levermann_score"] = _score_result(
         score_id="levermann_score",
         name="Levermann score",
@@ -1425,6 +1485,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         unit="pts",
         available=len(lev_vals) >= 3,
         raw_score=float(lev_sum) if lev_sum is not None else None,
+        normalized_score=lev_norm,
         final_score=float(lev_sum) if lev_sum is not None else None,
         display_value=f"{lev_sum:+d} pts" if lev_sum is not None else "—",
         components=[_comp(lbl, float(v) if v is not None else None, None, 1.0, float(v) if v is not None else None) for lbl, v in lev_rules],
@@ -1546,7 +1607,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         components=erp_comps,
     )
 
-    # 24. Slater Score
+    # 24. Slater Score (inclut EPS.inc et Traditional Gross Dividend.inc)
     mcap_scale = (3.0 * d["mcap"] / 1e9) if (verified and d["mcap"]) else ((3.0 / 109.0 * d["mcap"] / 1e6) if d["mcap"] else None)
     sl_raw, sl_comps, sl_used = _compute_log_weighted_score([
         ("EPS yield", 0.75, d["eps_yield"], -1.0, 1.0),
@@ -1560,6 +1621,17 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         ("Price 1y growth", 0.5, d["ret_1y"], -0.9, 3.0),
         ("Market Cap scale", -7.0, mcap_scale, 0.0, None),
     ])
+    for inc_lbl, inc_w, inc_val in (
+        ("EPS.inc", 15.0, d["eps_inc_ratio"]),
+        ("Traditional Gross Dividend.inc", 10.0, d["div_inc_ratio"]),
+    ):
+        if inc_val is not None and math.isfinite(inc_val):
+            sl_used += 1
+            contrib = inc_w * inc_val
+            sl_raw += contrib
+            sl_comps.append(_comp(inc_lbl, inc_val, inc_val, inc_w, contrib))
+        else:
+            sl_comps.append(_comp(inc_lbl, None, None, inc_w, None))
     sl_norm = _weighted_log_normalize(sl_raw, 0.05) if sl_used >= 4 else None
     results["slater_score"] = _score_result(
         score_id="slater_score",

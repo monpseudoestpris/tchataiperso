@@ -27,6 +27,23 @@ from .finance_geography import (
     normalize_market_zone_filter,
     resolve_market_zone,
 )
+from .finance_screener_metrics import (
+    EXTENDED_METRIC_FIELDS,
+    EXTENDED_SCORE_FIELDS,
+    METRICS_JSON_KEYS,
+    compute_extended_screener_metrics,
+    ensure_extended_metrics_backfill_async,
+    load_fx_to_eur_map,
+)
+from .finance_screener_presets import (
+    PRESET_ID_ALIASES,
+    SCREENER_PRESET_FAMILIES,
+    SCREENER_PRESETS,
+    build_hygiene_sql_clauses,
+    compute_composite_rank_scores,
+    compute_universe_rs_12m_map,
+    resolve_screener_preset,
+)
 from .finance_technicals import (
     SUPPORTED_TIMEFRAMES,
     compute_multi_timeframe_technicals,
@@ -185,10 +202,10 @@ SCREENER_FIELDS: tuple[dict[str, Any], ...] = (
     {"key": "eps_cagr_3y_pct", "label": "Croissance BPA 3A (%/an)", "category": "quality", "type": "number", "unit": "pct", "description": "CAGR annuel du bénéfice par action sur 3 exercices"},
     {"key": "beta", "label": "Bêta", "category": "quality", "type": "number", "unit": "ratio", "description": "Sensibilité historique au marché"},
     # Scores & Valorisation intrinsèque
-    {"key": "ih_score", "label": "IH Score (/9)", "category": "scores", "type": "number", "unit": "score9", "description": "Score qualité fondamental IH sur 9"},
-    {"key": "piotroski_f", "label": "Piotroski F-Score (/9)", "category": "scores", "type": "number", "unit": "score9", "description": "Score de solidité financière Piotroski sur 9"},
-    {"key": "altman_z", "label": "Altman Z-Score", "category": "scores", "type": "number", "unit": "ratio", "description": "Indicateur de solvabilité (> 3 = zone sûre)"},
-    {"key": "mos_intrinsic_pct", "label": "Marge de Sécurité (%)", "category": "scores", "type": "number", "unit": "pct", "description": "Décote / surcote vs valeur intrinsèque pondérée (%)"},
+    {"key": "ih_score", "label": "IH Score (/9)", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "score9", "description": "Score qualité fondamental IH sur 9"},
+    {"key": "piotroski_f", "label": "Piotroski F-Score (/9)", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "score9", "comparable": True, "compare_group": "piotroski", "description": "Score de solidité financière Piotroski sur 9"},
+    {"key": "altman_z", "label": "Altman Z-Score", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "ratio", "description": "Indicateur de solvabilité (> 3 = zone sûre)"},
+    {"key": "mos_intrinsic_pct", "label": "Marge de Sécurité (%)", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "pct", "description": "Décote / surcote vs valeur intrinsèque pondérée (%)"},
     # Indicateurs techniques & IsoPressure (multi-unités : Jour / Semaine / Mois / 3 Mois)
     {"key": "sma20", "label": "SMA 20", "category": "technical", "type": "number", "unit": "currency", "comparable": True, "compare_group": "price", "supports_timeframe": True, "description": "Moyenne mobile simple 20 périodes"},
     {"key": "sma50", "label": "SMA 50", "category": "technical", "type": "number", "unit": "currency", "comparable": True, "compare_group": "price", "supports_timeframe": True, "description": "Moyenne mobile simple 50 périodes"},
@@ -219,6 +236,8 @@ SCREENER_FIELDS: tuple[dict[str, Any], ...] = (
     {"key": "isopressure_20_50_dir", "label": "IsoPressure 20 vs 50", "category": "technical", "type": "signal", "supports_timeframe": True, "options": [{"value": 1, "label": "IsoPressure 20 > 50 (Haussier)"}, {"value": -1, "label": "IsoPressure 20 < 50 (Baissier)"}], "description": "Position relative d'IsoPressure 20 par rapport à IsoPressure 50"},
     {"key": "isopressure_20_50_cross", "label": "Croisement IsoPressure 20/50", "category": "technical", "type": "signal", "supports_timeframe": True, "options": [{"value": 1, "label": "Croisement haussier 20 > 50 (≤ 3 barres)"}, {"value": -1, "label": "Croisement baissier 20 < 50 (≤ 3 barres)"}], "description": "Croisement récent entre IsoPressure 20 et IsoPressure 50"},
     {"key": "isopressure_5_20_cross", "label": "Croisement IsoPressure 5/20", "category": "technical", "type": "signal", "supports_timeframe": True, "options": [{"value": 1, "label": "Croisement haussier 5 > 20 (≤ 3 barres)"}, {"value": -1, "label": "Croisement baissier 5 < 20 (≤ 3 barres)"}], "description": "Croisement récent entre IsoPressure 5 et IsoPressure 20"},
+    *EXTENDED_METRIC_FIELDS,
+    *EXTENDED_SCORE_FIELDS,
 )
 
 _FIELD_BY_KEY: dict[str, dict[str, Any]] = {f["key"]: f for f in SCREENER_FIELDS}
@@ -286,80 +305,6 @@ _ALLOWED_METRIC_OPS: dict[str, str] = {
     "eq": "=",
     "neq": "!=",
 }
-
-SCREENER_PRESETS: tuple[dict[str, Any], ...] = (
-    {
-        "id": "isopressure_20_50",
-        "name": "IsoPressure 20 > 50",
-        "description": "IsoPressure 20 au-dessus d'IsoPressure 50 sur l'unité choisie (Jour, Semaine, Mois ou 3 Mois).",
-        "sort_by": "isopressure_20_50_diff",
-        "sort_dir": "desc",
-        "rules": [
-            {"kind": "compare", "left": "isopressure_p20", "op": "gt", "right": "isopressure_p50"},
-        ],
-    },
-    {
-        "id": "quality_moat",
-        "name": "Qualité & Moat (Buffett)",
-        "description": "Entreprises rentables (ROIC ≥ 12 %, marge op. ≥ 15 %), peu endettées et IH Score élevé.",
-        "sort_by": "roic_pct",
-        "sort_dir": "desc",
-        "rules": [
-            {"kind": "metric", "field": "roic_pct", "op": "gte", "value": 12},
-            {"kind": "metric", "field": "op_margin_pct", "op": "gte", "value": 15},
-            {"kind": "metric", "field": "net_debt_ebitda", "op": "lte", "value": 2.5},
-            {"kind": "metric", "field": "ih_score", "op": "gte", "value": 6},
-        ],
-    },
-    {
-        "id": "value_mos",
-        "name": "Value & Marge de sécurité",
-        "description": "Décote intrinsèque ≥ 15 %, Piotroski F-Score ≥ 6 et VE/EBITDA raisonnable.",
-        "sort_by": "mos_intrinsic_pct",
-        "sort_dir": "desc",
-        "rules": [
-            {"kind": "metric", "field": "mos_intrinsic_pct", "op": "gte", "value": 15},
-            {"kind": "metric", "field": "piotroski_f", "op": "gte", "value": 6},
-            {"kind": "metric", "field": "ev_ebitda", "op": "lte", "value": 12},
-        ],
-    },
-    {
-        "id": "garp_growth",
-        "name": "GARP (Peter Lynch)",
-        "description": "Croissance du CA ≥ 8 %/an, ROE ≥ 15 % et PEG ≤ 1,6.",
-        "sort_by": "rev_cagr_3y_pct",
-        "sort_dir": "desc",
-        "rules": [
-            {"kind": "metric", "field": "rev_cagr_3y_pct", "op": "gte", "value": 8},
-            {"kind": "metric", "field": "roe_pct", "op": "gte", "value": 15},
-            {"kind": "metric", "field": "peg_ratio", "op": "lte", "value": 1.6},
-        ],
-    },
-    {
-        "id": "oversold_uptrend",
-        "name": "Rebond sur-vendu (Haussier)",
-        "description": "Tendance de fond haussière (Cours > SMA 200) avec repli court terme (RSI 14 ≤ 40).",
-        "sort_by": "rsi_14",
-        "sort_dir": "asc",
-        "rules": [
-            {"kind": "compare", "left": "price", "op": "gt", "right": "sma200"},
-            {"kind": "metric", "field": "rsi_14", "op": "lte", "value": 40},
-        ],
-    },
-    {
-        "id": "breakout_supertrend",
-        "name": "Momentum & Supertrend",
-        "description": "Supertrend haussier, alignement Cours > SMA 50 > SMA 200 et tendance ADX ≥ 20.",
-        "sort_by": "change_3m_pct",
-        "sort_dir": "desc",
-        "rules": [
-            {"kind": "signal", "field": "supertrend_dir", "op": "eq", "value": 1},
-            {"kind": "compare", "left": "price", "op": "gt", "right": "sma50"},
-            {"kind": "compare", "left": "sma50", "op": "gt", "right": "sma200"},
-            {"kind": "metric", "field": "adx_14", "op": "gte", "value": 20},
-        ],
-    },
-)
 
 
 # ---------------------------------------------------------------------------
@@ -465,12 +410,40 @@ def _build_mtf_rows(symbol: str, bars: list[dict[str, Any]] | None) -> list[dict
     ]
 
 
+def _extract_series_from_statement_period(period_obj: Any) -> tuple[dict[str, dict[str, float | None]], list[str]]:
+    if not isinstance(period_obj, dict):
+        return {}, []
+    raw_dates = [str(d) for d in (period_obj.get("dates") or []) if d]
+    if not raw_dates:
+        return {}, []
+    out: dict[str, dict[str, float | None]] = {}
+    for sec in ("income", "balance", "cashflow"):
+        for row in period_obj.get(sec) or []:
+            key = str(row.get("key") or "").strip()
+            vals = row.get("values") or []
+            if not key or not isinstance(vals, list):
+                continue
+            out[key] = {
+                raw_dates[i]: _num(vals[i])
+                for i in range(min(len(raw_dates), len(vals)))
+            }
+    return out, raw_dates
+
+
 def build_screener_snapshot_from_dossier(
     dossier: dict[str, Any],
     bars: list[dict[str, Any]] | None,
     *,
     meta: dict[str, Any] | None = None,
     indices_list: list[str] | None = None,
+    ann_series: dict[str, Any] | None = None,
+    ann_dates: list[str] | None = None,
+    qtr_series: dict[str, Any] | None = None,
+    qtr_dates: list[str] | None = None,
+    eod_fund: dict[str, Any] | None = None,
+    yahoo_sum: dict[str, Any] | None = None,
+    dividends_list: list[dict[str, Any]] | None = None,
+    fx_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Construit une ligne complète `finance_screener_snapshots` à partir d'un dossier calculé."""
     canonical = _norm_sym(str(dossier.get("symbol") or ""))
@@ -479,6 +452,7 @@ def build_screener_snapshot_from_dossier(
     ann = dossier.get("annual_tables") or {}
     stk = dossier.get("stakeholders") or {}
     intr = dossier.get("intrinsic_valuation") or {}
+    us_scores = dossier.get("uncle_stock_scores") or {}
 
     tech = compute_technical_snapshot(bars or [], interval="day")
     price = _num(cap.get("price")) or tech["price"]
@@ -529,6 +503,60 @@ def build_screener_snapshot_from_dossier(
     if net_margin is None:
         net_margin = _find_table_latest(ann.get("profitability"), "net_m")
 
+    div_yield_pct = _round_opt(_num(cap.get("dividend_yield_pct")) or _num(hdr.get("dividend_yield_pct")), 2)
+    pio_latest = _round_opt(_num((ann.get("piotroski") or {}).get("latest_score")), 0)
+    currency_val = str(dossier.get("currency") or (meta or {}).get("currency") or "")
+
+    stmts_obj = dossier.get("statements") or {}
+    eff_ann_series = ann_series
+    eff_ann_dates = ann_dates
+    if not eff_ann_series:
+        eff_ann_series, eff_ann_dates = _extract_series_from_statement_period(stmts_obj.get("annual"))
+    elif not eff_ann_dates:
+        eff_ann_dates = sorted({d for m in eff_ann_series.values() if isinstance(m, dict) for d in m.keys()})
+
+    eff_qtr_series = qtr_series
+    eff_qtr_dates = qtr_dates
+    if not eff_qtr_series:
+        eff_qtr_series, eff_qtr_dates = _extract_series_from_statement_period(stmts_obj.get("quarterly"))
+    elif not eff_qtr_dates:
+        eff_qtr_dates = sorted({d for m in eff_qtr_series.values() if isinstance(m, dict) for d in m.keys()})
+
+    eff_eod_fund = eod_fund
+    if eff_eod_fund is None and cap:
+        eff_eod_fund = {
+            "Highlights": {
+                "QuarterlyRevenueGrowthYOY": cap.get("rev_growth_q_yoy"),
+                "QuarterlyEarningsGrowthYOY": cap.get("eps_growth_q_yoy"),
+            },
+            "SharesStats": {
+                "PercentInsiders": cap.get("insiders_pct"),
+                "PercentInstitutions": cap.get("institutions_pct"),
+            },
+        }
+
+    metrics_payload = compute_extended_screener_metrics(
+        currency=currency_val,
+        price=price,
+        market_cap=market_cap,
+        dividend_yield_pct=div_yield_pct,
+        op_margin_pct=op_margin,
+        roic_pct=roic_val,
+        piotroski_f=pio_latest,
+        bars=bars,
+        ann_series=eff_ann_series,
+        ann_dates=eff_ann_dates,
+        qtr_series=eff_qtr_series,
+        qtr_dates=eff_qtr_dates,
+        annual_tables=ann,
+        intrinsic_valuation=intr,
+        uncle_stock_scores=us_scores,
+        eod_fund=eff_eod_fund,
+        yahoo_sum=yahoo_sum,
+        dividends_list=dividends_list,
+        fx_map=fx_map,
+    )
+
     has_fund = any(
         v is not None
         for v in (
@@ -538,7 +566,7 @@ def build_screener_snapshot_from_dossier(
             roic_val,
             roe_val,
             _num((ann.get("ih_score") or {}).get("latest_score")),
-            _num((ann.get("piotroski") or {}).get("latest_score")),
+            pio_latest,
         )
     )
 
@@ -567,7 +595,7 @@ def build_screener_snapshot_from_dossier(
         "exchange": exch_val,
         "country": canon_country,
         "market_zone": market_zone,
-        "currency": str(dossier.get("currency") or (meta or {}).get("currency") or ""),
+        "currency": currency_val,
         "sector": str(hdr.get("sector") or (meta or {}).get("sector") or ""),
         "industry": str(hdr.get("industry") or (meta or {}).get("industry") or ""),
         "cap_category": str(hdr.get("cap_category") or ""),
@@ -591,7 +619,7 @@ def build_screener_snapshot_from_dossier(
         "ev_ebitda": _round_opt(_num(cap.get("ev_ebitda")), 2),
         "pb_ratio": _round_opt(_num(cap.get("pb")), 2),
         "fcf_yield_pct": fcf_yield_pct,
-        "dividend_yield_pct": _round_opt(_num(cap.get("dividend_yield_pct")) or _num(hdr.get("dividend_yield_pct")), 2),
+        "dividend_yield_pct": div_yield_pct,
         "roic_pct": _round_opt(roic_val, 2),
         "roe_pct": _round_opt(roe_val, 2),
         "op_margin_pct": _round_opt(op_margin, 2),
@@ -604,7 +632,7 @@ def build_screener_snapshot_from_dossier(
         "beta": _round_opt(_num(hdr.get("beta")), 2),
         "analyst_upside_pct": analyst_upside,
         "ih_score": _round_opt(_num((ann.get("ih_score") or {}).get("latest_score")), 1),
-        "piotroski_f": _round_opt(_num((ann.get("piotroski") or {}).get("latest_score")), 0),
+        "piotroski_f": pio_latest,
         "altman_z": _round_opt(_num((ann.get("altman") or {}).get("latest_score")), 2),
         "mos_intrinsic_pct": _round_opt(mos_pct, 1),
         "sma20": tech["sma20"],
@@ -632,7 +660,8 @@ def build_screener_snapshot_from_dossier(
         "bars_date": tech["bars_date"],
         "fundamentals_updated_at": _utc_iso() if has_fund else None,
         "computed_at": _utc_iso(),
-        "scores_json": _extract_scores_compact(dossier.get("uncle_stock_scores")),
+        "scores_json": _extract_scores_compact(us_scores),
+        "metrics_json": metrics_payload,
         "sparkline_json": tech["sparkline"],
     }
 
@@ -643,13 +672,41 @@ def sync_screener_snapshot_from_dossier(
     bars: list[dict[str, Any]] | None,
 ) -> None:
     """Met à jour immédiatement la ligne Screener + les 4 unités techniques suite au calcul d'un dossier."""
+    from .finance_dossier import _dedupe_annual_series_by_year
+
     canonical = _norm_sym(str(dossier.get("symbol") or ""))
     if not canonical:
         return
     meta = get_instrument_meta(db_path, canonical)
     idx_map = get_symbol_indices_map(db_path)
     indices = idx_map.get(canonical) or idx_map.get(_norm_sym(str((meta or {}).get("eod_ticker") or ""))) or []
-    row = build_screener_snapshot_from_dossier(dossier, bars, meta=meta, indices_list=indices)
+
+    raw_ann, _, _, _ = load_fundamental_series(db_path, canonical, "annual")
+    deduped_ann, deduped_dates = _dedupe_annual_series_by_year(raw_ann) if raw_ann else ({}, [])
+    qtr_series, _, _, _ = load_fundamental_series(db_path, canonical, "quarterly")
+    qtr_dates = sorted({d for m in qtr_series.values() if isinstance(m, dict) for d in m.keys()}) if qtr_series else []
+    eod_snap = get_snapshot(db_path, canonical, "fundamentals", provider="eodhd", include_raw=True)
+    eod_fund = eod_snap.get("raw") if (eod_snap and isinstance(eod_snap.get("raw"), dict)) else None
+    yahoo_snap = get_snapshot(db_path, canonical, "quote_summary_ext", provider="yahoo_finance", include_raw=True)
+    yahoo_sum = yahoo_snap.get("raw") if (yahoo_snap and isinstance(yahoo_snap.get("raw"), dict)) else None
+    div_snap = get_snapshot(db_path, canonical, "dividends", include_raw=True)
+    div_list = div_snap.get("raw") if (div_snap and isinstance(div_snap.get("raw"), list)) else None
+    fx_map = load_fx_to_eur_map(db_path)
+
+    row = build_screener_snapshot_from_dossier(
+        dossier,
+        bars,
+        meta=meta,
+        indices_list=indices,
+        ann_series=deduped_ann or None,
+        ann_dates=deduped_dates or None,
+        qtr_series=qtr_series or None,
+        qtr_dates=qtr_dates or None,
+        eod_fund=eod_fund,
+        yahoo_sum=yahoo_sum,
+        dividends_list=div_list,
+        fx_map=fx_map,
+    )
     row["asset_type"] = resolve_symbol_asset_type(
         db_path,
         canonical,
@@ -667,6 +724,7 @@ def build_screener_snapshot_from_warehouse(
     symbol: str,
     *,
     indices_map: dict[str, list[str]] | None = None,
+    fx_map: dict[str, float] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
     """Reconstruit une ligne Screener + ses 4 unités techniques (`day`/`week`/`month`/`quarter`) 100 % localement."""
     from .finance_dossier import _cap_category, _compute_annual_dossier_tables, _dedupe_annual_series_by_year
@@ -680,10 +738,13 @@ def build_screener_snapshot_from_warehouse(
     # Charger tout l'historique EOD disponible pour alimenter les unités Mois et 3 Mois sans troncature
     bars = get_stored_eod_bars(db_path, canonical, limit=None)
     ann_series, ann_curr, _, ann_upd = load_fundamental_series(db_path, canonical, "annual")
+    qtr_series, _, _, _ = load_fundamental_series(db_path, canonical, "quarterly")
     eod_snap = get_snapshot(db_path, canonical, "fundamentals", provider="eodhd", include_raw=True)
     eod_fund = eod_snap.get("raw") if (eod_snap and isinstance(eod_snap.get("raw"), dict)) else None
     yahoo_snap = get_snapshot(db_path, canonical, "quote_summary_ext", provider="yahoo_finance", include_raw=True)
     yahoo_sum = yahoo_snap.get("raw") if (yahoo_snap and isinstance(yahoo_snap.get("raw"), dict)) else None
+    div_snap = get_snapshot(db_path, canonical, "dividends", include_raw=True)
+    dividends_list = div_snap.get("raw") if (div_snap and isinstance(div_snap.get("raw"), list)) else None
 
     if not bars and not ann_series and not eod_fund and not yahoo_sum:
         return None
@@ -752,6 +813,11 @@ def build_screener_snapshot_from_warehouse(
     altman_z: float | None = None
     mos_pct: float | None = None
     scores_compact: dict[str, float] = {}
+    annual_tables: dict[str, Any] | None = None
+    deduped_ann: dict[str, Any] | None = None
+    deduped_dates: list[str] | None = None
+    intr_val: dict[str, Any] | None = None
+    us_scores: dict[str, Any] | None = None
 
     if ann_series:
         from .finance_scores import compute_uncle_stock_scores
@@ -781,7 +847,6 @@ def build_screener_snapshot_from_warehouse(
 
         shares_out = _num(shares_st.get("SharesOutstanding")) or _num(y_stat.get("sharesOutstanding"))
         eff_shares = shares_out or ((market_cap / price) if (market_cap and price and price > 0) else None)
-        intr_val: dict[str, Any] | None = None
         if price and price > 0 and deduped_dates:
             try:
                 intr_val = compute_intrinsic_valuations(
@@ -889,6 +954,30 @@ def build_screener_snapshot_from_warehouse(
         str(gen.get("Type") or cat_row.get("type") or ""),
     )
 
+    qtr_dates = sorted({d for m in qtr_series.values() if isinstance(m, dict) for d in m.keys()}) if qtr_series else []
+    eff_fx = fx_map if fx_map is not None else load_fx_to_eur_map(db_path)
+    metrics_payload = compute_extended_screener_metrics(
+        currency=currency,
+        price=price,
+        market_cap=market_cap,
+        dividend_yield_pct=div_yield_pct,
+        op_margin_pct=op_margin,
+        roic_pct=roic_pct,
+        piotroski_f=piotroski_f,
+        bars=bars,
+        ann_series=deduped_ann,
+        ann_dates=deduped_dates,
+        qtr_series=qtr_series or None,
+        qtr_dates=qtr_dates or None,
+        annual_tables=annual_tables,
+        intrinsic_valuation=intr_val,
+        uncle_stock_scores=us_scores,
+        eod_fund=eod_fund,
+        yahoo_sum=yahoo_sum,
+        dividends_list=dividends_list,
+        fx_map=eff_fx,
+    )
+
     snap_row = {
         "symbol": canonical,
         "eod_ticker": eod_tkr,
@@ -971,6 +1060,7 @@ def build_screener_snapshot_from_warehouse(
         "fundamentals_updated_at": fund_updated if has_fund else None,
         "computed_at": _utc_iso(),
         "scores_json": scores_compact,
+        "metrics_json": metrics_payload,
         "sparkline_json": tech["sparkline"],
     }
     return snap_row, mtf_rows
@@ -990,11 +1080,12 @@ def rebuild_screener_snapshots_from_warehouse(
         return {"indexed_count": 0, "coverage": get_screener_coverage(db_path)}
 
     idx_map = get_symbol_indices_map(db_path)
+    fx_map = load_fx_to_eur_map(db_path)
     snap_rows: list[dict[str, Any]] = []
     tech_rows: list[dict[str, Any]] = []
     for sym in target_syms:
         try:
-            built = build_screener_snapshot_from_warehouse(db_path, sym, indices_map=idx_map)
+            built = build_screener_snapshot_from_warehouse(db_path, sym, indices_map=idx_map, fx_map=fx_map)
             if built:
                 s_row, mtf_list = built
                 snap_rows.append(s_row)
@@ -1015,7 +1106,7 @@ def rebuild_screener_snapshots_from_warehouse(
 # ---------------------------------------------------------------------------
 
 def _col_expr(col: str, tf: str, main_tf: str, extra_tfs: set[str]) -> str:
-    """Résout une colonne whitelistée vers son expression SQL (`s.col` ou `t_{tf}.col`)."""
+    """Résout une colonne whitelistée vers son expression SQL (`s.col`, `t_{tf}.col` ou `json_extract`)."""
     if col in _TF_TECH_COLUMNS:
         if tf == main_tf:
             if main_tf == "day" and col in _SNAPSHOT_FALLBACK_TECH_COLUMNS:
@@ -1031,12 +1122,60 @@ def _col_expr(col: str, tf: str, main_tf: str, extra_tfs: set[str]) -> str:
             extra_tfs.add(tf)
             return f"COALESCE(t_{tf}.price, s.price)"
         return "COALESCE(t_main.price, s.price)"
+    if col in METRICS_JSON_KEYS:
+        return f"CAST(json_extract(s.metrics_json, '$.{col}') AS REAL)"
     if col.startswith("score:"):
         score_id = col.split(":", 1)[1].strip()
         if score_id not in UNCLE_STOCK_SCORE_IDS:
             raise ValueError(f"Score Uncle Stock inconnu : {score_id!r}.")
         return f"CAST(json_extract(s.scores_json, '$.{score_id}') AS REAL)"
     return f"s.{col}"
+
+
+def _validate_dynamic_numeric_rule(field: str, rule: dict[str, Any]) -> None:
+    op = str(rule.get("op") or "").strip().lower()
+    if op == "is_not_null":
+        return
+    if op == "between":
+        if _num(rule.get("value")) is None or _num(rule.get("value_max")) is None:
+            raise ValueError(f"Bornes min et max requises pour « between » sur {field}.")
+        return
+    if op in _ALLOWED_METRIC_OPS:
+        if _num(rule.get("value")) is None:
+            raise ValueError(f"Valeur numérique requise pour {field}.")
+        return
+    raise ValueError(f"Opérateur invalide pour {field} : {op!r}.")
+
+
+def _match_dynamic_numeric_rule(item: dict[str, Any], rule: dict[str, Any]) -> bool:
+    field = str(rule.get("field") or "").strip()
+    meta = _FIELD_BY_KEY.get(field) or {}
+    scale = float(meta.get("scale") or 1.0)
+    val_item = _num(item.get(field))
+    op = str(rule.get("op") or "").strip().lower()
+    if op == "is_not_null":
+        return val_item is not None
+    if val_item is None:
+        return False
+    if op == "between":
+        lo = (_num(rule.get("value")) or 0.0) * scale
+        hi = (_num(rule.get("value_max")) or 0.0) * scale
+        low_v, high_v = (lo, hi) if lo <= hi else (hi, lo)
+        return low_v <= val_item <= high_v
+    target = (_num(rule.get("value")) or 0.0) * scale
+    if op == "gt":
+        return val_item > target
+    if op == "gte":
+        return val_item >= target
+    if op == "lt":
+        return val_item < target
+    if op == "lte":
+        return val_item <= target
+    if op == "eq":
+        return val_item == target
+    if op == "neq":
+        return val_item != target
+    return False
 
 
 def _compile_rule_sql(
@@ -1065,6 +1204,10 @@ def _compile_rule_sql(
         op = str(rule.get("op") or "").strip().lower()
         if left not in _COMPARABLE_COLUMNS or right not in _COMPARABLE_COLUMNS:
             raise ValueError(f"Comparaison inter-indicateurs non autorisée : {left!r} / {right!r}.")
+        left_grp = (_FIELD_BY_KEY.get(left) or {}).get("compare_group")
+        right_grp = (_FIELD_BY_KEY.get(right) or {}).get("compare_group")
+        if left_grp and right_grp and left_grp != right_grp:
+            raise ValueError(f"Comparaison incompatible entre {left!r} ({left_grp}) et {right!r} ({right_grp}).")
         if op not in ("gt", "gte", "lt", "lte"):
             raise ValueError(f"Opérateur de comparaison invalide : {op!r}.")
         left_expr = _col_expr(left, rule_tf, main_tf, extra_tfs)
@@ -1102,6 +1245,10 @@ def _compile_rule_sql(
     meta = _FIELD_BY_KEY.get(field)
     if not meta:
         raise ValueError(f"Champ de screening inconnu : {field!r}.")
+    if meta.get("storage") == "dynamic":
+        _validate_dynamic_numeric_rule(field, rule)
+        return None, [], True
+
     op = str(rule.get("op") or "").strip().lower()
     scale = float(meta.get("scale") or 1.0)
     col_sql = _col_expr(field, rule_tf, main_tf, extra_tfs)
@@ -1150,9 +1297,23 @@ def _row_to_screener_dict(row: Any, *, main_tf: str) -> dict[str, Any]:
     except Exception:
         d["sparkline"] = []
     try:
-        d["scores"] = json.loads(d.pop("scores_json", "{}") or "{}")
+        scores_obj = json.loads(d.pop("scores_json", "{}") or "{}")
+        d["scores"] = scores_obj if isinstance(scores_obj, dict) else {}
     except Exception:
         d["scores"] = {}
+    try:
+        metrics_obj = json.loads(d.pop("metrics_json", "{}") or "{}")
+        metrics_map = metrics_obj if isinstance(metrics_obj, dict) else {}
+    except Exception:
+        metrics_map = {}
+
+    for mk in METRICS_JSON_KEYS:
+        d[mk] = _num(metrics_map.get(mk))
+    d["us_advice"] = metrics_map.get("us_advice")
+    d["us_categories"] = metrics_map.get("us_categories")
+    for sid in UNCLE_STOCK_SCORE_IDS:
+        d[f"score:{sid}"] = _num(d["scores"].get(sid))
+
     d["has_fundamentals"] = bool(d.get("has_fundamentals"))
     d["asset_type"] = "etf" if str(d.get("asset_type") or "").strip().lower() == "etf" else "stock"
     raw_idx = str(d.pop("indices_csv", "") or "")
@@ -1162,6 +1323,14 @@ def _row_to_screener_dict(row: Any, *, main_tf: str) -> dict[str, Any]:
         d["market_cap_m"] = round(float(d["market_cap"]) / 1e6, 1)
     else:
         d["market_cap_m"] = None
+    if d.get("market_cap_eur") is not None:
+        d["market_cap_eur_m"] = round(float(d["market_cap_eur"]) / 1e6, 1)
+    else:
+        d["market_cap_eur_m"] = None
+    if d.get("avg_turnover_3m_eur") is not None:
+        d["avg_turnover_3m_keur"] = round(float(d["avg_turnover_3m_eur"]) / 1e3, 1)
+    else:
+        d["avg_turnover_3m_keur"] = None
     return d
 
 
@@ -1176,6 +1345,12 @@ def _ensure_mtf_backfilled_if_needed(db_path: Path) -> None:
         bars_syms = int(conn.execute("SELECT COUNT(DISTINCT symbol) FROM finance_eod_bars").fetchone()[0] or 0)
     if bars_syms > 0:
         rebuild_screener_snapshots_from_warehouse(db_path)
+
+
+def _ensure_extended_metrics_backfilled_if_needed(db_path: Path) -> bool:
+    """Planifie en tâche de fond non-bloquante l'indexation locale de `metrics_json` (ne bloque jamais l'API)."""
+    ensure_extended_metrics_backfill_async(db_path)
+    return False
 
 
 def _select_projection_sql(main_tf: str) -> str:
@@ -1234,6 +1409,7 @@ def _select_projection_sql(main_tf: str) -> str:
         "s.fundamentals_updated_at",
         "s.computed_at",
         "s.scores_json",
+        "s.metrics_json",
         "s.sparkline_json",
     ]
     for col in sorted(_TF_TECH_COLUMNS):
@@ -1260,6 +1436,38 @@ def _ensure_geography_backfilled_if_needed(db_path: Path) -> bool:
     return False
 
 
+def _merge_filter_values(multi: list[str] | None, single: str | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in [*(multi or []), *(str(single or "").split(",") if single else [])]:
+        clean = str(raw or "").strip()
+        if clean and clean.lower() not in seen:
+            seen.add(clean.lower())
+            out.append(clean)
+    return out
+
+
+def _sort_candidates_in_python(items: list[dict[str, Any]], sort_by: str, sort_dir: str) -> None:
+    desc = sort_dir.upper() == "DESC"
+
+    def _key(it: dict[str, Any]) -> tuple[int, int, Any, str]:
+        val = it.get(sort_by)
+        price_missing = 1 if it.get("price") is None else 0
+        sym = str(it.get("symbol") or "")
+        if val is None:
+            return (1, price_missing, 0, sym)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return (0, price_missing, -float(val) if desc else float(val), sym)
+        s_val = str(val).lower()
+        if desc:
+            # Inversion lexicographique simple via codepoints inversés
+            inv = "".join(chr(max(0, 0x10FFFF - ord(ch))) for ch in s_val[:48])
+            return (0, price_missing, inv, sym)
+        return (0, price_missing, s_val, sym)
+
+    items.sort(key=_key)
+
+
 def query_screener(
     settings: Settings,
     *,
@@ -1269,15 +1477,29 @@ def query_screener(
     universe_value: str | None = None,
     watchlist_symbols: list[str] | None = None,
     index_code: str = "",
+    index_codes: list[str] | None = None,
     market_zone: str = "",
+    market_zones: list[str] | None = None,
     country: str = "",
+    countries: list[str] | None = None,
     cap_category: str = "",
     search: str = "",
     sector: str = "",
     exchange: str = "",
+    exchanges: list[str] | None = None,
     currency: str = "",
     only_with_fundamentals: bool = False,
     only_missing_data: bool = False,
+    preset_id: str = "",
+    preset_mode: str = "strict",
+    apply_preset_rules: bool = False,
+    ranking_weights: list[dict[str, Any]] | None = None,
+    min_turnover_3m_eur: float | None = None,
+    exclude_financials_reits: bool = False,
+    exclude_utilities: bool = False,
+    beneish_guardrail: bool = False,
+    advice_filter: str = "",
+    category_filter: str = "",
     rules: list[dict[str, Any]] | None = None,
     sort_by: str = "market_cap",
     sort_dir: str = "desc",
@@ -1285,7 +1507,7 @@ def query_screener(
     offset: int = 0,
     auto_backfill: bool = True,
 ) -> dict[str, Any]:
-    """Exécute une requête multi-critères & multi-unités (`day`/`week`/`month`/`quarter`) sur le Screener."""
+    """Exécute une requête multi-critères, multi-marchés & multi-unités (`day`/`week`/`month`/`quarter`) sur le Screener."""
     main_tf = _normalize_timeframe(timeframe, default="day")
     clean_asset = str(asset_type or "").strip().lower()
     if clean_asset not in ("stock", "etf"):
@@ -1298,8 +1520,42 @@ def query_screener(
             cov = get_screener_coverage(db_path, asset_type=clean_asset)
         else:
             _ensure_mtf_backfilled_if_needed(db_path)
-            if _ensure_geography_backfilled_if_needed(db_path):
+            ext_updated = _ensure_extended_metrics_backfilled_if_needed(db_path)
+            if _ensure_geography_backfilled_if_needed(db_path) or ext_updated:
                 cov = get_screener_coverage(db_path, asset_type=clean_asset)
+
+    resolved_preset = resolve_screener_preset(preset_id) if str(preset_id or "").strip() else None
+    if str(preset_id or "").strip() and resolved_preset is None:
+        raise ValueError(f"Preset de screening inconnu : {preset_id!r}.")
+
+    mode_norm = "relaxed" if str(preset_mode or "").strip().lower() in ("relaxed", "assoupli", "ranking") else "strict"
+    eff_rules = list(rules or [])
+    eff_min_turn = min_turnover_3m_eur
+    eff_excl_fin = exclude_financials_reits
+    eff_excl_util = exclude_utilities
+    eff_beneish = beneish_guardrail
+    if apply_preset_rules and resolved_preset and not only_missing_data:
+        p_rules = (
+            resolved_preset.get("relaxed_rules")
+            if mode_norm == "relaxed" and resolved_preset.get("relaxed_rules") is not None
+            else resolved_preset.get("rules")
+        )
+        eff_rules = [*(p_rules or []), *eff_rules]
+        hyg = resolved_preset.get("hygiene") or {}
+        if eff_min_turn is None and hyg.get("min_turnover_3m_eur") is not None:
+            eff_min_turn = float(hyg["min_turnover_3m_eur"])
+        if not eff_excl_fin and hyg.get("exclude_financials_reits"):
+            eff_excl_fin = True
+        if not eff_excl_util and hyg.get("exclude_utilities"):
+            eff_excl_util = True
+        if not eff_beneish and hyg.get("beneish_guardrail"):
+            eff_beneish = True
+
+    eff_ranking = (
+        ranking_weights
+        if ranking_weights is not None
+        else ((resolved_preset.get("ranking_weights") or []) if resolved_preset else [])
+    )
 
     clauses: list[str] = []
     params: list[Any] = []
@@ -1355,27 +1611,49 @@ def query_screener(
     universe_where = " AND ".join(clauses) if clauses else "1=1"
     universe_params = list(params)
 
-    clean_index = _norm_sym(index_code or "")
-    if clean_index and not (u_type == "index" and u_val == clean_index):
-        clauses.append("s.indices_csv LIKE ?")
-        params.append(f"%,{clean_index},%")
+    # Facettes multi-sélection (OU intra-dimension, ET inter-dimensions)
+    merged_indices = [_norm_sym(ic) for ic in _merge_filter_values(index_codes, index_code) if _norm_sym(ic)]
+    if merged_indices and not (len(merged_indices) == 1 and u_type == "index" and u_val == merged_indices[0]):
+        idx_sub = " OR ".join("s.indices_csv LIKE ?" for _ in merged_indices)
+        clauses.append(f"({idx_sub})")
+        params.extend([f"%,{ic},%" for ic in merged_indices])
 
-    clean_zone = normalize_market_zone_filter(market_zone)
-    if clean_zone:
-        if clean_zone == "eurozone":
-            ez = sorted(EUROZONE_COUNTRIES)
-            marks = ", ".join("?" for _ in ez)
-            clauses.append(f"s.country IN ({marks})")
-            params.extend(ez)
-        else:
-            clauses.append("LOWER(s.market_zone) = ?")
-            params.append(clean_zone)
+    merged_zones = [
+        z for z in (normalize_market_zone_filter(mz) for mz in _merge_filter_values(market_zones, market_zone)) if z
+    ]
+    if merged_zones:
+        zone_parts: list[str] = []
+        zone_params: list[Any] = []
+        non_ez: list[str] = []
+        for zn in dict.fromkeys(merged_zones):
+            if zn == "eurozone":
+                ez = sorted(EUROZONE_COUNTRIES)
+                marks = ", ".join("?" for _ in ez)
+                zone_parts.append(f"s.country IN ({marks})")
+                zone_params.extend(ez)
+            else:
+                non_ez.append(zn)
+        if non_ez:
+            marks = ", ".join("?" for _ in non_ez)
+            zone_parts.append(f"LOWER(s.market_zone) IN ({marks})")
+            zone_params.extend(non_ez)
+        if zone_parts:
+            clauses.append(f"({' OR '.join(zone_parts)})")
+            params.extend(zone_params)
 
-    clean_country = (country or "").strip()
-    if clean_country:
-        canon_c = canonicalize_country(clean_country)
-        clauses.append("(s.country = ? OR LOWER(s.country) = ?)")
-        params.extend([canon_c, canon_c.lower()])
+    merged_countries = [canonicalize_country(c) for c in _merge_filter_values(countries, country) if c.strip()]
+    if merged_countries:
+        dedup_c = list(dict.fromkeys(merged_countries))
+        marks = ", ".join("?" for _ in dedup_c)
+        clauses.append(f"(s.country IN ({marks}) OR LOWER(s.country) IN ({marks}))")
+        params.extend([*dedup_c, *[c.lower() for c in dedup_c]])
+
+    merged_exchanges = [ex.strip().upper() for ex in _merge_filter_values(exchanges, exchange) if ex.strip()]
+    if merged_exchanges:
+        dedup_ex = list(dict.fromkeys(merged_exchanges))
+        marks = ", ".join("?" for _ in dedup_ex)
+        clauses.append(f"UPPER(s.exchange) IN ({marks})")
+        params.extend(dedup_ex)
 
     clean_cap = (cap_category or "").strip()
     if clean_cap:
@@ -1390,12 +1668,26 @@ def query_screener(
     if sector.strip():
         clauses.append("LOWER(s.sector) = ?")
         params.append(sector.strip().lower())
-    if exchange.strip():
-        clauses.append("UPPER(s.exchange) = ?")
-        params.append(exchange.strip().upper())
     if currency.strip():
         clauses.append("UPPER(s.currency) = ?")
         params.append(currency.strip().upper())
+    if advice_filter.strip():
+        clauses.append("LOWER(COALESCE(json_extract(s.metrics_json, '$.us_advice'), '')) = ?")
+        params.append(advice_filter.strip().lower())
+    if category_filter.strip():
+        clauses.append("LOWER(COALESCE(json_extract(s.metrics_json, '$.us_categories'), '')) LIKE ?")
+        params.append(f"%{category_filter.strip().lower()}%")
+
+    if not only_missing_data:
+        hyg_clauses, hyg_params = build_hygiene_sql_clauses(
+            min_turnover_3m_eur=eff_min_turn,
+            exclude_financials_reits=eff_excl_fin,
+            exclude_utilities=eff_excl_util,
+            beneish_guardrail=eff_beneish,
+        )
+        clauses.extend(hyg_clauses)
+        params.extend(hyg_params)
+
     if only_with_fundamentals:
         clauses.append("s.has_fundamentals = 1")
     filters_where = " AND ".join(clauses) if clauses else "1=1"
@@ -1405,7 +1697,7 @@ def query_screener(
 
     extra_tfs: set[str] = set()
     post_rules: list[dict[str, Any]] = []
-    for r in rules or []:
+    for r in eff_rules:
         sql_part, sql_params, is_post = _compile_rule_sql(r, main_tf=main_tf, extra_tfs=extra_tfs)
         if is_post:
             post_rules.append(r)
@@ -1422,12 +1714,18 @@ def query_screener(
             safe_sort = "market_cap"
     elif safe_sort not in _SORTABLE_COLUMNS:
         safe_sort = "market_cap"
-    sort_expr = _col_expr(safe_sort, main_tf, main_tf, extra_tfs)
+
     safe_dir = "ASC" if str(sort_dir or "").strip().lower() == "asc" else "DESC"
-    order_sql = (
-        f"ORDER BY ({sort_expr} IS NULL) ASC, (COALESCE(t_main.price, s.price) IS NULL) ASC, "
-        f"{sort_expr} {safe_dir}, s.symbol ASC"
-    )
+    is_dynamic_sort = safe_sort in ("composite_rank_score", "rs_12m_pct")
+    if is_dynamic_sort:
+        sql_sort_expr = "s.market_cap"
+        order_sql = f"ORDER BY ({sql_sort_expr} IS NULL) ASC, {sql_sort_expr} DESC, s.symbol ASC"
+    else:
+        sort_expr = _col_expr(safe_sort, main_tf, main_tf, extra_tfs)
+        order_sql = (
+            f"ORDER BY ({sort_expr} IS NULL) ASC, (COALESCE(t_main.price, s.price) IS NULL) ASC, "
+            f"{sort_expr} {safe_dir}, s.symbol ASC"
+        )
 
     join_sql_parts = [
         "FROM finance_screener_snapshots s",
@@ -1458,6 +1756,7 @@ def query_screener(
             "coverage": cov,
         }
 
+    needs_python_pass = bool(post_rules or eff_ranking or is_dynamic_sort)
     projection = _select_projection_sql(main_tf)
     with _connect(db_path) as conn:
         u_total_row = conn.execute(
@@ -1476,7 +1775,9 @@ def query_screener(
         ).fetchone()
         missing_data_count = int((missing_row["cnt"] if missing_row else 0) or 0)
 
-        if not post_rules:
+        rs_map = compute_universe_rs_12m_map(conn)
+
+        if not needs_python_pass:
             total_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt {from_sql} WHERE {where_sql}",
                 [*join_params, *params],
@@ -1487,17 +1788,28 @@ def query_screener(
                 [*join_params, *params, safe_limit, safe_offset],
             ).fetchall()
             items = [_row_to_screener_dict(r, main_tf=main_tf) for r in raw_rows]
+            for it in items:
+                it["rs_12m_pct"] = rs_map.get(str(it.get("symbol") or ""))
+                it["composite_rank_score"] = None
         else:
             raw_rows = conn.execute(
                 f"SELECT {projection} {from_sql} WHERE {where_sql} {order_sql}",
                 [*join_params, *params],
             ).fetchall()
             candidates = [_row_to_screener_dict(r, main_tf=main_tf) for r in raw_rows]
+            for it in candidates:
+                it["rs_12m_pct"] = rs_map.get(str(it.get("symbol") or ""))
+
             for pr in post_rules:
-                kind = str(pr.get("kind") or "").strip().lower()
-                evaluator = _POST_FILTER_EVALUATORS.get(kind)
-                if evaluator:
-                    candidates = evaluator(db_path, candidates, pr)
+                kind = str(pr.get("kind") or "metric").strip().lower()
+                if kind in _POST_FILTER_EVALUATORS:
+                    candidates = _POST_FILTER_EVALUATORS[kind](db_path, candidates, pr)
+                else:
+                    candidates = [c for c in candidates if _match_dynamic_numeric_rule(c, pr)]
+
+            compute_composite_rank_scores(candidates, eff_ranking)
+            if is_dynamic_sort or post_rules:
+                _sort_candidates_in_python(candidates, safe_sort, safe_dir)
             total = len(candidates)
             items = candidates[safe_offset : safe_offset + safe_limit]
 
@@ -1509,13 +1821,15 @@ def query_screener(
         "missing_data_count": missing_data_count,
         "offset": safe_offset,
         "limit": safe_limit,
+        "preset_id": resolved_preset["id"] if resolved_preset else None,
+        "preset_mode": mode_norm if resolved_preset else None,
         "items": items,
         "coverage": cov,
     }
 
 
 def get_screener_metadata(settings: Settings, *, asset_type: str = "") -> dict[str, Any]:
-    """Retourne le schéma des filtres, les unités temporelles, les presets et la couverture locale du Screener."""
+    """Retourne le schéma des filtres, les unités temporelles, les 6 familles de presets et la couverture locale."""
     clean_asset = str(asset_type or "").strip().lower()
     if clean_asset not in ("stock", "etf"):
         clean_asset = ""
@@ -1526,13 +1840,16 @@ def get_screener_metadata(settings: Settings, *, asset_type: str = "") -> dict[s
         cov = get_screener_coverage(db_path, asset_type=clean_asset)
     else:
         _ensure_mtf_backfilled_if_needed(db_path)
+        ext_updated = _ensure_extended_metrics_backfilled_if_needed(db_path)
         seeded = seed_screener_from_exchange_catalogs(db_path)
-        if _ensure_geography_backfilled_if_needed(db_path) or seeded:
+        if _ensure_geography_backfilled_if_needed(db_path) or seeded or ext_updated:
             cov = get_screener_coverage(db_path, asset_type=clean_asset)
     return {
         "fields": list(SCREENER_FIELDS),
         "timeframes": [{"key": k, "label": TIMEFRAME_LABELS[k]} for k in SUPPORTED_TIMEFRAMES],
+        "preset_families": list(SCREENER_PRESET_FAMILIES),
         "presets": list(SCREENER_PRESETS),
+        "preset_aliases": dict(PRESET_ID_ALIASES),
         "coverage": cov,
         "formula_engine": {
             "ready": True,

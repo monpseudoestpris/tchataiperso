@@ -309,18 +309,17 @@ def get_commodities_sync_summary(db_path: Path) -> dict[str, int]:
     total = len(COMMODITY_DEFINITIONS)
     if not db_path.exists():
         return {"total": total, "loaded_count": 0}
-    tickers = [str(d["eod_ticker"]).upper() for d in COMMODITY_DEFINITIONS]
-    marks = ", ".join("?" for _ in tickers)
+    tickers = [str(d["eod_ticker"]).strip().upper() for d in COMMODITY_DEFINITIONS]
+    loaded = 0
     with _connect(db_path) as conn:
-        row = conn.execute(
-            f"""
-            SELECT COUNT(DISTINCT symbol) AS cnt
-            FROM finance_eod_bars
-            WHERE UPPER(symbol) IN ({marks})
-            """,
-            tickers,
-        ).fetchone()
-    return {"total": total, "loaded_count": int((row["cnt"] if row else 0) or 0)}
+        for tkr in tickers:
+            hit = conn.execute(
+                "SELECT 1 FROM finance_eod_bars WHERE symbol = ? LIMIT 1",
+                (tkr,),
+            ).fetchone()
+            if hit is not None:
+                loaded += 1
+    return {"total": total, "loaded_count": loaded}
 
 
 async def _fetch_single_commodity_quote(

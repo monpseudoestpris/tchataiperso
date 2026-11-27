@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import json
 import logging
 import math
+import time
 import urllib.parse
 from typing import Any
 
@@ -30,6 +32,7 @@ from .finance import (
     fetch_yahoo_chart,
 )
 from .finance_warehouse import (
+    _connect,
     get_cached_symbols_set,
     get_index_constituents,
     get_instrument_eod_sync_info,
@@ -1382,11 +1385,11 @@ async def list_principal_indices(
             d for d in INDEX_DEFINITIONS
             if tier == "all" or d.get("tier") == tier or d.get("tier") == "major"
         ]
-        sem = asyncio.Semaphore(6)
+        sem = asyncio.Semaphore(8)
         async with httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,
-            timeout=10.0,
+            timeout=3.5,
         ) as client:
             results = await asyncio.gather(
                 *[_fetch_single_index_quote(settings, d, eod_key, client, sem) for d in targets]
@@ -1395,10 +1398,51 @@ async def list_principal_indices(
                 quotes_by_code[defn["code"]] = q
 
     cached_syms = get_cached_symbols_set(db_path)
+    stored_by_code: dict[str, list[dict[str, Any]]] = {}
+    snap_quotes_by_ticker: dict[str, dict[str, Any]] = {}
+    if db_path.exists():
+        now_ts = time.time()
+        with _connect(db_path) as conn:
+            for r in conn.execute(
+                """
+                SELECT index_code, symbol, eod_ticker, yahoo_symbol
+                FROM finance_index_constituents
+                ORDER BY index_code ASC, position ASC, symbol ASC
+                """
+            ).fetchall():
+                idx_c = str(r["index_code"] or "").strip().upper()
+                if idx_c:
+                    stored_by_code.setdefault(idx_c, []).append(
+                        {
+                            "symbol": str(r["symbol"] or ""),
+                            "eod_ticker": str(r["eod_ticker"] or r["symbol"] or ""),
+                            "yahoo_symbol": str(r["yahoo_symbol"] or r["symbol"] or ""),
+                        }
+                    )
+            for r in conn.execute(
+                """
+                SELECT symbol, fetched_at, normalized_json
+                FROM finance_raw_snapshots
+                WHERE payload_type = 'index_quote' AND normalized_json IS NOT NULL
+                """
+            ).fetchall():
+                sym_k = str(r["symbol"] or "").strip().upper()
+                if not sym_k:
+                    continue
+                is_fresh = (now_ts - float(r["fetched_at"] or 0.0)) <= _INDEX_QUOTE_TTL_SEC
+                if not include_quotes and not is_fresh:
+                    continue
+                try:
+                    parsed = json.loads(r["normalized_json"])
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(parsed, dict) and (sym_k not in snap_quotes_by_ticker or is_fresh):
+                    snap_quotes_by_ticker[sym_k] = parsed
+
     items: list[dict[str, Any]] = []
     for defn in INDEX_DEFINITIONS:
         code = defn["code"]
-        stored, _ = get_index_constituents(db_path, code, max_age_seconds=None)
+        stored = stored_by_code.get(code.upper(), [])
         fallback = _FALLBACK_CONSTITUENTS.get(code, [])
         count = len(stored) if stored else (len(fallback) or int(defn.get("nominal_count") or 0))
         constituents_ref = stored or fallback
@@ -1412,10 +1456,10 @@ async def list_principal_indices(
             )
         )
         q = quotes_by_code.get(code, {})
-        if not q and not include_quotes:
-            snap = get_snapshot(db_path, defn["eod_ticker"], "index_quote", max_age_seconds=_INDEX_QUOTE_TTL_SEC)
-            if snap and isinstance(snap.get("normalized"), dict):
-                q = snap["normalized"]
+        if not q or q.get("last_price") is None:
+            cached_q = snap_quotes_by_ticker.get(str(defn["eod_ticker"]).strip().upper())
+            if cached_q:
+                q = cached_q
         items.append(
             {
                 **defn,

@@ -207,7 +207,16 @@ export function ModelModal({
   const activeModelObj = models.find((m) => m.id === currentModel);
 
   return (
-    <div className="model-modal-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="Choisir un modèle IA">
+    <div
+      className="model-modal-overlay"
+      onClick={e => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Choisir un modèle IA"
+    >
       <div className="model-modal-container" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <header className="model-modal-header">

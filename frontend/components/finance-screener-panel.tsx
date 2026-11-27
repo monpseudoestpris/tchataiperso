@@ -8,14 +8,17 @@ import {
   LineChart,
   LoaderCircle,
   Plus,
-  RotateCcw,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { FinanceHelpGuideId } from "@/components/finance-help-modal";
+import { FinanceScreenerColumnPicker } from "@/components/finance-screener-column-picker";
+import { FinanceScreenerMultiSelect, type MultiSelectOption } from "@/components/finance-screener-multi-select";
+import { FinanceScreenerPresetsBar } from "@/components/finance-screener-presets-bar";
 import {
   boostFundamentalsQueue,
   exportScreenerToWatchlist,
@@ -29,11 +32,24 @@ import {
   type ScreenerCoverage,
   type ScreenerFieldMeta,
   type ScreenerPreset,
+  type ScreenerPresetFamily,
   type ScreenerQueryRequest,
   type ScreenerRow,
-  type ScreenerRule,
   type ScreenerTimeframe,
 } from "@/lib/api";
+import {
+  buildScreenerQueryPayload,
+  editableToApiRules,
+  formatScreenerCellValue,
+  getPresetRulesForMode,
+  loadSavedScreenerColumns,
+  nextEditableRuleId,
+  ruleToEditable,
+  saveScreenerColumns,
+  shortColumnHeader,
+  SPECIAL_TEXT_COLUMNS,
+  type EditableRule,
+} from "@/lib/finance-screener-columns";
 
 import styles from "./finance-screener-panel.module.css";
 
@@ -44,21 +60,23 @@ type FinanceScreenerPanelProps = {
   onOpenStock: (target: string, displayName: string, openTab: "fundamentals" | "chart_tech") => void | Promise<void>;
   onWatchlistExported: (listId: string) => void | Promise<void>;
   onOpenDataSync?: () => void;
+  onOpenHelp?: (guide: FinanceHelpGuideId) => void;
 };
 
-type ColumnGroup = "overview" | "valuation" | "quality" | "technical";
+type ColumnGroup = "preset" | "overview" | "valuation" | "quality" | "scores_iv" | "technical" | "custom";
 
-type EditableRule = {
-  id: string;
-  kind: "metric" | "compare" | "signal";
-  field: string;
-  op: string;
-  value: string;
-  valueMax: string;
-  left: string;
-  right: string;
-  timeframe: "" | ScreenerTimeframe;
-};
+const SCORES_IV_COLUMNS: readonly string[] = [
+  "us_advice",
+  "score:uncle_stock_score",
+  "score:quality_score",
+  "score:value_score",
+  "score:financial_health_score",
+  "score:greenblatt_score",
+  "score:beneish_m_score",
+  "iv_corrected",
+  "mos_intrinsic_pct",
+  "wacc_pct",
+];
 
 const TIMEFRAME_OPTIONS: ReadonlyArray<{ key: ScreenerTimeframe; label: string }> = [
   { key: "day", label: "Jour" },
@@ -97,107 +115,6 @@ const COMPARE_OPS = [
   { value: "lt", label: "<" },
   { value: "lte", label: "≤" },
 ];
-
-let ruleSeq = 0;
-function nextRuleId(): string {
-  ruleSeq += 1;
-  return `scr-rule-${ruleSeq}`;
-}
-
-function ruleToEditable(rule: ScreenerRule): EditableRule {
-  const tf = rule.timeframe ?? "";
-  if (rule.kind === "compare") {
-    return {
-      id: nextRuleId(),
-      kind: "compare",
-      field: "rsi_14",
-      op: rule.op,
-      value: "",
-      valueMax: "",
-      left: rule.left,
-      right: rule.right,
-      timeframe: tf,
-    };
-  }
-  if (rule.kind === "signal") {
-    const valStr = Array.isArray(rule.value) ? String(rule.value[0] ?? 1) : String(rule.value ?? 1);
-    return {
-      id: nextRuleId(),
-      kind: "signal",
-      field: rule.field,
-      op: "eq",
-      value: valStr,
-      valueMax: "",
-      left: "price",
-      right: "sma200",
-      timeframe: tf,
-    };
-  }
-  return {
-    id: nextRuleId(),
-    kind: "metric",
-    field: rule.field,
-    op: rule.op,
-    value: rule.value != null ? String(rule.value) : "",
-    valueMax: rule.value_max != null ? String(rule.value_max) : "",
-    left: "price",
-    right: "sma200",
-    timeframe: tf,
-  };
-}
-
-function editableToApiRules(rules: EditableRule[], fieldsByKey: Map<string, ScreenerFieldMeta>): ScreenerRule[] {
-  const out: ScreenerRule[] = [];
-  for (const r of rules) {
-    const tfPart = r.timeframe ? { timeframe: r.timeframe } : {};
-    if (r.kind === "compare") {
-      if (r.left && r.right && r.left !== r.right) {
-        out.push({
-          kind: "compare",
-          left: r.left,
-          op: (["gt", "gte", "lt", "lte"].includes(r.op) ? r.op : "gt") as "gt" | "gte" | "lt" | "lte",
-          right: r.right,
-          ...tfPart,
-        });
-      }
-      continue;
-    }
-    const meta = fieldsByKey.get(r.field);
-    if (!meta) continue;
-    if (r.kind === "signal" || meta.type === "signal") {
-      const n = Number(r.value);
-      if (Number.isFinite(n)) {
-        out.push({ kind: "signal", field: r.field, op: "eq", value: n, ...tfPart });
-      }
-      continue;
-    }
-    if (r.op === "between") {
-      const lo = Number(r.value.replace(",", "."));
-      const hi = Number(r.valueMax.replace(",", "."));
-      if (Number.isFinite(lo) && Number.isFinite(hi)) {
-        out.push({ kind: "metric", field: r.field, op: "between", value: lo, value_max: hi, ...tfPart });
-      }
-      continue;
-    }
-    const v = Number(r.value.replace(",", "."));
-    if (r.value.trim() !== "" && Number.isFinite(v)) {
-      out.push({
-        kind: "metric",
-        field: r.field,
-        op: (["gt", "gte", "lt", "lte", "eq", "neq"].includes(r.op) ? r.op : "gte") as
-          | "gt"
-          | "gte"
-          | "lt"
-          | "lte"
-          | "eq"
-          | "neq",
-        value: v,
-        ...tfPart,
-      });
-    }
-  }
-  return out;
-}
 
 function fmtNum(v: number | null | undefined, digits = 2, suffix = ""): string {
   if (v == null || !Number.isFinite(v)) return "—";
@@ -256,8 +173,10 @@ export function FinanceScreenerPanel({
   onOpenStock,
   onWatchlistExported,
   onOpenDataSync,
+  onOpenHelp,
 }: FinanceScreenerPanelProps) {
   const [fields, setFields] = useState<ScreenerFieldMeta[]>([]);
+  const [presetFamilies, setPresetFamilies] = useState<ScreenerPresetFamily[]>([]);
   const [presets, setPresets] = useState<ScreenerPreset[]>([]);
   const [coverage, setCoverage] = useState<ScreenerCoverage | null>(null);
 
@@ -265,20 +184,31 @@ export function FinanceScreenerPanel({
   const [assetType, setAssetType] = useState<ScreenerAssetType>("");
   const [universeType, setUniverseType] = useState<"all" | "watchlist">("all");
   const [universeValue, setUniverseValue] = useState<string>("");
-  const [indexFilter, setIndexFilter] = useState<string>("");
-  const [marketZoneFilter, setMarketZoneFilter] = useState<string>("");
-  const [countryFilter, setCountryFilter] = useState<string>("");
-  const [exchangeFilter, setExchangeFilter] = useState<string>("");
+  const [selectedIndices, setSelectedIndices] = useState<string[]>([]);
+  const [selectedZones, setSelectedZones] = useState<string[]>([]);
+  const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
+  const [selectedExchanges, setSelectedExchanges] = useState<string[]>([]);
   const [currencyFilter, setCurrencyFilter] = useState<string>("");
   const [capCategoryFilter, setCapCategoryFilter] = useState<string>("");
   const [searchText, setSearchText] = useState<string>("");
   const [sectorFilter, setSectorFilter] = useState<string>("");
   const [onlyWithFundamentals, setOnlyWithFundamentals] = useState<boolean>(false);
+
+  const [liquidityEnabled, setLiquidityEnabled] = useState<boolean>(false);
+  const [minTurnoverKeur, setMinTurnoverKeur] = useState<number>(150);
+  const [excludeFinancialsReits, setExcludeFinancialsReits] = useState<boolean>(false);
+  const [excludeUtilities, setExcludeUtilities] = useState<boolean>(false);
+  const [beneishGuardrail, setBeneishGuardrail] = useState<boolean>(false);
+  const [adviceFilter, setAdviceFilter] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
+
   const [rules, setRules] = useState<EditableRule[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [presetMode, setPresetMode] = useState<"strict" | "relaxed">("strict");
   const [sortBy, setSortBy] = useState<string>("market_cap");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [columnGroup, setColumnGroup] = useState<ColumnGroup>("overview");
+  const [customColumns, setCustomColumns] = useState<string[]>(() => loadSavedScreenerColumns());
 
   const [items, setItems] = useState<ScreenerRow[]>([]);
   const [total, setTotal] = useState<number>(0);
@@ -354,92 +284,153 @@ export function FinanceScreenerPanel({
   }, [fields]);
 
   const comparableGrouped = useMemo(() => {
-    const priceItems = fields.filter(f => f.comparable && f.compare_group !== "isopressure");
+    const priceItems = fields.filter(f => f.comparable && (!f.compare_group || f.compare_group === "price"));
     const isoItems = fields.filter(f => f.comparable && f.compare_group === "isopressure");
-    return { priceItems, isoItems };
+    const growthItems = fields.filter(f => f.comparable && f.compare_group === "growth");
+    const piotroskiItems = fields.filter(f => f.comparable && f.compare_group === "piotroski");
+    return { priceItems, isoItems, growthItems, piotroskiItems };
   }, [fields]);
 
   const fieldsGrouped = useMemo(() => {
     const order: ScreenerFieldMeta["category"][] = [
-      "technical",
+      "scores",
       "valuation",
       "quality",
-      "scores",
       "performance",
+      "technical",
     ];
     return order
       .map(cat => ({
         category: cat,
         label: CATEGORY_LABELS[cat],
-        items: fields.filter(f => f.category === cat),
+        items: fields.filter(f => f.category === cat && f.key !== "composite_rank_score"),
       }))
       .filter(g => g.items.length > 0);
   }, [fields]);
 
   const apiRules = useMemo(() => editableToApiRules(rules, fieldsByKey), [rules, fieldsByKey]);
 
-  const indexOptions = useMemo(() => {
-    const map = new Map<string, { code: string; name: string; flag: string; count: number | null }>();
+  const indexSelectOptions = useMemo<MultiSelectOption[]>(() => {
+    const map = new Map<string, MultiSelectOption>();
     for (const idx of coverage?.indices || []) {
-      map.set(idx.code, { code: idx.code, name: idx.name, flag: idx.flag || "📊", count: idx.count });
+      map.set(idx.code, { value: idx.code, label: `${idx.flag || "📊"} ${idx.name}`, count: idx.count });
     }
     for (const idx of indices) {
       if (!map.has(idx.code)) {
-        map.set(idx.code, { code: idx.code, name: idx.name, flag: idx.flag || "📊", count: null });
+        map.set(idx.code, { value: idx.code, label: `${idx.flag || "📊"} ${idx.name}`, count: null });
       }
     }
     return Array.from(map.values());
   }, [coverage?.indices, indices]);
 
+  const zoneSelectOptions = useMemo<MultiSelectOption[]>(
+    () => (coverage?.market_zones || []).map(z => ({ value: z.code, label: z.label, count: z.count })),
+    [coverage?.market_zones],
+  );
+
+  const countrySelectOptions = useMemo<MultiSelectOption[]>(
+    () => (coverage?.countries || []).map(c => ({ value: c.code, label: c.label, count: c.count })),
+    [coverage?.countries],
+  );
+
+  const exchangeSelectOptions = useMemo<MultiSelectOption[]>(() => {
+    if (!coverage) return [];
+    if (coverage.exchange_items && coverage.exchange_items.length > 0) {
+      return coverage.exchange_items.map(ex => ({ value: ex.code, label: ex.label, count: ex.count }));
+    }
+    return (coverage.exchanges || []).map(ex => ({ value: ex, label: ex, count: null }));
+  }, [coverage]);
+
+  const activePreset = useMemo(
+    () => presets.find(p => p.id === activePresetId) || null,
+    [presets, activePresetId],
+  );
+
+  const presetViewColumns = useMemo(() => {
+    if (!activePreset) return [];
+    const cols: string[] = [];
+    if (activePreset.ranking_weights && activePreset.ranking_weights.length > 0) {
+      cols.push("composite_rank_score");
+    }
+    for (const ck of activePreset.preset_columns || []) {
+      if (!cols.includes(ck)) cols.push(ck);
+    }
+    return cols;
+  }, [activePreset]);
+
   const hasAnyActiveFilter = Boolean(
     assetType ||
       rules.length > 0 ||
       searchText ||
-      indexFilter ||
-      marketZoneFilter ||
-      countryFilter ||
-      exchangeFilter ||
+      selectedIndices.length > 0 ||
+      selectedZones.length > 0 ||
+      selectedCountries.length > 0 ||
+      selectedExchanges.length > 0 ||
       currencyFilter ||
       capCategoryFilter ||
       sectorFilter ||
-      onlyWithFundamentals,
+      onlyWithFundamentals ||
+      liquidityEnabled ||
+      excludeFinancialsReits ||
+      excludeUtilities ||
+      beneishGuardrail ||
+      adviceFilter ||
+      categoryFilter,
   );
 
   const queryRequest = useMemo<ScreenerQueryRequest>(
-    () => ({
-      timeframe,
-      asset_type: assetType,
-      universe_type: universeType,
-      universe_value: universeType === "all" ? null : universeValue || null,
-      index_code: indexFilter,
-      market_zone: marketZoneFilter,
-      country: countryFilter,
-      exchange: exchangeFilter,
-      currency: currencyFilter,
-      cap_category: capCategoryFilter,
-      search: searchText,
-      sector: sectorFilter,
-      only_with_fundamentals: onlyWithFundamentals,
-      rules: apiRules,
-      sort_by: sortBy,
-      sort_dir: sortDir,
-      limit: 120,
-      offset: 0,
-    }),
+    () =>
+      buildScreenerQueryPayload({
+        timeframe,
+        assetType,
+        universeType,
+        universeValue,
+        selectedIndices,
+        selectedZones,
+        selectedCountries,
+        selectedExchanges,
+        currencyFilter,
+        capCategoryFilter,
+        searchText,
+        sectorFilter,
+        onlyWithFundamentals,
+        activePresetId,
+        presetMode,
+        liquidityEnabled,
+        minTurnoverKeur,
+        excludeFinancialsReits,
+        excludeUtilities,
+        beneishGuardrail,
+        adviceFilter,
+        categoryFilter,
+        apiRules,
+        sortBy,
+        sortDir,
+        limit: 120,
+      }),
     [
       timeframe,
       assetType,
       universeType,
       universeValue,
-      indexFilter,
-      marketZoneFilter,
-      countryFilter,
-      exchangeFilter,
+      selectedIndices,
+      selectedZones,
+      selectedCountries,
+      selectedExchanges,
       currencyFilter,
       capCategoryFilter,
       searchText,
       sectorFilter,
       onlyWithFundamentals,
+      activePresetId,
+      presetMode,
+      liquidityEnabled,
+      minTurnoverKeur,
+      excludeFinancialsReits,
+      excludeUtilities,
+      beneishGuardrail,
+      adviceFilter,
+      categoryFilter,
       apiRules,
       sortBy,
       sortDir,
@@ -493,6 +484,7 @@ export function FinanceScreenerPanel({
       .then(meta => {
         if (cancelled) return;
         setFields(meta.fields || []);
+        setPresetFamilies(meta.preset_families || []);
         setPresets(meta.presets || []);
         setCoverage(meta.coverage);
       })
@@ -542,59 +534,99 @@ export function FinanceScreenerPanel({
     };
   }, [isBgRunning, runQuery]);
 
-  function handleApplyPreset(preset: ScreenerPreset) {
+  function handleApplyPreset(preset: ScreenerPreset, nextMode: "strict" | "relaxed" = presetMode) {
     setActivePresetId(preset.id);
-    setRules(preset.rules.map(ruleToEditable));
+    setPresetMode(nextMode);
+    const targetRules = getPresetRulesForMode(preset, nextMode);
+    setRules(targetRules.map(ruleToEditable));
     setSortBy(preset.sort_by || "market_cap");
     setSortDir(preset.sort_dir || "desc");
-    if (preset.id === "isopressure_20_50" || preset.id === "breakout_supertrend" || preset.id === "oversold_uptrend") {
+
+    const hyg = preset.hygiene;
+    if (hyg) {
+      if (hyg.min_turnover_3m_eur != null && hyg.min_turnover_3m_eur > 0) {
+        setLiquidityEnabled(true);
+        setMinTurnoverKeur(Math.round(hyg.min_turnover_3m_eur / 1000));
+      } else {
+        setLiquidityEnabled(false);
+      }
+      setExcludeFinancialsReits(Boolean(hyg.exclude_financials_reits));
+      setExcludeUtilities(Boolean(hyg.exclude_utilities));
+      setBeneishGuardrail(Boolean(hyg.beneish_guardrail));
+    }
+
+    if (preset.preset_columns && preset.preset_columns.length > 0) {
+      setColumnGroup("preset");
+    } else if (preset.family === "clair_technical") {
       setColumnGroup("technical");
     }
     setBanner(null);
   }
 
+  function handleChangePresetMode(nextMode: "strict" | "relaxed") {
+    setPresetMode(nextMode);
+    if (activePreset) {
+      setRules(getPresetRulesForMode(activePreset, nextMode).map(ruleToEditable));
+    }
+  }
+
+  function handleChangeCustomColumns(nextCols: string[]) {
+    setCustomColumns(nextCols);
+    saveScreenerColumns(nextCols);
+  }
+
   function handleResetFilters() {
     setActivePresetId(null);
+    setPresetMode("strict");
     setAssetType("");
     setRules([]);
-    setIndexFilter("");
-    setMarketZoneFilter("");
-    setCountryFilter("");
-    setExchangeFilter("");
+    setSelectedIndices([]);
+    setSelectedZones([]);
+    setSelectedCountries([]);
+    setSelectedExchanges([]);
     setCurrencyFilter("");
     setCapCategoryFilter("");
     setSearchText("");
     setSectorFilter("");
     setOnlyWithFundamentals(false);
+    setLiquidityEnabled(false);
+    setMinTurnoverKeur(150);
+    setExcludeFinancialsReits(false);
+    setExcludeUtilities(false);
+    setBeneishGuardrail(false);
+    setAdviceFilter("");
+    setCategoryFilter("");
     setSortBy("market_cap");
     setSortDir("desc");
+    if (columnGroup === "preset") {
+      setColumnGroup("overview");
+    }
     setBanner(null);
   }
 
   function handleAddMetricRule() {
-    setActivePresetId(null);
     setRules(prev => [
       ...prev,
       {
-        id: nextRuleId(),
+        id: nextEditableRuleId(),
         kind: "metric",
-        field: "rsi_14",
-        op: "lte",
-        value: "40",
+        field: "roic_pct",
+        op: "gte",
+        value: "15",
         valueMax: "",
         left: "price",
         right: "sma200",
+        multiplier: "",
         timeframe: "",
       },
     ]);
   }
 
   function handleAddCompareRule(presetPair: "price" | "isopressure" = "price") {
-    setActivePresetId(null);
     setRules(prev => [
       ...prev,
       {
-        id: nextRuleId(),
+        id: nextEditableRuleId(),
         kind: "compare",
         field: "rsi_14",
         op: "gt",
@@ -602,24 +634,30 @@ export function FinanceScreenerPanel({
         valueMax: "",
         left: presetPair === "isopressure" ? "isopressure_p20" : "price",
         right: presetPair === "isopressure" ? "isopressure_p50" : "sma200",
+        multiplier: "",
         timeframe: "",
       },
     ]);
   }
 
   function handleUpdateRule(id: string, patch: Partial<EditableRule>) {
-    setActivePresetId(null);
     setRules(prev =>
       prev.map(r => {
         if (r.id !== id) return r;
         const next = { ...r, ...patch };
         if (patch.field) {
           const meta = fieldsByKey.get(patch.field);
-          if (meta?.type === "signal") {
+          if (meta?.type === "signal" && !patch.field.startsWith("score:")) {
             next.kind = "signal";
             next.op = "eq";
             next.value = String(meta.options?.[0]?.value ?? 1);
-          } else if (r.kind === "signal") {
+          } else if (patch.field.startsWith("score:")) {
+            next.kind = "score";
+            if (r.kind === "signal") {
+              next.op = "gte";
+              next.value = "";
+            }
+          } else if (r.kind === "signal" || r.kind === "score") {
             next.kind = "metric";
             next.op = "gte";
             next.value = "";
@@ -631,16 +669,33 @@ export function FinanceScreenerPanel({
   }
 
   function handleRemoveRule(id: string) {
-    setActivePresetId(null);
     setRules(prev => prev.filter(r => r.id !== id));
   }
 
   function handleToggleSort(column: string) {
+    if (column === "us_advice" || column === "us_categories") return;
+    const ascByDefault = new Set([
+      "symbol",
+      "name",
+      "rsi_14",
+      "pe_ttm",
+      "pe_forward",
+      "peg_ratio",
+      "ev_ebit",
+      "ev_ebitda",
+      "ev_fcf",
+      "pb_ratio",
+      "ps_ratio",
+      "p_ncav",
+      "net_debt_ebitda",
+      "debt_to_equity_pct",
+      "beta",
+    ]);
     if (sortBy === column) {
       setSortDir(prev => (prev === "desc" ? "asc" : "desc"));
     } else {
       setSortBy(column);
-      setSortDir(column === "symbol" || column === "name" || column === "rsi_14" || column === "pe_ttm" ? "asc" : "desc");
+      setSortDir(ascByDefault.has(column) ? "asc" : "desc");
     }
   }
 
@@ -841,78 +896,45 @@ export function FinanceScreenerPanel({
           </div>
         </div>
 
-        {/* Filtres combinables : Indice, Zone boursière, Pays, Bourse, Secteur, Devise, Cap. */}
+        {/* Filtres combinables multi-marchés : Indices, Zones, Pays (ex. France + Italie), Bourses, Secteur, Devise, Cap. */}
         <div className={styles.geoFiltersRow}>
           <span className={styles.label}>Marchés</span>
 
-          <select
-            className={`${styles.select} ${indexFilter ? styles.selectActive : ""}`}
-            value={indexFilter}
-            onChange={e => setIndexFilter(e.target.value)}
-            aria-label="Filtrer par indice boursier"
-            title="Filtrer par indice boursier (combinable avec les autres filtres)"
-          >
-            <option value="">Tous les indices</option>
-            {indexOptions.map(idx => (
-              <option key={idx.code} value={idx.code}>
-                {idx.flag} {idx.name}
-                {idx.count != null ? ` (${idx.count})` : ""}
-              </option>
-            ))}
-          </select>
+          <FinanceScreenerMultiSelect
+            label="Pays"
+            placeholder="Tous les pays"
+            options={countrySelectOptions}
+            selected={selectedCountries}
+            onChange={setSelectedCountries}
+          />
 
-          <select
-            className={`${styles.select} ${marketZoneFilter ? styles.selectActive : ""}`}
-            value={marketZoneFilter}
-            onChange={e => setMarketZoneFilter(e.target.value)}
-            aria-label="Filtrer par zone boursière"
-            title="Filtrer par grande zone boursière (Zone Euro, Europe, Amérique du Nord, Asie-Pacifique…)"
-          >
-            <option value="">Toutes les zones</option>
-            {(coverage?.market_zones || []).map(z => (
-              <option key={z.code} value={z.code}>
-                {z.label} ({z.count})
-              </option>
-            ))}
-          </select>
-
-          <select
-            className={`${styles.select} ${countryFilter ? styles.selectActive : ""}`}
-            value={countryFilter}
-            onChange={e => setCountryFilter(e.target.value)}
-            aria-label="Filtrer par pays"
-            title="Filtrer par pays"
-          >
-            <option value="">Tous les pays</option>
-            {(coverage?.countries || []).map(c => (
-              <option key={c.code} value={c.code}>
-                {c.label} ({c.count})
-              </option>
-            ))}
-          </select>
-
-          {(coverage?.exchange_items?.length || coverage?.exchanges?.length || 0) > 0 && (
-            <select
-              className={`${styles.select} ${exchangeFilter ? styles.selectActive : ""}`}
-              value={exchangeFilter}
-              onChange={e => setExchangeFilter(e.target.value)}
-              aria-label="Filtrer par place boursière"
-              title="Filtrer par place boursière (Euronext Paris, NYSE/Nasdaq, XETRA, LSE…)"
-            >
-              <option value="">Toutes les bourses</option>
-              {coverage?.exchange_items && coverage.exchange_items.length > 0
-                ? coverage.exchange_items.map(ex => (
-                    <option key={ex.code} value={ex.code}>
-                      {ex.label} ({ex.count})
-                    </option>
-                  ))
-                : (coverage?.exchanges || []).map(ex => (
-                    <option key={ex} value={ex}>
-                      {ex}
-                    </option>
-                  ))}
-            </select>
+          {exchangeSelectOptions.length > 0 && (
+            <FinanceScreenerMultiSelect
+              label="Bourses"
+              placeholder="Toutes les bourses"
+              options={exchangeSelectOptions}
+              selected={selectedExchanges}
+              onChange={setSelectedExchanges}
+            />
           )}
+
+          {zoneSelectOptions.length > 0 && (
+            <FinanceScreenerMultiSelect
+              label="Zones"
+              placeholder="Toutes les zones"
+              options={zoneSelectOptions}
+              selected={selectedZones}
+              onChange={setSelectedZones}
+            />
+          )}
+
+          <FinanceScreenerMultiSelect
+            label="Indices"
+            placeholder="Tous les indices"
+            options={indexSelectOptions}
+            selected={selectedIndices}
+            onChange={setSelectedIndices}
+          />
 
           {coverage && coverage.sectors.length > 0 && (
             <select
@@ -966,6 +988,74 @@ export function FinanceScreenerPanel({
           )}
         </div>
 
+        {(selectedCountries.length > 0 ||
+          selectedExchanges.length > 0 ||
+          selectedZones.length > 0 ||
+          selectedIndices.length > 0) && (
+          <div className={styles.activeMarketChipsRow} aria-label="Marchés sélectionnés">
+            {selectedCountries.map(code => {
+              const lbl = countrySelectOptions.find(o => o.value === code)?.label || code;
+              return (
+                <button
+                  key={`c-${code}`}
+                  type="button"
+                  className={styles.activeMarketChip}
+                  onClick={() => setSelectedCountries(prev => prev.filter(x => x !== code))}
+                  title="Retirer ce pays"
+                >
+                  <span>{lbl}</span>
+                  <X size={11} />
+                </button>
+              );
+            })}
+            {selectedExchanges.map(code => {
+              const lbl = exchangeSelectOptions.find(o => o.value === code)?.label || code;
+              return (
+                <button
+                  key={`e-${code}`}
+                  type="button"
+                  className={styles.activeMarketChip}
+                  onClick={() => setSelectedExchanges(prev => prev.filter(x => x !== code))}
+                  title="Retirer cette place boursière"
+                >
+                  <span>{lbl}</span>
+                  <X size={11} />
+                </button>
+              );
+            })}
+            {selectedZones.map(code => {
+              const lbl = zoneSelectOptions.find(o => o.value === code)?.label || code;
+              return (
+                <button
+                  key={`z-${code}`}
+                  type="button"
+                  className={styles.activeMarketChip}
+                  onClick={() => setSelectedZones(prev => prev.filter(x => x !== code))}
+                  title="Retirer cette zone"
+                >
+                  <span>{lbl}</span>
+                  <X size={11} />
+                </button>
+              );
+            })}
+            {selectedIndices.map(code => {
+              const lbl = indexSelectOptions.find(o => o.value === code)?.label || code;
+              return (
+                <button
+                  key={`i-${code}`}
+                  type="button"
+                  className={styles.activeMarketChip}
+                  onClick={() => setSelectedIndices(prev => prev.filter(x => x !== code))}
+                  title="Retirer cet indice"
+                >
+                  <span>{lbl}</span>
+                  <X size={11} />
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {isBgRunning && (
           <div className="finance-sync-progress-box" role="status" aria-live="polite" style={{ marginBottom: 10 }}>
             <div className="finance-sync-progress-head">
@@ -987,33 +1077,33 @@ export function FinanceScreenerPanel({
           </div>
         )}
 
-        {/* Presets en 1 clic */}
+        {/* 24 Presets (6 Familles), Logique & Intérêt, Mode Strict/Assoupli & Pré-filtres d'hygiène */}
         {presets.length > 0 && (
-          <div className={styles.presetsRow}>
-            <span className={styles.presetsLabel}>
-              <Sparkles size={12} /> Presets :
-            </span>
-            {presets.map(p => (
-              <button
-                key={p.id}
-                type="button"
-                className={`${styles.presetChip} ${activePresetId === p.id ? styles.presetChipActive : ""}`}
-                onClick={() => handleApplyPreset(p)}
-                title={p.description}
-              >
-                {p.name}
-              </button>
-            ))}
-            {hasAnyActiveFilter && (
-              <button
-                type="button"
-                className={styles.resetChip}
-                onClick={handleResetFilters}
-              >
-                <RotateCcw size={11} /> Réinitialiser
-              </button>
-            )}
-          </div>
+          <FinanceScreenerPresetsBar
+            families={presetFamilies}
+            presets={presets}
+            activePresetId={activePresetId}
+            presetMode={presetMode}
+            onSelectPreset={handleApplyPreset}
+            onChangePresetMode={handleChangePresetMode}
+            hasAnyActiveFilter={hasAnyActiveFilter}
+            onResetAll={handleResetFilters}
+            liquidityEnabled={liquidityEnabled}
+            onToggleLiquidity={setLiquidityEnabled}
+            minTurnoverKeur={minTurnoverKeur}
+            onChangeMinTurnoverKeur={setMinTurnoverKeur}
+            excludeFinancialsReits={excludeFinancialsReits}
+            onToggleExcludeFinancialsReits={setExcludeFinancialsReits}
+            excludeUtilities={excludeUtilities}
+            onToggleExcludeUtilities={setExcludeUtilities}
+            beneishGuardrail={beneishGuardrail}
+            onToggleBeneishGuardrail={setBeneishGuardrail}
+            adviceFilter={adviceFilter}
+            onChangeAdviceFilter={setAdviceFilter}
+            categoryFilter={categoryFilter}
+            onChangeCategoryFilter={setCategoryFilter}
+            onOpenHelp={onOpenHelp}
+          />
         )}
       </div>
 
@@ -1066,6 +1156,24 @@ export function FinanceScreenerPanel({
                           ))}
                         </optgroup>
                       )}
+                      {comparableGrouped.growthItems.length > 0 && (
+                        <optgroup label="Croissance YoY">
+                          {comparableGrouped.growthItems.map(f => (
+                            <option key={f.key} value={f.key}>
+                              {f.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {comparableGrouped.piotroskiItems.length > 0 && (
+                        <optgroup label="Piotroski N vs N-1">
+                          {comparableGrouped.piotroskiItems.map(f => (
+                            <option key={f.key} value={f.key}>
+                              {f.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                       <optgroup label="Cours & Moyennes Mobiles">
                         {comparableGrouped.priceItems.map(f => (
                           <option key={f.key} value={f.key}>
@@ -1085,6 +1193,16 @@ export function FinanceScreenerPanel({
                         </option>
                       ))}
                     </select>
+                    <input
+                      type="number"
+                      step="0.1"
+                      className={styles.numInput}
+                      style={{ width: 64 }}
+                      placeholder="1.0×"
+                      title="Coefficient multiplicateur optionnel sur le champ de droite (ex. 1.5 pour EBIT YoY ≥ 1,5 × CA YoY)"
+                      value={r.multiplier}
+                      onChange={e => handleUpdateRule(r.id, { multiplier: e.target.value })}
+                    />
                     <select
                       className={styles.select}
                       value={r.right}
@@ -1093,6 +1211,24 @@ export function FinanceScreenerPanel({
                       {comparableGrouped.isoItems.length > 0 && (
                         <optgroup label="IsoPressure">
                           {comparableGrouped.isoItems.map(f => (
+                            <option key={f.key} value={f.key}>
+                              {f.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {comparableGrouped.growthItems.length > 0 && (
+                        <optgroup label="Croissance YoY">
+                          {comparableGrouped.growthItems.map(f => (
+                            <option key={f.key} value={f.key}>
+                              {f.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {comparableGrouped.piotroskiItems.length > 0 && (
+                        <optgroup label="Piotroski N vs N-1">
+                          {comparableGrouped.piotroskiItems.map(f => (
                             <option key={f.key} value={f.key}>
                               {f.label}
                             </option>
@@ -1315,12 +1451,26 @@ export function FinanceScreenerPanel({
           )}
 
           <div className={styles.colGroupTabs} role="tablist" aria-label="Vue des colonnes">
+            {presetViewColumns.length > 0 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={columnGroup === "preset"}
+                className={`${styles.colGroupBtn} ${columnGroup === "preset" ? styles.colGroupBtnActive : ""}`}
+                onClick={() => setColumnGroup("preset")}
+                title="Affiche le Score de Rang (/100) et les métriques exactes du preset actif"
+              >
+                Vue Preset
+              </button>
+            )}
             {(
               [
                 ["overview", "Synthèse"],
                 ["valuation", "Valorisation"],
-                ["quality", "Qualité & Scores"],
-                ["technical", `Technique (${TIMEFRAME_SHORT[timeframe]})`],
+                ["quality", "Qualité"],
+                ["scores_iv", "31 Scores & VI"],
+                ["technical", `Tech. (${TIMEFRAME_SHORT[timeframe]})`],
+                ["custom", `Mes Colonnes (${customColumns.length})`],
               ] as const
             ).map(([gid, label]) => (
               <button
@@ -1335,6 +1485,13 @@ export function FinanceScreenerPanel({
               </button>
             ))}
           </div>
+
+          <FinanceScreenerColumnPicker
+            fields={fields}
+            selectedColumns={customColumns}
+            onChangeColumns={handleChangeCustomColumns}
+            onActivateCustomView={() => setColumnGroup("custom")}
+          />
 
           <button
             type="button"
@@ -1526,6 +1683,28 @@ export function FinanceScreenerPanel({
                     </>
                   )}
 
+                  {(columnGroup === "preset" || columnGroup === "scores_iv" || columnGroup === "custom") &&
+                    (columnGroup === "preset"
+                      ? presetViewColumns
+                      : columnGroup === "scores_iv"
+                        ? SCORES_IV_COLUMNS
+                        : customColumns
+                    ).map(colKey => {
+                      const fMeta = fieldsByKey.get(colKey);
+                      const spMeta = SPECIAL_TEXT_COLUMNS.find(s => s.key === colKey);
+                      const isTextCol = Boolean(spMeta);
+                      return (
+                        <th
+                          key={colKey}
+                          className={isTextCol ? undefined : styles.numCol}
+                          title={fMeta?.description || spMeta?.description || fMeta?.label || colKey}
+                          onClick={() => handleToggleSort(colKey)}
+                        >
+                          {shortColumnHeader(colKey, fMeta)} {!isTextCol && renderSortIcon(colKey)}
+                        </th>
+                      );
+                    })}
+
                   <th className={styles.actionCol}>Graph.</th>
                 </tr>
               </thead>
@@ -1701,6 +1880,39 @@ export function FinanceScreenerPanel({
                           </td>
                         </>
                       )}
+
+                      {(columnGroup === "preset" || columnGroup === "scores_iv" || columnGroup === "custom") &&
+                        (columnGroup === "preset"
+                          ? presetViewColumns
+                          : columnGroup === "scores_iv"
+                            ? SCORES_IV_COLUMNS
+                            : customColumns
+                        ).map(colKey => {
+                          const fMeta = fieldsByKey.get(colKey);
+                          const isTextCol = colKey === "us_advice" || colKey === "us_categories";
+                          const cell = formatScreenerCellValue(row, colKey, fMeta);
+                          const badgeClass =
+                            cell.tone === "badgePos"
+                              ? styles.badgePos
+                              : cell.tone === "badgeNeg"
+                                ? styles.badgeNeg
+                                : cell.tone === "badgeNeutral"
+                                  ? styles.badgeNeutral
+                                  : cell.tone === "rank"
+                                    ? styles.badgeRank
+                                    : "";
+                          const textClass =
+                            cell.tone === "pos" ? styles.pos : cell.tone === "neg" ? styles.neg : "";
+                          return (
+                            <td
+                              key={`${row.symbol}-${colKey}`}
+                              className={`${isTextCol ? "" : styles.numCol} ${textClass}`.trim()}
+                              title={cell.title}
+                            >
+                              {badgeClass ? <span className={badgeClass}>{cell.text}</span> : cell.text}
+                            </td>
+                          );
+                        })}
 
                       <td className={styles.actionCol} onClick={e => e.stopPropagation()}>
                         <button

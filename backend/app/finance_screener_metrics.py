@@ -1,0 +1,1071 @@
+"""Métriques quantitatives étendues, normalisation EUR, 31 Scores & Valeurs Intrinsèques du Screener.
+
+Module Sprout extrait pour garder `finance_screener.py` modulaire :
+- Convertit la capitalisation et la liquidité moyenne 3 mois (63 séances) en équivalent EUR
+  (avec prise en charge native du pence britannique `GBX`/`GBp` ÷ 100 et des paires `.FOREX` en cache).
+- Calcule 100 % localement (0 crédit EODHD) l'ensemble des ratios exigés par les 20 presets
+  quantitatifs (NCAV, EV/EBIT, EV/FCF, Trésorerie nette/Cap, ROE 5A, FCF/RN, Novy-Marx GP/Assets,
+  Shareholder Yield, Couverture des intérêts, Rule of 40, Insiders %, Expansion de marge EBIT,
+  FCF/EV, Capex/CFO, Règle de Chowder, Payout FCF & RN, Série de dividendes 5A/10A, P/S, Perf 6M,
+  Croissance BPA trimestriel YoY, Piotroski N-1) ainsi que les Valeurs Intrinsèques et les 31 Scores.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+METRICS_SCHEMA_VERSION = 2
+_logger = logging.getLogger("uvicorn.error")
+_BACKFILL_LOCK = threading.Lock()
+_BACKFILL_RUNNING_PATHS: set[str] = set()
+
+# Taux de conversion de repli vers l'euro (1 unité de devise -> EUR) hors pence (géré à part)
+_FX_TO_EUR_FALLBACK: dict[str, float] = {
+    "EUR": 1.0,
+    "USD": 0.92,
+    "GBP": 1.18,
+    "CHF": 1.06,
+    "CAD": 0.66,
+    "AUD": 0.60,
+    "NZD": 0.55,
+    "JPY": 0.0061,
+    "SEK": 0.087,
+    "NOK": 0.085,
+    "DKK": 0.134,
+    "ISK": 0.0067,
+    "PLN": 0.232,
+    "CZK": 0.040,
+    "HUF": 0.0025,
+    "RON": 0.201,
+    "HKD": 0.118,
+    "SGD": 0.69,
+    "CNY": 0.127,
+    "CNH": 0.127,
+    "KRW": 0.00067,
+    "INR": 0.011,
+    "TWD": 0.0285,
+    "IDR": 0.000058,
+    "THB": 0.027,
+    "MYR": 0.207,
+    "VND": 0.000036,
+    "PHP": 0.016,
+    "PKR": 0.0033,
+    "BRL": 0.16,
+    "MXN": 0.046,
+    "CLP": 0.00095,
+    "COP": 0.00021,
+    "PEN": 0.245,
+    "ARS": 0.00092,
+    "ZAR": 0.051,
+    "ZAC": 0.00051,
+    "ILS": 0.25,
+    "ILA": 0.0025,
+    "SAR": 0.245,
+    "AED": 0.25,
+    "QAR": 0.252,
+    "TRY": 0.027,
+    "EGP": 0.019,
+    "MAD": 0.093,
+}
+
+# Devises exprimées en centimes/pence sur le cours unitaire (mais MarketCap EODHD souvent en devise majeure)
+_SUBUNIT_FACTOR: dict[str, tuple[str, float]] = {
+    "GBX": ("GBP", 0.01),
+    "GBPENCE": ("GBP", 0.01),
+    "ZAC": ("ZAR", 0.01),
+    "ILA": ("ILS", 0.01),
+}
+
+
+def _num(val: Any) -> float | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, dict):
+        val = val.get("raw")
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _round_opt(val: float | None, digits: int = 2) -> float | None:
+    if val is None or not math.isfinite(val):
+        return None
+    return round(val, digits)
+
+
+def _div(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None or b == 0:
+        return None
+    v = a / b
+    return v if math.isfinite(v) else None
+
+
+def _pct_norm(val: Any) -> float | None:
+    v = _num(val)
+    if v is None:
+        return None
+    return round(v * 100.0, 2) if abs(v) <= 2.5 else round(v, 2)
+
+
+def _clean_vec(series_or_map: Any, dates: list[str] | None = None) -> list[float | None]:
+    if isinstance(series_or_map, dict):
+        keys = dates if dates else sorted(series_or_map.keys())
+        return [_num(series_or_map.get(k)) for k in keys]
+    if isinstance(series_or_map, (list, tuple)):
+        return [_num(v) for v in series_or_map]
+    return []
+
+
+def _last_valid(vec: list[float | None], back: int = 0) -> float | None:
+    valid = [v for v in vec if v is not None]
+    idx = len(valid) - 1 - back
+    if 0 <= idx < len(valid):
+        return valid[idx]
+    return None
+
+
+def _cagr_pct(vec: list[float | None], years: int, *, min_span: int = 2) -> float | None:
+    valid = [v for v in vec if v is not None]
+    if len(valid) < min_span + 1:
+        return None
+    step = min(years, len(valid) - 1)
+    if step < min_span:
+        return None
+    v0, v1 = valid[-1 - step], valid[-1]
+    if v0 <= 0 or v1 <= 0:
+        return None
+    return round(((v1 / v0) ** (1.0 / step) - 1.0) * 100.0, 2)
+
+
+def _yoy_pct(vec: list[float | None]) -> float | None:
+    valid = [v for v in vec if v is not None]
+    if len(valid) < 2 or valid[-2] == 0:
+        return None
+    return round(((valid[-1] - valid[-2]) / abs(valid[-2])) * 100.0, 2)
+
+
+def load_fx_to_eur_map(db_path: Path | None = None) -> dict[str, float]:
+    """Construit la table `devise -> EUR` en enrichissant le repli statique avec les paires `.FOREX` locales."""
+    fx = dict(_FX_TO_EUR_FALLBACK)
+    if not db_path or not db_path.exists():
+        return fx
+    try:
+        from .finance_warehouse import _connect
+
+        with _connect(db_path) as conn:
+            xau_usd = conn.execute(
+                "SELECT close FROM finance_eod_bars WHERE symbol = 'XAUUSD.FOREX' ORDER BY bar_date DESC LIMIT 1"
+            ).fetchone()
+            xau_eur = conn.execute(
+                "SELECT close FROM finance_eod_bars WHERE symbol = 'XAUEUR.FOREX' ORDER BY bar_date DESC LIMIT 1"
+            ).fetchone()
+            if xau_usd and xau_eur and _num(xau_usd["close"]) and _num(xau_eur["close"]):
+                u_v, e_v = float(xau_usd["close"]), float(xau_eur["close"])
+                if u_v > 0 and e_v > 0:
+                    usd_to_eur = e_v / u_v
+                    if 0.5 < usd_to_eur < 1.5:
+                        fx["USD"] = round(usd_to_eur, 5)
+            eur_usd = conn.execute(
+                "SELECT close FROM finance_eod_bars WHERE symbol = 'EURUSD.FOREX' ORDER BY bar_date DESC LIMIT 1"
+            ).fetchone()
+            if eur_usd and _num(eur_usd["close"]) and float(eur_usd["close"]) > 0.5:
+                fx["USD"] = round(1.0 / float(eur_usd["close"]), 5)
+    except Exception:
+        pass
+    return fx
+
+
+def convert_amount_to_eur(
+    amount: float | None,
+    currency: str | None,
+    *,
+    is_per_share_price: bool = False,
+    fx_map: dict[str, float] | None = None,
+) -> float | None:
+    """Convertit un montant vers l'EUR (applique ÷100 sur `GBX`/`GBp` uniquement pour un cours ou `cours×volume`)."""
+    if amount is None or not math.isfinite(amount):
+        return None
+    raw_cur = str(currency or "").strip()
+    if not raw_cur:
+        return amount
+    rates = fx_map or _FX_TO_EUR_FALLBACK
+    if raw_cur == "GBp" or raw_cur.upper() in _SUBUNIT_FACTOR:
+        maj_cur, sub_f = _SUBUNIT_FACTOR.get(raw_cur.upper(), ("GBP", 0.01))
+        base_rate = rates.get(maj_cur, 1.0)
+        factor = (sub_f * base_rate) if is_per_share_price else base_rate
+        return amount * factor
+    cur_up = raw_cur.upper()
+    rate = rates.get(cur_up)
+    if rate is None:
+        return amount
+    return amount * rate
+
+
+# ---------------------------------------------------------------------------
+# Catalogue déclaratif des nouveaux champs Screener (stockés dans `metrics_json` ou `scores_json`)
+# ---------------------------------------------------------------------------
+
+EXTENDED_METRIC_FIELDS: tuple[dict[str, Any], ...] = (
+    # Score de rang composite & Momentum relatif
+    {"key": "composite_rank_score", "label": "Score de Rang (/100)", "category": "scores", "subgroup": "Ranking Composite", "type": "number", "unit": "index", "storage": "dynamic", "description": "Score de rang centile pondéré du preset actif (0 à 100)"},
+    # Taille EUR, Liquidité & Momentum complémentaire
+    {"key": "market_cap_eur", "label": "Capitalisation (M€)", "category": "valuation", "subgroup": "Taille & Liquidité", "type": "number", "unit": "millions", "scale": 1e6, "storage": "metrics", "description": "Capitalisation boursière convertie en millions d'euros"},
+    {"key": "avg_turnover_3m_eur", "label": "Liquidité moy. 3M (k€/j)", "category": "performance", "subgroup": "Taille & Liquidité", "type": "number", "unit": "thousands", "scale": 1e3, "storage": "metrics", "description": "Volume quotidien moyen échangé sur 3 mois (63 séances) en milliers d'euros"},
+    {"key": "change_6m_pct", "label": "Performance 6 Mois (%)", "category": "performance", "subgroup": "Performances", "type": "number", "unit": "pct", "storage": "metrics", "description": "Variation du cours sur 6 mois (~126 séances, %)"},
+    {"key": "rs_12m_pct", "label": "Force Relative RS 12M (0–100)", "category": "performance", "subgroup": "Performances", "type": "number", "unit": "index", "storage": "dynamic", "description": "Rang centile de performance 12 mois au sein de l'univers (≥ 75 = top 25 %)"},
+    # Multiples de Valorisation étendus (Presets #1, #2, #4, #11, #13, #17, #20)
+    {"key": "ev_ebit", "label": "EV / EBIT", "category": "valuation", "subgroup": "Multiples", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Valeur d'entreprise rapportée au résultat opérationnel (EBIT)"},
+    {"key": "ev_fcf", "label": "EV / FCF", "category": "valuation", "subgroup": "Multiples", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Valeur d'entreprise rapportée au Free Cash-Flow"},
+    {"key": "ps_ratio", "label": "Price / Sales (P/S)", "category": "valuation", "subgroup": "Multiples", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Capitalisation rapportée au chiffre d'affaires"},
+    {"key": "p_ncav", "label": "Cap. / NCAV (Graham Net-Net)", "category": "valuation", "subgroup": "Actifs Nets & Cash", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Capitalisation / (Actif courant − Passif total) ; ≤ 0,67 = Net-Net Graham"},
+    {"key": "net_cash_to_mcap_pct", "label": "Trésorerie nette / Cap. (%)", "category": "valuation", "subgroup": "Actifs Nets & Cash", "type": "number", "unit": "pct", "storage": "metrics", "description": "(Trésorerie & placements CT − Dette totale) / Capitalisation (%)"},
+    {"key": "fcf_ev_yield_pct", "label": "FCF Yield sur EV (%)", "category": "valuation", "subgroup": "Rendements Cash", "type": "number", "unit": "pct", "storage": "metrics", "description": "Free Cash-Flow rapporté à la Valeur d'Entreprise (FCF / EV, %)"},
+    {"key": "buyback_yield_pct", "label": "Buyback Yield (%)", "category": "valuation", "subgroup": "Rendements Cash", "type": "number", "unit": "pct", "storage": "metrics", "description": "Rachats nets d'actions rapportés à la capitalisation (%)"},
+    {"key": "shareholder_yield_pct", "label": "Shareholder Yield (%)", "category": "valuation", "subgroup": "Rendements Cash", "type": "number", "unit": "pct", "storage": "metrics", "description": "Rendement actionnaire global : Dividende (%) + Buyback net (%)"},
+    # Valeurs Intrinsèques & Coût du Capital (Page 3 — 20 chapitres)
+    {"key": "iv_corrected", "label": "Valeur Intrinsèque Corrigée", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque globale pondérée (mode indépendant corrigé)"},
+    {"key": "iv_unclestock", "label": "Valeur Intrinsèque Uncle Stock", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque globale pondérée (13 composantes littérales)"},
+    {"key": "price_to_iv", "label": "Cours / Valeur Intrinsèque", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Ratio Prix / Valeur Intrinsèque (< 1 = décote)"},
+    {"key": "wacc_pct", "label": "WACC (%)", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "pct", "storage": "metrics", "description": "Coût moyen pondéré du capital (%)"},
+    {"key": "economic_spread_pct", "label": "Economic Spread ROIC−WACC (%)", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "pct", "storage": "metrics", "description": "Création de valeur nette : ROIC moins WACC (%)"},
+    {"key": "iv_dcf_fcf", "label": "IV · DCF FCF", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque par action selon le DCF Free Cash-Flow"},
+    {"key": "iv_buffett", "label": "IV · Buffett (DDM + BV)", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque Buffett (10 ans dividendes + valeur comptable)"},
+    {"key": "iv_residual_income", "label": "IV · Residual Income", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque selon le modèle de profit résiduel"},
+    {"key": "iv_graham_formula", "label": "IV · Formule de Graham", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque selon la formule de croissance de Benjamin Graham"},
+    {"key": "iv_graham_number", "label": "IV · Nombre de Graham", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Racine(22,5 × BPA × Actif net tangible par action)"},
+    {"key": "iv_epv", "label": "IV · EPV (Greenwald)", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Earnings Power Value des capitaux propres par action"},
+    {"key": "iv_lynch", "label": "IV · Peter Lynch", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque selon la règle PEG = 1 de Peter Lynch"},
+    {"key": "iv_value_driver", "label": "IV · Value Driver (McKinsey)", "category": "scores", "subgroup": "Valeurs Intrinsèques", "type": "number", "unit": "currency", "storage": "metrics", "description": "Valeur intrinsèque selon la formule McKinsey Cash-NOPAT / CROIC"},
+    # Qualité, Marges, Croissance, Bilan & Dividendes (Presets #5..#19)
+    {"key": "roe_5y_avg_pct", "label": "ROE moyen 5A (%)", "category": "quality", "subgroup": "Rentabilité & Moat", "type": "number", "unit": "pct", "storage": "metrics", "description": "Rentabilité moyenne des capitaux propres sur 5 exercices (%)"},
+    {"key": "gp_to_assets_pct", "label": "Gross Profit / Actifs (Novy-Marx %)", "category": "quality", "subgroup": "Rentabilité & Moat", "type": "number", "unit": "pct", "storage": "metrics", "description": "Marge brute rapportée aux actifs totaux moyens (%)"},
+    {"key": "gross_margin_pct", "label": "Marge brute (%)", "category": "quality", "subgroup": "Rentabilité & Moat", "type": "number", "unit": "pct", "storage": "metrics", "description": "Marge brute sur chiffre d'affaires (%)"},
+    {"key": "fcf_margin_pct", "label": "Marge FCF (%)", "category": "quality", "subgroup": "Rentabilité & Moat", "type": "number", "unit": "pct", "storage": "metrics", "description": "Free Cash-Flow / Chiffre d'affaires (%)"},
+    {"key": "fcf_to_ni_pct", "label": "Conversion FCF / Résultat net (%)", "category": "quality", "subgroup": "Rentabilité & Moat", "type": "number", "unit": "pct", "storage": "metrics", "description": "Taux de conversion du bénéfice comptable en FCF réel (%)"},
+    {"key": "capex_to_cfo_pct", "label": "Capex / Cash-Flow Op. (%)", "category": "quality", "subgroup": "Rentabilité & Moat", "type": "number", "unit": "pct", "storage": "metrics", "description": "Intensité capitalistique : Capex rapporté au flux opérationnel (%)"},
+    {"key": "op_margin_3y_avg_pct", "label": "Marge EBIT moy. 3A (%)", "category": "quality", "subgroup": "Rentabilité & Moat", "type": "number", "unit": "pct", "storage": "metrics", "description": "Marge opérationnelle moyenne sur les 3 derniers exercices (%)"},
+    {"key": "ebit_margin_exp_3y_pts", "label": "Expansion Marge EBIT vs 3A (pts)", "category": "quality", "subgroup": "Croissance & GARP", "type": "number", "unit": "pct", "storage": "metrics", "description": "Écart en points entre la marge EBIT actuelle et sa moyenne 3 ans"},
+    {"key": "rule_of_40_pct", "label": "Rule of 40 (Croiss. CA + Marge FCF %)", "category": "quality", "subgroup": "Croissance & GARP", "type": "number", "unit": "pct", "storage": "metrics", "description": "Somme de la croissance CA YoY (%) et de la marge FCF (%)"},
+    {"key": "rev_yoy_pct", "label": "Croissance CA YoY (%)", "category": "quality", "subgroup": "Croissance & GARP", "type": "number", "unit": "pct", "comparable": True, "compare_group": "growth", "storage": "metrics", "description": "Croissance annuelle du chiffre d'affaires sur 1 an (%)"},
+    {"key": "ebit_yoy_pct", "label": "Croissance EBIT YoY (%)", "category": "quality", "subgroup": "Croissance & GARP", "type": "number", "unit": "pct", "comparable": True, "compare_group": "growth", "storage": "metrics", "description": "Croissance annuelle du résultat opérationnel EBIT sur 1 an (%)"},
+    {"key": "eps_q_yoy_pct", "label": "Croissance BPA trim. YoY (%)", "category": "quality", "subgroup": "Croissance & GARP", "type": "number", "unit": "pct", "storage": "metrics", "description": "Croissance YoY du bénéfice par action sur le dernier trimestre (%)"},
+    {"key": "eps_cagr_5y_pct", "label": "TCAM BPA 5A (%/an)", "category": "quality", "subgroup": "Croissance & GARP", "type": "number", "unit": "pct", "storage": "metrics", "description": "Taux de croissance annuel moyen du BPA sur 5 ans (%)"},
+    {"key": "rev_cagr_5y_pct", "label": "TCAM CA 5A (%/an)", "category": "quality", "subgroup": "Croissance & GARP", "type": "number", "unit": "pct", "storage": "metrics", "description": "Taux de croissance annuel moyen du CA sur 5 ans (%)"},
+    {"key": "fcf_ttm_m", "label": "FCF TTM (M€)", "category": "quality", "subgroup": "Bilan & Sécurité", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Free Cash-Flow annuel / TTM converti en millions d'euros (> 0 = positif)"},
+    {"key": "net_debt_m", "label": "Dette nette (M€)", "category": "quality", "subgroup": "Bilan & Sécurité", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Dette nette convertie en millions d'euros (≤ 0 = trésorerie nette positive)"},
+    {"key": "interest_coverage", "label": "Couverture intérêts (EBIT/Int.)", "category": "quality", "subgroup": "Bilan & Sécurité", "type": "number", "unit": "ratio", "storage": "metrics", "description": "EBIT divisé par la charge d'intérêts (99× si zéro dette et EBIT > 0)"},
+    {"key": "shares_change_3y_pct", "label": "Variation actions 3A (%)", "category": "quality", "subgroup": "Actionnariat & Rachats", "type": "number", "unit": "pct", "storage": "metrics", "description": "Variation totale du nombre d'actions sur 3 ans (≤ 0 % = zéro dilution)"},
+    {"key": "shares_cagr_3y_pct", "label": "TCAM actions diluées 3A (%/an)", "category": "quality", "subgroup": "Actionnariat & Rachats", "type": "number", "unit": "pct", "storage": "metrics", "description": "Variation annualisée des actions diluées sur 3 ans (≤ -3 % = rachats ≥ 3 %/an)"},
+    {"key": "insiders_pct", "label": "Détention Initiés / Insiders (%)", "category": "quality", "subgroup": "Actionnariat & Rachats", "type": "number", "unit": "pct", "storage": "metrics", "description": "Part du capital détenue par le management et les initiés (%)"},
+    {"key": "institutions_pct", "label": "Détention Institutionnels (%)", "category": "quality", "subgroup": "Actionnariat & Rachats", "type": "number", "unit": "pct", "storage": "metrics", "description": "Part du capital détenue par les investisseurs institutionnels (%)"},
+    {"key": "ebit_pos_3y", "label": "EBIT positif 3 ans de suite", "category": "quality", "subgroup": "Régularité", "type": "signal", "options": [{"value": 1, "label": "Oui (3 ans > 0)"}, {"value": 0, "label": "Non"}], "storage": "metrics", "description": "Vrai (1) si l'EBIT est strictement positif sur chacun des 3 derniers exercices"},
+    {"key": "ni_pos_5y", "label": "Résultat net positif 5 ans", "category": "quality", "subgroup": "Régularité", "type": "signal", "options": [{"value": 1, "label": "Oui (5 ans > 0)"}, {"value": 0, "label": "Non"}], "storage": "metrics", "description": "Vrai (1) si le résultat net est strictement positif 5 exercices consécutifs"},
+    {"key": "fcf_pos_5y", "label": "FCF positif 5 ans de suite", "category": "quality", "subgroup": "Régularité", "type": "signal", "options": [{"value": 1, "label": "Oui (5 ans > 0)"}, {"value": 0, "label": "Non"}], "storage": "metrics", "description": "Vrai (1) si le Free Cash-Flow est positif sur chacune des 5 dernières années"},
+    # Dividendes & Rendement Cash-Flow (Presets #14, #15, #16)
+    {"key": "div_cagr_5y_pct", "label": "TCAM Dividende 5A (%/an)", "category": "quality", "subgroup": "Dividendes", "type": "number", "unit": "pct", "storage": "metrics", "description": "Croissance annuelle composée du dividende par action sur 5 ans (%)"},
+    {"key": "chowder_score", "label": "Score de Chowder (Rdt + TCAM 5A)", "category": "quality", "subgroup": "Dividendes", "type": "number", "unit": "pct", "storage": "metrics", "description": "Rendement dividende (%) + TCAM dividende 5 ans (%)"},
+    {"key": "fcf_payout_pct", "label": "FCF Payout Ratio (%)", "category": "quality", "subgroup": "Dividendes", "type": "number", "unit": "pct", "storage": "metrics", "description": "Dividendes versés / Free Cash-Flow (%)"},
+    {"key": "payout_ratio_pct", "label": "Payout Ratio sur RN (%)", "category": "quality", "subgroup": "Dividendes", "type": "number", "unit": "pct", "storage": "metrics", "description": "Dividendes versés / Résultat net (%)"},
+    {"key": "div_no_cut_10y", "label": "0 baisse de dividende (10 ans)", "category": "quality", "subgroup": "Dividendes", "type": "signal", "options": [{"value": 1, "label": "Oui (aucune coupe)"}, {"value": 0, "label": "Non"}], "storage": "metrics", "description": "Vrai (1) si le dividende annuel n'a subi aucune baisse sur 10 ans"},
+    {"key": "div_up_5y", "label": "Hausse dividende 5 ans consécutifs", "category": "quality", "subgroup": "Dividendes", "type": "signal", "options": [{"value": 1, "label": "Oui (5 hausses)"}, {"value": 0, "label": "Non"}], "storage": "metrics", "description": "Vrai (1) si le dividende par action a progressé 5 années consécutives"},
+    # Piotroski N-1 (Preset #19)
+    {"key": "piotroski_f_prev", "label": "Piotroski F-Score (N-1)", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "score9", "comparable": True, "compare_group": "piotroski", "storage": "metrics", "description": "Piotroski F-Score de l'exercice précédent (N-1)"},
+    {"key": "piotroski_f_delta", "label": "Variation Piotroski (N vs N-1)", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Évolution sur 1 an du Piotroski F-Score (> 0 = redressement)"},
+)
+
+# Les 29 Scores numériques Uncle Stock exposés dans l'interface et les filtres du Screener
+EXTENDED_SCORE_FIELDS: tuple[dict[str, Any], ...] = (
+    {"key": "score:uncle_stock_score", "label": "Uncle Stock Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score global GARP Uncle Stock sur 100"},
+    {"key": "score:quality_score", "label": "US · Quality Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score de qualité opérationnelle et croissance durable (/100)"},
+    {"key": "score:value_score", "label": "US · Value Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score composite de valorisation (Yield + Balance Value, /100)"},
+    {"key": "score:yield_score", "label": "US · Yield Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Attractivité des rendements bénéficiaires, cash et payout (/100)"},
+    {"key": "score:balance_score", "label": "US · Balance Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score combiné de solidité et décote patrimoniale (/100)"},
+    {"key": "score:balance_value_score", "label": "US · Balance Value Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Valorisation du cours face aux actifs nets du bilan (/100)"},
+    {"key": "score:financial_health_score", "label": "US · Financial Health (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Santé financière (liquidité, levier, couverture et Ohlson, /100)"},
+    {"key": "score:growth_rate", "label": "US · Growth Rate (%)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "pct", "storage": "scores", "description": "Taux de croissance composite médian Uncle Stock (%)"},
+    {"key": "score:predictability_score", "label": "US · Predictability (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Régularité linéaire R² du CA, résultat op. et marge brute (/100)"},
+    {"key": "score:is_undervalued", "label": "US · Is Undervalued (Décoté)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "signal", "options": [{"value": 1, "label": "Oui (P/B < 1 ou P/IV < 1)"}, {"value": 0, "label": "Non"}], "storage": "scores", "description": "Indicateur booléen de sous-évaluation (P/B < 1 ou Cours < IV)"},
+    {"key": "score:trap_score", "label": "US · Trap Score (/12)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Compteur d'alertes Value Trap (0 à 12, plus bas = plus sûr)"},
+    {"key": "score:piotroski_f_score", "label": "US · Piotroski continu (/10)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Piotroski F-Score enrichi de sa fraction continue Uncle Stock"},
+    {"key": "score:mohanram_g_score", "label": "US · Mohanram G-Score (/7)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Score de solidité des valeurs de croissance de Partha Mohanram"},
+    {"key": "score:montier_c_score", "label": "US · Montier C-Score (/6)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Signaux de dégradation comptable de James Montier (0 à 6, bas = sain)"},
+    {"key": "score:levermann_score", "label": "US · Levermann Score (pts)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Score multicritère de Susan Levermann (≥ +4 = achat)"},
+    {"key": "score:company_score", "label": "US · Company Score (/5)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Synthèse sur 5 piliers (marge nette, rCAGR, ROE, Equity ratio, CF cov.)"},
+    {"key": "score:oshaughnessy_vc3", "label": "US · O'Shaughnessy VC3 (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Value Composite Three de James O'Shaughnessy (/100)"},
+    {"key": "score:greenblatt_score", "label": "US · Greenblatt Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score combiné EBIT Yield & ROCE Greenblatt (/100)"},
+    {"key": "score:pim_van_vliet_score", "label": "US · Pim Van Vliet (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score Conservateur (Faible volatilité + Shareholder Yield + Momentum)"},
+    {"key": "score:erp5_score", "label": "US · ERP5 Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score MFIE Capital (EBIT yield, ROCE, ROCE 5A, Book/Market)"},
+    {"key": "score:slater_score", "label": "US · Slater Score (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score Zulu de Jim Slater ciblant les small-caps GARP"},
+    {"key": "score:altman_z_score", "label": "US · Altman Z-Score", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Score de solvabilité d'Edward Altman (> 3 = zone sûre)"},
+    {"key": "score:ohlson_o_score", "label": "US · Ohlson O-Score (Prob. %)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "pct", "storage": "scores", "description": "Probabilité de défaut à 2 ans selon James Ohlson (< 10 % = sain)"},
+    {"key": "score:beneish_m_score", "label": "US · Beneish M-Score", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Indice anti-manipulation comptable de Messod Beneish (≤ -1,78 = sain)"},
+    {"key": "score:dechow_f_score", "label": "US · Dechow F-Score", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "ratio", "storage": "scores", "description": "Risque d'anomalie comptable de Patricia Dechow (< 1,0 = normal)"},
+    {"key": "score:esg_score", "label": "US · ESG Total (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Score ESG global (si publié dans le flux EODHD)"},
+    {"key": "score:environment_score", "label": "US · Environnement (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Pilier Environnemental ESG"},
+    {"key": "score:social_score", "label": "US · Social (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Pilier Social ESG"},
+    {"key": "score:governance_score", "label": "US · Gouvernance (/100)", "category": "scores", "subgroup": "31 Scores Uncle Stock", "type": "number", "unit": "index", "storage": "scores", "description": "Pilier Gouvernance ESG"},
+)
+
+METRICS_JSON_KEYS: frozenset[str] = frozenset(
+    f["key"] for f in EXTENDED_METRIC_FIELDS if f.get("storage") == "metrics"
+)
+
+
+def _annual_dividends_per_share(
+    dividends_list: list[dict[str, Any]] | None,
+    ann_div_paid: list[float | None],
+    ann_shares: list[float | None],
+    dates: list[str] | None,
+) -> list[float]:
+    """Reconstruit la série annuelle chronologique de dividendes par action (exercices complets)."""
+    if dividends_list:
+        by_yr: dict[int, float] = {}
+        for d in dividends_list:
+            ds = str(d.get("date") or "")[:10]
+            val = _num(d.get("value"))
+            if len(ds) >= 4 and val is not None and val > 0:
+                try:
+                    yr = int(ds[:4])
+                except ValueError:
+                    continue
+                by_yr[yr] = by_yr.get(yr, 0.0) + val
+        if len(by_yr) >= 2:
+            yrs_sorted = sorted(by_yr.keys())
+            # Exclure l'année civile courante potentiellement incomplète si en cours d'année
+            if len(yrs_sorted) >= 3 and by_yr[yrs_sorted[-1]] < 0.7 * by_yr[yrs_sorted[-2]]:
+                yrs_sorted = yrs_sorted[:-1]
+            return [by_yr[y] for y in yrs_sorted]
+
+    out: list[float] = []
+    n = min(len(ann_div_paid), len(ann_shares))
+    for i in range(n):
+        dp = ann_div_paid[i]
+        sh = ann_shares[i]
+        if dp is not None and sh and sh > 0:
+            out.append(max(0.0, abs(dp) / sh))
+    return out
+
+
+def compute_extended_screener_metrics(
+    *,
+    currency: str,
+    price: float | None,
+    market_cap: float | None,
+    dividend_yield_pct: float | None,
+    op_margin_pct: float | None,
+    roic_pct: float | None,
+    piotroski_f: float | None,
+    bars: list[dict[str, Any]] | None,
+    ann_series: dict[str, Any] | None,
+    ann_dates: list[str] | None,
+    qtr_series: dict[str, Any] | None = None,
+    qtr_dates: list[str] | None = None,
+    annual_tables: dict[str, Any] | None = None,
+    intrinsic_valuation: dict[str, Any] | None = None,
+    uncle_stock_scores: dict[str, Any] | None = None,
+    eod_fund: dict[str, Any] | None = None,
+    yahoo_sum: dict[str, Any] | None = None,
+    dividends_list: list[dict[str, Any]] | None = None,
+    fx_map: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Calcule le dictionnaire `metrics_json` complet pour une ligne `finance_screener_snapshots`."""
+    rates = fx_map or _FX_TO_EUR_FALLBACK
+    out: dict[str, Any] = {"__v": METRICS_SCHEMA_VERSION}
+
+    # 1. Taille EUR, Liquidité 3M (63 séances) & Performance 6M
+    mcap_eur = convert_amount_to_eur(market_cap, currency, is_per_share_price=False, fx_map=rates)
+    out["market_cap_eur"] = _round_opt(mcap_eur, 0)
+
+    closes: list[float] = []
+    turnovers_63: list[float] = []
+    if bars:
+        for b in bars:
+            c_adj = _num(b.get("adjusted_close") or b.get("close"))
+            c_raw = _num(b.get("close")) or c_adj
+            v_bar = _num(b.get("volume"))
+            if c_adj is not None and c_adj > 0:
+                closes.append(c_adj)
+            if c_raw is not None and c_raw > 0 and v_bar is not None and v_bar >= 0:
+                turnovers_63.append(c_raw * v_bar)
+        turnovers_63 = turnovers_63[-63:]
+
+    if turnovers_63:
+        avg_turn_local = sum(turnovers_63) / len(turnovers_63)
+        turn_eur = convert_amount_to_eur(avg_turn_local, currency, is_per_share_price=True, fx_map=rates)
+        out["avg_turnover_3m_eur"] = _round_opt(turn_eur, 0)
+    else:
+        out["avg_turnover_3m_eur"] = None
+
+    cur_p = price if (price is not None and price > 0) else (closes[-1] if closes else None)
+    if len(closes) >= 126 and cur_p and closes[-126] > 0:
+        out["change_6m_pct"] = _round_opt(((cur_p / closes[-126]) - 1.0) * 100.0, 2)
+    else:
+        out["change_6m_pct"] = None
+
+    # 2. Extraction des séries annuelles et EODHD
+    hl = (eod_fund or {}).get("Highlights") or {}
+    val_eod = (eod_fund or {}).get("Valuation") or {}
+    sh_st = (eod_fund or {}).get("SharesStats") or {}
+    holders_eod = (eod_fund or {}).get("Holders") or {}
+    y_stat = (yahoo_sum or {}).get("defaultKeyStatistics") or {}
+    y_hold = (yahoo_sum or {}).get("majorHoldersBreakdown") or {}
+
+    dates = ann_dates or []
+    ann = ann_series or {}
+    rev_l = _clean_vec(ann.get("TotalRevenue"), dates)
+    gp_l = _clean_vec(ann.get("GrossProfit"), dates)
+    cost_l = _clean_vec(ann.get("CostOfRevenue"), dates)
+    opinc_l = _clean_vec(ann.get("OperatingIncome"), dates)
+    ebit_raw_l = _clean_vec(ann.get("EBIT"), dates)
+    ebitda_l = _clean_vec(ann.get("EBITDA"), dates)
+    ni_l = _clean_vec(ann.get("NetIncome"), dates)
+    eps_l = _clean_vec(ann.get("DilutedEPS"), dates)
+    cfo_l = _clean_vec(ann.get("OperatingCashFlow"), dates)
+    capex_l = _clean_vec(ann.get("CapitalExpenditure"), dates)
+    fcf_raw_l = _clean_vec(ann.get("FreeCashFlow"), dates)
+    assets_l = _clean_vec(ann.get("TotalAssets"), dates)
+    ca_l = _clean_vec(ann.get("CurrentAssets"), dates)
+    liab_l = _clean_vec(ann.get("TotalLiabilitiesNetMinorityInterest"), dates)
+    cash_st_l = _clean_vec(ann.get("CashCashEquivalentsAndShortTermInvestments"), dates)
+    cash_eq_l = _clean_vec(ann.get("CashAndCashEquivalents"), dates)
+    tot_debt_l = _clean_vec(ann.get("TotalDebt"), dates)
+    st_debt_l = _clean_vec(ann.get("ShortTermDebt"), dates)
+    lt_debt_l = _clean_vec(ann.get("LongTermDebt"), dates)
+    net_debt_raw_l = _clean_vec(ann.get("NetDebt"), dates)
+    eq_l = _clean_vec(ann.get("StockholdersEquity"), dates)
+    shares_c_l = _clean_vec(ann.get("CommonStockSharesOutstanding"), dates)
+    shares_d_l = _clean_vec(ann.get("DilutedAverageShares"), dates)
+    div_paid_l = _clean_vec(ann.get("CashDividendsPaid"), dates)
+    repurch_l = _clean_vec(ann.get("RepurchaseOfCapitalStock"), dates)
+    stock_iss_l = _clean_vec(ann.get("eod_cashflow_netIssuanceOfCommonStock"), dates)
+    int_exp_l = _clean_vec(ann.get("InterestExpense"), dates)
+
+    n = len(dates)
+    ebit_l: list[float | None] = []
+    fcf_l: list[float | None] = []
+    gp_eff_l: list[float | None] = []
+    cash_eff_l: list[float | None] = []
+    debt_eff_l: list[float | None] = []
+    shares_eff_l: list[float | None] = []
+    op_m_series: list[float | None] = []
+    roe_series: list[float | None] = []
+
+    for i in range(n):
+        r_i = rev_l[i] if i < len(rev_l) else None
+        gp_i = gp_l[i] if i < len(gp_l) else None
+        c_i = cost_l[i] if i < len(cost_l) else None
+        if gp_i is None and r_i is not None and c_i is not None:
+            gp_i = r_i - abs(c_i)
+        gp_eff_l.append(gp_i)
+
+        oi_i = opinc_l[i] if i < len(opinc_l) else None
+        eb_i = (ebit_raw_l[i] if i < len(ebit_raw_l) else None)
+        if eb_i is None:
+            eb_i = oi_i
+        ebit_l.append(eb_i)
+
+        cfo_i = cfo_l[i] if i < len(cfo_l) else None
+        cap_i = capex_l[i] if i < len(capex_l) else None
+        f_i = fcf_raw_l[i] if i < len(fcf_raw_l) else None
+        if f_i is None and cfo_i is not None and cap_i is not None:
+            f_i = cfo_i - abs(cap_i)
+        fcf_l.append(f_i)
+
+        csh_i = (cash_st_l[i] if i < len(cash_st_l) else None)
+        if csh_i is None and i < len(cash_eq_l):
+            csh_i = cash_eq_l[i]
+        cash_eff_l.append(csh_i)
+
+        td_i = tot_debt_l[i] if i < len(tot_debt_l) else None
+        if td_i is None:
+            sd_i = st_debt_l[i] if i < len(st_debt_l) else None
+            ld_i = lt_debt_l[i] if i < len(lt_debt_l) else None
+            if sd_i is not None or ld_i is not None:
+                td_i = (sd_i or 0.0) + (ld_i or 0.0)
+            elif (assets_l[i] if i < len(assets_l) else None) is not None:
+                td_i = 0.0
+        debt_eff_l.append(td_i)
+
+        sh_d = shares_d_l[i] if i < len(shares_d_l) else None
+        sh_c = shares_c_l[i] if i < len(shares_c_l) else None
+        shares_eff_l.append(sh_d if sh_d is not None else sh_c)
+
+        if eb_i is not None and r_i and r_i > 0:
+            op_m_series.append((eb_i / r_i) * 100.0)
+        else:
+            op_m_series.append(None)
+
+        ni_i = ni_l[i] if i < len(ni_l) else None
+        eq_i = eq_l[i] if i < len(eq_l) else None
+        eq_prev = eq_l[i - 1] if (i > 0 and i - 1 < len(eq_l)) else None
+        avg_eq = ((eq_i + eq_prev) / 2.0) if (eq_i is not None and eq_prev is not None) else eq_i
+        if ni_i is not None and avg_eq and avg_eq > 0:
+            roe_series.append((ni_i / avg_eq) * 100.0)
+        else:
+            roe_series.append(None)
+
+    cur_rev = _last_valid(rev_l) or _num(hl.get("RevenueTTM"))
+    cur_gp = _last_valid(gp_eff_l) or _num(hl.get("GrossProfitTTM"))
+    cur_ebit = _last_valid(ebit_l) or _num(hl.get("OperatingIncomeTTM"))
+    cur_ni = _last_valid(ni_l)
+    cur_cfo = _last_valid(cfo_l)
+    cur_capex = _last_valid(capex_l)
+    cur_fcf = _last_valid(fcf_l)
+    cur_assets = _last_valid(assets_l)
+    prev_assets = _last_valid(assets_l, 1)
+    avg_assets = ((cur_assets + prev_assets) / 2.0) if (cur_assets is not None and prev_assets is not None) else cur_assets
+    cur_ca = _last_valid(ca_l)
+    cur_liab = _last_valid(liab_l)
+    cur_cash = _last_valid(cash_eff_l)
+    cur_debt = _last_valid(debt_eff_l)
+    cur_nd_raw = _last_valid(net_debt_raw_l)
+    cur_net_debt = cur_nd_raw if cur_nd_raw is not None else (
+        ((cur_debt or 0.0) - (cur_cash or 0.0)) if (cur_debt is not None or cur_cash is not None) else None
+    )
+    ev_eod = _num(val_eod.get("EnterpriseValue"))
+    ev = ev_eod if (ev_eod is not None and ev_eod > 0) else (
+        (market_cap + cur_net_debt) if (market_cap is not None and cur_net_debt is not None) else None
+    )
+
+    # Multiples & Actifs nets
+    ncav = (cur_ca - cur_liab) if (cur_ca is not None and cur_liab is not None) else None
+    out["p_ncav"] = _round_opt(_div(market_cap, ncav), 2) if (market_cap and market_cap > 0 and ncav and ncav > 0) else None
+
+    fcf_eur = convert_amount_to_eur(cur_fcf, currency, is_per_share_price=False, fx_map=rates)
+    out["fcf_ttm_m"] = _round_opt(fcf_eur / 1e6, 2) if fcf_eur is not None else None
+
+    nd_eur = convert_amount_to_eur(cur_net_debt, currency, is_per_share_price=False, fx_map=rates)
+    out["net_debt_m"] = _round_opt(nd_eur / 1e6, 2) if nd_eur is not None else None
+
+    if cur_ebit is not None and cur_ebit > 0 and ev is not None:
+        out["ev_ebit"] = _round_opt(max(0.01, ev / cur_ebit), 2)
+    else:
+        out["ev_ebit"] = None
+
+    if cur_fcf is not None and cur_fcf > 0 and ev is not None:
+        out["ev_fcf"] = _round_opt(max(0.01, ev / cur_fcf), 2)
+        denom_ev = ev if ev > 0 else (market_cap if (market_cap and market_cap > 0) else None)
+        out["fcf_ev_yield_pct"] = _round_opt((cur_fcf / denom_ev) * 100.0, 2) if denom_ev else None
+    else:
+        out["ev_fcf"] = None
+        out["fcf_ev_yield_pct"] = _round_opt((cur_fcf / ev) * 100.0, 2) if (cur_fcf is not None and ev and ev > 0) else None
+
+    ps_eod = _num(val_eod.get("PriceSalesTTM"))
+    out["ps_ratio"] = _round_opt(
+        ps_eod if (ps_eod is not None and ps_eod > 0) else (_div(market_cap, cur_rev) if (market_cap and cur_rev and cur_rev > 0) else None),
+        2,
+    )
+
+    if cur_cash is not None and market_cap and market_cap > 0:
+        net_cash = cur_cash - (cur_debt or 0.0)
+        out["net_cash_to_mcap_pct"] = _round_opt((net_cash / market_cap) * 100.0, 2)
+    else:
+        out["net_cash_to_mcap_pct"] = None
+
+    # Rachats & Shareholder Yield
+    cur_rep = _last_valid(repurch_l)
+    cur_iss = _last_valid(stock_iss_l)
+    buyback_cash: float | None = None
+    if cur_iss is not None and cur_rep is not None:
+        # netIssuanceOfCommonStock négatif = rachat net ; sinon émission - rachat
+        buyback_cash = abs(cur_rep) - max(0.0, cur_iss) if cur_iss >= 0 else -cur_iss
+    elif cur_rep is not None:
+        buyback_cash = abs(cur_rep) if cur_rep < 0 else cur_rep
+    buyback_y_pct = _round_opt((buyback_cash / market_cap) * 100.0, 2) if (buyback_cash is not None and market_cap and market_cap > 0) else None
+    out["buyback_yield_pct"] = buyback_y_pct
+    if dividend_yield_pct is not None or buyback_y_pct is not None:
+        out["shareholder_yield_pct"] = _round_opt((dividend_yield_pct or 0.0) + (buyback_y_pct or 0.0), 2)
+    else:
+        out["shareholder_yield_pct"] = None
+
+    # Évolution des actions sur 3 ans
+    sh_valid = [s for s in shares_eff_l if s is not None and s > 0]
+    if len(sh_valid) >= 2:
+        step_sh = min(3, len(sh_valid) - 1)
+        s0, s1 = sh_valid[-1 - step_sh], sh_valid[-1]
+        out["shares_change_3y_pct"] = _round_opt(((s1 / s0) - 1.0) * 100.0, 2)
+        out["shares_cagr_3y_pct"] = _round_opt(((s1 / s0) ** (1.0 / step_sh) - 1.0) * 100.0, 2)
+    else:
+        out["shares_change_3y_pct"] = None
+        out["shares_cagr_3y_pct"] = None
+
+    # Rentabilité, Marges & Qualité
+    roe_valid_5 = [v for v in roe_series[-5:] if v is not None]
+    out["roe_5y_avg_pct"] = _round_opt(sum(roe_valid_5) / len(roe_valid_5), 2) if roe_valid_5 else None
+    out["gp_to_assets_pct"] = _round_opt((cur_gp / avg_assets) * 100.0, 2) if (cur_gp is not None and avg_assets and avg_assets > 0) else None
+    out["gross_margin_pct"] = _round_opt((cur_gp / cur_rev) * 100.0, 2) if (cur_gp is not None and cur_rev and cur_rev > 0) else None
+    out["fcf_margin_pct"] = _round_opt((cur_fcf / cur_rev) * 100.0, 2) if (cur_fcf is not None and cur_rev and cur_rev > 0) else None
+    out["fcf_to_ni_pct"] = _round_opt((cur_fcf / cur_ni) * 100.0, 2) if (cur_fcf is not None and cur_ni and cur_ni > 0) else None
+    out["capex_to_cfo_pct"] = (
+        _round_opt((abs(cur_capex) / cur_cfo) * 100.0, 2)
+        if (cur_capex is not None and cur_cfo and cur_cfo > 0)
+        else None
+    )
+
+    cur_ie = _last_valid(int_exp_l)
+    if cur_ebit is not None:
+        if cur_ie is not None and abs(cur_ie) > 0:
+            out["interest_coverage"] = _round_opt(cur_ebit / abs(cur_ie), 2)
+        elif cur_ebit > 0 and (cur_debt is None or cur_debt <= 0 or cur_ie == 0):
+            out["interest_coverage"] = 99.0
+        else:
+            out["interest_coverage"] = None
+    else:
+        out["interest_coverage"] = None
+
+    # Signaux de régularité pluriannuelle (EBIT > 0 sur 3 ans, RN > 0 sur 5 ans, FCF > 0 sur 5 ans)
+    ebit_v = [v for v in ebit_l if v is not None]
+    out["ebit_pos_3y"] = (1 if all(v > 0 for v in ebit_v[-3:]) else 0) if len(ebit_v) >= 3 else None
+    ni_v = [v for v in ni_l if v is not None]
+    out["ni_pos_5y"] = (1 if all(v > 0 for v in ni_v[-5:]) else 0) if len(ni_v) >= 5 else None
+    fcf_v = [v for v in fcf_l if v is not None]
+    out["fcf_pos_5y"] = (1 if all(v > 0 for v in fcf_v[-5:]) else 0) if len(fcf_v) >= 5 else None
+
+    # Croissance YoY, 5A, Rule of 40 & Levier opérationnel
+    out["eps_cagr_5y_pct"] = _cagr_pct(eps_l, 5, min_span=3)
+    out["rev_cagr_5y_pct"] = _cagr_pct(rev_l, 5, min_span=3)
+
+    rev_yoy = _pct_norm(hl.get("QuarterlyRevenueGrowthYOY"))
+    if rev_yoy is None and qtr_series and qtr_dates and len(qtr_dates) >= 5:
+        qr0 = _num((qtr_series.get("TotalRevenue") or {}).get(qtr_dates[-5]))
+        qr1 = _num((qtr_series.get("TotalRevenue") or {}).get(qtr_dates[-1]))
+        if qr0 and qr1 is not None and qr0 > 0:
+            rev_yoy = round(((qr1 - qr0) / abs(qr0)) * 100.0, 2)
+    if rev_yoy is None:
+        rev_yoy = _yoy_pct(rev_l)
+    out["rev_yoy_pct"] = rev_yoy
+
+    ebit_yoy = _yoy_pct(ebit_l)
+    out["ebit_yoy_pct"] = ebit_yoy
+
+    eps_q_yoy = _pct_norm(hl.get("QuarterlyEarningsGrowthYOY"))
+    if eps_q_yoy is None and qtr_series and qtr_dates and len(qtr_dates) >= 5:
+        qe0 = _num((qtr_series.get("DilutedEPS") or qtr_series.get("BasicEPS") or {}).get(qtr_dates[-5]))
+        qe1 = _num((qtr_series.get("DilutedEPS") or qtr_series.get("BasicEPS") or {}).get(qtr_dates[-1]))
+        if qe0 is not None and qe1 is not None and qe0 > 0:
+            eps_q_yoy = round(((qe1 - qe0) / abs(qe0)) * 100.0, 2)
+    if eps_q_yoy is None:
+        eps_q_yoy = _yoy_pct(eps_l)
+    out["eps_q_yoy_pct"] = eps_q_yoy
+
+    if rev_yoy is not None and out["fcf_margin_pct"] is not None:
+        out["rule_of_40_pct"] = _round_opt(rev_yoy + float(out["fcf_margin_pct"]), 2)
+    else:
+        out["rule_of_40_pct"] = None
+
+    op_m_valid_3 = [v for v in op_m_series[-3:] if v is not None]
+    op_m_3y = _round_opt(sum(op_m_valid_3) / len(op_m_valid_3), 2) if op_m_valid_3 else None
+    out["op_margin_3y_avg_pct"] = op_m_3y
+    eff_op_m = op_margin_pct if op_margin_pct is not None else (_round_opt(op_m_series[-1], 2) if op_m_series and op_m_series[-1] is not None else None)
+    if eff_op_m is not None and op_m_3y is not None:
+        out["ebit_margin_exp_3y_pts"] = _round_opt(eff_op_m - op_m_3y, 2)
+    else:
+        out["ebit_margin_exp_3y_pts"] = None
+
+    # Actionnariat (Initiés & Institutionnels)
+    ins_raw = (
+        _num(sh_st.get("PercentInsiders"))
+        or _pct_norm(holders_eod.get("InsidersPercentHeld"))
+        or _pct_norm(y_stat.get("heldPercentInsiders"))
+        or _pct_norm(y_hold.get("insidersPercentHeld"))
+    )
+    inst_raw = (
+        _num(sh_st.get("PercentInstitutions"))
+        or _pct_norm(holders_eod.get("InstitutionsPercentHeld"))
+        or _pct_norm(y_stat.get("heldPercentInstitutions"))
+        or _pct_norm(y_hold.get("institutionsPercentHeld"))
+    )
+    out["insiders_pct"] = _round_opt(ins_raw * 100.0 if (ins_raw is not None and 0 < abs(ins_raw) <= 1.0) else ins_raw, 2)
+    out["institutions_pct"] = _round_opt(inst_raw * 100.0 if (inst_raw is not None and 0 < abs(inst_raw) <= 1.0) else inst_raw, 2)
+
+    # Dividendes : Payout, Chowder, 0 baisse 10 ans, 5 hausses consécutives
+    cur_div_paid = _last_valid(div_paid_l)
+    div_abs = abs(cur_div_paid) if cur_div_paid is not None else None
+    if div_abs is not None and div_abs > 0:
+        out["fcf_payout_pct"] = _round_opt((div_abs / cur_fcf) * 100.0, 2) if (cur_fcf and cur_fcf > 0) else 999.0
+        out["payout_ratio_pct"] = _round_opt((div_abs / cur_ni) * 100.0, 2) if (cur_ni and cur_ni > 0) else 999.0
+    elif cur_fcf is not None and cur_div_paid == 0:
+        out["fcf_payout_pct"] = 0.0
+        out["payout_ratio_pct"] = 0.0
+    else:
+        eod_payout = _pct_norm((eod_fund or {}).get("SplitsDividends", {}).get("PayoutRatio"))
+        out["fcf_payout_pct"] = None
+        out["payout_ratio_pct"] = eod_payout
+
+    ann_dps = _annual_dividends_per_share(dividends_list, div_paid_l, shares_eff_l, dates)
+    div_cagr_5 = _cagr_pct(ann_dps, 5, min_span=3)
+    out["div_cagr_5y_pct"] = div_cagr_5
+    if dividend_yield_pct is not None and div_cagr_5 is not None:
+        out["chowder_score"] = _round_opt(dividend_yield_pct + div_cagr_5, 2)
+    else:
+        out["chowder_score"] = None
+
+    if len(ann_dps) >= 5:
+        win10 = ann_dps[-11:]
+        no_cut = all(win10[j] > 0 and win10[j] >= 0.98 * win10[j - 1] for j in range(1, len(win10)))
+        out["div_no_cut_10y"] = 1 if no_cut else 0
+    else:
+        out["div_no_cut_10y"] = None
+
+    if len(ann_dps) >= 6:
+        win5 = ann_dps[-6:]
+        out["div_up_5y"] = 1 if all(win5[j] > win5[j - 1] for j in range(1, 6)) else 0
+    elif len(ann_dps) == 5:
+        out["div_up_5y"] = 1 if all(ann_dps[j] > ann_dps[j - 1] for j in range(1, 5)) else 0
+    else:
+        out["div_up_5y"] = None
+
+    # Piotroski N-1
+    pio_scores = ((annual_tables or {}).get("piotroski") or {}).get("scores") or []
+    pio_prev = _num(pio_scores[-2]) if len(pio_scores) >= 2 else None
+    out["piotroski_f_prev"] = _round_opt(pio_prev, 0)
+    out["piotroski_f_delta"] = (
+        _round_opt(float(piotroski_f) - float(pio_prev), 0)
+        if (piotroski_f is not None and pio_prev is not None)
+        else None
+    )
+
+    # 3. Valeurs Intrinsèques & Coût du Capital (Page 3)
+    iv_obj = intrinsic_valuation or {}
+    iv_sum = iv_obj.get("summary") or {}
+    coc = iv_obj.get("cost_of_capital") or {}
+    iv_corr = _num((iv_sum.get("corrected") or {}).get("intrinsic_value"))
+    iv_us = _num((iv_sum.get("unclestock") or {}).get("intrinsic_value"))
+    p_iv = _num((iv_sum.get("corrected") or {}).get("price_to_iv")) or (
+        _div(cur_p, iv_corr) if (cur_p and iv_corr and iv_corr > 0) else None
+    )
+    wacc_v = _num(coc.get("wacc_pct"))
+    out["iv_corrected"] = _round_opt(iv_corr, 2)
+    out["iv_unclestock"] = _round_opt(iv_us, 2)
+    out["price_to_iv"] = _round_opt(p_iv, 3)
+    out["wacc_pct"] = _round_opt(wacc_v, 2)
+    out["economic_spread_pct"] = (
+        _round_opt(roic_pct - wacc_v, 2) if (roic_pct is not None and wacc_v is not None) else None
+    )
+
+    methods_by_id = {
+        str(m.get("id")): m for m in (iv_obj.get("methods") or []) if isinstance(m, dict) and m.get("id")
+    }
+    for m_id, out_key in (
+        ("dcf_fcf", "iv_dcf_fcf"),
+        ("buffett", "iv_buffett"),
+        ("residual_income", "iv_residual_income"),
+        ("graham_formula", "iv_graham_formula"),
+        ("graham_number", "iv_graham_number"),
+        ("epv", "iv_epv"),
+        ("lynch", "iv_lynch"),
+        ("value_driver", "iv_value_driver"),
+    ):
+        m_item = methods_by_id.get(m_id) or {}
+        v_m = _num(m_item.get("corrected_value"))
+        if v_m is None:
+            v_m = _num(m_item.get("unclestock_value"))
+        out[out_key] = _round_opt(v_m, 2)
+
+    # 4. Signaux textuels Uncle Stock (Advice & Categories — Page 2)
+    us_sum = (uncle_stock_scores or {}).get("summary") or {}
+    adv_txt = str(us_sum.get("advice_verified") or "").strip()
+    cat_txt = str(us_sum.get("categories") or "").strip()
+    out["us_advice"] = adv_txt if (adv_txt and adv_txt != "Indisponible") else None
+    out["us_categories"] = cat_txt if (cat_txt and cat_txt != "Neutre / Mixte") else None
+
+    return out
+
+
+def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = False) -> int:
+    """Calcule localement `metrics_json` (et `scores_json` si manquant) sans recalculer les 4 unités techniques.
+
+    Traite en priorité les titres ayant des fondamentaux (`has_fundamentals = 1`), par petits lots
+    commits courts pour ne jamais bloquer les lectures/écritures concurrentes SQLite WAL.
+    """
+    if not db_path.exists():
+        return 0
+
+    from .finance_dossier import _compute_annual_dossier_tables, _dedupe_annual_series_by_year
+    from .finance_eodhd_extras import resolve_country_iso3
+    from .finance_intrinsic import compute_intrinsic_valuations
+    from .finance_scores import compute_uncle_stock_scores
+    from .finance_warehouse import (
+        _connect,
+        get_snapshot,
+        get_stored_eod_bars,
+        load_fundamental_series,
+    )
+
+    with _connect(db_path) as conn:
+        stale_rows = conn.execute(
+            """
+            SELECT symbol, currency, price, market_cap, dividend_yield_pct, op_margin_pct,
+                   net_margin_pct, roe_pct, roic_pct, piotroski_f, beta, pe_ttm, pe_forward,
+                   peg_ratio, pb_ratio, ev_ebitda, has_fundamentals, scores_json
+            FROM finance_screener_snapshots
+            WHERE (has_fundamentals = 1 OR bars_count > 0)
+              AND COALESCE(CAST(json_extract(metrics_json, '$.__v') AS INTEGER), 0) < ?
+            ORDER BY has_fundamentals DESC, market_cap DESC NULLS LAST
+            """,
+            (METRICS_SCHEMA_VERSION,),
+        ).fetchall()
+
+    total = len(stale_rows)
+    if total == 0:
+        return 0
+
+    use_ui_progress = False
+    if track_progress:
+        try:
+            from .finance_funds import _update_sync_progress, get_daily_sync_status
+
+            if not get_daily_sync_status(db_path=db_path).get("is_running"):
+                use_ui_progress = True
+                _update_sync_progress(
+                    is_running=True,
+                    trigger="screener_backfill",
+                    phase="screener_metrics",
+                    current_label=f"Indexation locale des nouveaux ratios & scores (0/{total})…",
+                    completed_steps=0,
+                    total_steps=total,
+                )
+        except Exception:
+            use_ui_progress = False
+
+    fx_map = load_fx_to_eur_map(db_path)
+    updated_total = 0
+    batch_updates: list[tuple[str, str, str]] = []
+
+    def _flush_batch() -> None:
+        nonlocal updated_total
+        if not batch_updates:
+            return
+        with _connect(db_path) as wconn:
+            wconn.executemany(
+                "UPDATE finance_screener_snapshots SET metrics_json = ?, scores_json = ? WHERE symbol = ?",
+                batch_updates,
+            )
+        updated_total += len(batch_updates)
+        batch_updates.clear()
+        time.sleep(0.005)
+
+    try:
+        for idx, r in enumerate(stale_rows, start=1):
+            sym = str(r["symbol"])
+            has_fund = bool(r["has_fundamentals"])
+            currency = str(r["currency"] or "")
+            price = _num(r["price"])
+            market_cap = _num(r["market_cap"])
+            div_yield_pct = _num(r["dividend_yield_pct"])
+            op_margin = _num(r["op_margin_pct"])
+            roic_pct = _num(r["roic_pct"])
+            pio_f = _num(r["piotroski_f"])
+            beta_val = _num(r["beta"])
+            existing_scores_str = str(r["scores_json"] or "{}")
+
+            try:
+                if not has_fund:
+                    # Chemin ultra-rapide (< 0.2 ms) : 135 dernières séances suffisent pour liquidité 3M & perf 6M
+                    bars = get_stored_eod_bars(db_path, sym, limit=135)
+                    metrics_payload = compute_extended_screener_metrics(
+                        currency=currency,
+                        price=price,
+                        market_cap=market_cap,
+                        dividend_yield_pct=div_yield_pct,
+                        op_margin_pct=op_margin,
+                        roic_pct=roic_pct,
+                        piotroski_f=pio_f,
+                        bars=bars,
+                        ann_series=None,
+                        ann_dates=None,
+                        fx_map=fx_map,
+                    )
+                    batch_updates.append((json.dumps(metrics_payload, ensure_ascii=False), existing_scores_str, sym))
+                else:
+                    bars = get_stored_eod_bars(db_path, sym, limit=270)
+                    ann_series, _, _, _ = load_fundamental_series(db_path, sym, "annual")
+                    qtr_series, _, _, _ = load_fundamental_series(db_path, sym, "quarterly")
+                    eod_snap = get_snapshot(db_path, sym, "fundamentals", provider="eodhd", include_raw=True)
+                    eod_fund = eod_snap.get("raw") if (eod_snap and isinstance(eod_snap.get("raw"), dict)) else None
+                    yahoo_snap = get_snapshot(db_path, sym, "quote_summary_ext", provider="yahoo_finance", include_raw=True)
+                    yahoo_sum = yahoo_snap.get("raw") if (yahoo_snap and isinstance(yahoo_snap.get("raw"), dict)) else None
+                    div_snap = get_snapshot(db_path, sym, "dividends", include_raw=True)
+                    div_list = div_snap.get("raw") if (div_snap and isinstance(div_snap.get("raw"), list)) else None
+
+                    annual_tables = _compute_annual_dossier_tables(ann_series, bars, beta_val) if ann_series else None
+                    deduped_ann, deduped_dates = _dedupe_annual_series_by_year(ann_series) if ann_series else ({}, [])
+                    qtr_dates = sorted({d for m in qtr_series.values() if isinstance(m, dict) for d in m.keys()}) if qtr_series else []
+
+                    sh_st = (eod_fund or {}).get("SharesStats") or {}
+                    y_stat = (yahoo_sum or {}).get("defaultKeyStatistics") or {}
+                    shares_out = _num(sh_st.get("SharesOutstanding")) or _num(y_stat.get("sharesOutstanding"))
+                    eff_shares = shares_out or ((market_cap / price) if (market_cap and price and price > 0) else None)
+
+                    intr_val: dict[str, Any] | None = None
+                    if price and price > 0 and deduped_dates:
+                        try:
+                            intr_val = compute_intrinsic_valuations(
+                                ann_series=deduped_ann,
+                                dates=deduped_dates,
+                                current_price=price,
+                                currency=currency or "USD",
+                                country_iso3=resolve_country_iso3(eod_fund, sym),
+                                beta=beta_val,
+                                shares_override=eff_shares,
+                                dividend_yield_pct=div_yield_pct,
+                                piotroski_score=int(pio_f) if pio_f is not None else None,
+                                bars=bars,
+                            )
+                        except Exception:
+                            intr_val = None
+
+                    us_scores: dict[str, Any] | None = None
+                    scores_json_out = existing_scores_str
+                    if deduped_dates:
+                        try:
+                            us_scores = compute_uncle_stock_scores(
+                                ann_series=deduped_ann,
+                                dates=deduped_dates,
+                                current_price=price,
+                                shares_override=eff_shares,
+                                eod_fund=eod_fund,
+                                capital_valuation={
+                                    "pe_ttm": _num(r["pe_ttm"]),
+                                    "pe_forward": _num(r["pe_forward"]),
+                                    "peg": _num(r["peg_ratio"]),
+                                    "pb": _num(r["pb_ratio"]),
+                                    "ev_ebitda": _num(r["ev_ebitda"]),
+                                    "op_margin_ttm": op_margin,
+                                    "net_margin_ttm": _num(r["net_margin_pct"]),
+                                    "roe_ttm": _num(r["roe_pct"]),
+                                    "market_cap": market_cap,
+                                    "dividend_yield_pct": div_yield_pct,
+                                    "price": price,
+                                },
+                                intrinsic_valuation=intr_val,
+                                piotroski_score=int(pio_f) if pio_f is not None else None,
+                                bars=bars,
+                            )
+                            compact_sc: dict[str, float] = {}
+                            for item in (us_scores or {}).get("items") or []:
+                                if not item.get("available"):
+                                    continue
+                                sid = str(item.get("id") or "").strip()
+                                v_sc = _num((item.get("verified") or {}).get("final_score"))
+                                if sid and v_sc is not None:
+                                    compact_sc[sid] = round(v_sc, 2)
+                            if compact_sc:
+                                scores_json_out = json.dumps(compact_sc, ensure_ascii=False)
+                        except Exception:
+                            us_scores = None
+
+                    metrics_payload = compute_extended_screener_metrics(
+                        currency=currency,
+                        price=price,
+                        market_cap=market_cap,
+                        dividend_yield_pct=div_yield_pct,
+                        op_margin_pct=op_margin,
+                        roic_pct=roic_pct,
+                        piotroski_f=pio_f,
+                        bars=bars,
+                        ann_series=deduped_ann or None,
+                        ann_dates=deduped_dates or None,
+                        qtr_series=qtr_series or None,
+                        qtr_dates=qtr_dates or None,
+                        annual_tables=annual_tables,
+                        intrinsic_valuation=intr_val,
+                        uncle_stock_scores=us_scores,
+                        eod_fund=eod_fund,
+                        yahoo_sum=yahoo_sum,
+                        dividends_list=div_list,
+                        fx_map=fx_map,
+                    )
+                    batch_updates.append((json.dumps(metrics_payload, ensure_ascii=False), scores_json_out, sym))
+            except Exception as exc:
+                _logger.debug("Backfill metrics_json ignoré pour %s: %s", sym, exc)
+                batch_updates.append((json.dumps({"__v": METRICS_SCHEMA_VERSION}), existing_scores_str, sym))
+
+            batch_limit = 40 if has_fund else 200
+            if len(batch_updates) >= batch_limit:
+                _flush_batch()
+                if use_ui_progress:
+                    try:
+                        from .finance_funds import _update_sync_progress
+
+                        _update_sync_progress(
+                            is_running=True,
+                            current_label=f"Indexation locale des ratios & 31 scores ({idx}/{total})…",
+                            completed_steps=idx,
+                            total_steps=total,
+                        )
+                    except Exception:
+                        pass
+
+        _flush_batch()
+    finally:
+        if use_ui_progress:
+            try:
+                from .finance_funds import _update_sync_progress
+
+                _update_sync_progress(
+                    is_running=False,
+                    phase="idle",
+                    current_label="",
+                    completed_steps=total,
+                    total_steps=total,
+                    last_message=f"Indexation locale terminée : {updated_total} titres enrichis (ratios quantitatifs, VI & 31 scores).",
+                )
+            except Exception:
+                pass
+
+    return updated_total
+
+
+def ensure_extended_metrics_backfill_async(db_path: Path) -> bool:
+    """Lance en arrière-plan non-bloquant le backfill unique de `metrics_json` si nécessaire."""
+    if not db_path.exists():
+        return False
+    key = str(db_path.resolve())
+    with _BACKFILL_LOCK:
+        if key in _BACKFILL_RUNNING_PATHS:
+            return True
+
+    try:
+        from .finance_warehouse import _connect
+
+        with _connect(db_path) as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM finance_screener_snapshots
+                WHERE (has_fundamentals = 1 OR bars_count > 0)
+                  AND COALESCE(CAST(json_extract(metrics_json, '$.__v') AS INTEGER), 0) < ?
+                LIMIT 1
+                """,
+                (METRICS_SCHEMA_VERSION,),
+            ).fetchone()
+            if not row:
+                return False
+    except Exception:
+        return False
+
+    with _BACKFILL_LOCK:
+        if key in _BACKFILL_RUNNING_PATHS:
+            return True
+        _BACKFILL_RUNNING_PATHS.add(key)
+
+    def _worker() -> None:
+        try:
+            backfill_extended_metrics_fast(db_path, track_progress=True)
+        except Exception as exc:
+            _logger.warning("Erreur durant le backfill asynchrone Screener : %s", exc)
+        finally:
+            with _BACKFILL_LOCK:
+                _BACKFILL_RUNNING_PATHS.discard(key)
+
+    t = threading.Thread(target=_worker, name="clair-screener-metrics-backfill", daemon=True)
+    t.start()
+    return True

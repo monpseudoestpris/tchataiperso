@@ -141,25 +141,47 @@ export function FinanceRatiosCatalogPanel({
         </div>
         <div className="finance-intrinsic-head-actions">
           {onOpenHelp && (
+            <>
+              <button
+                type="button"
+                className="finance-tf-btn finance-help-inline-btn"
+                onClick={() => onOpenHelp("ratios")}
+                title="Guide 3/3 : Référentiel complet des 508 définitions, filtres & export CSV"
+              >
+                <BookOpen size={12} />
+                <span>Guide 508 Ratios</span>
+              </button>
+              <button
+                type="button"
+                className="finance-tf-btn finance-help-inline-btn"
+                onClick={() => onOpenHelp("scores")}
+                title="Guide 2/3 : Les 31 Scores Uncle Stock (36 chapitres)"
+              >
+                <BookOpen size={12} />
+                <span>Guide 31 Scores</span>
+              </button>
+              <button
+                type="button"
+                className="finance-tf-btn finance-help-inline-btn"
+                onClick={() => onOpenHelp("intrinsic")}
+                title="Guide 1/3 : Valeurs intrinsèques & WACC (20 chapitres)"
+              >
+                <BookOpen size={12} />
+                <span>Guide VI</span>
+              </button>
+            </>
+          )}
+          {onToggleExpanded && (
             <button
               type="button"
-              className="finance-tf-btn finance-help-inline-btn"
-              onClick={() => onOpenHelp("ratios")}
-              title="Ouvrir la page web complète du référentiel (508 définitions, filtres & export CSV)"
+              className={`finance-tf-btn ${isOpen ? "active" : ""}`}
+              onClick={handleToggle}
+              aria-expanded={isOpen}
             >
-              <BookOpen size={12} />
-              <span>Page web complète</span>
+              {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              <span>{isOpen ? "Masquer toutes les valeurs" : `Explorer les ${catalog.total_count} métriques`}</span>
             </button>
           )}
-          <button
-            type="button"
-            className={`finance-tf-btn ${isOpen ? "active" : ""}`}
-            onClick={handleToggle}
-            aria-expanded={isOpen}
-          >
-            {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            <span>{isOpen ? "Masquer toutes les valeurs" : `Explorer les ${catalog.total_count} métriques`}</span>
-          </button>
         </div>
       </div>
 

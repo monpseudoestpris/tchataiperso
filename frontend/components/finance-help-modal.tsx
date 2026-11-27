@@ -7,20 +7,26 @@ import { FinanceThemeSwitcher, useInterfaceTheme } from "@/components/finance-th
 
 export type FinanceHelpGuideId = "intrinsic" | "scores" | "ratios";
 
-const GUIDES: Record<FinanceHelpGuideId, { tabLabel: string; title: string; src: string }> = {
+const GUIDES: Record<FinanceHelpGuideId, { num: string; tabLabel: string; shortDesc: string; title: string; src: string }> = {
   intrinsic: {
-    tabLabel: "Valeurs intrinsèques (20 chapitres)",
-    title: "Guide de calcul — Valeurs intrinsèques (20 chapitres)",
+    num: "1",
+    tabLabel: "1 · Valeurs intrinsèques (20 chap.)",
+    shortDesc: "DCF, Buffett, Graham, EPV, Lynch, WACC",
+    title: "Guide 1/3 — Valeurs intrinsèques & Coût du capital (20 chapitres)",
     src: "/guides/intrinsic-values-guide.html",
   },
   scores: {
-    tabLabel: "Scores Uncle Stock (36 chapitres)",
-    title: "Guide détaillé — 31 Scores Uncle Stock (36 chapitres)",
+    num: "2",
+    tabLabel: "2 · 31 Scores Uncle Stock (36 chap.)",
+    shortDesc: "Quality, Value, Piotroski, Beneish, Slater, Levermann…",
+    title: "Guide 2/3 — Les 31 Scores Uncle Stock (36 chapitres)",
     src: "/guides/uncle-stock-scores-guide.html",
   },
   ratios: {
-    tabLabel: "Référentiel Ratios & Calculs (508)",
-    title: "Référentiel complet — 508 métriques & calculs Uncle Stock",
+    num: "3",
+    tabLabel: "3 · Référentiel 508 Ratios & Calculs",
+    shortDesc: "Toutes les formules, sous-métriques & export CSV",
+    title: "Guide 3/3 — Référentiel complet des 508 métriques & calculs Uncle Stock",
     src: "/guides/uncle-stock-ratios-guide.html",
   },
 };
@@ -86,22 +92,24 @@ export function FinanceHelpModal({ isOpen, initialGuide = "intrinsic", onClose }
       aria-modal="true"
       aria-label={meta.title}
       onClick={e => {
+        e.stopPropagation();
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="finance-help-submodal">
+      <div className="finance-help-submodal" onClick={e => e.stopPropagation()}>
         <div className="finance-help-submodal-head">
           <div className="finance-help-submodal-title">
             <BookOpen size={17} />
             <strong>{meta.title}</strong>
           </div>
-          <div className="finance-help-submodal-tabs" role="tablist" aria-label="Guides financiers">
+          <div className="finance-help-submodal-tabs" role="tablist" aria-label="Les 3 guides de référence Uncle Stock">
             {(["intrinsic", "scores", "ratios"] as FinanceHelpGuideId[]).map(gid => (
               <button
                 key={gid}
                 type="button"
                 role="tab"
                 aria-selected={selectedGuide === gid}
+                title={GUIDES[gid].shortDesc}
                 className={`finance-tf-btn ${selectedGuide === gid ? "active" : ""}`}
                 onClick={() => setTabState({ initial: initialGuide, current: gid })}
               >

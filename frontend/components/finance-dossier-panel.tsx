@@ -60,7 +60,16 @@ import {
 } from "@/lib/api";
 
 type DepthMode = "5" | "10" | "all";
-type DossierSubTab = "synthese" | "scores" | "intrinsic" | "ratios" | "stakeholders" | "statements" | "news" | "all";
+type DossierSubTab =
+  | "synthese"
+  | "scores"
+  | "intrinsic"
+  | "ratios"
+  | "catalog"
+  | "stakeholders"
+  | "statements"
+  | "news"
+  | "all";
 
 const MONTHS_FR = ["Jan.", "Fév.", "Mar.", "Avr.", "Mai", "Juin", "Jui.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
 
@@ -499,20 +508,15 @@ export function FinanceDossierPanel({
           {dossier.uncle_stock_catalog && (
             <button
               type="button"
-              className="finance-tf-btn finance-help-inline-btn"
+              className={`finance-tf-btn finance-help-inline-btn ${subTab === "catalog" ? "active" : ""}`}
               onClick={() => {
-                if (subTab !== "ratios" && subTab !== "all") {
-                  setSubTab("ratios");
-                }
+                setSubTab("catalog");
                 setCatalogExpanded(true);
-                window.setTimeout(() => {
-                  document.getElementById("dossier-unclestock-catalog")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }, 60);
               }}
-              title="Accéder au référentiel complet des 508 calculs et valeurs (hors onglets principaux)"
+              title="Accéder en visu à tous les 508 paramètres, historiques annuels, sous-métriques et formules"
             >
               <Layers size={12} />
-              <span>Référentiel ({dossier.uncle_stock_catalog.computed_count}/{dossier.uncle_stock_catalog.total_count})</span>
+              <span>Tous les paramètres ({dossier.uncle_stock_catalog.computed_count}/{dossier.uncle_stock_catalog.total_count})</span>
             </button>
           )}
           <button
@@ -649,6 +653,14 @@ export function FinanceDossierPanel({
             { id: "scores", label: "Scores (31)", icon: <Award size={14} />, badge: usBadge },
             { id: "intrinsic", label: "Valeurs Intrinsèques", icon: <Scale size={14} />, badge: ivBadge },
             { id: "ratios", label: "Ratios", icon: <BarChart2 size={14} />, badge: null },
+            {
+              id: "catalog",
+              label: "Tous les paramètres (508)",
+              icon: <Layers size={14} />,
+              badge: dossier.uncle_stock_catalog
+                ? `${dossier.uncle_stock_catalog.computed_count}/${dossier.uncle_stock_catalog.total_count}`
+                : null,
+            },
             { id: "stakeholders", label: "Parties & Divid.", icon: <Users size={14} />, badge: null },
             { id: "statements", label: "Comptes & BPA", icon: <FileSpreadsheet size={14} />, badge: null },
             { id: "news", label: "Actus & Macro", icon: <Newspaper size={14} />, badge: newsCount > 0 ? String(newsCount) : null },
@@ -661,7 +673,10 @@ export function FinanceDossierPanel({
             role="tab"
             aria-selected={subTab === item.id}
             className={`finance-dossier-subtab-btn ${subTab === item.id ? "active" : ""}`}
-            onClick={() => setSubTab(item.id)}
+            onClick={() => {
+              setSubTab(item.id);
+              if (item.id === "catalog") setCatalogExpanded(true);
+            }}
           >
             {item.icon}
             <span>{item.label}</span>
@@ -669,6 +684,16 @@ export function FinanceDossierPanel({
           </button>
         ))}
       </div>
+
+      {/* Vue directe dédiée aux 508 paramètres Uncle Stock (ouverte immédiatement en tête) */}
+      {subTab === "catalog" && (
+        <FinanceRatiosCatalogPanel
+          catalog={dossier.uncle_stock_catalog}
+          currency={dossier.currency}
+          onOpenHelp={onOpenHelp}
+          expanded
+        />
+      )}
 
       {/* Profil & Composition dédiés aux fonds / OPCVM (EUFUND) */}
       {show("synthese") && dossier.fund_profile && (

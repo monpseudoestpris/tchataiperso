@@ -258,6 +258,8 @@ def _compute_balance_pack(
     earning_assets = p("eod_balance_earningAssets")
     assets = p("TotalAssets")
     ap = p("AccountsPayable")
+    tax_pay = p("eod_balance_incomeTaxPayable", "eod_balance_taxesPayable")
+    dtl_cur = p("eod_balance_deferredTaxLiabilitiesCurrent")
     def_rev_cur = p("CurrentDeferredRevenue")
     other_cl = p("eod_balance_otherCurrentLiab")
     notes_st = p("eod_balance_shortLongTermDebt")
@@ -268,6 +270,11 @@ def _compute_balance_pack(
     lt_lease = p("eod_balance_capitalLeaseObligations")
     def_rev_nc = p("NonCurrentDeferredRevenue")
     dtl_nc = p("eod_balance_deferredLongTermLiab")
+    deposits_raw = p("eod_balance_deposits", "eod_balance_customerDeposits")
+    pensions_raw = p("eod_balance_definedPensionBenefit", "eod_balance_pensionAndOtherPostRetirementBenefitPlansCurrent")
+    trading_a = p("eod_balance_tradingAssets")
+    deriv_a = p("eod_balance_derivativeAssets")
+    net_loans_raw = p("eod_balance_netLoans")
     other_ncl = p("eod_balance_otherNonCurrLiab", "eod_balance_nonCurrentLiabilitiesOther", "eod_balance_otherLiab")
     ncl_raw = p("eod_balance_nonCurrentLiabilitiesTotal")
     tot_debt_raw = p("TotalDebt")
@@ -414,7 +421,7 @@ def _compute_balance_pack(
 
         dr_tot = _sum_optional(def_rev_cur[i], def_rev_nc[i])
         def_rev_tot_l.append(dr_tot)
-        dtl_tot_l.append(dtl_nc[i])
+        dtl_tot_l.append(_sum_optional(dtl_cur[i], dtl_nc[i]))
         adj_liab_l.append((tl - (dr_tot or 0.0) - (dtl_nc[i] or 0.0)) if tl is not None else None)
         net_liab_l.append((tl - c_st) if (tl is not None and c_st is not None) else None)
         op_liab_l.append((tl - (tdl or 0.0)) if tl is not None else None)
@@ -539,6 +546,15 @@ def _compute_balance_pack(
         "Deferred Tax Asset": dta,
         "Other long-term Assets": other_nca,
         "Non-current Assets": nca_l,
+        "Trading Assets": trading_a,
+        "Derivative Assets": deriv_a,
+        "Net Loans": net_loans_raw,
+        "Interest Earning Assets": [
+            ((trading_a[i] or 0.0) + (deriv_a[i] or 0.0) + (net_loans_raw[i] or 0.0))
+            if (trading_a[i] is not None or deriv_a[i] is not None or net_loans_raw[i] is not None)
+            else None
+            for i in range(n)
+        ],
         "Earning Assets": earning_assets,
         "Non-cash Assets": non_cash_a_l,
         "Soft Assets": soft_a_l,
@@ -546,10 +562,14 @@ def _compute_balance_pack(
         "Total Assets": assets,
         "Asset quality": asset_qual_l,
         "Accounts Payable": ap,
+        "Tax Payable": tax_pay,
+        "Payables": [_sum_optional(ap[i], tax_pay[i]) for i in range(n)],
+        "Deferred Tax Liabilities, Current": dtl_cur,
         "Deferred revenue, Current": def_rev_cur,
         "Other Current Liabilities": other_cl,
         "Non-Interest-Bearing Current Liabilities (NIBCL)": nibcl_l,
         "Notes payable/ Short-term debt": notes_st,
+        "Current portion long-term debt/Capital leases": st_debt_raw,
         "Short-term debt": st_debt_l,
         "Short-term Lease": st_lease,
         "Short-term Debt and lease obligations": st_debt_lease_l,
@@ -559,6 +579,8 @@ def _compute_balance_pack(
         "Long-term Debt and lease obligations": lt_debt_lease_l,
         "Deferred revenue, Non-current": def_rev_nc,
         "Deferred Tax Liabilities, Non-current": dtl_nc,
+        "Deposits": deposits_raw,
+        "Pensions and other benefits": pensions_raw,
         "Other long-term Liabilities": other_ncl,
         "Non-current Liabilities": ncl_l,
         "Total Debt": tot_debt_l,
@@ -649,14 +671,19 @@ def _compute_income_cashflow_pack(
 
     da_cf = p("DepreciationAndAmortization")
     amort_raw = p("eod_income_reconciledDepreciation")
+    impair_cf = p("eod_cashflow_impairmentOfCapitalAssets")
     sbc = p("StockBasedCompensation")
     def_tax_cf = p("eod_cashflow_deferredTaxes")
     non_cash_other = p("eod_cashflow_otherNonCashItems")
     dwc = p("ChangeInWorkingCapital")
     d_ar = p("eod_cashflow_changeToAccountReceivables")
     d_inv = p("eod_cashflow_changeToInventory")
+    d_prepaid = p("eod_cashflow_changeToPrepaidExpenses")
     d_ap = p("eod_cashflow_changeToLiabilities")
+    d_accrued = p("eod_cashflow_changeToAccruedLiabilities")
+    d_inc_tax_pay = p("eod_cashflow_changeToIncomeTaxes")
     d_other_wc = p("eod_cashflow_changeToOperatingActivities")
+    acq_net = p("eod_cashflow_acquisitionsNet", "NetBusinessPurchaseAndSale")
     cfi = p("InvestingCashFlow")
     other_cfi = p("eod_cashflow_otherCashflowsFromInvestingActivities")
     debt_iss = p("eod_cashflow_longTermDebtIssuance")
@@ -665,6 +692,9 @@ def _compute_income_cashflow_pack(
     stock_iss = p("eod_cashflow_netIssuanceOfCommonStock", "eod_cashflow_saleOfStock")
     stock_rep = p("RepurchaseOfCapitalStock")
     div_paid = p("CashDividendsPaid")
+    pref_div_raw = p("eod_income_preferredStockAndOtherAdjustments")
+    premiums_raw = p("eod_income_totalPremiumsEarned")
+    claims_raw = p("eod_income_policyholderBenefits")
     other_cff = p("eod_cashflow_otherCashflowsFromFinancingActivities")
     cff = p("FinancingCashFlow")
     cfo = p("OperatingCashFlow")
@@ -973,9 +1003,36 @@ def _compute_income_cashflow_pack(
     sbc_rev_l = [_div(abs(sbc[i]) if sbc[i] is not None else None, rev[i]) for i in range(n)]
     eva_diff_l = _diff_series(eva_l)
 
+    # Maintenance Capital Expenditures (Greenwald) = Revenue × (sum CapEx − ΔRev / avg FAT) / sum Rev
+    fat_tmp = [
+        _div(rev[i], _yr_avg(bal["Net Property, Plant and Equipment"], i))
+        for i in range(n)
+    ]
+    fat_all_avg = _avg_last(fat_tmp, None)
+    capex_valid = [v for v in capex_abs_l if v is not None]
+    rev_valid = [v for v in rev if v is not None and v > 0]
+    maint_gw_l: list[float | None] = [None] * n
+    if len(capex_valid) >= 3 and len(rev_valid) >= 3 and fat_all_avg and fat_all_avg > 0 and sum(rev_valid) > 0:
+        rev_span_diff = rev_valid[-1] - rev_valid[0]
+        maint_ratio = max(0.0, (sum(capex_valid) - (rev_span_diff / fat_all_avg)) / sum(rev_valid))
+        for i in range(n):
+            if rev[i] is not None and rev[i] > 0:
+                raw_gw = rev[i] * maint_ratio
+                if maint_dep_l[i] is not None and maint_dep_l[i] > 0:
+                    maint_gw_l[i] = max(0.5 * maint_dep_l[i], min(2.0 * maint_dep_l[i], raw_gw))
+                else:
+                    maint_gw_l[i] = raw_gw
+    maint_mix_l = [
+        (0.5 * maint_dep_l[i] + 0.5 * maint_gw_l[i])
+        if (maint_dep_l[i] is not None and maint_gw_l[i] is not None)
+        else (maint_dep_l[i] if maint_dep_l[i] is not None else maint_gw_l[i])
+        for i in range(n)
+    ]
+
     inc_pack = {
         "Total Interest Income": int_inc,
         "Net Interest Income": net_int_inc_l,
+        "Premiums": premiums_raw,
         "Revenue": rev,
         "Billings": billings_l,
         "Cost of Revenue": [abs(v) if v is not None else None for v in cost_rev],
@@ -996,6 +1053,13 @@ def _compute_income_cashflow_pack(
         "Interest expense": [abs(v) if v is not None else None for v in int_exp],
         "Operating Income After Interest": oi_ai_l,
         "Adjusted Operating Income After Interest": adj_oiai_l,
+        "Policyholder benefits and claims incurred": claims_raw,
+        "Total benefits, claims and expenses": [
+            (abs(claims_raw[i]) + (opex_l[i] or 0.0))
+            if claims_raw[i] is not None
+            else None
+            for i in range(n)
+        ],
         "Income before tax": pretax,
         "Income tax expense": tax_exp,
         "Tax rate": tax_r_l,
@@ -1009,6 +1073,7 @@ def _compute_income_cashflow_pack(
         "Consolidated income": consol_inc_l,
         "Net income to non-controlling interests": nci_inc,
         "Net income": ni_l,
+        "Preferred dividend": pref_div_raw,
         "Earnings Per Share (EPS)": eps_l,
         "Residual Income": ri_l,
         "Traditional Gross Dividend": div_ps_l,
@@ -1041,15 +1106,21 @@ def _compute_income_cashflow_pack(
         "Amortization": [abs(v) if v is not None else None for v in amort_raw],
         "R&D Amortization": rnd_amort_l,
         "Depreciation and amortization": [abs(v) if v is not None else None for v in da_cf],
+        "Investment/asset impairment charges": impair_cf,
         "Stock based compensation": [abs(v) if v is not None else None for v in sbc],
         "Stock based compensation / Revenue": sbc_rev_l,
         "Change in Deferred income taxes": def_tax_cf,
+        "Certain other non-cash charges": [_sum_optional(impair_cf[i], def_tax_cf[i]) for i in range(n)],
         "Other non-cash items": non_cash_other,
         "Change in non-cash Working Capital": dwc,
         "Change in Accounts Receivable": d_ar,
         "Change in Inventory": d_inv,
+        "Change in Prepaid Expenses": d_prepaid,
         "Change in Accounts Payable": d_ap,
+        "Change in Accrued Liabilities": d_accrued,
+        "Change in Income Taxes Payable": d_inc_tax_pay,
         "Change in Other Working Capital": d_other_wc,
+        "Net Acquisitions": acq_net,
         "Cash Flow from Investing": cfi,
         "Other Cash Flows from Investing": other_cfi,
         "Debt issued": debt_iss,
@@ -1062,7 +1133,8 @@ def _compute_income_cashflow_pack(
         "Other Cash Flows from Financing": other_cff,
         "Cash Flow from Financing": cff,
         "Maintenance Capital Expenditures (Accounting Depreciation)": maint_dep_l,
-        "Maintenance Capital Expenditures (mix)": maint_dep_l,
+        "Maintenance Capital Expenditures (Greenwald)": maint_gw_l,
+        "Maintenance Capital Expenditures (mix)": maint_mix_l,
         "Growth Capital Expenditures": growth_capex_l,
         "Capital Expenditures (CapEx)": capex_abs_l,
         "Net Capital Expenditures": capex_abs_l,
@@ -1152,13 +1224,30 @@ def _compute_technical_and_market(
     if mma50 is not None and mma200 is not None and mma200 > 0:
         out["Golden Cross"] = (1.0 if mma50 > mma200 else 0.0, "bool", f"MMA50={mma50:.2f} vs MMA200={mma200:.2f}")
 
-    # RSI 14j
+    # RSI 14j & Money Flow Index (MFI 14j)
     if len(closes) >= 15:
         gains = [max(0.0, closes[i] - closes[i - 1]) for i in range(len(closes) - 14, len(closes))]
         losses = [max(0.0, closes[i - 1] - closes[i]) for i in range(len(closes) - 14, len(closes))]
         ag, al = sum(gains) / 14.0, sum(losses) / 14.0
         rsi = 100.0 if al == 0 else (100.0 - 100.0 / (1.0 + ag / al))
         out["Relative Strength Index"] = (rsi, "num", f"RSI 14 séances = {rsi:.1f}")
+    if bars and len(bars) >= 15:
+        tps: list[float] = []
+        b_vols: list[float] = []
+        for b in bars[-15:]:
+            bc = _num(b.get("close") or b.get("adjusted_close"))
+            bh = _num(b.get("high")) or bc
+            bl = _num(b.get("low")) or bc
+            bv = _num(b.get("volume"))
+            if bc is not None and bh is not None and bl is not None and bv is not None and bv >= 0:
+                tps.append((bh + bl + bc) / 3.0)
+                b_vols.append(bv)
+        if len(tps) == 15:
+            pos_mf = sum(tps[j] * b_vols[j] for j in range(1, 15) if tps[j] > tps[j - 1])
+            neg_mf = sum(tps[j] * b_vols[j] for j in range(1, 15) if tps[j] < tps[j - 1])
+            if pos_mf > 0 or neg_mf > 0:
+                mfi_val = 100.0 if neg_mf == 0 else (100.0 - 100.0 / (1.0 + pos_mf / neg_mf))
+                out["Money Flow Index"] = (mfi_val, "num", f"MFI 14 séances = {mfi_val:.1f}")
 
     # MACD normalisé (EMA12 - EMA26) / EMA26
     if len(closes) >= 26:
@@ -1297,6 +1386,7 @@ def _compute_technical_and_market(
     if shares_eff is not None and shares_eff > 0:
         out["Total Common Shares Outstanding"] = (shares_eff, "int", None)
         out["Adjusted Total Common Shares Outstanding"] = (shares_eff, "int", None)
+        out["Weighted average shares outstanding (WASO)"] = (shares_eff, "int", None)
         eq_last = _last(bal["Equity"])
         tot_sh = shares_eff * (1.0 + pref_last / eq_last) if (eq_last and eq_last > 0 and pref_last) else shares_eff
         out["Total Shares Outstanding"] = (tot_sh, "int", None)
@@ -1486,6 +1576,8 @@ def compute_uncle_stock_catalog(
     add_rs("Days Payable Outstanding", [(_yr_avg(ap, i) / cost_rev[i] * 365.0) if (_yr_avg(ap, i) is not None and cost_rev[i] and cost_rev[i] > 0) else None for i in range(n)], "days")
     add_rs("Flow ratio", [_div(non_cash_ca[i], nibcl[i]) for i in range(n)], "ratio")
     add_rs("Months Before Cash Runs Out", [_div(cash_st[i], cf["Burn rate"][i]) if (cf["Burn rate"][i] and cf["Burn rate"][i] > 0) else None for i in range(n)], "months")
+    add_rs("Loans-to-Assets", [_div(bal["Net Loans"][i], assets[i]) for i in range(n)], "pct")
+    add_rs("Loan-deposit ratio", [_div(bal["Net Loans"][i], bal["Deposits"][i]) for i in range(n)], "pct")
 
     # Solvabilité (25)
     add_rs("Debt ratio", [_div(tl[i], assets[i]) for i in range(n)], "pct")
@@ -1536,7 +1628,26 @@ def compute_uncle_stock_catalog(
     add_rs("Cash Return on Gross Investment", [_div(ebitda[i], _yr_avg(gi, i)) for i in range(n)], "pct")
     roic_v = [_div(nopat[i], _yr_avg(inv_cap, i)) for i in range(n)]
     add_rs("Return on Invested Capital (ROIC)", roic_v, "pct")
-    add_rs("Economic spread", [(roic_v[i] - wacc_dec) if (roic_v[i] is not None and wacc_dec is not None) else None for i in range(n)], "pct")
+    econ_spread_l = [(roic_v[i] - wacc_dec) if (roic_v[i] is not None and wacc_dec is not None) else None for i in range(n)]
+    add_rs("Economic spread", econ_spread_l, "pct")
+    op_ic = bal["Operational Invested Capital"]
+    roinc_5y_l: list[float | None] = []
+    inc_econ_spread_l: list[float | None] = []
+    risk_adj_ies_l: list[float | None] = []
+    for i in range(n):
+        k_back = min(5, i)
+        if k_back >= 1 and nopat[i] is not None and nopat[i - k_back] is not None and op_ic[i] is not None and op_ic[i - k_back] is not None:
+            d_ic = op_ic[i] - op_ic[i - k_back]
+            roinc_i = _div(nopat[i] - nopat[i - k_back], d_ic) if abs(d_ic) > 1e-6 else None
+        else:
+            roinc_i = None
+        roinc_5y_l.append(roinc_i)
+        ies_i = (roinc_i - wacc_dec) if (roinc_i is not None and wacc_dec is not None) else None
+        inc_econ_spread_l.append(ies_i)
+        cv_roic_i = _cv_last(roic_v[: i + 1], 5)
+        risk_adj_ies_l.append(_div(ies_i, cv_roic_i) if (ies_i is not None and cv_roic_i and cv_roic_i > 0) else None)
+    add_rs("Incremental Economic Spread", inc_econ_spread_l, "pct")
+    add_rs("Risk-Adjusted Incremental Economic Spread", risk_adj_ies_l, "num")
     add_rs("ROIC / WACC", [_div(roic_v[i], wacc_dec) for i in range(n)], "ratio")
     add_rs("Adjusted Return on Invested Capital (ROIC)", [_div(adj_earn[i], _yr_avg(inv_cap, i)) for i in range(n)], "pct")
     add_rs("Cash Return on Invested Capital (CROIC)", [_div(cash_nopat[i], _yr_avg(inv_cap, i)) for i in range(n)], "pct")
@@ -1557,13 +1668,35 @@ def compute_uncle_stock_catalog(
     add_rs("Depreciation rate", [_div(dep[i], gross_ppe[i]) for i in range(n)], "pct")
     add_rs("CapEx / Depreciation", [_div(capex[i], _yr_avg(dep, i)) for i in range(n)], "ratio")
     dwc_cf = cf["Change in non-cash Working Capital"]
-    add_rs("Long-term Reinvestment rate", [
+    lt_reinv_rate_l = [
         _div((dwc_cf[i] or 0.0) + lt_reinv[i], adj_nopat[i])
         if (lt_reinv[i] is not None and adj_nopat[i] and adj_nopat[i] > 0)
         else None
         for i in range(n)
-    ], "pct")
+    ]
+    add_rs("Long-term Reinvestment rate", lt_reinv_rate_l, "pct")
+    add_rs(
+        "Earnings Power Growth",
+        [
+            (lt_reinv_rate_l[i] * roic_v[i])
+            if (lt_reinv_rate_l[i] is not None and roic_v[i] is not None)
+            else None
+            for i in range(n)
+        ],
+        "pct",
+    )
     add_rs("Long-term Reinvestments / Assets", [_div(lt_reinv[i], _yr_avg(assets, i)) for i in range(n)], "pct")
+    cfo_diff_l = _diff_series(cfo)
+    add_rs(
+        "Long-term Reinvestments return",
+        [
+            _div(_wavg_last(cfo_diff_l[: i + 1], 5), _wavg_last(lt_reinv[: i + 1], 5))
+            if (_wavg_last(lt_reinv[: i + 1], 5) and _wavg_last(lt_reinv[: i + 1], 5) > 0)
+            else None
+            for i in range(n)
+        ],
+        "pct",
+    )
     if employees and employees > 0:
         add_rs("Revenue per Employee", [_div(rev[i], employees) if i == n - 1 else None for i in range(n)], "currency")
         add_rs("Profit per Employee", [_div(ni_cont[i] or ni[i], employees) if i == n - 1 else None for i in range(n)], "currency")
@@ -1603,6 +1736,9 @@ def compute_uncle_stock_catalog(
     add_rs("Free Cash Flow margin", [_div(fcf[i], rev[i]) for i in range(n)], "pct")
     add_rs("Adjusted Earnings margin", [_div(adj_earn[i], rev[i]) for i in range(n)], "pct")
     add_rs("Net margin", [_div(ni[i], rev[i]) for i in range(n)], "pct")
+    add_rs("Net interest margin", [_div(inc["Net Interest Income"][i], bal["Interest Earning Assets"][i]) for i in range(n)], "pct")
+    add_rs("Loss ratio", [_div(inc["Policyholder benefits and claims incurred"][i], inc["Premiums"][i]) for i in range(n)], "pct")
+    add_rs("Combined ratio", [_div(inc["Total benefits, claims and expenses"][i], inc["Premiums"][i]) for i in range(n)], "pct")
     add_rs("EVA margin", [_div(inc["Economic Value Added"][i], rev[i]) for i in range(n)], "pct")
     add_rs("EVA momentum", [_div(inc["EVA diff"][i], rev[i]) for i in range(n)], "pct")
     add_rs("R&D to Revenue", [_div(rnd[i], rev[i]) for i in range(n)], "pct")
@@ -1649,33 +1785,89 @@ def compute_uncle_stock_catalog(
 
     rev_rcagr_67, rev_rcagr_raw = compute_rcagr_67(rev)
     rev_5y_pts = [v for v in rev[-5:] if v is not None]
+    rev_pos_5y = [v for v in rev_5y_pts if v > 0]
+    rev_yoy_l = [((rev[i] - rev[i - 1]) / abs(rev[i - 1])) for i in range(1, n) if rev[i] is not None and rev[i - 1] and rev[i - 1] != 0]
+    rev_inc_up = sum(1 for i in range(1, n) if rev[i] is not None and rev[i - 1] is not None and rev[i] > 0 and rev[i] > rev[i - 1])
+    rev_inc_dn = sum(1 for i in range(1, n) if rev[i] is not None and rev[i - 1] is not None and rev[i] < rev[i - 1])
+    q_rev_pts = [_num((qtr_series or {}).get("TotalRevenue", {}).get(qd)) for qd in (qtr_dates or [])] if (qtr_series and qtr_dates) else []
+    q_rev_valid = [v for v in q_rev_pts if v is not None]
+    ret_12_1 = ((closes[-22] / closes[-252]) - 1.0) if (len(closes) >= 252 and closes[-252] > 0) else None
+    daily_rets = [(closes[i] / closes[i - 1]) - 1.0 for i in range(max(1, len(closes) - 200), len(closes)) if closes[i - 1] > 0]
+    sd_60d = statistics.stdev(daily_rets[-60:]) if len(daily_rets) >= 20 else None
+    neg_rets = [min(0.0, r) for r in daily_rets]
+    dr_price = (math.sqrt(sum(r * r for r in neg_rets) / len(neg_rets)) * math.sqrt(252.0)) if len(neg_rets) >= 20 else None
+    roic_med_5y = statistics.median([v for v in roic_v[-5:] if v is not None]) if any(v is not None for v in roic_v[-5:]) else None
+    roic_med_10y = statistics.median([v for v in roic_v[-10:] if v is not None]) if any(v is not None for v in roic_v[-10:]) else None
+    wma50: float | None = None
+    if len(closes) >= 50:
+        w50 = closes[-50:]
+        wma50 = sum(w50[j] * (j + 1) for j in range(50)) / (50.0 * 51.0 / 2.0)
+
     submetric_vals: dict[str, tuple[float | None, str, str]] = {
         "amount": (_last(rev), "currency", "Dernier CA annuel"),
         "per share": (_div(_last(rev), shares_last), "per_share", "CA par action"),
+        "ann qtr": ((q_rev_valid[-1] * 4.0) if q_rev_valid else None, "currency", "Dernier trimestre × 4 (CA)"),
+        "4 qtr avg": ((sum(q_rev_valid[-4:]) / 4.0) if len(q_rev_valid) >= 4 else None, "currency", "Moyenne 4 derniers trimestres (CA)"),
         "wavg": (_wavg_last(rev, 5), "currency", "Moy. pondérée 5A (CA)"),
         "wavg/share": (_div(_wavg_last(rev, 5), shares_last), "per_share", "CA moy. pond. / action"),
         "xy avg": (_avg_last(rev, 5), "currency", "Moyenne 5A (CA)"),
+        "xy gm": (math.exp(sum(math.log(v) for v in rev_pos_5y) / len(rev_pos_5y)) if rev_pos_5y else None, "currency", "Moyenne géométrique 5A (CA)"),
         "cycle avg": (max([v for v in (_avg_last(rev, 10), 0.5 * _avg_last(rev, 5) if _avg_last(rev, 5) else None) if v is not None], default=None), "currency", "max(moy 10A ; 0,5×moy 5A) sur CA"),
         "xy weakest": (min(rev_5y_pts, default=None), "currency", "Minimum 5A (CA)"),
+        "xy weakest growth": (min(rev_yoy_l[-5:], default=None), "pct", "Plus faible croissance 1A sur 5A (CA)"),
         "xy best": (max(rev_5y_pts, default=None), "currency", "Maximum 5A (CA)"),
         "xy SD": (_sd_last(rev, 5), "currency", "Écart-type 5A (CA)"),
         "xy CV": (_cv_last(rev, 5), "num", "Coeff. variation 5A (CA)"),
         "daily": (_div(_last(rev), 365.0), "currency", "CA journalier (/ 365)"),
         "y sum": (sum(rev_5y_pts) if rev_5y_pts else None, "currency", "Somme 5A (CA)"),
+        "5y est": (sum(_last(rev) * ((1.0 + rev_rcagr_67) ** t) for t in range(1, 6)) if (_last(rev) is not None and rev_rcagr_67 is not None) else None, "currency", "Somme projetée 5A rCAGR 67% (CA)"),
+        "MC/5y est": (
+            _div(mc_last, sum(_last(fcf) * ((1.0 + (compute_rcagr_67(fcf)[0] or 0.0)) ** t) for t in range(1, 6)))
+            if (mc_last and _last(fcf) and _last(fcf) > 0)
+            else None,
+            "ratio",
+            "Market Cap / FCF cumulé projeté 5A",
+        ),
         "1y growth": (_yoy_growth(rev), "pct", "Croissance 1A du CA"),
+        "12-1 change|": (ret_12_1, "pct", "Momentum 12−1 mois (hors dernier mois)"),
+        "1y acc": (_div(rev_yoy_l[-1] - rev_yoy_l[-2], abs(rev_yoy_l[-2])) if (len(rev_yoy_l) >= 2 and rev_yoy_l[-2] != 0) else None, "pct", "Accélération YoY de la croissance du CA"),
+        "1q growth": (_div(q_rev_valid[-1] - q_rev_valid[-2], abs(q_rev_valid[-2])) if (len(q_rev_valid) >= 2 and q_rev_valid[-2] != 0) else None, "pct", "Croissance séquentielle T/T-1 (CA)"),
         "xy diff": ((rev[-1] - rev[-min(5, n)]) if (n >= 2 and rev[-1] is not None and rev[-min(5, n)] is not None) else None, "currency", "Variation absolue CA (5A)"),
+        "b/on 1y diff": (_div(rev[-1] - rev[-2], rev[-1]) if (n >= 2 and rev[-1] and rev[-2] is not None) else None, "pct", "Δ 1A rapporté à la valeur N (CA)"),
+        "xy ROInc": (_last(roinc_5y_l), "pct", "Return on Incremental Invested Capital (5A)"),
+        "5y momentum": (_div(_last(roinc_5y_l), roic_med_5y) if (_last(roinc_5y_l) is not None and roic_med_5y and roic_med_5y > 0) else None, "ratio", "ROInc 5A / Médiane ROIC 5A"),
+        "10y momentum": (_div(_last(roinc_5y_l), roic_med_10y) if (_last(roinc_5y_l) is not None and roic_med_10y and roic_med_10y > 0) else None, "ratio", "ROInc / Médiane ROIC 10A"),
+        "wavg diff": (_wavg_last(_diff_series(rev), 10), "currency", "Moyenne pondérée des variations annuelles (CA)"),
+        "rel diff": (_div(rev[-1] - rev[-2], abs(rev[-1]) + abs(rev[-2])) if (n >= 2 and rev[-1] is not None and rev[-2] is not None) else None, "pct", "Écart relatif borné N vs N-1 (CA)"),
         "R2": (_r2(rev), "num", "Régularité R² (CA)"),
+        "xy growth CV": (_div(statistics.stdev(rev_yoy_l[-5:]), abs(rev_rcagr_raw)) if (len(rev_yoy_l) >= 3 and rev_rcagr_raw and abs(rev_rcagr_raw) > 1e-4) else None, "num", "Dispersion de croissance / rCAGR (CA)"),
+        "SD xd": (sd_60d, "pct", "Volatilité journalière (60 séances)"),
+        "SD xd ann": ((sd_60d * math.sqrt(252.0)) if sd_60d is not None else None, "pct", "Volatilité annualisée (60 séances)"),
+        "DR%": (dr_price, "pct", "Downside Risk annualisé du cours (200 séances)"),
         "xy rCAGR": (rev_rcagr_raw, "pct", "rCAGR log-linéaire (CA)"),
         "rCAGR 67%": (rev_rcagr_67, "pct", "rCAGR 67% prudent (CA)"),
         "CAGR": (_cagr(rev, 5), "pct", "CAGR 5A (CA)"),
         "Xy CAGR": (_cagr(rev, 5), "pct", "CAGR sur 5 ans (CA)"),
+        "inc": (float(rev_inc_up - rev_inc_dn) if n >= 2 else None, "int", "Années en hausse moins années en baisse (CA)"),
+        "inc %": ((rev_inc_up / float(n - 1)) if n >= 2 else None, "pct", "Part des exercices en croissance (CA)"),
+        "10y inc %": (
+            sum(1 for i in range(max(1, n - 10), n) if rev[i] is not None and rev[i - 1] is not None and rev[i] > rev[i - 1]) / float(min(10, n - 1))
+            if n >= 2
+            else None,
+            "pct",
+            "Régularité haussière sur 10 ans (CA)",
+        ),
+        "pos %": ((sum(1 for v in rev if v is not None and v > 0) / float(len([v for v in rev if v is not None]))) if any(v is not None for v in rev) else None, "pct", "Part d'exercices positifs (CA)"),
+        "xy pos %": ((len(rev_pos_5y) / float(len(rev_5y_pts))) if rev_5y_pts else None, "pct", "Part d'exercices positifs 5A (CA)"),
         "xy median": (statistics.median([v for v in rev[-5:] if v is not None]) if any(v is not None for v in rev[-5:]) else None, "currency", "Médiane 5A (CA)"),
         "diff xy avg": (_div(_last(rev) - _avg_last(rev, 5), abs(_avg_last(rev, 5))) if (_last(rev) is not None and _avg_last(rev, 5)) else None, "pct", "Écart CA vs moy. 5A"),
+        "diff xy weakest": (_div(_last(rev) - _avg_last(rev, 5), abs(min(rev_5y_pts))) if (_last(rev) is not None and _avg_last(rev, 5) is not None and rev_5y_pts and min(rev_5y_pts) != 0) else None, "pct", "Écart vs plancher 5A (CA)"),
         "dif vs 1y bottom": (_div(p_cur - lo52, lo52) if (p_cur is not None and lo52) else None, "pct", "Cours vs + bas 52 sem."),
         "dif vs x wk top": (_div(p_cur - hi52, hi52) if (p_cur is not None and hi52) else None, "pct", "Cours vs + haut 52 sem."),
         "pos vs 1y": (_div(p_cur - lo52, hi52 - lo52) if (p_cur is not None and hi52 is not None and lo52 is not None and hi52 > lo52) else None, "pct", "Position dans le range 52 sem."),
         "yr range %": (_div(hi52 - lo52, 0.5 * (hi52 + lo52)) if (hi52 is not None and lo52 is not None and (hi52 + lo52) > 0) else None, "pct", "Amplitude 52 sem."),
         "smaX": (mma50, "per_share", "MMA 50 séances"),
+        "wmaX": (wma50, "per_share", "WMA 50 séances"),
         "maX vs maY": (_div(mma50 - mma200, mma200) if (mma50 is not None and mma200) else None, "pct", "MMA50 vs MMA200"),
         "FV": ((_last(rev) * ((1.0 + max(-0.5, (_cagr(rev, 3) or 0.0) - rf_rate)) ** 6)) if (_last(rev) is not None and _cagr(rev, 3) is not None) else None, "currency", "Valeur future 6A (CA)"),
     }

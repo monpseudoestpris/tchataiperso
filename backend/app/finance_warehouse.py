@@ -22,6 +22,14 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .config import Settings
+from .finance_warehouse_fast_queries import (
+    bump_warehouse_write_seq,
+    fast_count_distinct_eod_bar_symbols,
+    fast_distinct_eod_bar_symbols,
+    fast_distinct_fundamental_fact_symbols,
+    fast_warehouse_eod_source_breakdown,
+    memoize_by_db_stamp,
+)
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -326,6 +334,7 @@ CREATE TABLE IF NOT EXISTS finance_screener_snapshots (
     fundamentals_updated_at TEXT,
     computed_at TEXT NOT NULL,
     scores_json TEXT NOT NULL DEFAULT '{}',
+    metrics_json TEXT NOT NULL DEFAULT '{}',
     sparkline_json TEXT NOT NULL DEFAULT '[]'
 );
 
@@ -556,6 +565,8 @@ def init_warehouse(db_path: Path) -> None:
             }
             if "market_zone" not in scr_cols:
                 conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN market_zone TEXT NOT NULL DEFAULT ''")
+            if "metrics_json" not in scr_cols:
+                conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN metrics_json TEXT NOT NULL DEFAULT '{}'")
             added_asset_type = "asset_type" not in scr_cols
             if added_asset_type:
                 conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN asset_type TEXT NOT NULL DEFAULT 'stock'")
@@ -598,6 +609,7 @@ def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
     init_warehouse(db_path)
     conn = sqlite3.connect(db_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
+    before_changes = conn.total_changes
     try:
         conn.execute("PRAGMA busy_timeout=30000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
@@ -605,6 +617,8 @@ def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
         conn.execute("PRAGMA mmap_size=268435456;")
         yield conn
         conn.commit()
+        if conn.total_changes > before_changes:
+            bump_warehouse_write_seq(db_path)
     except Exception:
         conn.rollback()
         raise
@@ -830,70 +844,12 @@ def get_warehouse_eod_source_breakdown(db_path: Path) -> dict[str, Any]:
     }
     if not db_path.exists():
         return empty
-    with _connect(db_path) as conn:
-        eod_fund_syms = {
-            _norm_sym(str(r["symbol"]))
-            for r in conn.execute(
-                """
-                SELECT DISTINCT symbol FROM finance_raw_snapshots
-                WHERE payload_type = 'fundamentals' AND provider = 'eodhd'
-                UNION
-                SELECT DISTINCT symbol FROM finance_fundamental_facts
-                WHERE source = 'eodhd'
-                """
-            ).fetchall()
-            if r["symbol"]
-        }
-        all_fund_syms = {
-            _norm_sym(str(r["symbol"]))
-            for r in conn.execute(
-                """
-                SELECT DISTINCT symbol FROM finance_raw_snapshots
-                WHERE payload_type = 'fundamentals'
-                UNION
-                SELECT DISTINCT symbol FROM finance_fundamental_facts
-                UNION
-                SELECT DISTINCT symbol FROM finance_screener_snapshots
-                WHERE has_fundamentals = 1
-                """
-            ).fetchall()
-            if r["symbol"]
-        }
-        yahoo_only_fund = sorted(all_fund_syms - eod_fund_syms)
 
-        bar_rows = conn.execute(
-            """
-            SELECT b.symbol, b.source
-            FROM finance_eod_bars b
-            INNER JOIN (
-                SELECT symbol, MAX(bar_date) AS max_dt
-                FROM finance_eod_bars
-                GROUP BY symbol
-            ) m ON m.symbol = b.symbol AND m.max_dt = b.bar_date
-            """
-        ).fetchall()
-        eod_bar_syms: set[str] = set()
-        non_eod_bar_syms: set[str] = set()
-        for r in bar_rows:
-            sym = _norm_sym(str(r["symbol"] or ""))
-            if not sym:
-                continue
-            src = str(r["source"] or "").strip().lower()
-            if src == "eodhd":
-                eod_bar_syms.add(sym)
-            else:
-                non_eod_bar_syms.add(sym)
+    def _compute() -> dict[str, Any]:
+        with _connect(db_path) as conn:
+            return fast_warehouse_eod_source_breakdown(conn, _norm_sym)
 
-    return {
-        "eodhd_fundamentals_count": len(eod_fund_syms),
-        "yahoo_only_fundamentals_count": len(yahoo_only_fund),
-        "yahoo_only_fundamentals_symbols": yahoo_only_fund,
-        "all_fundamentals_symbols": sorted(all_fund_syms),
-        "eodhd_bars_symbols_count": len(eod_bar_syms),
-        "yahoo_only_bars_symbols_count": len(non_eod_bar_syms),
-        "yahoo_only_bars_symbols": sorted(non_eod_bar_syms),
-        "total_bars_symbols": len(eod_bar_syms) + len(non_eod_bar_syms),
-    }
+    return memoize_by_db_stamp(db_path, "eod_source_breakdown", _compute)
 
 
 def upsert_instrument(db_path: Path, meta: dict[str, Any]) -> None:
@@ -1411,27 +1367,31 @@ def get_cached_symbols_set(db_path: Path) -> set[str]:
     """Retourne l'ensemble des tickers/symboles disposant de données en entrepôt."""
     if not db_path.exists():
         return set()
-    out: set[str] = set()
-    with _connect(db_path) as conn:
-        for r in conn.execute(
-            """
-            SELECT DISTINCT i.symbol, i.eod_ticker, i.yahoo_symbol
-            FROM finance_instruments i
-            WHERE EXISTS (SELECT 1 FROM finance_eod_bars b WHERE b.symbol = i.symbol LIMIT 1)
-               OR EXISTS (SELECT 1 FROM finance_raw_snapshots s WHERE s.symbol = i.symbol LIMIT 1)
-            """
-        ).fetchall():
-            for col in ("symbol", "eod_ticker", "yahoo_symbol"):
-                v = str(r[col] or "").strip().upper()
+
+    def _compute() -> set[str]:
+        out: set[str] = set()
+        with _connect(db_path) as conn:
+            for r in conn.execute(
+                """
+                SELECT i.symbol, i.eod_ticker, i.yahoo_symbol
+                FROM finance_instruments i
+                WHERE EXISTS (SELECT 1 FROM finance_eod_bars b WHERE b.symbol = i.symbol LIMIT 1)
+                   OR EXISTS (SELECT 1 FROM finance_raw_snapshots s WHERE s.symbol = i.symbol LIMIT 1)
+                """
+            ).fetchall():
+                for col in ("symbol", "eod_ticker", "yahoo_symbol"):
+                    v = str(r[col] or "").strip().upper()
+                    if v:
+                        out.add(v)
+                        if "." in v:
+                            out.add(v.split(".", 1)[0])
+            for raw_sym in fast_distinct_eod_bar_symbols(conn):
+                v = raw_sym.strip().upper()
                 if v:
                     out.add(v)
-                    if "." in v:
-                        out.add(v.split(".", 1)[0])
-        for r in conn.execute("SELECT DISTINCT symbol FROM finance_eod_bars").fetchall():
-            v = str(r["symbol"] or "").strip().upper()
-            if v:
-                out.add(v)
-    return out
+        return out
+
+    return memoize_by_db_stamp(db_path, "cached_symbols_set", _compute)
 
 
 def search_warehouse_catalog(
@@ -1560,24 +1520,28 @@ def get_warehouse_overview(db_path: Path) -> dict[str, Any]:
             "index_constituents_count": 0,
             "db_size_bytes": 0,
         }
-    with _connect(db_path) as conn:
-        inst_cnt = conn.execute("SELECT COUNT(*) FROM finance_instruments").fetchone()[0]
-        bars_cnt = conn.execute("SELECT COUNT(*) FROM finance_eod_bars").fetchone()[0]
-        facts_cnt = conn.execute("SELECT COUNT(*) FROM finance_fundamental_facts").fetchone()[0]
-        snap_cnt = conn.execute("SELECT COUNT(*) FROM finance_raw_snapshots").fetchone()[0]
-        idx_cnt = conn.execute("SELECT COUNT(*) FROM finance_index_constituents").fetchone()[0]
+
+    def _compute_counts() -> dict[str, int]:
+        with _connect(db_path) as conn:
+            inst_cnt = conn.execute("SELECT COUNT(*) FROM finance_instruments").fetchone()[0]
+            bars_cnt = conn.execute("SELECT COUNT(*) FROM finance_eod_bars").fetchone()[0]
+            facts_cnt = conn.execute("SELECT COUNT(*) FROM finance_fundamental_facts").fetchone()[0]
+            snap_cnt = conn.execute("SELECT COUNT(*) FROM finance_raw_snapshots").fetchone()[0]
+            idx_cnt = conn.execute("SELECT COUNT(*) FROM finance_index_constituents").fetchone()[0]
+        return {
+            "instruments_count": int(inst_cnt or 0),
+            "eod_bars_count": int(bars_cnt or 0),
+            "fundamental_facts_count": int(facts_cnt or 0),
+            "snapshots_count": int(snap_cnt or 0),
+            "index_constituents_count": int(idx_cnt or 0),
+        }
+
+    counts = memoize_by_db_stamp(db_path, "warehouse_overview", _compute_counts)
     try:
         db_size = db_path.stat().st_size
     except OSError:
         db_size = 0
-    return {
-        "instruments_count": int(inst_cnt or 0),
-        "eod_bars_count": int(bars_cnt or 0),
-        "fundamental_facts_count": int(facts_cnt or 0),
-        "snapshots_count": int(snap_cnt or 0),
-        "index_constituents_count": int(idx_cnt or 0),
-        "db_size_bytes": int(db_size),
-    }
+    return {**counts, "db_size_bytes": int(db_size)}
 
 
 def sync_user_watchlists_to_warehouse(
@@ -2584,6 +2548,7 @@ _SCREENER_SNAPSHOT_COLS: tuple[str, ...] = (
     "fundamentals_updated_at",
     "computed_at",
     "scores_json",
+    "metrics_json",
     "sparkline_json",
 )
 
@@ -2657,6 +2622,11 @@ def upsert_screener_snapshots(
                 "scores_json = CASE WHEN excluded.scores_json IS NOT NULL AND excluded.scores_json != '{}' "
                 "THEN excluded.scores_json ELSE finance_screener_snapshots.scores_json END"
             )
+        elif col == "metrics_json":
+            update_parts.append(
+                "metrics_json = CASE WHEN excluded.metrics_json IS NOT NULL AND excluded.metrics_json != '{}' "
+                "THEN excluded.metrics_json ELSE finance_screener_snapshots.metrics_json END"
+            )
         elif col == "sparkline_json":
             update_parts.append(
                 "sparkline_json = CASE WHEN excluded.sparkline_json IS NOT NULL AND excluded.sparkline_json != '[]' "
@@ -2704,6 +2674,10 @@ def upsert_screener_snapshots(
             payload["scores_json"] = json.dumps(payload["scores_json"], ensure_ascii=False, separators=(",", ":"))
         elif not payload.get("scores_json"):
             payload["scores_json"] = "{}"
+        if isinstance(payload.get("metrics_json"), dict):
+            payload["metrics_json"] = json.dumps(payload["metrics_json"], ensure_ascii=False, separators=(",", ":"))
+        elif not payload.get("metrics_json"):
+            payload["metrics_json"] = "{}"
         if isinstance(payload.get("sparkline_json"), list):
             payload["sparkline_json"] = json.dumps(payload["sparkline_json"], separators=(",", ":"))
         elif not payload.get("sparkline_json"):
@@ -2855,20 +2829,23 @@ def list_warehouse_screener_symbols(db_path: Path) -> list[str]:
     """Liste tous les symboles canoniques possédant au moins des barres EOD ou des fondamentaux en entrepôt."""
     if not db_path.exists():
         return []
+    found: set[str] = set()
     with _connect(db_path) as conn:
-        rows = conn.execute(
-            """
-            SELECT DISTINCT symbol FROM (
-                SELECT symbol FROM finance_eod_bars
-                UNION
-                SELECT symbol FROM finance_fundamental_facts
-                UNION
-                SELECT symbol FROM finance_raw_snapshots WHERE payload_type = 'fundamentals'
-            )
-            ORDER BY symbol ASC
-            """
-        ).fetchall()
-    return [_norm_sym(str(r["symbol"])) for r in rows if r["symbol"]]
+        for s in fast_distinct_eod_bar_symbols(conn):
+            norm = _norm_sym(s)
+            if norm:
+                found.add(norm)
+        for s in fast_distinct_fundamental_fact_symbols(conn):
+            norm = _norm_sym(s)
+            if norm:
+                found.add(norm)
+        for r in conn.execute(
+            "SELECT DISTINCT symbol FROM finance_raw_snapshots WHERE payload_type = 'fundamentals'"
+        ).fetchall():
+            norm = _norm_sym(str(r["symbol"] or ""))
+            if norm:
+                found.add(norm)
+    return sorted(found)
 
 
 DEFAULT_ETF_EXCHANGE_CODES: tuple[str, ...] = (
@@ -3222,169 +3199,169 @@ def get_screener_coverage(db_path: Path, *, asset_type: str = "") -> dict[str, A
         if clean_asset == "etf"
         else ("COALESCE(asset_type, 'stock') != 'etf'" if clean_asset == "stock" else "1=1")
     )
-    etf_exchanges = get_etf_exchange_catalog_counts(db_path)
-
-    empty = {
-        "total_snapshots": 0,
-        "with_technicals": 0,
-        "with_fundamentals": 0,
-        "stock_count": 0,
-        "etf_count": 0,
-        "warehouse_symbols_count": 0,
-        "sectors": [],
-        "exchanges": [],
-        "exchange_items": [],
-        "etf_exchanges": etf_exchanges,
-        "currencies": [],
-        "countries": [],
-        "market_zones": [],
-        "indices": [],
-        "cap_categories": [],
-        "last_computed_at": None,
-    }
     if not db_path.exists():
-        return empty
-    with _connect(db_path) as conn:
-        agg = conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total,
-                SUM(CASE WHEN bars_count >= 20 THEN 1 ELSE 0 END) AS with_tech,
-                SUM(CASE WHEN has_fundamentals = 1 THEN 1 ELSE 0 END) AS with_fund,
-                SUM(CASE WHEN COALESCE(asset_type, 'stock') != 'etf' THEN 1 ELSE 0 END) AS stock_cnt,
-                SUM(CASE WHEN asset_type = 'etf' THEN 1 ELSE 0 END) AS etf_cnt,
-                MAX(computed_at) AS last_comp
-            FROM finance_screener_snapshots
-            """
-        ).fetchone()
-        wh_cnt = conn.execute(
-            "SELECT COUNT(DISTINCT symbol) AS cnt FROM finance_eod_bars"
-        ).fetchone()
-        sectors = [
-            str(r["sector"])
-            for r in conn.execute(
-                f"SELECT DISTINCT sector FROM finance_screener_snapshots WHERE sector != '' AND {asset_sql} ORDER BY sector ASC"
+        return {
+            "total_snapshots": 0,
+            "with_technicals": 0,
+            "with_fundamentals": 0,
+            "stock_count": 0,
+            "etf_count": 0,
+            "warehouse_symbols_count": 0,
+            "sectors": [],
+            "exchanges": [],
+            "exchange_items": [],
+            "etf_exchanges": get_etf_exchange_catalog_counts(db_path),
+            "currencies": [],
+            "countries": [],
+            "market_zones": [],
+            "indices": [],
+            "cap_categories": [],
+            "last_computed_at": None,
+        }
+
+    def _compute_cov() -> dict[str, Any]:
+        etf_exchanges = get_etf_exchange_catalog_counts(db_path)
+        with _connect(db_path) as conn:
+            agg = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN bars_count >= 20 THEN 1 ELSE 0 END) AS with_tech,
+                    SUM(CASE WHEN has_fundamentals = 1 THEN 1 ELSE 0 END) AS with_fund,
+                    SUM(CASE WHEN COALESCE(asset_type, 'stock') != 'etf' THEN 1 ELSE 0 END) AS stock_cnt,
+                    SUM(CASE WHEN asset_type = 'etf' THEN 1 ELSE 0 END) AS etf_cnt,
+                    MAX(computed_at) AS last_comp
+                FROM finance_screener_snapshots
+                """
+            ).fetchone()
+            wh_symbols_cnt = fast_count_distinct_eod_bar_symbols(conn)
+            sectors = [
+                str(r["sector"])
+                for r in conn.execute(
+                    f"SELECT DISTINCT sector FROM finance_screener_snapshots WHERE sector != '' AND {asset_sql} ORDER BY sector ASC"
+                ).fetchall()
+            ]
+            exch_rows = conn.execute(
+                f"""
+                SELECT exchange, COUNT(*) AS cnt
+                FROM finance_screener_snapshots
+                WHERE exchange != '' AND {asset_sql}
+                GROUP BY exchange
+                ORDER BY cnt DESC, exchange ASC
+                """
             ).fetchall()
-        ]
-        exch_rows = conn.execute(
-            f"""
-            SELECT exchange, COUNT(*) AS cnt
-            FROM finance_screener_snapshots
-            WHERE exchange != '' AND {asset_sql}
-            GROUP BY exchange
-            ORDER BY cnt DESC, exchange ASC
-            """
-        ).fetchall()
-        exchanges = sorted(str(r["exchange"]) for r in exch_rows)
-        exchange_items = [
-            {
-                "code": str(r["exchange"]),
-                "label": exchange_display_label(str(r["exchange"])),
-                "count": int(r["cnt"] or 0),
-            }
-            for r in exch_rows
-        ]
-        currencies = [
-            str(r["currency"])
-            for r in conn.execute(
-                f"SELECT DISTINCT currency FROM finance_screener_snapshots WHERE currency != '' AND {asset_sql} ORDER BY currency ASC"
+            exchanges = sorted(str(r["exchange"]) for r in exch_rows)
+            exchange_items = [
+                {
+                    "code": str(r["exchange"]),
+                    "label": exchange_display_label(str(r["exchange"])),
+                    "count": int(r["cnt"] or 0),
+                }
+                for r in exch_rows
+            ]
+            currencies = [
+                str(r["currency"])
+                for r in conn.execute(
+                    f"SELECT DISTINCT currency FROM finance_screener_snapshots WHERE currency != '' AND {asset_sql} ORDER BY currency ASC"
+                ).fetchall()
+            ]
+            country_rows = conn.execute(
+                f"""
+                SELECT country, COUNT(*) AS cnt
+                FROM finance_screener_snapshots
+                WHERE country != '' AND {asset_sql}
+                GROUP BY country
+                ORDER BY cnt DESC, country ASC
+                """
             ).fetchall()
-        ]
-        country_rows = conn.execute(
-            f"""
-            SELECT country, COUNT(*) AS cnt
-            FROM finance_screener_snapshots
-            WHERE country != '' AND {asset_sql}
-            GROUP BY country
-            ORDER BY cnt DESC, country ASC
-            """
-        ).fetchall()
-        countries = [
-            {
-                "code": str(r["country"]),
-                "label": f"{country_flag(str(r['country']))} {r['country']}",
-                "flag": country_flag(str(r["country"])),
-                "count": int(r["cnt"] or 0),
-            }
-            for r in country_rows
-        ]
-        zone_rows = conn.execute(
-            f"""
-            SELECT market_zone, COUNT(*) AS cnt
-            FROM finance_screener_snapshots
-            WHERE market_zone != '' AND {asset_sql}
-            GROUP BY market_zone
-            """
-        ).fetchall()
-        zone_counts: dict[str, int] = {str(r["market_zone"]): int(r["cnt"] or 0) for r in zone_rows}
-        eurozone_count = sum(
-            int(r["cnt"] or 0)
-            for r in country_rows
-            if str(r["country"]) in EUROZONE_COUNTRIES
-        )
-        if eurozone_count > 0:
-            zone_counts["eurozone"] = eurozone_count
-        market_zones = [
-            format_market_zone_item(z["code"], zone_counts[z["code"]])
-            for z in MARKET_ZONES
-            if zone_counts.get(z["code"], 0) > 0
-        ]
+            countries = [
+                {
+                    "code": str(r["country"]),
+                    "label": f"{country_flag(str(r['country']))} {r['country']}",
+                    "flag": country_flag(str(r["country"])),
+                    "count": int(r["cnt"] or 0),
+                }
+                for r in country_rows
+            ]
+            zone_rows = conn.execute(
+                f"""
+                SELECT market_zone, COUNT(*) AS cnt
+                FROM finance_screener_snapshots
+                WHERE market_zone != '' AND {asset_sql}
+                GROUP BY market_zone
+                """
+            ).fetchall()
+            zone_counts: dict[str, int] = {str(r["market_zone"]): int(r["cnt"] or 0) for r in zone_rows}
+            eurozone_count = sum(
+                int(r["cnt"] or 0)
+                for r in country_rows
+                if str(r["country"]) in EUROZONE_COUNTRIES
+            )
+            if eurozone_count > 0:
+                zone_counts["eurozone"] = eurozone_count
+            market_zones = [
+                format_market_zone_item(z["code"], zone_counts[z["code"]])
+                for z in MARKET_ZONES
+                if zone_counts.get(z["code"], 0) > 0
+            ]
 
-        cap_rows = conn.execute(
-            f"""
-            SELECT cap_category, COUNT(*) AS cnt
-            FROM finance_screener_snapshots
-            WHERE cap_category != '' AND {asset_sql}
-            GROUP BY cap_category
-            ORDER BY cnt DESC, cap_category ASC
-            """
-        ).fetchall()
-        cap_categories = [
-            {"code": str(r["cap_category"]), "label": str(r["cap_category"]), "count": int(r["cnt"] or 0)}
-            for r in cap_rows
-        ]
+            cap_rows = conn.execute(
+                f"""
+                SELECT cap_category, COUNT(*) AS cnt
+                FROM finance_screener_snapshots
+                WHERE cap_category != '' AND {asset_sql}
+                GROUP BY cap_category
+                ORDER BY cnt DESC, cap_category ASC
+                """
+            ).fetchall()
+            cap_categories = [
+                {"code": str(r["cap_category"]), "label": str(r["cap_category"]), "count": int(r["cnt"] or 0)}
+                for r in cap_rows
+            ]
 
-        idx_counts: dict[str, int] = {}
-        for r in conn.execute(
-            f"SELECT indices_csv FROM finance_screener_snapshots WHERE indices_csv != '' AND {asset_sql}"
-        ).fetchall():
-            raw_csv = str(r["indices_csv"] or "")
-            for part in raw_csv.split(","):
-                code = part.strip().upper()
-                if code:
-                    idx_counts[code] = idx_counts.get(code, 0) + 1
+            idx_counts: dict[str, int] = {}
+            for r in conn.execute(
+                f"SELECT indices_csv FROM finance_screener_snapshots WHERE indices_csv != '' AND {asset_sql}"
+            ).fetchall():
+                raw_csv = str(r["indices_csv"] or "")
+                for part in raw_csv.split(","):
+                    code = part.strip().upper()
+                    if code:
+                        idx_counts[code] = idx_counts.get(code, 0) + 1
 
-    idx_defs = {str(d["code"]).upper(): d for d in INDEX_DEFINITIONS}
-    def_order = {str(d["code"]).upper(): i for i, d in enumerate(INDEX_DEFINITIONS)}
-    indices_facets = []
-    for code, cnt in sorted(idx_counts.items(), key=lambda kv: (def_order.get(kv[0], 9999), -kv[1], kv[0])):
-        d = idx_defs.get(code) or {}
-        indices_facets.append(
-            {
-                "code": code,
-                "name": str(d.get("name") or code),
-                "flag": str(d.get("flag") or "📊"),
-                "region": str(d.get("region") or ""),
-                "tier": str(d.get("tier") or "custom"),
-                "count": cnt,
-            }
-        )
+        idx_defs = {str(d["code"]).upper(): d for d in INDEX_DEFINITIONS}
+        def_order = {str(d["code"]).upper(): i for i, d in enumerate(INDEX_DEFINITIONS)}
+        indices_facets = []
+        for code, cnt in sorted(idx_counts.items(), key=lambda kv: (def_order.get(kv[0], 9999), -kv[1], kv[0])):
+            d = idx_defs.get(code) or {}
+            indices_facets.append(
+                {
+                    "code": code,
+                    "name": str(d.get("name") or code),
+                    "flag": str(d.get("flag") or "📊"),
+                    "region": str(d.get("region") or ""),
+                    "tier": str(d.get("tier") or "custom"),
+                    "count": cnt,
+                }
+            )
 
-    return {
-        "total_snapshots": int((agg["total"] if agg else 0) or 0),
-        "with_technicals": int((agg["with_tech"] if agg else 0) or 0),
-        "with_fundamentals": int((agg["with_fund"] if agg else 0) or 0),
-        "stock_count": int((agg["stock_cnt"] if agg else 0) or 0),
-        "etf_count": int((agg["etf_cnt"] if agg else 0) or 0),
-        "warehouse_symbols_count": int((wh_cnt["cnt"] if wh_cnt else 0) or 0),
-        "sectors": sectors,
-        "exchanges": exchanges,
-        "exchange_items": exchange_items,
-        "etf_exchanges": etf_exchanges,
-        "currencies": currencies,
-        "countries": countries,
-        "market_zones": market_zones,
-        "indices": indices_facets,
-        "cap_categories": cap_categories,
-        "last_computed_at": str(agg["last_comp"]) if (agg and agg["last_comp"]) else None,
-    }
+        return {
+            "total_snapshots": int((agg["total"] if agg else 0) or 0),
+            "with_technicals": int((agg["with_tech"] if agg else 0) or 0),
+            "with_fundamentals": int((agg["with_fund"] if agg else 0) or 0),
+            "stock_count": int((agg["stock_cnt"] if agg else 0) or 0),
+            "etf_count": int((agg["etf_cnt"] if agg else 0) or 0),
+            "warehouse_symbols_count": wh_symbols_cnt,
+            "sectors": sectors,
+            "exchanges": exchanges,
+            "exchange_items": exchange_items,
+            "etf_exchanges": etf_exchanges,
+            "currencies": currencies,
+            "countries": countries,
+            "market_zones": market_zones,
+            "indices": indices_facets,
+            "cap_categories": cap_categories,
+            "last_computed_at": str(agg["last_comp"]) if (agg and agg["last_comp"]) else None,
+        }
+
+    return memoize_by_db_stamp(db_path, f"screener_coverage:{clean_asset}", _compute_cov)

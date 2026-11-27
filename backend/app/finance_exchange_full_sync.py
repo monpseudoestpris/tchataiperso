@@ -31,10 +31,17 @@ _logger = logging.getLogger("uvicorn.error")
 
 # Une action catalogue « a des données » dès qu'une ligne Screener correspondante a un cours ou des fondamentaux
 _HAS_DATA_EXISTS_SQL = """
-    EXISTS (
-        SELECT 1 FROM finance_screener_snapshots s
-        WHERE (s.symbol = e.eod_ticker OR s.eod_ticker = e.eod_ticker)
-          AND (s.price IS NOT NULL OR s.bars_count > 0 OR s.has_fundamentals = 1)
+    (
+        EXISTS (
+            SELECT 1 FROM finance_screener_snapshots s
+            WHERE s.symbol = e.eod_ticker
+              AND (s.price IS NOT NULL OR s.bars_count > 0 OR s.has_fundamentals = 1)
+        )
+        OR EXISTS (
+            SELECT 1 FROM finance_screener_snapshots s
+            WHERE s.eod_ticker = e.eod_ticker
+              AND (s.price IS NOT NULL OR s.bars_count > 0 OR s.has_fundamentals = 1)
+        )
     )
 """
 

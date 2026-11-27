@@ -63,11 +63,13 @@ export type ScreenerFieldMeta = {
   key: string;
   label: string;
   category: "performance" | "valuation" | "quality" | "scores" | "technical";
+  subgroup?: string;
+  storage?: "snapshot" | "metrics" | "scores" | "dynamic" | string;
   type: "number" | "signal";
   unit?: string;
   scale?: number;
   comparable?: boolean;
-  compare_group?: "price" | "isopressure";
+  compare_group?: "price" | "isopressure" | "growth" | "piotroski" | string;
   supports_timeframe?: boolean;
   options?: ScreenerFieldOption[];
   description?: string;
@@ -75,7 +77,7 @@ export type ScreenerFieldMeta = {
 
 export type ScreenerRule =
   | {
-      kind: "metric";
+      kind: "metric" | "score";
       field: string;
       op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "between" | "is_not_null";
       value?: number;
@@ -98,13 +100,41 @@ export type ScreenerRule =
       timeframe?: ScreenerTimeframe;
     };
 
+export type ScreenerPresetFamily = {
+  id: string;
+  order: number;
+  label: string;
+  short_label: string;
+  description: string;
+};
+
+export type ScreenerHygieneConfig = {
+  min_turnover_3m_eur?: number | null;
+  exclude_financials_reits?: boolean;
+  exclude_utilities?: boolean;
+  beneish_guardrail?: boolean;
+};
+
+export type ScreenerRankingWeight = {
+  field: string;
+  weight: number;
+  asc?: boolean;
+};
+
 export type ScreenerPreset = {
   id: string;
+  number?: number | null;
+  family?: string;
   name: string;
   description: string;
+  rationale?: string;
   sort_by: string;
   sort_dir: "asc" | "desc";
+  hygiene?: ScreenerHygieneConfig;
+  preset_columns?: string[];
+  ranking_weights?: ScreenerRankingWeight[];
   rules: ScreenerRule[];
+  relaxed_rules?: ScreenerRule[];
 };
 
 export type ScreenerFacetItem = {
@@ -153,7 +183,9 @@ export type ScreenerCoverage = {
 export type ScreenerMetaResponse = {
   fields: ScreenerFieldMeta[];
   timeframes?: Array<{ key: ScreenerTimeframe; label: string }>;
+  preset_families?: ScreenerPresetFamily[];
   presets: ScreenerPreset[];
+  preset_aliases?: Record<string, string>;
   coverage: ScreenerCoverage;
   formula_engine: {
     ready: boolean;
@@ -177,8 +209,13 @@ export type ScreenerRow = {
   indices: string[];
   timeframe?: ScreenerTimeframe;
   tf_bars_count?: number;
+  composite_rank_score?: number | null;
   market_cap: number | null;
   market_cap_m: number | null;
+  market_cap_eur?: number | null;
+  market_cap_eur_m?: number | null;
+  avg_turnover_3m_eur?: number | null;
+  avg_turnover_3m_keur?: number | null;
   price: number | null;
   volume: number | null;
   rel_volume_20d: number | null;
@@ -186,32 +223,90 @@ export type ScreenerRow = {
   change_1w_pct: number | null;
   change_1m_pct: number | null;
   change_3m_pct: number | null;
+  change_6m_pct?: number | null;
   change_ytd_pct: number | null;
   change_1y_pct: number | null;
+  rs_12m_pct?: number | null;
   dist_52w_high_pct: number | null;
   dist_52w_low_pct: number | null;
   pe_ttm: number | null;
   pe_forward: number | null;
   peg_ratio: number | null;
   ev_ebitda: number | null;
+  ev_ebit?: number | null;
+  ev_fcf?: number | null;
   pb_ratio: number | null;
+  ps_ratio?: number | null;
+  p_ncav?: number | null;
+  net_cash_to_mcap_pct?: number | null;
   fcf_yield_pct: number | null;
+  fcf_ev_yield_pct?: number | null;
+  buyback_yield_pct?: number | null;
+  shareholder_yield_pct?: number | null;
   dividend_yield_pct: number | null;
   roic_pct: number | null;
   roe_pct: number | null;
+  roe_5y_avg_pct?: number | null;
+  gp_to_assets_pct?: number | null;
+  gross_margin_pct?: number | null;
   op_margin_pct: number | null;
+  op_margin_3y_avg_pct?: number | null;
+  ebit_margin_exp_3y_pts?: number | null;
   net_margin_pct: number | null;
+  fcf_margin_pct?: number | null;
+  fcf_to_ni_pct?: number | null;
+  capex_to_cfo_pct?: number | null;
+  rule_of_40_pct?: number | null;
+  rev_yoy_pct?: number | null;
+  ebit_yoy_pct?: number | null;
+  eps_q_yoy_pct?: number | null;
   net_debt_ebitda: number | null;
   debt_to_equity_pct: number | null;
   current_ratio: number | null;
+  fcf_ttm_m?: number | null;
+  net_debt_m?: number | null;
+  interest_coverage?: number | null;
+  shares_change_3y_pct?: number | null;
+  shares_cagr_3y_pct?: number | null;
+  insiders_pct?: number | null;
+  institutions_pct?: number | null;
+  ebit_pos_3y?: number | null;
+  ni_pos_5y?: number | null;
+  fcf_pos_5y?: number | null;
   rev_cagr_3y_pct: number | null;
+  rev_cagr_5y_pct?: number | null;
   eps_cagr_3y_pct: number | null;
+  eps_cagr_5y_pct?: number | null;
+  div_cagr_5y_pct?: number | null;
+  chowder_score?: number | null;
+  fcf_payout_pct?: number | null;
+  payout_ratio_pct?: number | null;
+  div_no_cut_10y?: number | null;
+  div_up_5y?: number | null;
   beta: number | null;
   analyst_upside_pct: number | null;
   ih_score: number | null;
   piotroski_f: number | null;
+  piotroski_f_prev?: number | null;
+  piotroski_f_delta?: number | null;
   altman_z: number | null;
   mos_intrinsic_pct: number | null;
+  iv_corrected?: number | null;
+  iv_unclestock?: number | null;
+  price_to_iv?: number | null;
+  wacc_pct?: number | null;
+  economic_spread_pct?: number | null;
+  iv_dcf_fcf?: number | null;
+  iv_buffett?: number | null;
+  iv_residual_income?: number | null;
+  iv_graham_formula?: number | null;
+  iv_graham_number?: number | null;
+  iv_epv?: number | null;
+  iv_lynch?: number | null;
+  iv_value_driver?: number | null;
+  us_advice?: string | null;
+  us_categories?: string | null;
+  scores?: Record<string, number>;
   sma20: number | null;
   sma50: number | null;
   sma200: number | null;
@@ -248,6 +343,7 @@ export type ScreenerRow = {
   fundamentals_updated_at: string | null;
   computed_at: string;
   sparkline: number[];
+  [key: string]: unknown;
 };
 
 export type ScreenerQueryRequest = {
@@ -256,14 +352,28 @@ export type ScreenerQueryRequest = {
   universe_type?: "all" | "index" | "watchlist" | "exchange" | "zone" | "country";
   universe_value?: string | null;
   index_code?: string;
+  index_codes?: string[];
   market_zone?: string;
+  market_zones?: string[];
   country?: string;
+  countries?: string[];
   cap_category?: string;
   search?: string;
   sector?: string;
   exchange?: string;
+  exchanges?: string[];
   currency?: string;
   only_with_fundamentals?: boolean;
+  preset_id?: string;
+  preset_mode?: "strict" | "relaxed";
+  apply_preset_rules?: boolean;
+  ranking_weights?: ScreenerRankingWeight[];
+  min_turnover_3m_eur?: number | null;
+  exclude_financials_reits?: boolean;
+  exclude_utilities?: boolean;
+  beneish_guardrail?: boolean;
+  advice_filter?: string;
+  category_filter?: string;
   rules?: ScreenerRule[];
   sort_by?: string;
   sort_dir?: "asc" | "desc";
@@ -275,9 +385,12 @@ export type ScreenerQueryResponse = {
   timeframe?: ScreenerTimeframe;
   total: number;
   universe_total: number;
+  with_fundamentals_count?: number;
   missing_data_count?: number;
   offset: number;
   limit: number;
+  preset_id?: string | null;
+  preset_mode?: "strict" | "relaxed" | null;
   items: ScreenerRow[];
   coverage: ScreenerCoverage;
 };

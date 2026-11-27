@@ -2110,6 +2110,20 @@ def _run_screener_query_from_body(
                 if s and str(s).strip()
             ]
 
+    def _str_list(key: str) -> list[str] | None:
+        raw = body.get(key)
+        if not isinstance(raw, list):
+            return None
+        return [str(x).strip() for x in raw if str(x).strip()]
+
+    raw_min_turn = body.get("min_turnover_3m_eur")
+    min_turnover_val: float | None = None
+    if raw_min_turn is not None and raw_min_turn != "" and not isinstance(raw_min_turn, bool):
+        try:
+            min_turnover_val = float(raw_min_turn)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Seuil de liquidité 3M invalide.") from exc
+
     return query_screener(
         settings,
         timeframe=str(body.get("timeframe") or "day"),
@@ -2118,15 +2132,29 @@ def _run_screener_query_from_body(
         universe_value=universe_value,
         watchlist_symbols=wl_symbols,
         index_code=str(body.get("index_code") or ""),
+        index_codes=_str_list("index_codes"),
         market_zone=str(body.get("market_zone") or ""),
+        market_zones=_str_list("market_zones"),
         country=str(body.get("country") or ""),
+        countries=_str_list("countries"),
         cap_category=str(body.get("cap_category") or ""),
         search=str(body.get("search") or ""),
         sector=str(body.get("sector") or ""),
         exchange=str(body.get("exchange") or ""),
+        exchanges=_str_list("exchanges"),
         currency=str(body.get("currency") or ""),
         only_with_fundamentals=bool(body.get("only_with_fundamentals", False)),
         only_missing_data=only_missing_data,
+        preset_id=str(body.get("preset_id") or ""),
+        preset_mode=str(body.get("preset_mode") or "strict"),
+        apply_preset_rules=bool(body.get("apply_preset_rules", False)),
+        ranking_weights=body.get("ranking_weights") if isinstance(body.get("ranking_weights"), list) else None,
+        min_turnover_3m_eur=None if only_missing_data else min_turnover_val,
+        exclude_financials_reits=False if only_missing_data else bool(body.get("exclude_financials_reits", False)),
+        exclude_utilities=False if only_missing_data else bool(body.get("exclude_utilities", False)),
+        beneish_guardrail=False if only_missing_data else bool(body.get("beneish_guardrail", False)),
+        advice_filter=str(body.get("advice_filter") or body.get("advice") or ""),
+        category_filter=str(body.get("category_filter") or body.get("category") or ""),
         rules=[] if only_missing_data else (body.get("rules") if isinstance(body.get("rules"), list) else []),
         sort_by=str(body.get("sort_by") or "market_cap"),
         sort_dir=str(body.get("sort_dir") or "desc"),

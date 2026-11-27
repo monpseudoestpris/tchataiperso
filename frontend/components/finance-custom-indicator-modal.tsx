@@ -201,7 +201,10 @@ export function FinanceCustomIndicatorModal({
   return (
     <div
       className={`finance-submodal-backdrop${isFullscreen ? " is-fullscreen" : ""}`}
-      onClick={onClose}
+      onClick={e => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
       role="dialog"
       aria-modal="true"
     >

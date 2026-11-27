@@ -47,11 +47,13 @@ from .finance_indices import (
 from .finance_intrinsic import compute_intrinsic_valuations
 from .finance_scores import compute_uncle_stock_scores
 from .finance_screener import (
+    PRESET_ID_ALIASES,
     SCREENER_FIELDS,
     SCREENER_PRESETS,
     UNCLE_STOCK_SCORE_IDS,
     get_screener_metadata,
     query_screener,
+    resolve_screener_preset,
 )
 from .finance_statements import build_period_from_series
 from .finance_technicals import compute_multi_timeframe_technicals
@@ -234,20 +236,40 @@ FINANCE_CHAT_TOOLS: list[dict[str, Any]] = [
                 "properties": {
                     "country": {
                         "type": "string",
-                        "description": "Pays (ex. 'France', 'États-Unis', 'Allemagne', 'Royaume-Uni', 'Suisse').",
+                        "description": "Pays unique (ex. 'France', 'Italie', 'États-Unis'). Pour plusieurs pays simultanés, utiliser `countries`.",
+                    },
+                    "countries": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Plusieurs pays combinés en OU logique (ex. ['France', 'Italie']).",
                     },
                     "market_zone": {
                         "type": "string",
                         "enum": ["eurozone", "europe", "north_america", "asia_pacific", "latin_america", "mea"],
                         "description": "Zone boursière.",
                     },
+                    "market_zones": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["eurozone", "europe", "north_america", "asia_pacific", "latin_america", "mea"]},
+                        "description": "Plusieurs zones boursières en OU logique.",
+                    },
                     "index_code": {
                         "type": "string",
                         "description": "Code d'indice boursier (ex. 'CAC40', 'SP500', 'NASDAQ100', 'DAX', 'STOXX600').",
                     },
+                    "index_codes": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Plusieurs indices combinés en OU logique (ex. ['CAC40', 'FTSEMIB']).",
+                    },
                     "exchange": {
                         "type": "string",
-                        "description": "Place boursière EODHD (ex. 'PA', 'US', 'XETRA', 'LSE').",
+                        "description": "Place boursière EODHD (ex. 'PA', 'MI', 'US', 'XETRA', 'LSE').",
+                    },
+                    "exchanges": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Plusieurs places boursières en OU logique (ex. ['PA', 'MI']).",
                     },
                     "sector": {"type": "string", "description": "Secteur GICS (ex. 'Technology', 'Industrials')."},
                     "currency": {"type": "string", "description": "Devise (ex. 'EUR', 'USD')."},
@@ -276,8 +298,37 @@ FINANCE_CHAT_TOOLS: list[dict[str, Any]] = [
                     },
                     "preset_id": {
                         "type": "string",
-                        "enum": ["isopressure_20_50", "quality_moat", "value_mos", "garp_growth", "oversold_uptrend", "breakout_supertrend"],
-                        "description": "Applique un preset du Screener (cumulable avec `rules`).",
+                        "enum": sorted({*[p["id"] for p in SCREENER_PRESETS], *PRESET_ID_ALIASES.keys()}),
+                        "description": "Identifiant d'un des 24 presets quantitatifs/techniques (cumulable avec `rules`).",
+                    },
+                    "preset_mode": {
+                        "type": "string",
+                        "enum": ["strict", "relaxed"],
+                        "description": "Mode de seuils du preset : 'strict' (défaut) ou 'relaxed' (seuils assouplis + tri par score de rang).",
+                    },
+                    "min_turnover_3m_eur": {
+                        "type": "number",
+                        "description": "Filtre d'hygiène de liquidité quotidienne moyenne 3 mois minimale en EUR (ex. 150000 pour 150 k€).",
+                    },
+                    "exclude_financials_reits": {
+                        "type": "boolean",
+                        "description": "Exclure les Banques, Assurances et Foncières (REITs).",
+                    },
+                    "exclude_utilities": {
+                        "type": "boolean",
+                        "description": "Exclure les Services aux collectivités (Utilities).",
+                    },
+                    "beneish_guardrail": {
+                        "type": "boolean",
+                        "description": "Activer le garde-fou Beneish M-Score <= -1,78 (tolérant NULL).",
+                    },
+                    "advice": {
+                        "type": "string",
+                        "description": "Filtrer sur la recommandation Uncle Stock Advice (ex. 'Strong Buy', 'Buy', 'Hold').",
+                    },
+                    "category": {
+                        "type": "string",
+                        "description": "Filtrer sur une catégorie Uncle Stock (ex. 'Quality', 'Value', 'GARP', 'Dividend').",
                     },
                     "rules": {
                         "type": "array",
@@ -918,12 +969,14 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
     if sort_dir not in ("asc", "desc"):
         sort_dir = "desc"
 
-    preset_id = str(args.get("preset_id") or "").strip().lower()
-    if preset_id:
-        preset = next((p for p in SCREENER_PRESETS if p["id"] == preset_id), None)
-        if not preset:
-            return {"error": f"Preset inconnu : {preset_id!r}. Disponibles : {[p['id'] for p in SCREENER_PRESETS]}"}
-        preset_rules = [_normalize_rule(r, tf) for r in preset["rules"]]
+    preset_raw = str(args.get("preset_id") or "").strip().lower()
+    preset_mode = "relaxed" if str(args.get("preset_mode") or "").strip().lower() == "relaxed" else "strict"
+    preset = resolve_screener_preset(preset_raw) if preset_raw else None
+    if preset_raw and not preset:
+        return {"error": f"Preset inconnu : {preset_raw!r}. Disponibles : {[p['id'] for p in SCREENER_PRESETS]}"}
+    if preset:
+        src_rules = preset.get("relaxed_rules") if preset_mode == "relaxed" else preset.get("rules")
+        preset_rules = [_normalize_rule(r, tf) for r in (src_rules or [])]
         rules = [*preset_rules, *rules]
         if not args.get("sort_by"):
             sort_by = preset.get("sort_by") or sort_by
@@ -946,6 +999,18 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
 
     raw_country = str(args.get("country") or "").strip()
     country = canonicalize_country(raw_country) if raw_country else ""
+    countries_arg = [canonicalize_country(str(c)) for c in (args.get("countries") or []) if str(c).strip()] if isinstance(args.get("countries"), list) else None
+    exchanges_arg = [str(x).strip().upper() for x in (args.get("exchanges") or []) if str(x).strip()] if isinstance(args.get("exchanges"), list) else None
+    zones_arg = [str(z).strip() for z in (args.get("market_zones") or []) if str(z).strip()] if isinstance(args.get("market_zones"), list) else None
+    indices_arg = [str(ic).strip().upper() for ic in (args.get("index_codes") or []) if str(ic).strip()] if isinstance(args.get("index_codes"), list) else None
+
+    hyg_defaults = (preset.get("hygiene") or {}) if preset else {}
+    min_turn = _num(args.get("min_turnover_3m_eur"))
+    if min_turn is None and "min_turnover_3m_eur" not in args and hyg_defaults.get("min_turnover_3m_eur") is not None:
+        min_turn = float(hyg_defaults["min_turnover_3m_eur"])
+    excl_fin = bool(args["exclude_financials_reits"]) if "exclude_financials_reits" in args else bool(hyg_defaults.get("exclude_financials_reits", False))
+    excl_util = bool(args["exclude_utilities"]) if "exclude_utilities" in args else bool(hyg_defaults.get("exclude_utilities", False))
+    ben_guard = bool(args["beneish_guardrail"]) if "beneish_guardrail" in args else bool(hyg_defaults.get("beneish_guardrail", False))
 
     limit = max(1, min(100, int(args.get("limit") or 40)))
     offset = max(0, int(args.get("offset") or 0))
@@ -959,14 +1024,27 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
             universe_value=universe_value,
             watchlist_symbols=wl_symbols,
             index_code=str(args.get("index_code") or "").strip(),
+            index_codes=indices_arg,
             market_zone=str(args.get("market_zone") or "").strip(),
+            market_zones=zones_arg,
             country=country,
+            countries=countries_arg,
             cap_category=str(args.get("cap_category") or "").strip(),
             search=str(args.get("search") or "").strip(),
             sector=str(args.get("sector") or "").strip(),
             exchange=str(args.get("exchange") or "").strip(),
+            exchanges=exchanges_arg,
             currency=str(args.get("currency") or "").strip(),
             only_with_fundamentals=bool(args.get("only_with_fundamentals", False)),
+            preset_id=preset["id"] if preset else "",
+            preset_mode=preset_mode,
+            apply_preset_rules=False,
+            min_turnover_3m_eur=min_turn,
+            exclude_financials_reits=excl_fin,
+            exclude_utilities=excl_util,
+            beneish_guardrail=ben_guard,
+            advice_filter=str(args.get("advice") or "").strip(),
+            category_filter=str(args.get("category") or "").strip(),
             rules=rules,
             sort_by=sort_by,
             sort_dir=sort_dir,
@@ -980,7 +1058,9 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
             "valid_score_ids_hint": _SCORE_IDS_SUMMARY,
         }
 
-    extra_keys: set[str] = {sort_by}
+    extra_keys: set[str] = {sort_by, "composite_rank_score", "us_advice", "us_categories"}
+    if preset:
+        extra_keys.update(preset.get("preset_columns") or [])
     for r in rules:
         for rk in (r.get("field"), r.get("left"), r.get("right")):
             if rk:
@@ -1000,12 +1080,23 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
         "missing_data_count": res.get("missing_data_count", 0),
         "filters_applied": {
             "country": country or None,
+            "countries": countries_arg,
             "market_zone": args.get("market_zone") or None,
+            "market_zones": zones_arg,
             "index_code": args.get("index_code") or None,
+            "index_codes": indices_arg,
             "exchange": args.get("exchange") or None,
+            "exchanges": exchanges_arg,
             "sector": args.get("sector") or None,
             "watchlist": wl_matched_name,
-            "preset_id": preset_id or None,
+            "preset_id": preset["id"] if preset else None,
+            "preset_mode": preset_mode if preset else None,
+            "hygiene": {
+                "min_turnover_3m_eur": min_turn,
+                "exclude_financials_reits": excl_fin,
+                "exclude_utilities": excl_util,
+                "beneish_guardrail": ben_guard,
+            },
             "rules": rules,
             "sort_by": sort_by,
             "sort_dir": sort_dir,

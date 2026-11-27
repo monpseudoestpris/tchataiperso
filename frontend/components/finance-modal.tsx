@@ -1757,7 +1757,14 @@ export function FinanceModal({
   }
 
   return (
-    <div className="modal-backdrop finance-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+    <div
+      className="modal-backdrop finance-modal-backdrop"
+      onClick={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+    >
       <div
         className="modal-container finance-modal-container"
         onClick={e => e.stopPropagation()}
@@ -1821,16 +1828,33 @@ export function FinanceModal({
                 <span>Listes ({watchlist.length})</span>
               </button>
               <FinanceThemeSwitcher />
-              <button
-                type="button"
-                className="finance-help-btn"
-                onClick={() => openHelpGuide("intrinsic")}
-                aria-label="Aide — Formules et Scores Uncle Stock"
-                title="Guides détaillés : Valeurs intrinsèques (20 chapitres) & Scores Uncle Stock (36 chapitres)"
-              >
-                <HelpCircle size={16} />
-                <span>Aide · Formules &amp; Scores</span>
-              </button>
+              <div className="finance-timeframe-selector" role="group" aria-label="Guides d'aide Uncle Stock (3 pages)">
+                <button
+                  type="button"
+                  className="finance-tf-btn"
+                  onClick={() => openHelpGuide("intrinsic")}
+                  title="Guide 1/3 : Valeurs intrinsèques & WACC (20 chapitres)"
+                >
+                  <HelpCircle size={13} />
+                  <span>Aide · VI</span>
+                </button>
+                <button
+                  type="button"
+                  className="finance-tf-btn"
+                  onClick={() => openHelpGuide("scores")}
+                  title="Guide 2/3 : Les 31 Scores Uncle Stock (36 chapitres)"
+                >
+                  <span>31 Scores</span>
+                </button>
+                <button
+                  type="button"
+                  className="finance-tf-btn"
+                  onClick={() => openHelpGuide("ratios")}
+                  title="Guide 3/3 : Référentiel complet des 508 Ratios & Calculs"
+                >
+                  <span>508 Ratios</span>
+                </button>
+              </div>
               <button
                 type="button"
                 className="finance-modal-close-btn"
@@ -2135,7 +2159,7 @@ export function FinanceModal({
               </div>
             )}
 
-            {mainTab !== "search_indices" && mainTab !== "data_sync" && mainTab !== "trading_game" && loading && !data && (
+            {mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "data_sync" && mainTab !== "trading_game" && loading && !data && (
               <div className="finance-modal-loading">
                 <LoaderCircle size={36} className="spin text-emerald" />
                 <p>Téléchargement des cours live et des états financiers (EOD Historical Data)…</p>
@@ -2162,6 +2186,7 @@ export function FinanceModal({
                     await handleSelectWatchlistTab(listId);
                   }}
                   onOpenDataSync={() => switchMainTab("data_sync")}
+                  onOpenHelp={openHelpGuide}
                 />
               </div>
             )}

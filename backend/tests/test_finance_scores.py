@@ -180,6 +180,14 @@ def test_all_31_scores_present_and_dual_mode_differences():
     assert by_id["is_undervalued"]["verified"]["final_score"] == 1.0
     assert by_id["trap_score"]["verified"]["final_score"] < 40.0
     assert "Strong Buy" in payload["summary"]["advice_verified"] or "Buy" in payload["summary"]["advice_verified"]
+    # Slater inclut désormais EPS.inc et Traditional Gross Dividend.inc (12 termes complets)
+    slater_comp_names = {c["name"] for c in by_id["slater_score"]["verified"]["components"]}
+    assert "EPS.inc" in slater_comp_names
+    assert "Traditional Gross Dividend.inc" in slater_comp_names
+    assert len(by_id["slater_score"]["verified"]["components"]) == 12
+    # Levermann couvre la grille étendue et fournit un score normalisé /100
+    assert len(by_id["levermann_score"]["verified"]["components"]) == 12
+    assert by_id["levermann_score"]["verified"]["normalized_score"] is not None
 
 
 def test_esg_missing_and_financial_sector_trap_branch():
@@ -317,6 +325,10 @@ def test_get_financial_dossier_embeds_uncle_stock_scores():
     assert by_name["Loan-deposit ratio"]["latest_value"] is None
     assert by_name["Quick ratio"]["available"] is True
     assert by_name["Return on Invested Capital (ROIC)"]["available"] is True
+    assert by_name["Incremental Economic Spread"]["available"] is True
+    assert by_name["Earnings Power Growth"]["available"] is True
+    assert by_name["Maintenance Capital Expenditures (Greenwald)"]["available"] is True
+    assert by_name["Weighted average shares outstanding (WASO)"]["available"] is True
 
 
 def test_uncle_stock_formula_fixes_and_no_zero_fallback():
