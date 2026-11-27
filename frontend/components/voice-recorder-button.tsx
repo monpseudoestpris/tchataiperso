@@ -91,8 +91,13 @@ export function VoiceRecorderButton({
   async function startRecording() {
     if (disabled || !sttEnabled || phase !== "idle") return;
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      const host = typeof window !== "undefined" ? window.location.hostname : "";
+      const httpsHint =
+        host && typeof window !== "undefined" && !window.isSecureContext
+          ? ` Ouvre https://${host}:3443 pour activer le micro sur le réseau local.`
+          : "";
       onError(
-        "L'accès au micro nécessite un navigateur compatible et une connexion sécurisée (HTTPS ou localhost).",
+        `L'accès au micro nécessite une connexion sécurisée (HTTPS ou localhost).${httpsHint}`,
       );
       return;
     }

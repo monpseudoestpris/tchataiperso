@@ -31,8 +31,8 @@ Modes :
   --check          Vérifie les prérequis et l'état du système sans rien modifier
 
 Options :
-  --lan            Démarre avec exposition sur le réseau local (http://<IP-LAN>:3001)
-  --skip-system    Ne tente pas d'installer les paquets système (Docker, Python, Node, acl)
+  --lan            Démarre avec exposition sur le réseau local en HTTPS (:3443, Micro & Jarvis) + HTTP (:3001)
+  --skip-system    Ne tente pas d'installer les paquets système (Docker, Python, Node, mkcert, acl)
   --skip-gcloud    Ignore l'installation / authentification optionnelle Google Cloud CLI
   --skip-smoke     Ignore le smoke test final (scripts/smoke.py)
   -y, --yes        Mode non-interactif (accepte les installations système par défaut)
@@ -157,6 +157,7 @@ prepare_repo_layout() {
 prepare_system_prerequisites() {
   log_step "2/6 — Prérequis système ($OS_TYPE / $DISTRO_ID)"
   ensure_base_tools
+  ensure_mkcert
   ensure_python_base
   if [[ "$INSTALL_MODE" == "docker" || "$INSTALL_MODE" == "all" ]]; then
     ensure_docker
@@ -318,7 +319,7 @@ print_summary() {
   if [[ "$INSTALL_MODE" == "docker" || "$INSTALL_MODE" == "all" ]]; then
     log_ok "Application accessible sur : http://localhost:3001"
     if [[ "$INSTALL_LAN" == true ]]; then
-      log_info "Mode LAN actif : si un pare-feu est activé, ouvrez le port 3001 (ex. sudo ufw allow 3001/tcp)."
+      log_info "Mode LAN actif : si un pare-feu est activé, ouvrez les ports 3443 (HTTPS Micro/Jarvis) et 3001 (ex. sudo ufw allow 3443/tcp && sudo ufw allow 3001/tcp)."
     fi
   fi
   if [[ "$INSTALL_MODE" == "local" ]]; then

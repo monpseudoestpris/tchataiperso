@@ -1,0 +1,30 @@
+services:
+  clair-api:
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-3443}
+      CLAIR_LAN_CA_PATH: /app/certs/clair-lan-ca.crt
+    volumes:
+      - ./.certs/clair-lan-ca.crt:/app/certs/clair-lan-ca.crt:ro
+
+  clair-https:
+    image: caddy:2-alpine
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${HTTPS_PORT:-3443}:3443"
+    volumes:
+      - ./caddy/Caddyfile.lan:/etc/caddy/Caddyfile:ro
+      - ./.certs/lan-cert.pem:/etc/caddy/certs/lan-cert.pem:ro
+      - ./.certs/lan-key.pem:/etc/caddy/certs/lan-key.pem:ro
+      - caddy_https_data:/data
+    depends_on:
+      clair-web:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, "wget --no-check-certificate -qO- https://127.0.0.1:3443/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  caddy_https_data:

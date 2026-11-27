@@ -4,7 +4,8 @@ import os
 from pathlib import Path
 import signal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
@@ -42,6 +43,48 @@ def health(sessions: sessionmaker = Depends(get_sessions)):
     with sessions() as db:
         db.execute(text("SELECT 1"))
     return {"status": "ok"}
+
+
+def _resolve_lan_ca_cert_path() -> Path | None:
+    env_override = (os.environ.get("CLAIR_LAN_CA_PATH") or "").strip()
+    if env_override:
+        explicit = Path(env_override)
+        return explicit if explicit.is_file() else None
+    for cand in (
+        Path("/app/certs/clair-lan-ca.crt"),
+        Path(__file__).resolve().parents[3] / ".certs" / "clair-lan-ca.crt",
+    ):
+        if cand.is_file():
+            return cand
+    return None
+
+
+@router.get("/api/system/lan-ca.crt")
+def download_lan_ca_certificate():
+    """Télécharge le certificat public CA local (`mkcert`) pour approuver HTTPS sur mobile ou autre PC."""
+    ca_path = _resolve_lan_ca_cert_path()
+    if ca_path is None:
+        raise HTTPException(
+            404,
+            "Aucun certificat LAN local trouvé. Lancez `./scripts/start.sh --lan` pour le générer.",
+        )
+    raw = ca_path.read_bytes()[:32768]
+    try:
+        decoded = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(500, "Certificat CA local illisible.") from exc
+
+    if "PRIVATE KEY" in decoded or "-----BEGIN CERTIFICATE-----" not in decoded:
+        raise HTTPException(500, "Le fichier de certificat public CA est invalide.")
+
+    return Response(
+        content=raw,
+        media_type="application/x-x509-ca-cert",
+        headers={
+            "Content-Disposition": 'attachment; filename="clair-lan-ca.crt"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/api/config")

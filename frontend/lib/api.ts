@@ -100,6 +100,7 @@ export type Config = {
   };
   jarvis?: {
     enabled: boolean;
+    https_port?: number;
     realtime_model: string;
     default_google_voice: string;
     default_tts_provider: "google" | "elevenlabs" | "none";
@@ -109,6 +110,29 @@ export type Config = {
     };
     elevenlabs_voices: { id: string; name: string; tone: string }[];
     default_elevenlabs_voice: string;
+    default_persona?: string;
+    personas?: {
+      id: string;
+      name: string;
+      emoji: string;
+      tagline: string;
+      default_google_voice: string;
+      default_elevenlabs_voice?: string;
+      visual_variant:
+        | "british_butler"
+        | "jarvis_classic"
+        | "wall_street_quant"
+        | "sherlock"
+        | "robot_sarcastique"
+        | "philosophe_zen"
+        | "coach_spartiate"
+        | "savant_excentrique"
+        | "commandant_stellaire"
+        | "pirate_corsaire"
+        | "barman_minuit";
+      accent_color: string;
+      ring_color: string;
+    }[];
     stt_provider: string | null;
     default_routes?: {
       stt: string;

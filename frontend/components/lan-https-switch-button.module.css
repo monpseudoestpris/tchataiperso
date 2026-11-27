@@ -1,0 +1,95 @@
+.topbarWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.floatingWrap {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, var(--line, #cbd5e1));
+  background: var(--bg-surface, var(--theme-surface, #ffffff));
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.httpsSwitchLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(14, 165, 233, 0.42);
+  background: rgba(14, 165, 233, 0.12);
+  color: var(--accent-primary, var(--primary, #0284c7));
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.httpsSwitchLink:hover {
+  background: rgba(14, 165, 233, 0.2);
+  border-color: var(--accent-primary, var(--primary, #0284c7));
+}
+
+.labelCompact {
+  display: none;
+}
+
+.caDownloadLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, var(--line, #cbd5e1));
+  background: var(--bg-subtle, #f8fafc);
+  color: var(--ink-muted, var(--muted, #475569));
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.caDownloadLink:hover {
+  border-color: var(--accent-primary, var(--primary, #0284c7));
+  color: var(--ink-primary, var(--ink, #0f172a));
+}
+
+@media (max-width: 760px) {
+  .labelFull,
+  .caLabel {
+    display: none;
+  }
+
+  .labelCompact {
+    display: inline;
+  }
+
+  .httpsSwitchLink {
+    padding: 0 9px;
+  }
+
+  .caDownloadLink {
+    padding: 0 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .httpsSwitchLink,
+  .caDownloadLink {
+    transition: none;
+  }
+}

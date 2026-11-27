@@ -102,6 +102,103 @@ ensure_base_tools() {
   esac
 }
 
+install_mkcert_binary_fallback() {
+  local arch
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64) arch="amd64" ;;
+    aarch64|arm64) arch="arm64" ;;
+    armv7*|armhf) arch="arm" ;;
+    *)
+      log_warn "Architecture '$arch' non prise en charge pour le binaire mkcert direct (repli OpenSSL actif)."
+      return 1
+      ;;
+  esac
+  local os_slug="linux"
+  [[ "$OS_TYPE" == "macos" ]] && os_slug="darwin"
+  local tmp_bin
+  tmp_bin="$(mktemp)"
+  if curl -fsSL --proto '=https' --tlsv1.2 "https://dl.filippo.io/mkcert/latest?for=${os_slug}/${arch}" -o "$tmp_bin"; then
+    chmod 0755 "$tmp_bin"
+    run_privileged install -m 0755 "$tmp_bin" /usr/local/bin/mkcert
+    rm -f "$tmp_bin"
+    return 0
+  fi
+  rm -f "$tmp_bin"
+  return 1
+}
+
+init_mkcert_local_ca() {
+  if ! has_cmd mkcert; then
+    return 0
+  fi
+  local caroot
+  caroot="$(mkcert -CAROOT 2>/dev/null || true)"
+  if [[ -n "$caroot" && -s "$caroot/rootCA.pem" ]]; then
+    return 0
+  fi
+  log_info "Initialisation de l'autorité de certification locale mkcert..."
+  if [[ "${EUID:-$(id -u)}" -eq 0 ]] || has_cmd sudo; then
+    mkcert -install >/dev/null 2>&1 || TRUST_STORES=none mkcert -install >/dev/null 2>&1 || true
+  else
+    TRUST_STORES=none mkcert -install >/dev/null 2>&1 || true
+  fi
+}
+
+ensure_mkcert() {
+  if has_cmd mkcert; then
+    init_mkcert_local_ca
+    log_ok "mkcert prêt : $(command -v mkcert) (CA : $(mkcert -CAROOT 2>/dev/null || echo 'locale'))"
+    return 0
+  fi
+
+  log_warn "mkcert absent (recommandé pour HTTPS réseau local sur :3443 avec Micro & Mode Jarvis)."
+  if [[ "${INSTALL_SKIP_SYSTEM:-false}" == true ]]; then
+    log_warn "Installation de mkcert ignorée (--skip-system ; repli OpenSSL actif)."
+    return 0
+  fi
+  if ! confirm "Installer mkcert (+ outils NSS) pour les certificats HTTPS réseau local (--lan) ?" "y" "y"; then
+    log_info "Installation de mkcert ignorée (repli OpenSSL auto-signé disponible)."
+    return 0
+  fi
+
+  case "$PKG_MANAGER" in
+    apt)
+      apt_update_once
+      run_privileged apt-get install -y -qq libnss3-tools
+      if apt-cache show mkcert >/dev/null 2>&1; then
+        run_privileged apt-get install -y -qq mkcert
+      else
+        install_mkcert_binary_fallback || true
+      fi
+      ;;
+    dnf)
+      run_privileged dnf install -y -q nss-tools
+      run_privileged dnf install -y -q mkcert || install_mkcert_binary_fallback || true
+      ;;
+    pacman)
+      run_privileged pacman -Sy --noconfirm --needed nss mkcert
+      ;;
+    zypper)
+      run_privileged zypper --non-interactive install mozilla-nss-tools || true
+      run_privileged zypper --non-interactive install mkcert || install_mkcert_binary_fallback || true
+      ;;
+    brew)
+      brew install mkcert nss
+      ;;
+    *)
+      install_mkcert_binary_fallback || true
+      ;;
+  esac
+
+  if has_cmd mkcert; then
+    init_mkcert_local_ca
+    log_ok "mkcert installé et initialisé : $(command -v mkcert)"
+  else
+    log_warn "mkcert n'a pas pu être installé automatiquement ; scripts/lan.sh utilisera OpenSSL en secours."
+  fi
+}
+
 ensure_python_base() {
   if has_cmd python3; then
     local pyver
@@ -432,6 +529,11 @@ run_system_check() {
   if [[ "$OS_TYPE" == "linux" ]]; then
     if has_cmd setfacl; then log_ok "setfacl (acl) : présent"; else log_warn "setfacl (acl) : manquant (recommandé pour Google Cloud ADC)"; fi
   fi
+  if has_cmd mkcert; then
+    log_ok "mkcert : $(command -v mkcert) (CA : $(mkcert -CAROOT 2>/dev/null || echo 'non initialisée'))"
+  else
+    log_warn "mkcert : manquant (recommandé pour HTTPS LAN :3443 / Micro & Jarvis)"
+  fi
 
   log_step "Python & Node.js"
   if has_cmd python3; then
@@ -497,7 +599,8 @@ run_system_check() {
   fi
 
   log_step "Ports locaux"
-  check_port_status 3001 "Frontend Web"
+  check_port_status 3001 "Frontend Web HTTP"
+  check_port_status 3443 "Frontend Web HTTPS LAN (Caddy)"
   check_port_status 8001 "Backend API"
   check_port_status 8080 "SearXNG"
   check_port_status 8642 "Hermes Agent"

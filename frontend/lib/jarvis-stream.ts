@@ -7,31 +7,160 @@ export type JarvisTtsProvider = "google" | "elevenlabs";
 
 export type JarvisModelMode = "realtime" | "conversation";
 
+export type JarvisVisualVariant =
+  | "british_butler"
+  | "jarvis_classic"
+  | "wall_street_quant"
+  | "sherlock"
+  | "robot_sarcastique"
+  | "philosophe_zen"
+  | "coach_spartiate"
+  | "savant_excentrique"
+  | "commandant_stellaire"
+  | "pirate_corsaire"
+  | "barman_minuit";
+
 export interface JarvisPersonaOption {
   id: string;
   name: string;
   emoji: string;
   tagline: string;
+  default_google_voice: string;
+  default_elevenlabs_voice?: string;
+  visual_variant: JarvisVisualVariant;
+  accent_color: string;
+  ring_color: string;
 }
 
 export const DEFAULT_JARVIS_PERSONA_ID = "british_butler";
 
 export const FALLBACK_JARVIS_PERSONAS: JarvisPersonaOption[] = [
-  { id: "british_butler", name: "Majordome British", emoji: "🎩", tagline: "Prout-prout, très respectueux & flegme so British" },
-  { id: "jarvis_classic", name: "Jarvis Classique", emoji: "⚡", tagline: "Complice, vif & pince-sans-rire (tutoiement)" },
-  { id: "wall_street_quant", name: "Analyste Wall Street", emoji: "📈", tagline: "Chirurgical, chiffré & zéro blabla" },
-  { id: "sherlock", name: "Détective Victorien", emoji: "🕵️", tagline: "Déductif, brillant & observateur" },
-  { id: "robot_sarcastique", name: "IA Sarcastique (TARS)", emoji: "🤖", tagline: "Humour sec à 85 %, piquant mais ultra-fiable" },
-  { id: "philosophe_zen", name: "Sage Stoïcien", emoji: "🪷", tagline: "Calme, posé & clairvoyant" },
-  { id: "coach_spartiate", name: "Coach d'Action", emoji: "🔥", tagline: "Énergique, direct & orienté décision" },
-  { id: "savant_excentrique", name: "Savant Excentrique", emoji: "🧪", tagline: "Curieux, pétillant & vulgarisateur génial" },
-  { id: "commandant_stellaire", name: "Officier de Passerelle", emoji: "🛸", tagline: "Tactique, précis & comptes rendus spatiaux" },
-  { id: "pirate_corsaire", name: "Capitaine Corsaire", emoji: "🏴‍☠️", tagline: "Flamboyant, gouailleur & loyal au poste" },
-  { id: "barman_minuit", name: "Confident de Minuit", emoji: "🥃", tagline: "Feutré, chaleureux & club de jazz" },
+  {
+    id: "british_butler",
+    name: "Majordome British",
+    emoji: "🎩",
+    tagline: "Prout-prout, très respectueux & flegme so British",
+    default_google_voice: "Gacrux",
+    default_elevenlabs_voice: "onwK4e9ZLuTAKqWW03F9",
+    visual_variant: "british_butler",
+    accent_color: "#f5d076",
+    ring_color: "#eab308",
+  },
+  {
+    id: "jarvis_classic",
+    name: "Jarvis Classique",
+    emoji: "⚡",
+    tagline: "Complice, vif & pince-sans-rire (tutoiement)",
+    default_google_voice: "Orus",
+    default_elevenlabs_voice: "JBFqnCBsd6RMkjVDRZzb",
+    visual_variant: "jarvis_classic",
+    accent_color: "#19e3ff",
+    ring_color: "#06b6d4",
+  },
+  {
+    id: "wall_street_quant",
+    name: "Analyste Wall Street",
+    emoji: "📈",
+    tagline: "Chirurgical, chiffré & zéro blabla",
+    default_google_voice: "Alnilam",
+    default_elevenlabs_voice: "N2lVS1w4EtoT3dr4eOWO",
+    visual_variant: "wall_street_quant",
+    accent_color: "#34d399",
+    ring_color: "#10b981",
+  },
+  {
+    id: "sherlock",
+    name: "Détective Victorien",
+    emoji: "🕵️",
+    tagline: "Déductif, brillant & observateur",
+    default_google_voice: "Charon",
+    default_elevenlabs_voice: "onwK4e9ZLuTAKqWW03F9",
+    visual_variant: "sherlock",
+    accent_color: "#fbbf24",
+    ring_color: "#d97706",
+  },
+  {
+    id: "robot_sarcastique",
+    name: "IA Sarcastique (TARS)",
+    emoji: "🤖",
+    tagline: "Humour sec à 85 %, piquant mais ultra-fiable",
+    default_google_voice: "Iapetus",
+    default_elevenlabs_voice: "N2lVS1w4EtoT3dr4eOWO",
+    visual_variant: "robot_sarcastique",
+    accent_color: "#fb923c",
+    ring_color: "#94a3b8",
+  },
+  {
+    id: "philosophe_zen",
+    name: "Sage Stoïcien",
+    emoji: "🪷",
+    tagline: "Calme, posé & clairvoyant",
+    default_google_voice: "Enceladus",
+    default_elevenlabs_voice: "XB0fDUnXU5powFXDhCwa",
+    visual_variant: "philosophe_zen",
+    accent_color: "#5eead4",
+    ring_color: "#14b8a6",
+  },
+  {
+    id: "coach_spartiate",
+    name: "Coach d'Action",
+    emoji: "🔥",
+    tagline: "Énergique, direct & orienté décision",
+    default_google_voice: "Fenrir",
+    default_elevenlabs_voice: "N2lVS1w4EtoT3dr4eOWO",
+    visual_variant: "coach_spartiate",
+    accent_color: "#fb7185",
+    ring_color: "#f97316",
+  },
+  {
+    id: "savant_excentrique",
+    name: "Savant Excentrique",
+    emoji: "🧪",
+    tagline: "Curieux, pétillant & vulgarisateur génial",
+    default_google_voice: "Puck",
+    default_elevenlabs_voice: "Xb7hH8MSUJpSbSDYk0k2",
+    visual_variant: "savant_excentrique",
+    accent_color: "#c084fc",
+    ring_color: "#4ade80",
+  },
+  {
+    id: "commandant_stellaire",
+    name: "Officier de Passerelle",
+    emoji: "🛸",
+    tagline: "Tactique, précis & comptes rendus spatiaux",
+    default_google_voice: "Schedar",
+    default_elevenlabs_voice: "XB0fDUnXU5powFXDhCwa",
+    visual_variant: "commandant_stellaire",
+    accent_color: "#60a5fa",
+    ring_color: "#818cf8",
+  },
+  {
+    id: "pirate_corsaire",
+    name: "Capitaine Corsaire",
+    emoji: "🏴‍☠️",
+    tagline: "Flamboyant, gouailleur & loyal au poste",
+    default_google_voice: "Algenib",
+    default_elevenlabs_voice: "JBFqnCBsd6RMkjVDRZzb",
+    visual_variant: "pirate_corsaire",
+    accent_color: "#facc15",
+    ring_color: "#06b6d4",
+  },
+  {
+    id: "barman_minuit",
+    name: "Confident de Minuit",
+    emoji: "🥃",
+    tagline: "Feutré, chaleureux & club de jazz",
+    default_google_voice: "Algieba",
+    default_elevenlabs_voice: "XB0fDUnXU5powFXDhCwa",
+    visual_variant: "barman_minuit",
+    accent_color: "#f472b6",
+    ring_color: "#d97706",
+  },
 ];
 
 export interface JarvisConfigPayload {
   enabled: boolean;
+  https_port?: number;
   realtime_model: string;
   default_google_voice: string;
   default_tts_provider: JarvisTtsProvider | "none";
@@ -138,6 +267,41 @@ export interface JarvisUserState {
   due_reminders: JarvisReminderItem[];
   webhooks: JarvisWebhookItem[];
   tasks: JarvisBackgroundTaskItem[];
+}
+
+export function buildLanHttpsUrl(
+  httpsPort = 3443,
+  loc?: {
+    protocol: string;
+    hostname: string;
+    pathname: string;
+    search: string;
+  },
+  isSecure?: boolean,
+): string | null {
+  const secure =
+    typeof isSecure === "boolean"
+      ? isSecure
+      : typeof window !== "undefined"
+        ? Boolean(window.isSecureContext)
+        : true;
+  if (secure) return null;
+
+  const targetLoc =
+    loc ??
+    (typeof window !== "undefined"
+      ? {
+          protocol: window.location.protocol,
+          hostname: window.location.hostname,
+          pathname: window.location.pathname,
+          search: window.location.search,
+        }
+      : null);
+  if (!targetLoc || !targetLoc.hostname) return null;
+
+  const cleanPort = Number.isFinite(httpsPort) && httpsPort > 0 ? Math.trunc(httpsPort) : 3443;
+  const portSuffix = cleanPort === 443 ? "" : `:${cleanPort}`;
+  return `https://${targetLoc.hostname}${portSuffix}${targetLoc.pathname || "/"}${targetLoc.search || ""}`;
 }
 
 export async function fetchJarvisState(): Promise<JarvisUserState> {

@@ -67,6 +67,7 @@ import { VoiceFullscreenModal } from "@/components/voice-fullscreen-modal";
 import { VoiceRecorderButton } from "@/components/voice-recorder-button";
 import { VoiceSettingsMenu } from "@/components/voice-settings-menu";
 import { ComposerCollapseHandle, ComposerCollapsedDock } from "@/components/composer-collapse-bar";
+import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { synthesizeSpeech } from "@/lib/voice-api";
 import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchDynamicComponents, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type DynamicComponentSummary, type FamilyGroupInfo, type FinancialDashboardData, type GeneratedSound, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
 import { extractDocMetaFromImageSrc, isIncompleteLocalDocImage, isLocalVisualDocImage, linkifyPageCitations, parseAssetCitationHref, parsePageCitationHref, prepareStreamingVisualMarkdown } from "@/lib/visual-doc-markdown";
@@ -3331,7 +3332,12 @@ export function ChatApp() {
   }
 
   if (!authReady) return <div className="auth-loading" role="status"><LoaderCircle className="spin" size={20} />Vérification de la session…</div>;
-  if (invitationToken || !user) return <AuthPanel invitationToken={invitationToken} serviceError={authError} onAuthenticated={authenticated} onRegistration={invitationAccepted} />;
+  if (invitationToken || !user) return (
+    <>
+      <LanHttpsSwitchButton httpsPort={config?.jarvis?.https_port} variant="floating" />
+      <AuthPanel invitationToken={invitationToken} serviceError={authError} onAuthenticated={authenticated} onRegistration={invitationAccepted} />
+    </>
+  );
 
   const effectiveCreativity = conversation ? (conversation.creativity ?? null) : pendingCreativity;
   const effectiveSampling = conversation ? (conversation.sampling_params ?? null) : pendingSamplingParams;
@@ -3883,6 +3889,9 @@ export function ChatApp() {
               )}
             </div>
           )}
+
+          {/* Bascule 1-clic vers HTTPS (:3443) si ouvert en HTTP sur le réseau local */}
+          <LanHttpsSwitchButton httpsPort={config?.jarvis?.https_port} variant="topbar" />
 
           {/* Bascule rapide Clair / Sombre */}
           <QuickThemeToggle />

@@ -45,19 +45,26 @@ fi
 lan_mode=false
 args=()
 for arg in "$@"; do
-  if [[ "$arg" == --lan ]]; then lan_mode=true; else args+=("$arg"); fi
+  case "$arg" in
+    --lan|--https) lan_mode=true ;;
+    *) args+=("$arg") ;;
+  esac
 done
 set -- ${args[@]+"${args[@]}"}
 if [[ "$lan_mode" == true ]]; then
   # shellcheck source=scripts/lan.sh
   source "$repo_dir/scripts/lan.sh"
   enable_lan_mode
+  ensure_lan_tls_certs "$repo_dir"
 fi
 compose_files=()
 if [[ -f "$CLAIR_ENV_FILE" ]]; then
   compose_files+=(--env-file "$CLAIR_ENV_FILE")
 fi
 compose_files+=(-f compose.yaml)
+if [[ "$lan_mode" == true ]]; then
+  compose_files+=(-f compose.https.yaml)
+fi
 if [[ "${1:-}" == dev ]]; then
   compose_files+=(-f compose.dev.yaml)
   shift
@@ -97,7 +104,10 @@ print_site_link() {
   else
     printf '%s\n' "$site_url"
   fi
-  if [[ -n "${LAN_URL:-}" ]]; then
+  if [[ -n "${LAN_HTTPS_URL:-}" ]]; then
+    printf 'Réseau local HTTPS (Micro & Jarvis) : %s\n' "$LAN_HTTPS_URL"
+    printf 'Réseau local HTTP  (sans micro)     : %s\n' "${LAN_URL:-}"
+  elif [[ -n "${LAN_URL:-}" ]]; then
     printf 'Réseau local (autres machines) : %s\n' "$LAN_URL"
   fi
   printf 'Ctrl+clic sur le lien pour ouvrir le navigateur.\n'

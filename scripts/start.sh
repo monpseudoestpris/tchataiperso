@@ -17,7 +17,8 @@ Modes :
   status         Affiche l'état des services
 
 Options :
-  --lan          Expose l'application sur le réseau local (http://<IP-LAN>:3001)
+  --lan          Expose l'application sur le réseau local en HTTPS (:3443, requis pour Micro & Jarvis) + HTTP (:3001)
+  --https        Alias explicite de --lan (active le proxy HTTPS Caddy + certificat mkcert sur :3443)
   -h, --help     Affiche cette aide
 
 Exemples :
@@ -39,7 +40,7 @@ for arg in "$@"; do
       usage
       exit 0
       ;;
-    --lan)
+    --lan|--https)
       lan_flag=(--lan)
       ;;
     prod|dev|local|stop|logs|status)
@@ -67,12 +68,12 @@ case "$mode" in
     exec "$repo_dir/scripts/dev.sh" ${lan_flag[@]+"${lan_flag[@]}"} ${extra_args[@]+"${extra_args[@]}"}
     ;;
   stop)
-    exec "$repo_dir/scripts/compose.sh" stop ${extra_args[@]+"${extra_args[@]}"}
+    exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} stop ${extra_args[@]+"${extra_args[@]}"}
     ;;
   logs)
-    exec "$repo_dir/scripts/compose.sh" logs -f ${extra_args[@]+"${extra_args[@]}"}
+    exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} logs -f ${extra_args[@]+"${extra_args[@]}"}
     ;;
   status)
-    exec "$repo_dir/scripts/compose.sh" ps ${extra_args[@]+"${extra_args[@]}"}
+    exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} ps ${extra_args[@]+"${extra_args[@]}"}
     ;;
 esac

@@ -25,4 +25,9 @@ backend/app/assets/svg/undraw/
 # Local Silero VAD ONNX/WASM assets (copied automatically from node_modules via predev/prebuild)
 frontend/public/vad/
 
+# Local LAN HTTPS certificates generated per host via mkcert/openssl
+.certs/
+frontend/public/clair-lan-ca.crt
+
+
 

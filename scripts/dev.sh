@@ -20,8 +20,9 @@ if [[ "${1:-}" == --lan ]]; then
   # shellcheck source=scripts/lan.sh
   source "$repo_dir/scripts/lan.sh"
   enable_lan_mode
+  ensure_lan_tls_certs "$repo_dir"
   web_host=0.0.0.0
-  printf 'Local : http://localhost:3001 — Réseau local : %s\n' "$LAN_URL"
+  printf 'Local : http://localhost:3001 — Réseau local HTTP : %s\n' "$LAN_URL"
 fi
 backend_pid=''
 frontend_pid=''

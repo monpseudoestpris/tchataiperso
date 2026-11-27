@@ -1,0 +1,15 @@
+{
+	auto_https off
+	admin off
+}
+
+https://:3443 {
+	tls /etc/caddy/certs/lan-cert.pem /etc/caddy/certs/lan-key.pem
+	reverse_proxy clair-web:3001 {
+		flush_interval -1
+		transport http {
+			read_timeout 660s
+			write_timeout 660s
+		}
+	}
+}
