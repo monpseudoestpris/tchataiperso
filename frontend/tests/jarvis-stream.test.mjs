@@ -212,12 +212,20 @@ test("Jarvis Stark HUD & local VAD satisfy modern-ui, zero-CDN and slash-command
   assert.match(hudCss, /prefers-reduced-motion:\s*reduce/);
   assert.match(hudCss, /tabular-nums/);
 
-  // V2 : Barge-in vocal auto (~250 ms), liens Finance Screener/Tickers dans le HUD et onglet Actions
+  // V2 : Barge-in vocal auto (~250 ms), liens Finance Screener/Tickers dans le HUD, onglet Actions et menu Personnalités
   assert.match(vadSrc, /setBargeInMode/);
   assert.match(vadSrc, /BARGE_IN_CONFIRM_FRAMES\s*=\s*8/);
   assert.match(drawerSrc, /clair-finance:\/\/ticker\//);
   assert.match(drawerSrc, /clair-finance:\/\/screener/);
   assert.match(hudSrc, /interruptForVocalBargeIn/);
+  assert.match(hudSrc, /JarvisPersonaMenu/);
+  const personaMenuSrc = fs.readFileSync(
+    path.join(rootDir, "components", "jarvis-persona-menu.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(personaMenuSrc, /:\s*any\b/);
+  const streamSrc = fs.readFileSync(path.join(rootDir, "lib", "jarvis-stream.ts"), "utf8");
+  assert.match(streamSrc, /DEFAULT_JARVIS_PERSONA_ID\s*=\s*"british_butler"/);
 
   // Invariant anti-abort sur re-render parent : le cleanup d'avortement ne dépend d'aucun callback parent
   assert.match(hudSrc, /speechQueueRef\.current\?\.stopImmediate\(\);\s*\};\s*\},\s*\[\]\);/);

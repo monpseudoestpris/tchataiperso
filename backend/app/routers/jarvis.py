@@ -133,6 +133,7 @@ async def jarvis_turn_endpoint(
     tts_provider: str = Form(default="google"),
     voice: str | None = Form(default=None),
     tone: str | None = Form(default=None),
+    persona: str | None = Form(default=None),
     tts_enabled: bool = Form(default=True),
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
@@ -188,6 +189,7 @@ async def jarvis_turn_endpoint(
                 tts_provider=(tts_provider or "google").strip()[:24],
                 voice=(voice or "").strip()[:60] or None,
                 tone=(tone or "").strip()[:160] or None,
+                persona=(persona or "").strip()[:48] or None,
                 tts_enabled=bool(tts_enabled),
             ):
                 if await request.is_disconnected():

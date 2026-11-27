@@ -733,4 +733,31 @@ def test_jarvis_v2_background_hermes_delegation(tmp_path: Path):
     JARVIS_TASK_MANAGER.clear_for_tests()
 
 
+def test_jarvis_personas_catalog_default_british_butler(tmp_path: Path):
+    from app.jarvis_personas import (
+        DEFAULT_JARVIS_PERSONA_ID,
+        JARVIS_PERSONAS,
+        build_jarvis_system_prompt,
+        resolve_jarvis_persona,
+    )
+
+    assert DEFAULT_JARVIS_PERSONA_ID == "british_butler"
+    assert len(JARVIS_PERSONAS) >= 10
+    british = resolve_jarvis_persona("british_butler")
+    assert "majordome" in british["prompt"].lower()
+    assert "vouvoi" in british["prompt"].lower()
+
+    # Fallback sécurisé sur une personnalité inconnue
+    assert resolve_jarvis_persona("unknown_persona_xyz")["id"] == "british_butler"
+    assert "Majordome British" in build_jarvis_system_prompt("british_butler")
+    assert "IA Sarcastique (TARS)" in build_jarvis_system_prompt("robot_sarcastique")
+
+    client = _setup_client(tmp_path)
+    cfg = client.get("/api/config").json()
+    assert cfg["jarvis"]["default_persona"] == "british_butler"
+    assert len(cfg["jarvis"]["personas"]) >= 10
+    assert cfg["jarvis"]["personas"][0]["id"] == "british_butler"
+
+
+
 

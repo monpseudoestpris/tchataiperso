@@ -7,6 +7,29 @@ export type JarvisTtsProvider = "google" | "elevenlabs";
 
 export type JarvisModelMode = "realtime" | "conversation";
 
+export interface JarvisPersonaOption {
+  id: string;
+  name: string;
+  emoji: string;
+  tagline: string;
+}
+
+export const DEFAULT_JARVIS_PERSONA_ID = "british_butler";
+
+export const FALLBACK_JARVIS_PERSONAS: JarvisPersonaOption[] = [
+  { id: "british_butler", name: "Majordome British", emoji: "🎩", tagline: "Prout-prout, très respectueux & flegme so British" },
+  { id: "jarvis_classic", name: "Jarvis Classique", emoji: "⚡", tagline: "Complice, vif & pince-sans-rire (tutoiement)" },
+  { id: "wall_street_quant", name: "Analyste Wall Street", emoji: "📈", tagline: "Chirurgical, chiffré & zéro blabla" },
+  { id: "sherlock", name: "Détective Victorien", emoji: "🕵️", tagline: "Déductif, brillant & observateur" },
+  { id: "robot_sarcastique", name: "IA Sarcastique (TARS)", emoji: "🤖", tagline: "Humour sec à 85 %, piquant mais ultra-fiable" },
+  { id: "philosophe_zen", name: "Sage Stoïcien", emoji: "🪷", tagline: "Calme, posé & clairvoyant" },
+  { id: "coach_spartiate", name: "Coach d'Action", emoji: "🔥", tagline: "Énergique, direct & orienté décision" },
+  { id: "savant_excentrique", name: "Savant Excentrique", emoji: "🧪", tagline: "Curieux, pétillant & vulgarisateur génial" },
+  { id: "commandant_stellaire", name: "Officier de Passerelle", emoji: "🛸", tagline: "Tactique, précis & comptes rendus spatiaux" },
+  { id: "pirate_corsaire", name: "Capitaine Corsaire", emoji: "🏴‍☠️", tagline: "Flamboyant, gouailleur & loyal au poste" },
+  { id: "barman_minuit", name: "Confident de Minuit", emoji: "🥃", tagline: "Feutré, chaleureux & club de jazz" },
+];
+
 export interface JarvisConfigPayload {
   enabled: boolean;
   realtime_model: string;
@@ -18,6 +41,8 @@ export interface JarvisConfigPayload {
   };
   elevenlabs_voices: Array<{ id: string; name: string; tone: string }>;
   default_elevenlabs_voice: string;
+  default_persona?: string;
+  personas?: JarvisPersonaOption[];
   stt_provider: string | null;
   default_routes?: {
     stt: string;
@@ -164,6 +189,7 @@ export interface JarvisTurnRequest {
   ttsProvider?: JarvisTtsProvider;
   voice?: string;
   tone?: string;
+  persona?: string;
   ttsEnabled?: boolean;
   signal?: AbortSignal;
 }
@@ -261,6 +287,9 @@ export async function streamJarvisTurn(
   }
   if (req.tone && req.tone !== "natural") {
     form.append("tone", req.tone);
+  }
+  if (req.persona) {
+    form.append("persona", req.persona);
   }
   form.append("tts_enabled", req.ttsEnabled === false ? "false" : "true");
 

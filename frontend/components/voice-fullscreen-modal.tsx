@@ -35,6 +35,8 @@ import type { ChatToolAction } from "@/lib/chat-studio-dispatcher";
 import {
   ackJarvisReminder,
   ackJarvisTask,
+  DEFAULT_JARVIS_PERSONA_ID,
+  FALLBACK_JARVIS_PERSONAS,
   fetchJarvisState,
   JarvisSpeechQueue,
   streamJarvisTurn,
@@ -51,6 +53,7 @@ import { synthesizeSpeech, type ToneOption, type VoiceOption } from "@/lib/voice
 import { VOICE_SPEED_OPTIONS, formatSpeedLabel } from "@/components/voice-settings-menu";
 import { JarvisHudCore } from "@/components/jarvis-hud-core";
 import { JarvisHudDrawer, type JarvisDrawerTab } from "@/components/jarvis-hud-drawer";
+import { JarvisPersonaMenu } from "@/components/jarvis-persona-menu";
 import styles from "./voice-fullscreen-modal.module.css";
 
 export interface VoiceFullscreenModalProps {
@@ -212,6 +215,16 @@ function JarvisHudSession({
       jarvisConfig?.default_google_voice || selectedVoice || "Orus",
     ),
   );
+  const personaCatalog =
+    jarvisConfig?.personas && jarvisConfig.personas.length > 0
+      ? jarvisConfig.personas
+      : FALLBACK_JARVIS_PERSONAS;
+  const [jarvisPersona, setJarvisPersona] = useState<string>(() =>
+    readStoredPref(
+      "clair_jarvis_persona",
+      jarvisConfig?.default_persona || DEFAULT_JARVIS_PERSONA_ID,
+    ),
+  );
 
   const [muted, setMuted] = useState(false);
   const [vadReady, setVadReady] = useState(false);
@@ -260,6 +273,7 @@ function JarvisHudSession({
   const ttsProviderRef = useRef(ttsProvider);
   const elevenVoiceRef = useRef(elevenVoiceId);
   const googleVoiceRef = useRef(jarvisGoogleVoice);
+  const personaRef = useRef(jarvisPersona);
   const toneRef = useRef(selectedTone);
   const parentCallbacksRef = useRef({
     onClose,
@@ -281,6 +295,7 @@ function JarvisHudSession({
     ttsProviderRef.current = ttsProvider;
     elevenVoiceRef.current = elevenVoiceId;
     googleVoiceRef.current = jarvisGoogleVoice;
+    personaRef.current = jarvisPersona;
     toneRef.current = selectedTone;
     parentCallbacksRef.current = {
       onClose,
@@ -549,6 +564,7 @@ function JarvisHudSession({
             ttsProvider: effectiveProvider,
             voice: chosenVoice,
             tone: toneRef.current,
+            persona: personaRef.current,
             ttsEnabled: googleTtsAvailable || elevenlabsAvailable,
             signal: controller.signal,
           },
@@ -866,6 +882,12 @@ function JarvisHudSession({
     }
   }
 
+  function handleChangePersona(nextPersonaId: string) {
+    setJarvisPersona(nextPersonaId);
+    personaRef.current = nextPersonaId;
+    writeStoredPref("clair_jarvis_persona", nextPersonaId);
+  }
+
   function cycleSpeed() {
     const idx = VOICE_SPEED_OPTIONS.findIndex((s) => Math.abs(s - playbackSpeed) < 0.01);
     const next = VOICE_SPEED_OPTIONS[(idx + 1) % VOICE_SPEED_OPTIONS.length];
@@ -951,6 +973,12 @@ function JarvisHudSession({
         </div>
 
         <div className={styles.topRight}>
+          <JarvisPersonaMenu
+            personas={personaCatalog}
+            selectedId={jarvisPersona}
+            onSelect={handleChangePersona}
+          />
+
           <button
             type="button"
             className={`${styles.hudPillBtn} ${bargeInAuto ? styles.hudPillAccent : ""}`}

@@ -18,6 +18,12 @@ from . import providers
 from .config import Settings
 from .context import build_context
 from .google_cloud import ProviderError, clean_secret, has_llm_access, should_route_to_google_cloud
+from .jarvis_personas import (
+    DEFAULT_JARVIS_PERSONA_ID,
+    build_jarvis_system_prompt,
+    resolve_jarvis_persona,
+    serialize_jarvis_personas_catalog,
+)
 from .jarvis_tools import (
     DEFAULT_SPEECH_ACK_DELAY_SECONDS,
     HybridStreamSplitter,
@@ -58,20 +64,7 @@ ELEVENLABS_JARVIS_VOICES: list[dict[str, str]] = [
 
 _VALID_ELEVENLABS_IDS: frozenset[str] = frozenset(v["id"] for v in ELEVENLABS_JARVIS_VOICES)
 
-JARVIS_ORAL_SYSTEM_PROMPT = """MODE JARVIS V2 (CONVERSATION VOCALE TEMPS RÉEL + SORTIE HYBRIDE VOIX/HUD + OUTILS) ACTIVÉ :
-Tu es Jarvis, l'assistant vocal temps réel de l'utilisateur dans cLAIr.
-- TON & PERSONNALITÉ : Tutoiement naturel, ton calme, vif, complice et incisif, avec une pointe d'esprit pince-sans-rire quand la situation s'y prête (sans jamais surjouer ni répéter « Monsieur » ou des gimmicks forcés). Attaque directement le fond sans préambule servile (« Bien sûr ! », « Excellente question ! », « Voici ma réponse : » sont bannis).
-- PARTIE 1 — SYNTHÈSE ORALE (LUE À VOIX HAUTE, AVANT `---HUD---`) :
-  - Réponds en 2 à 4 phrases fluides et percutantes en prose parlée pure.
-  - ZÉRO Markdown dans cette partie orale : aucune liste à puces, aucun titre `#`, aucun astérisque `**`, aucun tableau, aucun bloc de code, aucune URL ni lien `[...]`.
-  - Énonce l'essentiel à retenir (ex. les 2 ou 3 meilleures actions du Screener et pourquoi) et indique brièvement que le détail s'affiche sur l'écran HUD.
-- PARTIE 2 — ÉCRAN CONTEXTUEL RICHE (OPTIONNEL, APRÈS UNE LIGNE EXACTE `---HUD---`) :
-  - Dès que ta réponse comporte des résultats du Screener boursier, une comparaison chiffrée (> 3 métriques), un tableau, du code, des citations de pages de documents illustrés ou des sources web, ajoute une ligne contenant exactement `---HUD---` suivie du contenu Markdown riche (qui s'affichera à l'écran sans être lu à voix haute).
-  - Pour la Finance et le Screener (`finance_screener_query`, `finance_get_stock_dossier`, `finance_get_watchlists`) : présente un tableau Markdown GFM clair après `---HUD---` avec des liens cliquables `[NOM (TICKER)](clair-finance://ticker/TICKER)` (en utilisant le `eod_ticker` exact retourné par l'outil) et ajoute un raccourci `[Ouvrir dans le Screener](clair-finance://screener)`.
-  - Pour une question conversationnelle simple sans données tabulaires ni code, n'ajoute PAS `---HUD---`.
-- OUTILS & ACTIONS :
-  - Utilise spontanément `finance_screener_query` et les outils `finance_*` pour toute question boursière, ratio, Piotroski, RSI, Isopression, MOAT ou watchlist (n'invente jamais un cours ou un score).
-  - Utilise `jarvis_web_search` pour l'actualité récente, `studio_*` si l'utilisateur demande d'ouvrir un Studio/graphique/vidéo, `jarvis_delegate_hermes` uniquement pour les missions de recherche/audit très longues en arrière-plan, et `jarvis_personal_notes` / `jarvis_personal_reminders` / `jarvis_system_status` / `jarvis_trigger_webhook` pour ses actions personnelles."""
+JARVIS_ORAL_SYSTEM_PROMPT = build_jarvis_system_prompt(DEFAULT_JARVIS_PERSONA_ID)
 
 # Abréviations courantes après lesquelles un point ne termine pas la phrase
 _ABBREV_SUFFIX_RE = re.compile(
@@ -272,6 +265,8 @@ def build_jarvis_config_payload(settings: Settings) -> dict[str, Any]:
         },
         "elevenlabs_voices": ELEVENLABS_JARVIS_VOICES,
         "default_elevenlabs_voice": ELEVENLABS_DEFAULT_VOICE_ID,
+        "default_persona": DEFAULT_JARVIS_PERSONA_ID,
+        "personas": serialize_jarvis_personas_catalog(),
         "stt_provider": resolve_stt_provider(settings),
         "default_routes": {
             "stt": _describe_stt_default_route(settings),
@@ -538,6 +533,7 @@ async def stream_jarvis_turn(
     tts_provider: str = "google",
     voice: str | None = None,
     tone: str | None = None,
+    persona: str | None = None,
     tts_enabled: bool = True,
     ack_delay_seconds: float = DEFAULT_SPEECH_ACK_DELAY_SECONDS,
 ) -> AsyncIterator[str]:
@@ -628,13 +624,17 @@ async def stream_jarvis_turn(
             followup_questions=False,
             visual_docs=snapshot["visual_docs"],
         )
+        active_persona = resolve_jarvis_persona(persona)
+        jarvis_prompt = build_jarvis_system_prompt(active_persona["id"])
+        effective_tone = (tone or "").strip() or active_persona.get("tts_tone") or None
+
         if llm_messages and llm_messages[0].get("role") == "system":
             llm_messages[0] = {
                 "role": "system",
-                "content": f"{llm_messages[0]['content']}\n\n{JARVIS_ORAL_SYSTEM_PROMPT}",
+                "content": f"{llm_messages[0]['content']}\n\n{jarvis_prompt}",
             }
         else:
-            llm_messages.insert(0, {"role": "system", "content": JARVIS_ORAL_SYSTEM_PROMPT})
+            llm_messages.insert(0, {"role": "system", "content": jarvis_prompt})
 
         sampling_params = build_jarvis_sampling_params(target_model, realtime_mode=use_realtime)
         yield sse(
@@ -702,7 +702,7 @@ async def stream_jarvis_turn(
                         seg_text,
                         tts_provider=effective_tts_provider,
                         voice=effective_voice,
-                        tone=tone,
+                        tone=effective_tone,
                         client=shared_client,
                     )
                     if is_ack and audio_res is not None:
