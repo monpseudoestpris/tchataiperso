@@ -27,7 +27,7 @@ import {
   X,
 } from "lucide-react";
 
-import { FinanceHoverTip } from "@/components/finance-info-tip";
+import { FinanceHoverTip, FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
 import { FinanceWatchlistColumnPicker } from "@/components/finance-watchlist-column-picker";
 import type { FinanceWatchlistMeta, ScreenerTimeframe, WatchlistItem } from "@/lib/api";
 import {
@@ -771,7 +771,12 @@ export function FinanceWatchlistTable({
                   );
                 return (
                   <th key={col.key} className={alignClass}>
-                    {col.termKey ? (
+                    {col.category === "technical" ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                        {labelNode}
+                        <FinanceIndicatorHelpButton termKey={col.termKey ?? col.key} compact />
+                      </span>
+                    ) : col.termKey ? (
                       <FinanceHoverTip termKey={col.termKey} delayMs={200}>
                         {labelNode}
                       </FinanceHoverTip>

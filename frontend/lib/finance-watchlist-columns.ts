@@ -744,7 +744,10 @@ export const WATCHLIST_COLUMN_CATALOG: readonly WatchlistColumnDef[] = [
 ];
 
 export const WATCHLIST_COLUMN_BY_KEY: ReadonlyMap<string, WatchlistColumnDef> = new Map(
-  WATCHLIST_COLUMN_CATALOG.map(col => [col.key, col]),
+  WATCHLIST_COLUMN_CATALOG.map(col => [
+    col.key,
+    col.category === "technical" && !col.termKey ? { ...col, termKey: col.key } : col,
+  ]),
 );
 
 export const DEFAULT_WATCHLIST_COLUMNS: readonly string[] = [

@@ -91,9 +91,20 @@ enable_lan_mode() {
   LAN_URL="http://$LAN_IP:3001"
   LAN_HTTPS_URL="https://$LAN_IP:$HTTPS_PORT"
   local local_https_url="https://localhost:$HTTPS_PORT"
+  local loopback_https_url="https://127.0.0.1:$HTTPS_PORT"
+  local mdns_http_url=''
+  local mdns_https_url=''
+  local short_host=''
+  if command -v hostname >/dev/null 2>&1; then
+    short_host="$(hostname -s 2>/dev/null || true)"
+  fi
+  if [[ -n "$short_host" && "$short_host" != "localhost" ]]; then
+    mdns_http_url="http://${short_host}.local:3001"
+    mdns_https_url="https://${short_host}.local:$HTTPS_PORT"
+  fi
 
   # Ajoute les origines LAN HTTP et HTTPS aux origines déjà configurées (environnement ou .env).
-  CORS_ORIGINS="$(python3 - "$LAN_URL" "$LAN_HTTPS_URL" "$local_https_url" <<'PY'
+  CORS_ORIGINS="$(python3 - "$LAN_URL" "$LAN_HTTPS_URL" "$local_https_url" "$loopback_https_url" "$mdns_http_url" "$mdns_https_url" <<'PY'
 import json
 import os
 import sys

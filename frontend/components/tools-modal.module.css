@@ -257,7 +257,14 @@
   gap: 10px;
 }
 
+.toolCardWrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
 .toolCard {
+  width: 100%;
   display: flex;
   flex-direction: column;
   padding: 15px 16px;
@@ -358,8 +365,64 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+.toolCard.hasNewTab .toolActionRow {
+  padding-right: 78px;
+}
+
 .toolCard:hover .toolActionRow {
   color: var(--accent-ink);
+}
+
+.newTabLink {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs, 6px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform var(--dur-fast, 130ms) var(--ease-out, ease-out), opacity var(--dur-fast, 130ms) var(--ease-out, ease-out);
+}
+
+.newTabLink:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+  transform: translateY(-1px);
+}
+
+.newTabLink:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .modal,
+  .toolCard,
+  .toolIconWrap,
+  .newTabLink,
+  .closeButton,
+  .memoryCard,
+  .memoryToggleButton,
+  .footerCloseBtn {
+    animation: none;
+    transition: none;
+  }
+
+  .toolCard:hover,
+  .newTabLink:hover {
+    transform: none;
+  }
 }
 
 .footer {

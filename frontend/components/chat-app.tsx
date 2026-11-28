@@ -74,6 +74,8 @@ import { extractDocMetaFromImageSrc, isIncompleteLocalDocImage, isLocalVisualDoc
 import { collectConversationCanvasFiles, createZipBlob, extractCanvasFiles, hasExplicitCanvasFiles, triggerBlobDownload, type CanvasFile } from "@/lib/code-canvas";
 import { hasInteractiveLearnModules, stripInteractiveModulesForBody } from "@/lib/learn-parser";
 import { useModelFavorites } from "@/lib/model-favorites";
+import { broadcastCrossTabLogout, type CrossTabChatPayload } from "@/lib/cross-tab-bridge";
+import { useCrossTabChatReceiver } from "@/lib/use-cross-tab-chat-receiver";
 
 function extractThoughtAndContent(text: string): { thought: string; cleanContent: string } {
   if (!text) return { thought: "", cleanContent: "" };
@@ -3153,6 +3155,102 @@ export function ChatApp() {
     window.dispatchEvent(new PopStateEvent("popstate"));
   }
 
+  async function handleCrossTabPayload(payload: CrossTabChatPayload) {
+    const notify = (label: string) => {
+      setMemoryNotice(label);
+      setTimeout(() => setMemoryNotice(null), 5000);
+    };
+    if (payload.kind === "insert_draft") {
+      setComposerCollapsed(false);
+      setDraft(prev => (payload.append && prev.trim() ? `${prev}\n\n${payload.text}` : payload.text));
+      notify(`↗ Reçu depuis ${payload.sourceLabel || "un onglet Studio"}`);
+      setTimeout(() => {
+        const el = textareaRef.current;
+        if (el) {
+          el.focus();
+          el.style.height = "auto";
+          el.style.height = `${Math.min(Math.max(el.scrollHeight, 48), 180)}px`;
+        }
+      }, 60);
+      return;
+    }
+    if (payload.kind === "attach_to_chat") {
+      setComposerCollapsed(false);
+      setAttachments(old => (old.length >= 5 || old.some(item => item.id === payload.attachment.id) ? old : [...old, payload.attachment]));
+      notify(`↗ Pièce jointe reçue depuis ${payload.sourceLabel || "Mes Vidéos"}`);
+      setTimeout(() => textareaRef.current?.focus(), 60);
+      return;
+    }
+    if (payload.kind === "open_finance_report_as_doc") {
+      try {
+        const vdoc = await ensureVisualDocFromFinanceReport(payload.reportId);
+        setConversation(null);
+        setPendingVisualDocs([vdoc]);
+        setDraft("");
+        if (payload.openVoiceFullscreen) {
+          setVoiceFullscreenOpen(true);
+        } else {
+          setComposerCollapsed(false);
+          notify(`↗ Rapport financier prêt dans le tchat : « ${vdoc.title} »`);
+          setTimeout(() => textareaRef.current?.focus(), 60);
+        }
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+      return;
+    }
+    if (payload.kind === "start_chat_with_visual_doc") {
+      setConversation(null);
+      setPendingVisualDocs([payload.doc]);
+      if (payload.modelId) setModel(payload.modelId);
+      setDraft("");
+      if (payload.openVoiceFullscreen) {
+        setVoiceFullscreenOpen(true);
+      } else {
+        setComposerCollapsed(false);
+        notify(`↗ Document illustré prêt dans le tchat : « ${payload.doc.title} »`);
+        setTimeout(() => textareaRef.current?.focus(), 60);
+      }
+      return;
+    }
+    if (payload.kind === "open_conversation") {
+      await refreshConversations();
+      await openConversation(payload.conversationId);
+      return;
+    }
+    if (payload.kind === "launch_deep_search_or_learn") {
+      if (payload.mode === "deep_search") {
+        await send(undefined, payload.queries, undefined, undefined, undefined, payload.selectedModel, payload.interactionId, payload.planFeedback);
+      } else {
+        await send(undefined, undefined, payload.queries, undefined, learnModeStageModels, payload.selectedModel, payload.interactionId, payload.planFeedback);
+      }
+    }
+  }
+
+  useCrossTabChatReceiver({
+    enabled: Boolean(user),
+    onChatPayload: handleCrossTabPayload,
+    onRemoteLogout: () => {
+      setUser(null); setConfig(null); setConversations([]); setConversation(null); setMemories([]);
+      setResearchRuns({}); setResearchActivityMessageId(null);
+      setSkills([]); setFamilyInfo(null); setAdminOpen(false); setFamilyModalOpen(false); setSettingsModalOpen(false); setToolsModalOpen(false); setProfileMenuOpen(false);
+      setAuthReady(true);
+    },
+    onCatalogMutated: (domain) => {
+      if (domain === "skills") {
+        void api<Skill[]>("/skills").then(setSkills).catch(() => undefined);
+      } else if (domain === "memories") {
+        void api<Memory[]>("/memories").then(setMemories).catch(() => undefined);
+      } else if (domain === "conversations") {
+        void refreshConversations();
+      } else if (domain === "components") {
+        void fetchDynamicComponents().then(res => setDynamicComponentsList(res.components)).catch(() => undefined);
+      } else if (domain === "videos") {
+        void fetchSavedVideos().then(list => setSavedVideosCount(list.length)).catch(() => undefined);
+      }
+    },
+  });
+
   async function logout() {
     setError("");
     try {
@@ -3160,6 +3258,7 @@ export function ChatApp() {
     } catch (err) {
       console.error("Logout error", err);
     } finally {
+      broadcastCrossTabLogout();
       setUser(null); setConfig(null); setConversations([]); setConversation(null); setMemories([]);
       setResearchRuns({}); setResearchActivityMessageId(null);
       setSkills([]); setFamilyInfo(null); setAdminOpen(false); setFamilyModalOpen(false); setSettingsModalOpen(false); setToolsModalOpen(false); setProfileMenuOpen(false);

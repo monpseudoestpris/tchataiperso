@@ -107,6 +107,8 @@ export function getFillReferenceOptions(key: string): FillReferenceOption[] {
     key === "ema20" ||
     key === "ema50" ||
     key === "supertrend" ||
+    key === "weinstein" ||
+    key === "minervini" ||
     key === "vwap" ||
     key === "sar"
   ) {
@@ -122,7 +124,14 @@ export function supportsCustomThresholds(key: string, fill: IndicatorFillConfig)
   if (fill.reference === "threshold") return true;
   return (
     fill.reference === "auto" &&
-    (key === "willr" || key === "cci" || key === "roc" || key === "atr")
+    (key === "willr" ||
+      key === "cci" ||
+      key === "roc" ||
+      key === "atr" ||
+      key === "mansfield" ||
+      key === "atr_ratio" ||
+      key === "frog_id" ||
+      key === "amihud")
   );
 }
 

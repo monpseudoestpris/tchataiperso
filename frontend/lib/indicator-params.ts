@@ -9,6 +9,9 @@ export type IndicatorKey =
   | "ema50"
   | "boll"
   | "supertrend"
+  | "weinstein"
+  | "minervini"
+  | "pivots"
   | "vwap"
   | "sar"
   | "volume"
@@ -16,6 +19,11 @@ export type IndicatorKey =
   | "macd"
   | "rex"
   | "isopressure"
+  | "ttm_squeeze"
+  | "mansfield"
+  | "atr_ratio"
+  | "frog_id"
+  | "amihud"
   | "stoch"
   | "willr"
   | "cci"
@@ -62,12 +70,20 @@ export type IndicatorParamsMap = {
   ema50: { period: number; fill: IndicatorFillConfig };
   boll: { period: number; mult: number; fill: IndicatorFillConfig };
   supertrend: { period: number; multiplier: number; fill: IndicatorFillConfig };
+  weinstein: { weeksPeriod: number; slopePct: number; showMarkers: boolean; fill: IndicatorFillConfig };
+  minervini: { period: number; fill: IndicatorFillConfig };
+  pivots: { showPP: boolean; showEP: boolean; showVCP: boolean; showNR7: boolean; fill: IndicatorFillConfig };
   vwap: { fill: IndicatorFillConfig };
   sar: { step: number; max: number; fill: IndicatorFillConfig };
   rsi: { period: number; overbought: number; oversold: number; fill: IndicatorFillConfig };
   macd: { fast: number; slow: number; signal: number; fill: IndicatorFillConfig };
   rex: { period: number; signal: number; fill: IndicatorFillConfig };
   isopressure: IsoPressureParams & { fill: IndicatorFillConfig };
+  ttm_squeeze: { period: number; bbMult: number; kcMult: number; fill: IndicatorFillConfig };
+  mansfield: { weeksPeriod: number; driftPct: number; fill: IndicatorFillConfig };
+  atr_ratio: { fast: number; slow: number; threshold: number; fill: IndicatorFillConfig };
+  frog_id: { windowBars: number; fill: IndicatorFillConfig };
+  amihud: { windowBars: number; fill: IndicatorFillConfig };
   stoch: { period: number; signal: number; fill: IndicatorFillConfig };
   willr: { period: number; fill: IndicatorFillConfig };
   cci: { period: number; fill: IndicatorFillConfig };
@@ -90,6 +106,23 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     period: 10,
     multiplier: 3,
     fill: baseFill("#10b981", "#f43f5e", "close", { enabled: true, opacity: 0.16 }),
+  },
+  weinstein: {
+    weeksPeriod: 30,
+    slopePct: 0.35,
+    showMarkers: true,
+    fill: baseFill("#10b981", "#f43f5e", "close", { enabled: true, opacity: 0.12 }),
+  },
+  minervini: {
+    period: 150,
+    fill: baseFill("#10b981", "#f43f5e", "close", { enabled: false, opacity: 0.12 }),
+  },
+  pivots: {
+    showPP: true,
+    showEP: true,
+    showVCP: true,
+    showNR7: false,
+    fill: baseFill("#10b981", "#f43f5e", "close", { enabled: false, opacity: 0.1 }),
   },
   vwap: { fill: baseFill("#10b981", "#f43f5e", "close", { opacity: 0.14 }) },
   sar: { step: 0.02, max: 0.2, fill: baseFill("#10b981", "#f43f5e", "close", { opacity: 0.14 }) },
@@ -125,6 +158,31 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     wmfiTest: 0.5,
     maTypeTest: "RMA",
     fill: baseFill("#10b981", "#f43f5e", "auto", { opacity: 0.15, upperThreshold: 0, lowerThreshold: 0 }),
+  },
+  ttm_squeeze: {
+    period: 20,
+    bbMult: 2.0,
+    kcMult: 1.5,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { opacity: 0.14, upperThreshold: 0, lowerThreshold: 0 }),
+  },
+  mansfield: {
+    weeksPeriod: 52,
+    driftPct: 8.0,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { enabled: true, opacity: 0.16, upperThreshold: 0, lowerThreshold: 0 }),
+  },
+  atr_ratio: {
+    fast: 5,
+    slow: 60,
+    threshold: 0.75,
+    fill: baseFill("#f43f5e", "#10b981", "auto", { enabled: true, opacity: 0.16, upperThreshold: 1.0, lowerThreshold: 0.75 }),
+  },
+  frog_id: {
+    windowBars: 126,
+    fill: baseFill("#f59e0b", "#10b981", "auto", { enabled: true, opacity: 0.16, upperThreshold: 0, lowerThreshold: -0.05 }),
+  },
+  amihud: {
+    windowBars: 21,
+    fill: baseFill("#f43f5e", "#10b981", "auto", { opacity: 0.15, upperThreshold: 2.0, lowerThreshold: 0.5 }),
   },
   stoch: {
     period: 14,
@@ -200,6 +258,27 @@ export const INDICATOR_PARAM_DEFS: Record<
       { field: "multiplier", label: "Multiplicateur", min: 0.5, max: 10, step: 0.1 },
     ],
   },
+  weinstein: {
+    title: "Stan Weinstein — Phases 1 à 4 (MM Hebdo)",
+    fields: [
+      { field: "weeksPeriod", label: "Semaines MM", min: 10, max: 60, step: 1 },
+      { field: "slopePct", label: "Seuil pente 4S (%)", min: 0.05, max: 2.0, step: 0.05 },
+      { type: "boolean", field: "showMarkers", label: "Marqueurs P1..P4" },
+    ],
+  },
+  minervini: {
+    title: "Mark Minervini — SEPA Trend Template (SMA 150)",
+    fields: [{ field: "period", label: "Période SMA pivot", min: 50, max: 250, step: 5 }],
+  },
+  pivots: {
+    title: "Signaux Institutionnels (Pocket Pivot · EP · VCP · NR7)",
+    fields: [
+      { type: "boolean", field: "showPP", label: "Pocket Pivot (PP)" },
+      { type: "boolean", field: "showEP", label: "Episodic Pivot (EP)" },
+      { type: "boolean", field: "showVCP", label: "Contraction VCP" },
+      { type: "boolean", field: "showNR7", label: "NR7 + Inside Bar" },
+    ],
+  },
   vwap: {
     title: "VWAP",
     fields: [],
@@ -252,6 +331,37 @@ export const INDICATOR_PARAM_DEFS: Record<
       { type: "select", field: "maTypeTest", label: "MA (Test)", options: ["RMA", "KMA", "EMA", "WMA", "DEMA", "ALMA", "HMA"] },
     ],
   },
+  ttm_squeeze: {
+    title: "TTM Squeeze (Bollinger dans Keltner + Momentum)",
+    fields: [
+      { field: "period", label: "Période", min: 5, max: 60, step: 1 },
+      { field: "bbMult", label: "Bollinger (σ)", min: 1.0, max: 4.0, step: 0.1 },
+      { field: "kcMult", label: "Keltner (×ATR)", min: 0.8, max: 3.0, step: 0.1 },
+    ],
+  },
+  mansfield: {
+    title: "Mansfield Relative Strength (Force Relative)",
+    fields: [
+      { field: "weeksPeriod", label: "Horizon (sem.)", min: 13, max: 104, step: 1 },
+      { field: "driftPct", label: "Réf. marché (%/an)", min: 0, max: 20, step: 0.5 },
+    ],
+  },
+  atr_ratio: {
+    title: "Contraction Volatilité ATR Court / Long",
+    fields: [
+      { field: "fast", label: "ATR court", min: 2, max: 30, step: 1 },
+      { field: "slow", label: "ATR long", min: 20, max: 200, step: 5 },
+      { field: "threshold", label: "Seuil compression", min: 0.4, max: 1.2, step: 0.05 },
+    ],
+  },
+  frog_id: {
+    title: "Frog-in-the-Pan — Information Discreteness (ID)",
+    fields: [{ field: "windowBars", label: "Fenêtre (barres)", min: 21, max: 252, step: 21 }],
+  },
+  amihud: {
+    title: "Ratio d'Illiquidité d'Amihud (% / M devise)",
+    fields: [{ field: "windowBars", label: "Fenêtre (barres)", min: 5, max: 126, step: 1 }],
+  },
   stoch: {
     title: "Stochastique",
     fields: [
@@ -287,6 +397,12 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `Bollinger (${params.boll.period}, ${params.boll.mult})`;
     case "supertrend":
       return `Supertrend (${params.supertrend.period}, ${params.supertrend.multiplier})`;
+    case "weinstein":
+      return `Weinstein (${params.weinstein.weeksPeriod}S)`;
+    case "minervini":
+      return `Minervini (${params.minervini.period})`;
+    case "pivots":
+      return "Pivots & VCP";
     case "vwap":
       return "VWAP";
     case "sar":
@@ -301,6 +417,16 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `REX (${params.rex.period},${params.rex.signal})`;
     case "isopressure":
       return `IsoPressure (${params.isopressure.length})`;
+    case "ttm_squeeze":
+      return `TTM Squeeze (${params.ttm_squeeze.period})`;
+    case "mansfield":
+      return `Mansfield RS (${params.mansfield.weeksPeriod}S)`;
+    case "atr_ratio":
+      return `ATR ${params.atr_ratio.fast}/${params.atr_ratio.slow}`;
+    case "frog_id":
+      return `Frog ID (${params.frog_id.windowBars})`;
+    case "amihud":
+      return `Amihud (${params.amihud.windowBars})`;
     case "stoch":
       return `Stoch. (${params.stoch.period},${params.stoch.signal})`;
     case "willr":

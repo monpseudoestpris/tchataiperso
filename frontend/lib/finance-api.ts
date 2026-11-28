@@ -121,8 +121,58 @@ export type ScreenerRankingWeight = {
   asc?: boolean;
 };
 
+export type SavedScreenerColumnGroup =
+  | "preset"
+  | "overview"
+  | "valuation"
+  | "quality"
+  | "scores_iv"
+  | "technical"
+  | "custom";
+
+export type SavedScreenerFilterConfig = {
+  timeframe: ScreenerTimeframe;
+  asset_type: ScreenerAssetType;
+  universe_type: "all" | "watchlist";
+  universe_value: string | null;
+  index_codes: string[];
+  market_zones: string[];
+  countries: string[];
+  exchanges: string[];
+  sector: string;
+  currency: string;
+  cap_category: string;
+  search: string;
+  only_with_fundamentals: boolean;
+  hygiene: ScreenerHygieneConfig;
+  advice_filter: string;
+  category_filter: string;
+  scoring_method: ScreenerScoringMethod;
+  sector_neutral: boolean;
+  anti_value_trap_gate: boolean;
+  sort_by: string;
+  sort_dir: "asc" | "desc";
+  column_group: SavedScreenerColumnGroup;
+  preset_columns: string[];
+  custom_columns?: string[];
+  ranking_weights: ScreenerRankingWeight[];
+  rules: ScreenerRule[];
+  relaxed_rules?: ScreenerRule[];
+};
+
+export type SavedScreenerCategoryCount = {
+  name: string;
+  count: number;
+};
+
 export type ScreenerPreset = {
   id: string;
+  saved_filter_id?: string;
+  seed_key?: string | null;
+  is_personal?: boolean;
+  is_pinned?: boolean;
+  position?: number;
+  category?: string;
   number?: number | null;
   family?: string;
   name: string;
@@ -130,11 +180,15 @@ export type ScreenerPreset = {
   rationale?: string;
   sort_by: string;
   sort_dir: "asc" | "desc";
+  default_market_zones?: string[];
   hygiene?: ScreenerHygieneConfig;
   preset_columns?: string[];
   ranking_weights?: ScreenerRankingWeight[];
   rules: ScreenerRule[];
   relaxed_rules?: ScreenerRule[];
+  filter_config?: SavedScreenerFilterConfig;
+  created_at?: string | null;
+  updated_at?: string | null;
 };
 
 export type ScreenerFacetItem = {
@@ -185,6 +239,8 @@ export type ScreenerMetaResponse = {
   timeframes?: Array<{ key: ScreenerTimeframe; label: string }>;
   preset_families?: ScreenerPresetFamily[];
   presets: ScreenerPreset[];
+  saved_filters?: ScreenerPreset[];
+  saved_filter_categories?: SavedScreenerCategoryCount[];
   preset_aliases?: Record<string, string>;
   coverage: ScreenerCoverage;
   formula_engine: {
@@ -224,6 +280,7 @@ export type ScreenerRow = {
   change_1m_pct: number | null;
   change_3m_pct: number | null;
   change_6m_pct?: number | null;
+  change_6m_vs_sector_pct?: number | null;
   change_ytd_pct: number | null;
   change_1y_pct: number | null;
   rs_12m_pct?: number | null;
@@ -233,11 +290,19 @@ export type ScreenerRow = {
   pe_forward: number | null;
   peg_ratio: number | null;
   ev_ebitda: number | null;
+  allen_ev_ebitda?: number | null;
   ev_ebit?: number | null;
   ev_fcf?: number | null;
+  ev_sales?: number | null;
+  ev_eur_m?: number | null;
   pb_ratio: number | null;
+  p_tbv?: number | null;
   ps_ratio?: number | null;
+  p_gp?: number | null;
+  p_cfo?: number | null;
   p_ncav?: number | null;
+  p_nnwc?: number | null;
+  ebit_yield_pct?: number | null;
   net_cash_to_mcap_pct?: number | null;
   fcf_yield_pct: number | null;
   fcf_ev_yield_pct?: number | null;
@@ -262,8 +327,15 @@ export type ScreenerRow = {
   eps_q_yoy_pct?: number | null;
   net_debt_ebitda: number | null;
   debt_to_equity_pct: number | null;
+  net_debt_to_equity_pct?: number | null;
+  fcf_to_lt_debt_5y_pct?: number | null;
   current_ratio: number | null;
   fcf_ttm_m?: number | null;
+  ebit_ttm_m?: number | null;
+  ebitda_ttm_m?: number | null;
+  cfo_ttm_m?: number | null;
+  eps_ttm_eur?: number | null;
+  price_eur?: number | null;
   net_debt_m?: number | null;
   interest_coverage?: number | null;
   shares_change_3y_pct?: number | null;
@@ -277,6 +349,7 @@ export type ScreenerRow = {
   rev_cagr_5y_pct?: number | null;
   eps_cagr_3y_pct: number | null;
   eps_cagr_5y_pct?: number | null;
+  ni_cagr_5y_pct?: number | null;
   div_cagr_5y_pct?: number | null;
   chowder_score?: number | null;
   fcf_payout_pct?: number | null;
@@ -287,6 +360,7 @@ export type ScreenerRow = {
   analyst_upside_pct: number | null;
   ih_score: number | null;
   piotroski_f: number | null;
+  piotroski_5y_avg?: number | null;
   piotroski_f_prev?: number | null;
   piotroski_f_delta?: number | null;
   altman_z: number | null;
@@ -346,6 +420,8 @@ export type ScreenerRow = {
   [key: string]: unknown;
 };
 
+export type ScreenerScoringMethod = "percentile" | "zscore_msci";
+
 export type ScreenerQueryRequest = {
   timeframe?: ScreenerTimeframe;
   asset_type?: ScreenerAssetType;
@@ -368,6 +444,9 @@ export type ScreenerQueryRequest = {
   preset_mode?: "strict" | "relaxed";
   apply_preset_rules?: boolean;
   ranking_weights?: ScreenerRankingWeight[];
+  scoring_method?: ScreenerScoringMethod;
+  sector_neutral?: boolean;
+  anti_value_trap_gate?: boolean;
   min_turnover_3m_eur?: number | null;
   exclude_financials_reits?: boolean;
   exclude_utilities?: boolean;
@@ -507,6 +586,79 @@ export async function exportScreenerToWatchlist(body: {
       method: "POST",
       body: JSON.stringify(body),
     },
+  );
+}
+
+export type SavedScreenerListResponse = {
+  items: ScreenerPreset[];
+  categories: SavedScreenerCategoryCount[];
+};
+
+export type SavedScreenerMutationResponse = SavedScreenerListResponse & {
+  item: ScreenerPreset;
+};
+
+export async function fetchSavedScreenerFilters(): Promise<SavedScreenerListResponse> {
+  return api<SavedScreenerListResponse>("/finance/screener/saved-filters");
+}
+
+export async function createSavedScreenerFilter(body: {
+  name: string;
+  category?: string;
+  description?: string;
+  rationale?: string;
+  is_pinned?: boolean;
+  config: SavedScreenerFilterConfig;
+}): Promise<SavedScreenerMutationResponse> {
+  return api<SavedScreenerMutationResponse>("/finance/screener/saved-filters", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateSavedScreenerFilter(
+  filterId: string,
+  body: {
+    name?: string;
+    category?: string;
+    description?: string;
+    rationale?: string;
+    is_pinned?: boolean;
+    position?: number;
+    config?: SavedScreenerFilterConfig;
+  },
+): Promise<SavedScreenerMutationResponse> {
+  const cleanId = filterId.startsWith("saved:") ? filterId.slice(6) : filterId;
+  return api<SavedScreenerMutationResponse>(`/finance/screener/saved-filters/${encodeURIComponent(cleanId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteSavedScreenerFilter(filterId: string): Promise<void> {
+  const cleanId = filterId.startsWith("saved:") ? filterId.slice(6) : filterId;
+  await api<void>(`/finance/screener/saved-filters/${encodeURIComponent(cleanId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function reorderSavedScreenerFilters(body: {
+  ordered_ids?: string[];
+  rename_category_from?: string;
+  rename_category_to?: string;
+}): Promise<SavedScreenerListResponse> {
+  return api<SavedScreenerListResponse>("/finance/screener/saved-filters/reorder", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function restoreDefaultSavedScreenerFilters(): Promise<
+  SavedScreenerListResponse & { restored_count: number }
+> {
+  return api<SavedScreenerListResponse & { restored_count: number }>(
+    "/finance/screener/saved-filters/restore-defaults",
+    { method: "POST" },
   );
 }
 

@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Algorithmes et métriques de screening actions : architectures fondamentales, techniques, momentum quantitatif, systèmes hybrides et garde-fous statistiques." />
+<title>Algorithmes &amp; Métriques de Screening Actions — Guide Institutionnel</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--paper:#ffffff;--surface2:#f8fafd;--text:#1e293b;--muted:#5b6b82;--line:#e1e8f1;--brand:#1d5bd6;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d99026;--danger:#fef2f2;--dangeredge:#dc2626;--shadow:0 12px 36px rgba(15,35,68,.06);--sidebar:#0f1d33;--sidebartext:#dae7fb;--code:#eaf1fa;--bar-track:#e8eef6}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0b1320;--paper:#132035;--surface2:#182944;--text:#e5edf8;--muted:#9cb0ca;--line:#283a54;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#172d4e;--soft2:#12332d;--warn:#332716;--warnedge:#d69e49;--danger:#361a1e;--dangeredge:#f87171;--shadow:0 14px 42px rgba(0,0,0,.28);--sidebar:#080f1b;--sidebartext:#d3e2f5;--code:#1e334d;--bar-track:#1f314b}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.page{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh;max-width:1820px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:24px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b6280 transparent;align-self:start}
+.brand{padding:2px 12px 18px;margin-bottom:12px;border-bottom:1px solid rgba(218,231,251,.14)}
+.brand-mark{width:38px;height:38px;background:linear-gradient(135deg,#2563eb,#0d9488);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;letter-spacing:-.5px}
+.brand h2{margin:10px 0 3px;color:#fff;font-size:17.5px;font-weight:750;line-height:1.3;letter-spacing:-.35px}
+.brand p{color:#9bb0cc;font-size:12px;line-height:1.48;margin:0}
+.toc-search{padding:4px 10px 10px}
+.toc-search input{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(218,231,251,.18);background:rgba(255,255,255,.07);color:#fff;font-size:12.5px;font-family:inherit;outline:none}
+.toc-search input::placeholder{color:#8da4c2}
+.toc-search input:focus{border-color:#4fd1c5;background:rgba(255,255,255,.11)}
+.nav-label{text-transform:uppercase;color:#829ab9;font-weight:700;letter-spacing:1.1px;font-size:10px;padding:8px 12px 6px}
+#TOC ul{list-style:none;padding:0;margin:0}
+#TOC a{display:block;padding:6.5px 12px;color:#b8cae0;border-radius:8px;font-size:12.4px;line-height:1.36;font-weight:500;transition:background .15s,color .15s;border-left:2px solid transparent}
+#TOC a:hover,#TOC a.active{background:#1d3450;text-decoration:none;color:#fff;border-left-color:#4fd1c5}
+.side-foot{margin-top:18px;padding:14px 12px;border-top:1px solid rgba(218,231,251,.14);color:#91a7c2;font-size:11.2px;line-height:1.5}
+.content{min-width:0;padding:34px clamp(18px,3.8vw,60px) 60px}
+.hero{border-radius:20px;padding:clamp(24px,3.8vw,42px);background:linear-gradient(125deg,#132c4e 0%,#163c72 52%,#0f666e 100%);color:#fff;box-shadow:0 16px 38px rgba(15,43,82,.16);margin-bottom:28px;position:relative;overflow:hidden;max-width:1140px;margin-left:auto;margin-right:auto}
+.hero .eyebrow{letter-spacing:1.8px;text-transform:uppercase;font-size:11px;font-weight:750;color:#99e6e2}
+.hero h1{margin:11px 0 14px;max-width:820px;font-size:clamp(27px,3.5vw,42px);line-height:1.14;letter-spacing:-1.2px;font-weight:800;text-wrap:balance}
+.hero p{color:#d8e9fc;max-width:780px;line-height:1.62;font-size:14.8px;margin:0 0 20px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:16px 0 18px}
+.chip{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);padding:4px 11px;border-radius:100px;color:#f2f8ff;font-size:11.2px;font-weight:650}
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hero-actions button,.hero-actions a{border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.13);border-radius:8px;padding:8px 13px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit;line-height:1.3;transition:opacity .15s}
+.hero-actions button:hover,.hero-actions a:hover{opacity:.9;text-decoration:none}
+.hero-actions .primary{background:#fff;color:#143e66;border-color:#fff}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,52px);box-shadow:var(--shadow);max-width:1140px;margin:0 auto}
+.lead{font-size:16.5px;line-height:1.78;color:var(--muted);margin:0 0 24px;max-width:74ch}
+.article h2{font-size:clamp(21px,2.3vw,27px);font-weight:790;letter-spacing:-.5px;line-height:1.25;margin:50px 0 16px;padding-bottom:12px;border-bottom:1px solid var(--line);scroll-margin-top:22px;text-wrap:balance}
+.article h2:first-of-type{margin-top:26px}
+.article h3{font-size:17.8px;line-height:1.34;margin:30px 0 11px;color:var(--text);font-weight:740;letter-spacing:-.2px}
+.article h4{font-size:15px;margin:20px 0 8px;color:var(--brand);font-weight:720;text-transform:uppercase;letter-spacing:.5px}
+.article p,.article li{max-width:76ch}
+.article p{margin:11px 0 15px}
+.article ul,.article ol{margin:10px 0 18px;padding-left:22px}
+.article li{margin:5px 0;padding-left:3px}
+.table-wrap{overflow-x:auto;margin:18px 0 26px;border:1px solid var(--line);border-radius:11px}
+.article table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.52;font-variant-numeric:tabular-nums}
+.article table th{padding:11px 13px;text-align:left;background:var(--soft);color:var(--text);font-weight:740;border-bottom:1px solid var(--line)}
+.article table td{padding:10px 13px;border-top:1px solid var(--line);vertical-align:top}
+.article tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 26%,transparent)}
+.formula{margin:18px 0;padding:15px 18px;overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:10px;font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:1.05em;text-align:center;line-height:1.65}
+.formula .caption{display:block;margin-top:6px;font-family:Inter,sans-serif;font-size:12px;color:var(--muted)}
+.highlight-box,.warning-box,.danger-box,.clair-box{padding:17px 20px;border-radius:12px;margin:20px 0 24px;border:1px solid var(--line);border-left:4px solid var(--brand2);background:var(--soft)}
+.highlight-box p,.warning-box p,.danger-box p,.clair-box p{margin:0;max-width:none}
+.warning-box{background:var(--warn);border-left-color:var(--warnedge)}
+.danger-box{background:var(--danger);border-left-color:var(--dangeredge)}
+.clair-box{background:var(--soft2);border-left-color:var(--brand2)}
+.article code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.pipeline-card,.chart-card{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:22px 0 28px}
+.chart-title{font-size:15.5px;font-weight:760;margin:0 0 4px;color:var(--text)}
+.chart-sub{font-size:12.5px;color:var(--muted);margin:0 0 16px}
+.chart-group{margin-bottom:18px}
+.chart-group:last-of-type{margin-bottom:8px}
+.chart-group-label{font-size:12px;font-weight:720;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:8px}
+.bar-row{display:grid;grid-template-columns:210px minmax(0,1fr) 74px;gap:10px;align-items:center;margin:6px 0;font-size:12.8px}
+.bar-label{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-track{height:14px;background:var(--bar-track);border-radius:999px;overflow:hidden}
+.bar-fill{height:100%;border-radius:999px}
+.bar-val{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.fill-teal{background:#0d9488}.fill-blue{background:#2563eb}.fill-slate{background:#64748b}.fill-amber{background:#d97706}.fill-red{background:#dc2626}.fill-muted{background:#94a3b8}
+.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:16px 0 22px}
+.mini-card{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:15px 17px}
+.mini-card h4{margin:0 0 6px;font-size:13.5px;text-transform:none;letter-spacing:0}
+.mini-card p{margin:0;font-size:13.4px;color:var(--muted);line-height:1.55}
+details.biblio{margin-top:26px;border:1px solid var(--line);border-radius:12px;padding:14px 18px;background:var(--surface2)}
+details.biblio summary{cursor:pointer;font-weight:740;font-size:14.5px;color:var(--brand)}
+details.biblio ol{font-size:12.4px;line-height:1.55;color:var(--muted);columns:2;column-gap:28px;padding-left:22px;margin-top:14px}
+details.biblio li{break-inside:avoid;margin-bottom:6px}
+.footer{max-width:1140px;margin:20px auto 8px;text-align:center;color:var(--muted);font-size:12px}
+.top-link{position:fixed;bottom:22px;right:24px;background:var(--paper);color:var(--brand);border:1px solid var(--line);border-radius:50%;box-shadow:var(--shadow);height:42px;width:42px;display:flex;align-items:center;justify-content:center;font-weight:800;z-index:5}
+.top-link:hover{text-decoration:none}
+.mobile-nav{display:none;max-width:1140px;margin:0 auto 14px}
+@media(max-width:980px){.page{grid-template-columns:minmax(0,1fr)}.sidebar{display:none}.content{padding:18px 14px 36px}.mobile-nav{display:block}.mobile-nav details{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:10px 15px}.mobile-nav summary{cursor:pointer;font-weight:700;font-size:13px}.mobile-nav .mobile-toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px 12px;margin-top:10px}.mobile-nav a{font-size:12.2px;padding:5px 0}details.biblio ol{columns:1}}
+@media(max-width:620px){.bar-row{grid-template-columns:135px minmax(0,1fr) 62px;font-size:11.6px}.article{padding:20px 15px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}#TOC a,.hero-actions button{transition:none}}
+@media print{@page{size:A4;margin:14mm}html,html[data-theme="dark"]{--bg:#fff;--paper:#fff;--surface2:#f8fafc;--text:#182435;--muted:#45576b;--line:#cbd5e1;--soft:#f1f5f9;color-scheme:light}body{background:#fff;font-size:10pt;line-height:1.45}.sidebar,.mobile-nav,.hero-actions,.top-link{display:none!important}.page{display:block}.content{padding:0}.hero{box-shadow:none;border-radius:8px;background:#163c72!important;print-color-adjust:exact;-webkit-print-color-adjust:exact;padding:20px 24px;margin-bottom:18px}.article{box-shadow:none;border:0;padding:0;max-width:none}.table-wrap,.pipeline-card,.chart-card,.highlight-box,.warning-box,.danger-box,.clair-box{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="page" id="haut">
+  <aside class="sidebar" aria-label="Sommaire du guide">
+    <div class="brand">
+      <div class="brand-mark">Q∑</div>
+      <h2>Screening Quantitatif</h2>
+      <p>Architectures fondamentales,<br>techniques &amp; hybrides · Guide 4/4</p>
+    </div>
+    <div class="toc-search">
+      <input type="search" id="toc-filter" placeholder="Filtrer un chapitre ou algo…" aria-label="Filtrer les chapitres" />
+    </div>
+    <div class="nav-label">Navigation · 14 chapitres</div>
+    <nav id="TOC" aria-label="Table des matières">
+      <ul>
+        <li><a href="#architecture">1. Architecture d'un screener institutionnel</a></li>
+        <li><a href="#liquidite">2. Liquidité &amp; ratio d'Amihud (2002)</a></li>
+        <li><a href="#normalisation">3. Normalisation : centiles, Z-scores &amp; MSCI</a></li>
+        <li><a href="#forensique">4. Filtres forensiques &amp; solvabilité (F, Z'', M, C)</a></li>
+        <li><a href="#value">5. Modèles Value : Graham, Greenblatt, Carlisle</a></li>
+        <li><a href="#quality">6. Qualité : Novy-Marx, ROIIC, DuPont &amp; QMJ</a></li>
+        <li><a href="#growth">7. Croissance : G-Score de Mohanram (2005)</a></li>
+        <li><a href="#empirique">8. Comparaison empirique longue période (TUM)</a></li>
+        <li><a href="#secteurs">9. Routage sectoriel : Banques, REITs, SaaS</a></li>
+        <li><a href="#tendance">10. Tendance : Weinstein, Mansfield, Minervini, ADX</a></li>
+        <li><a href="#compression">11. Compressions : VCP, Squeeze, ATR, Pocket Pivot</a></li>
+        <li><a href="#momentum">12. Momentum quantitatif : 12-1, MSCI &amp; Frog-in-Pan</a></li>
+        <li><a href="#hybrides">13. Systèmes hybrides &amp; verrous anti-value trap</a></li>
+        <li><a href="#biais">14. Biais Point-in-Time, McLean-Pontiff &amp; Krachs</a></li>
+      </ul>
+    </nav>
+    <div class="side-foot">Synthèse méthodologique intégrale (MSCI, AQR, Fama-French, TUM, O'Shaughnessy, Minervini, Weinstein, López de Prado) reliée au Screener cLAIr.</div>
+  </aside>
+
+  <div class="content">
+    <div class="mobile-nav">
+      <details><summary>☰ Ouvrir le sommaire (14 chapitres)</summary><div class="mobile-toc" id="mobile-toc"></div></details>
+    </div>
+
+    <header class="hero">
+      <div class="eyebrow">Guide de Référence 4/4 · Ingénierie Quantitative</div>
+      <h1>Algorithmes et métriques de screening actions : architectures fondamentales, techniques et hybrides</h1>
+      <p>Des filtres forensiques d'exclusion (Altman Z'', Beneish, Montier) aux composites Z-scores sectoriellement neutralisés, jusqu'aux patterns institutionnels de compression (Minervini Trend Template, Weinstein Phase 2, TTM Squeeze, Pocket Pivot, Frog-in-the-Pan, PEAD) et aux garde-fous contre le surapprentissage.</p>
+      <div class="chips">
+        <span class="chip">Pipeline 4 couches</span>
+        <span class="chip">Z-Score MSCI &amp; Neutralisation sectorielle</span>
+        <span class="chip">Forensique &amp; Routage REITs / Banques / SaaS</span>
+        <span class="chip">Weinstein · Minervini · Squeeze · Pocket Pivot</span>
+        <span class="chip">Hybrides &amp; Biais Point-in-Time</span>
+      </div>
+      <div class="hero-actions">
+        <button type="button" class="primary" id="theme-toggle">◐ &nbsp; Thème sombre</button>
+        <button type="button" onclick="window.print()">⎙ &nbsp; Imprimer / PDF A4</button>
+        <a href="#hybrides">Aller aux stratégies hybrides ↓</a>
+      </div>
+    </header>
+
+    <main class="article">
+      <p class="lead">Les moteurs de filtrage utilisés par les gérants quantitatifs, les analystes institutionnels et les investisseurs systématiques ne reposent pas sur une simple accumulation de seuils fixes (comme <code>PER &lt; 15</code> et <code>ROE &gt; 15 %</code>), mais sur une <strong>architecture modulaire en couches</strong> combinant contrôles d'impact de marché, exclusion forensique, normalisation statistique intra-sectorielle et confirmation de structure de prix.</p>
+
+      <div class="warning-box">
+        <p><strong>Lecture lucide des limites empiriques :</strong> même les formules historiquement les plus rentables traversent des cycles prolongés de sous-performance selon les régimes de taux et de volatilité ; les signaux académiques perdent en moyenne <strong>58 % de leur rendement après publication</strong> (McLean &amp; Pontiff, 2016) ; enfin, appliquer mécaniquement des ratios industriels aux banques, assurances ou foncières cotées (REITs) produit des classements structurellement biaisés.</p>
+      </div>
+
+      <!-- CHAPITRE 1 -->
+      <h2 id="architecture">1. Architecture d'un screener professionnel : seuils éliminatoires vs scoring relatif</h2>
+      <p>L'empilement de seuils absolus rigides souffre de deux défauts majeurs : il élimine arbitrairement une entreprise excellente qui échoue à un unique critère pour quelques dixièmes (effet falaise), et il concentre mécaniquement le portefeuille sur des secteurs structurellement bon marché ou cycliques. Les architectures institutionnelles réservent donc les <strong>seuils absolus aux filtres éliminatoires d'entrée</strong> (liquidité, solvabilité, intégrité comptable), puis classent les survivants par <strong>rangs centiles ou Z-scores sectoriels</strong> avant d'appliquer un verrou de timing technique.</p>
+
+      <div class="pipeline-card" role="region" aria-label="Schéma du pipeline de screening quantitatif en 4 couches">
+        <div class="chart-title">Pipeline de Screening Quantitatif en 4 Couches</div>
+        <div class="chart-sub">Séquence décisionnelle institutionnelle : éliminer l'illiquidité et la détresse avant de classer et minuter</div>
+        <svg viewBox="0 0 860 350" width="100%" style="max-width:840px;display:block;margin:0 auto;height:auto" role="img" aria-label="Diagramme en 4 étapes : 1 Univers et Liquidité, 2 Filtres Forensiques, 3 Scoring Fondamental Relatif, 4 Confirmation Technique, vers Liste courte actionnable">
+          <defs>
+            <marker id="arrDown" viewBox="0 0 10 10" refX="5" refY="8" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M1,1 L5,9 L9,1 Z" fill="#2563eb"/>
+            </marker>
+            <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M1,1 L9,5 L1,9 Z" fill="#dc2626"/>
+            </marker>
+          </defs>
+          <!-- Layer 1 -->
+          <rect x="24" y="12" width="560" height="62" rx="10" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+          <text x="304" y="33" text-anchor="middle" font-size="13.5" font-weight="700" fill="currentColor">1. Univers &amp; Liquidité</text>
+          <text x="304" y="56" text-anchor="middle" font-size="11.5" fill="#64748b">Cap. minimale · Volume quotidien (ADTV) · Ratio d'Amihud · Routage sectoriel (Banques, REITs)</text>
+          <line x1="584" y1="43" x2="648" y2="43" stroke="#dc2626" stroke-width="2" marker-end="url(#arrRed)"/>
+          <text x="660" y="47" font-size="11.5" font-weight="600" fill="#dc2626">Rejet : titres illiquides / spread</text>
+          <line x1="304" y1="74" x2="304" y2="94" stroke="#2563eb" stroke-width="2" marker-end="url(#arrDown)"/>
+
+          <!-- Layer 2 -->
+          <rect x="24" y="98" width="560" height="62" rx="10" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+          <text x="304" y="119" text-anchor="middle" font-size="13.5" font-weight="700" fill="currentColor">2. Filtres Forensiques &amp; Solvabilité</text>
+          <text x="304" y="142" text-anchor="middle" font-size="11.5" fill="#64748b">Altman Z / Z''-Score · Beneish M-Score &amp; Accruals TATA · Montier C-Score · Piotroski / FS-Score</text>
+          <line x1="584" y1="129" x2="648" y2="129" stroke="#dc2626" stroke-width="2" marker-end="url(#arrRed)"/>
+          <text x="660" y="133" font-size="11.5" font-weight="600" fill="#dc2626">Rejet : détresse ou manipulation</text>
+          <line x1="304" y1="160" x2="304" y2="180" stroke="#2563eb" stroke-width="2" marker-end="url(#arrDown)"/>
+
+          <!-- Layer 3 -->
+          <rect x="24" y="184" width="560" height="62" rx="10" fill="none" stroke="#0d9488" stroke-width="1.8"/>
+          <text x="304" y="205" text-anchor="middle" font-size="13.5" font-weight="700" fill="currentColor">3. Scoring Fondamental Relatif Multi-Facteurs</text>
+          <text x="304" y="228" text-anchor="middle" font-size="11.5" fill="#64748b">Normalisation sectorielle (Z-scores winsorisés / Centiles) · Valeur · Qualité · Croissance</text>
+          <line x1="304" y1="246" x2="304" y2="266" stroke="#2563eb" stroke-width="2" marker-end="url(#arrDown)"/>
+
+          <!-- Layer 4 -->
+          <rect x="24" y="270" width="560" height="62" rx="10" fill="none" stroke="#0d9488" stroke-width="1.8"/>
+          <text x="304" y="291" text-anchor="middle" font-size="13.5" font-weight="700" fill="currentColor">4. Confirmation Technique, Compression &amp; Momentum</text>
+          <text x="304" y="314" text-anchor="middle" font-size="11.5" fill="#64748b">Weinstein Phase 2 · Minervini 8 règles · Momentum 12-1 / Frog-in-Pan · VCP / Squeeze / Pocket Pivot</text>
+          <line x1="584" y1="301" x2="648" y2="301" stroke="#dc2626" stroke-width="2" marker-end="url(#arrRed)"/>
+          <text x="660" y="305" font-size="11.5" font-weight="600" fill="#dc2626">Rejet : Value Traps baissiers</text>
+        </svg>
+      </div>
+
+      <!-- CHAPITRE 2 -->
+      <h2 id="liquidite">2. Filtrage de liquidité et coûts d'impact de marché</h2>
+      <p>Avant tout calcul comptable, un screener exploitable écarte les titres impossibles à négocier sans fort décalage de prix (<em>slippage</em>) :</p>
+      <ul>
+        <li><strong>Capitalisation boursière minimale :</strong> typiquement ≥ 200 à 500 M€/$ en gestion institutionnelle (ou ≥ 50 M€ pour les poches <em>Small-Caps</em> dédiées).</li>
+        <li><strong>Volume quotidien moyen échangé en devise (ADTV) :</strong> souvent ≥ 1 M$/j pour un fonds actif (≥ 150 k€/j par défaut dans les pré-filtres d'hygiène du Screener cLAIr), ou les 90 % les plus liquides sur 12 mois dans les indices MSCI.</li>
+        <li><strong>Ratio d'illiquidité d'Amihud (2002) :</strong> mesure l'impact de prix moyen par unité de volume monétaire échangé sur une fenêtre de <em>D</em> séances :</li>
+      </ul>
+      <div class="formula">
+        ILLIQ<sub>i,y</sub> = (1 / D<sub>i,y</sub>) × ∑<sub>t=1..D</sub> ( |R<sub>i,t</sub>| / VOLD<sub>i,t</sub> )
+        <span class="caption">Où |R<sub>i,t</sub>| est le rendement quotidien absolu et VOLD<sub>i,t</sub> le volume quotidien en devise (exprimé en % d'impact par M€ échangé dans cLAIr : <code>amihud_illiq</code>).</span>
+      </div>
+      <p>Un ratio d'Amihud élevé trahit un carnet d'ordres étroit où un ordre modeste déplace violemment le cours. <strong>Deux biais pratiques doivent être surveillés :</strong> la formule standard ignore les séances à volume nul (qui traduisent pourtant une illiquidité extrême, d'où le compteur complémentaire <code>zero_vol_days_pct</code>) et peut baisser artificiellement lors d'un krach lorsque des volumes de panique gonflent temporairement le dénominateur.</p>
+
+      <!-- CHAPITRE 3 -->
+      <h2 id="normalisation">3. Normalisation statistique : centiles, Z-scores, winsorisation et neutralisation sectorielle</h2>
+      <p>Pour agréger des grandeurs d'unités incompatibles (un multiple EV/EBIT, un ROIC en % et un momentum 12-1), deux grandes familles coexistent :</p>
+      <div class="grid-2">
+        <div class="mini-card">
+          <h4>1. Classement par centiles (0 à 100)</h4>
+          <p>Attribue à chaque titre la proportion de l'univers qu'il surpasse. Insensible aux valeurs aberrantes et privilégié dans le <em>Value Composite</em> d'O'Shaughnessy. <strong>Limite :</strong> écrase l'amplitude des écarts (l'écart entre les 99e et 98e centiles pèse autant qu'entre les 51e et 50e).</p>
+        </div>
+        <div class="mini-card">
+          <h4>2. Z-Score winsorisé + Transformation MSCI</h4>
+          <p>Préserve l'amplitude relative via <code>z = (x − μ) / σ</code> après <strong>winsorisation</strong> (plafonnement à ±3σ ou aux 5e/95e centiles pour dompter les queues épaisses des ratios financiers), norme de MSCI et AQR.</p>
+        </div>
+      </div>
+      <p><strong>Neutralisation sectorielle :</strong> un PER de 15 est élevé pour une banque mais très bas pour un éditeur SaaS. Les moteurs institutionnels recalculent donc le score au sein de chaque secteur GICS : <code>z_sec = (x − μ_sec) / σ_sec</code>. Pour transformer ensuite un Z-score centré sur 0 en multiplicateur strictement positif sans asymétrie destructrice, MSCI applique la formule non linéaire :</p>
+      <div class="formula">
+        Score<sub>MSCI</sub>(Z) = 1 + Z &nbsp;si Z ≥ 0 &nbsp;&nbsp;|&nbsp;&nbsp; (1 − Z)<sup>−1</sup> &nbsp;si Z &lt; 0
+        <span class="caption">Activé à la demande dans le Screener cLAIr via le mode <strong>Z-Score MSCI</strong> et l'option <strong>Neutralisation sectorielle</strong>, accompagné de règles de tampon (<em>buffer rules</em> 50–60 %) pour limiter la rotation lors des rebalancements.</span>
+      </div>
+
+      <!-- CHAPITRE 4 -->
+      <h2 id="forensique">4. Filtres forensiques et de solvabilité : éliminer les destructeurs de capital</h2>
+      <p>Avant de chercher la décote ou la croissance, quatre modèles académiques servent à exclure le risque de faillite, la dilution chronique et la « cuisine comptable » (<em>cooking the books</em>) :</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Algorithme</th>
+              <th>Objectif principal</th>
+              <th>Structure &amp; formule clé</th>
+              <th>Seuils d'interprétation</th>
+              <th>Limites majeures</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Piotroski F-Score</strong> (2000) &amp; <strong>FS-Score</strong></td>
+              <td>Séparer les décotes saines des <em>value traps</em> en détérioration</td>
+              <td>9 tests binaires (0/1) : 4 rentabilité, 3 levier/liquidité/dilution, 2 efficacité op. (<strong>FS-Score</strong> Alpha Architect sur 10 : FCF/Actifs + rachats nets)</td>
+              <td><strong>8–9</strong> : très solide (filtre ≥ 7)<br><strong>3–5</strong> : neutre<br><strong>0–2</strong> : détérioration grave</td>
+              <td>Rétrospectif (1 an) ; sensible aux chocs cycliques ; inadapté aux banques et REITs</td>
+            </tr>
+            <tr>
+              <td><strong>Altman Z-Score</strong> (1968) &amp; <strong>Z''-Score</strong></td>
+              <td>Prédiction du risque d'insolvabilité à 2 ans</td>
+              <td>Industrie : <code>1,2X₁ + 1,4X₂ + 3,3X₃ + 0,6X₄ + 1,0X₅</code><br>Services / Tech (<strong>Z''</strong>, sans CA/Actifs) : <code>6,56X₁ + 3,26X₂ + 6,72X₃ + 1,05X₄</code></td>
+              <td>Z : &gt; 2,99 sûr · &lt; 1,81 détresse<br><strong>Z'' : &gt; 2,60 sûr · &lt; 1,10 détresse</strong></td>
+              <td>L'application du Z industriel aux sociétés de services/SaaS est une erreur fréquente (corrigée par <code>altman_z_adapted</code>)</td>
+            </tr>
+            <tr>
+              <td><strong>Beneish M-Score</strong> (1999)</td>
+              <td>Détection probit de manipulation des résultats</td>
+              <td>8 indices annuels : DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI et <strong>TATA</strong> (poids dominant <strong>+4,679</strong>)</td>
+              <td><strong>M &gt; −1,78</strong> : manipulateur probable<br>−2,22 à −1,78 : zone grise<br><strong>M ≤ −2,22</strong> : faible risque</td>
+              <td>~24 % de faux positifs ; pénalise l'hypercroissance légitime (SGI) et les acquisitions</td>
+            </tr>
+            <tr>
+              <td><strong>Montier C-Score</strong> (2008)</td>
+              <td>Repérage transparent de comptabilité agressive</td>
+              <td>6 drapeaux binaires (0/1) : écart RN–CFO, hausse DSO, hausse DSI, autres actifs courants/CA, baisse D&amp;A/PP&amp;E, croissance actifs &gt; 10 %</td>
+              <td><strong>0–1</strong> : sain · <strong>2–3</strong> : vigilance<br><strong>4–6</strong> : danger élevé (couplé à P/S &gt; 2 ⇒ −4 %/an historique)</td>
+              <td>Faux positifs possibles en phase d'expansion rapide ; ne mesure pas la valorisation seule</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="formula">
+        M = −4,84 + 0,920·DSRI + 0,528·GMI + 0,404·AQI + 0,892·SGI + 0,115·DEPI − 0,172·SGAI + 4,679·TATA − 0,327·LVGI
+        <span class="caption">La variable dominante est <strong>TATA = (Résultat net − CFO) / Actifs totaux</strong> (seuil d'alerte &gt; +3,1 % : <code>tata_accruals_pct</code>). Un bénéfice comptable durablement supérieur au cash-flow opérationnel est le signal d'alerte n°1.</span>
+      </div>
+
+      <!-- CHAPITRE 5 -->
+      <h2 id="value">5. Valorisation (Value) et rendement du capital : de Graham à Carlisle et MSCI</h2>
+      <ul>
+        <li><strong>Les 3 niveaux de Benjamin Graham :</strong>
+          <ul>
+            <li><em>Défensif (7 critères)</em> : taille ≥ 500 M$, Current Ratio ≥ 2,0, Dette LT ≤ Actif circulant net, 10 ans de bénéfices &gt; 0, 20 ans de dividendes, croissance BPA ≥ +33 % sur 10 ans, et <code>P/E × P/B ≤ 22,5</code> d'où le <strong>Nombre de Graham</strong> = <code>√(22,5 × BPA × Actif net par action)</code>.</li>
+            <li><em>Entreprenant</em> : Current Ratio ≥ 1,5, Dette LT ≤ 110 % de la NCAV, 5 ans de profits, dividende &gt; 0, P/B ≤ 1,2.</li>
+            <li><em>Net-Net (NCAV)</em> : <code>Cours ≤ 2/3 × (Actif courant − Passif total − Actions préférentielles)</code>, valorisant les immobilisations à zéro.</li>
+          </ul>
+        </li>
+        <li><strong>Magic Formula de Joel Greenblatt (2005) :</strong> double classement par rangs (hors financières et <em>utilities</em>) additionnant le rang d'<strong>Earnings Yield</strong> (<code>EBIT / EV</code>) et le rang de <strong>Return on Capital</strong> (<code>EBIT / (BFR net + Immobilisations corporelles nettes)</code>). Deux limites connues : absence de contrôle des accruals de l'EBIT (corrigée en ajoutant <code>F-Score ≥ 7</code> ou <code>Beneish ≤ −2,22</code>) et gonflement optique du ROC sur les groupes logiciels/pharma riches en incorporels.</li>
+        <li><strong>Acquirer's Multiple de Tobias Carlisle :</strong> épure la sélection au seul multiple d'entreprise <code>EV / EBIT</code> (où <code>EV = Cap. + Actions préf. + Intérêts minoritaires + Dette nette</code>), ciblant les proies d'acquéreurs industriels.</li>
+        <li><strong>MSCI Enhanced Value, FCF Yield &amp; Shareholder Yield :</strong> agrège en Z-scores sectoriels <em>Forward E/P</em>, <em>Book-to-Price</em> et <em>CFO/EV</em>, complétés en gestion moderne par le <strong>FCF Yield</strong> (<code>FCF / EV ≥ 8 %</code>) et le <strong>Shareholder Yield</strong> (dividendes + rachats nets d'actions).</li>
+      </ul>
+
+      <!-- CHAPITRE 6 -->
+      <h2 id="quality">6. Qualité (Quality) et rentabilité structurelle : Novy-Marx, ROIIC, DuPont et QMJ</h2>
+      <ul>
+        <li><strong>Rentabilité brute de Novy-Marx (2013) :</strong> <code>GP / A = (CA − COGS) / Actifs totaux</code>. Située tout en haut du compte de résultat, elle ne pénalise ni la R&amp;D ni l'investissement commercial passé en charges et présente une corrélation négative précieuse avec la Value.</li>
+        <li><strong>Allocation du capital (ROIC &amp; ROIIC) :</strong> au-delà du <code>ROIC = NOPAT / Capital investi</code> et du spread de création de valeur <code>ROIC − WACC &gt; 0</code>, le <strong>ROIIC incrémental</strong> (<code>ΔNOPAT / ΔCapital investi</code>, champ <code>roiic_3y_pct</code>) mesure la rentabilité marginale réelle des nouveaux capitaux réinvestis.</li>
+        <li><strong>Décomposition de DuPont &amp; Croissance Soutenable :</strong> <code>ROE = Marge nette × Rotation des actifs × Multiplicateur de levier</code> distingue la vraie performance opérationnelle d'un gonflement par la dette ou les rachats d'actions. Le <strong>Taux de Croissance Soutenable</strong> <code>SGR = ROE × (1 − Taux de distribution)</code> (<code>sgr_pct</code>) borne la croissance autofinançable sans dilution ni levier supplémentaire.</li>
+        <li><strong>Composite AQR Quality Minus Junk (QMJ) :</strong> combine par Z-scores <em>Rentabilité</em> (GPOA, ROE, ROA, CFOA, marge brute, faibles accruals), <em>Croissance</em> (5 ans) et <em>Sécurité</em> (faible bêta, faible levier, Altman Z / Ohlson O). <em>Contrepoint empirique :</em> fort alpha historique 1957–2016 (+0,60 %/mois, <em>t</em> = 9,95), mais rendement mensuel tombé à +0,14 % (<em>t</em> = 0,45, non significatif) aux États-Unis sur janv. 2017 – juil. 2026 ; la prime provient essentiellement de la rentabilité, des faibles accruals et du payout, bien plus que de la stabilité passée des profits.</li>
+      </ul>
+
+      <!-- CHAPITRE 7 -->
+      <h2 id="growth">7. Croissance (Growth) : le G-Score de Partha Mohanram (2005)</h2>
+      <p>Conçu en miroir exact du Piotroski F-Score mais pour le quintile d'actions le plus cher en <em>Price-to-Book</em>, le <strong>G-Score (0 à 8)</strong> évalue les valeurs de croissance face à la <strong>médiane de leur secteur</strong> :</p>
+      <ol>
+        <li><strong>Rentabilité &amp; Trésorerie (3 pts) :</strong> <code>ROA &gt; médiane sect.</code>, <code>CFROA &gt; médiane sect.</code>, et <code>CFO &gt; Résultat net</code>.</li>
+        <li><strong>Régularité / Anti-extrapolation naïve (2 pts) :</strong> variance du ROA sur 3–5 ans <code>&lt; médiane sect.</code> et variance de la croissance du CA <code>&lt; médiane sect.</code>.</li>
+        <li><strong>Réinvestissement futur &amp; Conservatisme (3 pts) :</strong> intensités <code>R&amp;D / Actifs</code>, <code>CapEx / Actifs</code> et <code>Marketing / Actifs</code> supérieures à la médiane sectorielle (dépenses qui pèsent sur le résultat immédiat mais bâtissent la croissance future).</li>
+      </ol>
+      <p>Les scores de <strong>6 à 8</strong> isolent les croissances robustes ; les scores de <strong>0 à 1</strong> signalent les valorisations vulnérables aux déceptions.</p>
+
+      <!-- CHAPITRE 8 -->
+      <h2 id="empirique">8. Comparaison empirique des grandes formules sur longue période (TUM, 1963–2022)</h2>
+      <p>L'étude unifiée de l'Université technique de Munich (décembre 2024) sur les actions américaines hors micro-caps et financières (portefeuilles concentrés <em>long-only</em> de 40 titres à pondération plafonnée sur la sous-période moderne <strong>2000–2022</strong>) illustre l'arbitrage fondamental entre rendement brut et maîtrise des krachs :</p>
+
+      <div class="chart-card" role="region" aria-label="Comparaison empirique 2000-2022 : Magic Formula, Acquirer's Multiple, Piotroski F-Score, Conservative Formula et Marché">
+        <div class="chart-title">La Magic Formula maximise le rendement brut mais la Conservative Formula domine en Sharpe &amp; Drawdown (2000–2022)</div>
+        <div class="chart-sub">Portefeuilles long-only de 40 actions US hors micro-caps et financières · Source : Formula Investing (TUM, 2024)</div>
+
+        <div class="chart-group">
+          <div class="chart-group-label">Rendement annualisé (%) — plus élevé = meilleur</div>
+          <div class="bar-row"><span class="bar-label">Magic Formula (Greenblatt)</span><div class="bar-track"><div class="bar-fill fill-teal" style="width:79%"></div></div><span class="bar-val">15,8 %</span></div>
+          <div class="bar-row"><span class="bar-label">Acquirer's Multiple (Carlisle)</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:71%"></div></div><span class="bar-val">14,2 %</span></div>
+          <div class="bar-row"><span class="bar-label">Piotroski F-Score</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:66%"></div></div><span class="bar-val">13,2 %</span></div>
+          <div class="bar-row"><span class="bar-label">Conservative Formula (Van Vliet)</span><div class="bar-track"><div class="bar-fill fill-blue" style="width:57%"></div></div><span class="bar-val">11,4 %</span></div>
+          <div class="bar-row"><span class="bar-label">Marché (Référence)</span><div class="bar-track"><div class="bar-fill fill-muted" style="width:36%"></div></div><span class="bar-val">7,2 %</span></div>
+        </div>
+
+        <div class="chart-group">
+          <div class="chart-group-label">Ratio de Sharpe — plus élevé = meilleur</div>
+          <div class="bar-row"><span class="bar-label">Conservative Formula</span><div class="bar-track"><div class="bar-fill fill-blue" style="width:78%"></div></div><span class="bar-val">0,78</span></div>
+          <div class="bar-row"><span class="bar-label">Magic Formula</span><div class="bar-track"><div class="bar-fill fill-teal" style="width:69%"></div></div><span class="bar-val">0,69</span></div>
+          <div class="bar-row"><span class="bar-label">Piotroski F-Score</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:59%"></div></div><span class="bar-val">0,59</span></div>
+          <div class="bar-row"><span class="bar-label">Acquirer's Multiple</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:57%"></div></div><span class="bar-val">0,57</span></div>
+          <div class="bar-row"><span class="bar-label">Marché (Référence)</span><div class="bar-track"><div class="bar-fill fill-muted" style="width:43%"></div></div><span class="bar-val">0,43</span></div>
+        </div>
+
+        <div class="chart-group">
+          <div class="chart-group-label">Drawdown maximal (%) — plus faible = meilleur</div>
+          <div class="bar-row"><span class="bar-label">Conservative Formula (β = 0,66)</span><div class="bar-track"><div class="bar-fill fill-blue" style="width:66.8%"></div></div><span class="bar-val">−40,1 %</span></div>
+          <div class="bar-row"><span class="bar-label">Marché (Référence)</span><div class="bar-track"><div class="bar-fill fill-muted" style="width:73.5%"></div></div><span class="bar-val">−44,1 %</span></div>
+          <div class="bar-row"><span class="bar-label">Magic Formula</span><div class="bar-track"><div class="bar-fill fill-teal" style="width:84.3%"></div></div><span class="bar-val">−50,6 %</span></div>
+          <div class="bar-row"><span class="bar-label">Acquirer's Multiple (β = 1,41)</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:89.3%"></div></div><span class="bar-val">−53,6 %</span></div>
+          <div class="bar-row"><span class="bar-label">Piotroski F-Score</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:95.8%"></div></div><span class="bar-val">−57,5 %</span></div>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin:8px 0 0"><strong>Alpha CAPM annualisé :</strong> Magic Formula +7,8 % · Acquirer's Multiple +6,0 % · Piotroski +5,8 % · Conservative Formula +5,8 %. L'Acquirer's Multiple et la Magic Formula souffrent d'une exposition négative au Momentum (achat de couteaux qui tombent), d'où des drawdowns &gt; 50 %, contrairement à la Conservative Formula qui intègre nativement faible volatilité et momentum.</p>
+      </div>
+
+      <!-- CHAPITRE 9 -->
+      <h2 id="secteurs">9. Routage sectoriel : métriques dédiées aux secteurs hors norme</h2>
+      <p>Appliquer <code>Dette/FP &lt; 1</code>, <code>EV/EBITDA &lt; 10</code> ou un Altman Z industriel à toute la cote élimine à tort ou classe de façon incohérente quatre secteurs majeurs :</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Secteur</th>
+              <th>Pourquoi les ratios standards échouent</th>
+              <th>Métriques dédiées reconnues</th>
+              <th>Lecture institutionnelle (&amp; champs cLAIr)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Banques &amp; Services financiers</strong></td>
+              <td>Le levier (10–15×) et les dépôts clients sont la matière première ; EBITDA, FCF et Altman Z sont dénués de sens</td>
+              <td><strong>P/TBV</strong>, <strong>ROTCE</strong>, NIM (marge nette d'intérêt), Ratio CET1 / Tier 1, NPL Ratio, Efficiency Ratio</td>
+              <td>Un <code>ROTCE</code> (<code>rotce_pct</code>) supérieur au coût des fonds propres justifie un <code>P/TBV &gt; 1×</code> (<code>p_tbv</code>) ; CET1 prédit la survie en crise</td>
+            </tr>
+            <tr>
+              <td><strong>Foncières cotées (REITs / SIIC)</strong></td>
+              <td>Les amortissements immobiliers compriment artificiellement le RN GAAP ; l'obligation de distribuer ≥ 90 % écrase le FCF résiduel</td>
+              <td><strong>FFO</strong> (RN + D&amp;A − plus-values), <strong>AFFO</strong> (FFO − CapEx maint.), <strong>P/FFO</strong>, AFFO Payout, <strong>LTV</strong>, taux d'occupation</td>
+              <td>Le FFO et le multiple <code>P/FFO</code> (<code>p_ffo</code>) couplés au levier <code>LTV</code> (<code>ltv_pct</code>) mesurent la vraie pérennité du dividende immobilier</td>
+            </tr>
+            <tr>
+              <td><strong>Assurances</strong></td>
+              <td>Rentabilité dictée par le cycle de souscription et le portefeuille obligataire, non par le CapEx industriel</td>
+              <td><strong>Combined Ratio</strong> ((sinistres + frais) / primes), ROE, P/B, croissance CA 5 ans</td>
+              <td>Un <em>Combined Ratio</em> &lt; 100 % prouve un profit technique avant même les produits financiers</td>
+            </tr>
+            <tr>
+              <td><strong>Logiciels / SaaS en croissance</strong></td>
+              <td>RN souvent négatif car l'acquisition client (CAC) et la R&amp;D passent immédiatement en charges d'exploitation</td>
+              <td>P/S, <strong>Price / Gross Profit</strong>, <strong>Rule of 40</strong> (croissance CA + marge FCF) <strong>retraitée des SBC</strong></td>
+              <td>Retraiter les rémunérations en actions (<code>rule_of_40_sbc_adj_pct</code>) évite de surestimer la génération réelle de cash</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- CHAPITRE 10 -->
+      <h2 id="tendance">10. Analyse technique de screening : tendance structurelle et force relative</h2>
+      <h3>A. L'analyse par phases de Stan Weinstein (30 WMA) &amp; Force Relative de Mansfield</h3>
+      <p>Sur données hebdomadaires autour d'une moyenne mobile à <strong>30 semaines (30 WMA)</strong>, Weinstein classe chaque action en 4 phases (<code>weinstein_stage</code>) : <strong>Phase 1</strong> (base latérale autour d'une 30 WMA plate), <strong>Phase 2</strong> (avancée haussière au-dessus d'une 30 WMA montante — <em>seule phase achetable</em>), <strong>Phase 3</strong> (distribution / aplatissement) et <strong>Phase 4</strong> (déclin sous une 30 WMA baissière). La cassure d'entrée en Phase 2 requiert une clôture hebdomadaire au-dessus de la base, un volume ≥ 2× la moyenne, et un <strong>Mansfield Relative Strength (MRS)</strong> positif :</p>
+      <div class="formula">
+        DRS<sub>t</sub> = Cours<sub>action,t</sub> / Cours<sub>indice,t</sub> &nbsp;&nbsp;⇒&nbsp;&nbsp; MRS<sub>t</sub> = 100 × ( DRS<sub>t</sub> / SMA(DRS, 52 sem.) − 1 )
+        <span class="caption">Un filtre binaire <code>mansfield_rs &gt; 0</code> et croissant isole les valeurs qui surperforment structurellement leur indice de référence.</span>
+      </div>
+
+      <h3>B. Le Trend Template de Mark Minervini (8 règles quotidiennes strictes)</h3>
+      <p>Tout titre n'en validant que 7 sur 8 est éliminé de la liste de leaders en accumulation (champ <code>minervini_score</code> `/8`) :</p>
+      <ol>
+        <li>Cours actuel &gt; <code>SMA 150</code> et &gt; <code>SMA 200</code>.</li>
+        <li><code>SMA 150</code> &gt; <code>SMA 200</code>.</li>
+        <li><code>SMA 200</code> en hausse depuis au moins 1 mois (20–30 séances, idéalement 4–5 mois : <code>sma200_slope_20d_pct &gt; 0</code>).</li>
+        <li><code>SMA 50</code> &gt; <code>SMA 150</code> et &gt; <code>SMA 200</code>.</li>
+        <li>Cours actuel &gt; <code>SMA 50</code>.</li>
+        <li>Cours actuel ≥ <strong>+30 %</strong> au-dessus du plus bas 52 semaines (<code>dist_52w_low_pct ≥ 30</code>).</li>
+        <li>Cours actuel à moins de <strong>25 %</strong> sous son plus haut 52 semaines (<code>dist_52w_high_pct ≥ −25</code>).</li>
+        <li>Classement centile de Force Relative <code>RS Rating ≥ 70</code> (idéalement ≥ 80–90 : <code>rs_12m_pct</code>).</li>
+      </ol>
+      <p><em>Indicateur de régime :</em> l'effondrement du nombre total d'actions passant simultanément ces 8 critères signale objectivement un marché baissier appelant à réduire l'exposition.</p>
+
+      <h3>C. Régime directionnel ADX / DMI de J. Welles Wilder</h3>
+      <p>L'<strong>ADX(14)</strong> mesure l'intensité de la tendance sans sa polarité. En screening, la règle complète associe <code>ADX(14) &gt; 25</code> (ou &gt; 20 plus réactif) à la polarité haussière <code>+DI &gt; −DI</code> (signal <code>dmi_bullish = 1</code>) ; sous ADX 20, le titre est en dérive latérale.</p>
+
+      <!-- CHAPITRE 11 -->
+      <h2 id="compression">11. Compression de volatilité et empreinte volumique institutionnelle</h2>
+      <p>Une fois la tendance haussière établie, une seconde couche cible les zones où l'offre flottante s'assèche (permettant une entrée à stop-loss serré) ou les signatures volumiques d'accumulation discrète :</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Algorithme / Pattern</th>
+              <th>Phénomène capturé</th>
+              <th>Règle mathématique / structurelle</th>
+              <th>Activation &amp; Champ Screener cLAIr</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>VCP — Volatility Contraction Pattern</strong> (Minervini)</td>
+              <td>Absorption progressive de l'offre dans une base de Phase 2</td>
+              <td>2 à 4 contractions successives de profondeur décroissante (~÷2 à chaque vague) + assèchement des volumes</td>
+              <td>Cassure du pivot sur volume ≥ +40–50 % vs SMA50 · <code>vcp_detected</code></td>
+            </tr>
+            <tr>
+              <td><strong>Bollinger Squeeze</strong></td>
+              <td>Compression extrême de volatilité relative</td>
+              <td><code>BandWidth = (Upper − Lower) / Mid</code> au plus bas sur 125 séances (~6 mois)</td>
+              <td>Neutre en direction ; attendre la clôture hors bandes avec volume · <code>boll_squeeze_6m</code></td>
+            </tr>
+            <tr>
+              <td><strong>TTM Squeeze</strong> (John Carter)</td>
+              <td>Compression binaire codifiable + relâchement directionnel</td>
+              <td>Bandes de Bollinger <code>(20 ; 2σ)</code> entièrement à l'intérieur des canaux de Keltner <code>(20 ; 1,5 × ATR20)</code></td>
+              <td><code>ttm_squeeze_state</code> : <code>1</code> en squeeze, <code>2</code> relâchement haussier (momentum linéaire &gt; 0)</td>
+            </tr>
+            <tr>
+              <td><strong>Ratio d'ATR</strong></td>
+              <td>Contraction court terme auto-adaptative</td>
+              <td><code>ATR(5) / ATR(60) &lt; 0,75</code> (s'adapte à la volatilité propre de chaque titre)</td>
+              <td>Entrée sur cassure du sommet de consolidation · <code>atr_ratio_5_60</code></td>
+            </tr>
+            <tr>
+              <td><strong>Barres NR4 / NR7 &amp; Inside Bars</strong> (Crabel)</td>
+              <td>Coiling à très court terme</td>
+              <td>Plus faible amplitude <code>High − Low</code> des 7 dernières séances ou <code>H_t &lt; H_{t-1} ∧ L_t &gt; L_{t-1}</code></td>
+              <td>À coupler impérativement à une tendance de fond haussière · <code>nr7_inside_signal</code></td>
+            </tr>
+            <tr>
+              <td><strong>Pocket Pivot</strong> (Morales &amp; Kacher)</td>
+              <td>Accumulation institutionnelle précoce <em>à l'intérieur</em> d'une base</td>
+              <td>Clôture haussière (<code>C_t &gt; C_{t-1}</code>) avec <code>V_t &gt; max{V_j | C_j &lt; C_{j-1}, j ∈ [t−10..t−1]}</code></td>
+              <td>Près des SMA 10 ou 50 (sans extension), au-dessus des SMA 50/200 · <code>pocket_pivot_signal</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- CHAPITRE 12 -->
+      <h2 id="momentum">12. Algorithmes de momentum quantitatif institutionnel</h2>
+      <ul>
+        <li><strong>Momentum 12-1 (Jegadeesh &amp; Titman, 1993) :</strong> <code>P_{T-1} / P_{T-13} − 1</code> (ou <code>P_{t-21} / P_{t-252} − 1</code> en séances quotidiennes : <code>mom_12_1_pct</code>). Exclut délibérément le dernier mois pour neutraliser l'effet de retournement court terme (<em>short-term reversal</em> lié aux frictions de carnet d'ordres).</li>
+        <li><strong>Momentum ajusté du risque (MSCI Momentum) :</strong> divise les rendements 12-1 et 6-1 par la volatilité annualisée sur 3 ans (<code>vol_36m_pct</code>), combine leurs Z-scores à 50/50 et winsorise à ±3 (<code>risk_adj_mom_score</code>), évitant de saturer le portefeuille en valeurs spéculatives à bêta extrême. En cas de flambée de volatilité de marché (&gt; 95e centile historique), MSCI bascule sur le seul momentum 6 mois.</li>
+        <li><strong>Qualité du chemin de prix — « Frog-in-the-Pan » (Da, Gurun &amp; Warachka, 2014) :</strong> par inattention limitée, le marché sous-réagit à une série continue de petites hausses régulières mais intègre immédiatement un saut médiatique isolé. L'<strong>Information Discreteness (ID)</strong> le quantifie :</li>
+      </ul>
+      <div class="formula">
+        ID = sgn(PRET<sub>12-1</sub>) × ( %séances négatives − %séances positives )
+        <span class="caption">Pour un gagnant (<code>PRET &gt; 0</code>), plus <code>frog_in_pan_id</code> est négatif (proche de −1), plus la hausse est régulière : la continuation à 6 mois passe de <strong>3,19 %</strong> (information discrète) à <strong>8,57 %</strong> (information continue).</span>
+      </div>
+
+      <!-- CHAPITRE 13 -->
+      <h2 id="hybrides">13. Algorithmes hybrides &amp; intégration multi-facteurs</h2>
+      <p>Asness, Moskowitz &amp; Pedersen (<em>Value and Momentum Everywhere</em>, 2013) ont démontré que Valeur et Momentum délivrent chacun une prime positive tout en affichant une <strong>corrélation fortement négative (−0,53)</strong>. Le filtre technique bloque les <em>value traps</em> tant que le marché liquide le dossier ; le socle fondamental écarte les bulles spéculatives sans profits.</p>
+
+      <div class="chart-card" role="region" aria-label="Backtest Trending Value d'O'Shaughnessy 1964-2009">
+        <div class="chart-title">Trending Value (O'Shaughnessy, 1964–2009) : coupler Value Composite + Momentum 6M</div>
+        <div class="chart-sub">Décile le moins cher sur 6 ratios de valorisation trié par appréciation 6 mois · Actions US hors frais</div>
+        <div class="chart-group">
+          <div class="chart-group-label">Rendement annualisé moyen (%) &amp; Drawdown maximal</div>
+          <div class="bar-row"><span class="bar-label">Trending Value (25 titres · DD −50,6 %)</span><div class="bar-track"><div class="bar-fill fill-blue" style="width:84.8%"></div></div><span class="bar-val">21,19 %</span></div>
+          <div class="bar-row"><span class="bar-label">Trending Value (50 titres · DD −49,6 %)</span><div class="bar-track"><div class="bar-fill fill-teal" style="width:79.4%"></div></div><span class="bar-val">19,85 %</span></div>
+          <div class="bar-row"><span class="bar-label">Momentum pur 6M Top 10 % (DD −62,4 %)</span><div class="bar-track"><div class="bar-fill fill-amber" style="width:58.1%"></div></div><span class="bar-val">14,52 %</span></div>
+          <div class="bar-row"><span class="bar-label">Marché Univers actions (DD −55,5 %)</span><div class="bar-track"><div class="bar-fill fill-muted" style="width:44.9%"></div></div><span class="bar-val">11,22 %</span></div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Architecture hybride</th>
+              <th>Couche fondamentale</th>
+              <th>Couche technique / risque</th>
+              <th>Rebalancement</th>
+              <th>Point fort &amp; Risque principal</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Trending Value</strong> (O'Shaughnessy)</td>
+              <td>Top 10 % <em>Value Composite Two</em> (P/B, P/S, EV/EBITDA, P/CF, P/E, Shareholder Yield)</td>
+              <td>Top 25–50 par appréciation 6 mois</td>
+              <td>Annuel</td>
+              <td>Surpasse les filtres mono-ratio dans 82 % des cas ; reste cyclique (DD ≈ −50 %)</td>
+            </tr>
+            <tr>
+              <td><strong>2. CAN SLIM</strong> (William O'Neil)</td>
+              <td>BPA trim. YoY ≥ +25 %, CA ≥ +25 %, BPA 3A ≥ +25 %, ROE ≥ 17 %, sponsors inst.</td>
+              <td>Nouveaux plus hauts sur volume, RS ≥ 80, marché haussier, stop −7 à −8 %</td>
+              <td>Continu / Swing</td>
+              <td>Capture les grands leaders en marché haussier ; très peu d'élus en marché baissier</td>
+            </tr>
+            <tr>
+              <td><strong>3. Conservative Formula</strong> (Van Vliet &amp; Blitz, 2018)</td>
+              <td><em>Net Payout Yield</em> (dividendes + rachats nets − émissions)</td>
+              <td>50 % les moins volatiles (36 mois) + Momentum 12-1 (top 100 équipondéré)</td>
+              <td>Trimestriel</td>
+              <td>Zéro ratio comptable manipulable, Sharpe 0,78 et β ≈ 0,66 ; retard en bulle hyper-growth</td>
+            </tr>
+            <tr>
+              <td><strong>4. PEAD / SUE &amp; Episodic Pivot</strong> (Bernard-Thomas / Kullamägi)</td>
+              <td>Surprise <code>SUE = (BPA − Consensus)/σ</code> élevée ou accélération CA ≥ 39 %</td>
+              <td>Gap d'ouverture ≥ 10 % sur volume ≥ 2–4× moy., stop ≤ 1,5× ATR, suivi SMA 10/20</td>
+              <td>Événementiel (60–90 j)</td>
+              <td>Forte asymétrie gain/risque sur catalyseur ; taux de réussite 25–35 % exigeant une gestion stricte</td>
+            </tr>
+            <tr>
+              <td><strong>5. Value + F-Score + Momentum</strong></td>
+              <td>EV/EBITDA ou P/B bas + Piotroski F-Score ≥ 7 + Beneish sain</td>
+              <td>Momentum 6–12M positif ou Weinstein Phase 2</td>
+              <td>Semestriel / Annuel</td>
+              <td>Triple filtre robuste sur PME/ETI ; sensible aux délais de publication comptable</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>Scoring intégré vs juxtaposition de poches :</strong> mélanger séparément un portefeuille Value et un portefeuille Momentum peut amener à détenir un titre très décoté mais en chute libre. Les architectures intégrées utilisent un composite par titre (ex. <strong>MSCI LibertyQ</strong> : <code>0,50·Z_Qualité + 0,30·Z_Valeur + 0,10·Z_Momentum + 0,10·Z_LowVol</code>) complété d'un <strong>verrou non linéaire anti-value trap</strong> (<code>Timing = min(Score Valeur, Score Momentum)</code> ou plafonnement du score global sous un seuil critique de momentum, activable dans le Screener cLAIr).</p>
+
+      <!-- CHAPITRE 14 -->
+      <h2 id="biais">14. Limites critiques, biais de backtest et gestion des régimes de marché</h2>
+      <h3>A. Biais de survie et d'anticipation (Look-Ahead / Point-in-Time)</h3>
+      <ul>
+        <li><strong>Biais de survie :</strong> seules 238 des 481 sociétés du S&amp;P 500 de 2005 figuraient encore dans l'indice en 2025 ; après une chute de −50 % (1995–2019), seules <strong>38,6 %</strong> des actions retrouvent leur sommet sous 5 ans en données réelles, contre <strong>60,8 %</strong> sur les seuls survivants.</li>
+        <li><strong>Biais d'anticipation (Look-Ahead) :</strong> un bilan clos au 31 décembre n'est publié que 60 à 90 jours plus tard (Fama-French applique 6 mois de décalage). Toute simulation rigoureuse exige des bases <em>Point-in-Time (PIT)</em> avant révisions comptables.</li>
+      </ul>
+
+      <h3>B. Érosion post-publication (McLean &amp; Pontiff, 2016) &amp; Garde-fous de López de Prado</h3>
+      <div class="chart-card" role="region" aria-label="Dégradation moyenne de 97 prédicteurs publiés selon McLean et Pontiff">
+        <div class="chart-title">Les signaux publiés perdent en moyenne 58 % de leur rendement après diffusion académique</div>
+        <div class="chart-sub">Étude McLean &amp; Pontiff (Journal of Finance, 2016) sur 97 anomalies &amp; suivi du portefeuille 50/50 Value+Momentum US</div>
+        <div class="chart-group">
+          <div class="chart-group-label">Rendement conservé sur 97 prédicteurs (% de la base in-sample)</div>
+          <div class="bar-row"><span class="bar-label">Backtest initial (In-sample)</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:100%"></div></div><span class="bar-val">100 %</span></div>
+          <div class="bar-row"><span class="bar-label">Hors échantillon (−26 % overfitting)</span><div class="bar-track"><div class="bar-fill fill-amber" style="width:74%"></div></div><span class="bar-val">74 %</span></div>
+          <div class="bar-row"><span class="bar-label">Post-publication (−58 % arbitrage)</span><div class="bar-track"><div class="bar-fill fill-red" style="width:42%"></div></div><span class="bar-val">42 %</span></div>
+        </div>
+        <div class="chart-group">
+          <div class="chart-group-label">Ratio de Sharpe du portefeuille 50/50 Valeur &amp; Momentum US (AQR / K. French)</div>
+          <div class="bar-row"><span class="bar-label">Échantillon original AMP (→ 2011)</span><div class="bar-track"><div class="bar-fill fill-slate" style="width:90.6%"></div></div><span class="bar-val">1,45</span></div>
+          <div class="bar-row"><span class="bar-label">Échantillon complet étendu</span><div class="bar-track"><div class="bar-fill fill-amber" style="width:68.8%"></div></div><span class="bar-val">1,10</span></div>
+          <div class="bar-row"><span class="bar-label">Post-publication (2011–2023 / 2026)</span><div class="bar-track"><div class="bar-fill fill-red" style="width:13.1%"></div></div><span class="bar-val">0,21</span></div>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin:6px 0 0">Les rotations cycliques restent toutefois puissantes : sur les 12 mois arrêtés au 30 octobre 2026, le MSCI USA Enhanced Value a rebondi de <strong>+52,6 %</strong> contre +12,4 % pour le MSCI USA Momentum.</p>
+      </div>
+
+      <p>Pour séparer un vrai moteur économique d'un artefact de sur-optimisation, Bailey &amp; López de Prado imposent trois tests : le <strong>Deflated Sharpe Ratio (DSR)</strong> (pénalisant le nombre de variantes testées et la non-normalité), la <strong>Probability of Backtest Overfitting (PBO &lt; 50 %)</strong> par validation croisée purgée combinatoire (CPCV), et la <strong>Walk-Forward Efficiency (WFE ≥ 50 %)</strong> sur fenêtres glissantes.</p>
+
+      <h3>C. Krachs de momentum, coûts de rotation et synthèse pratique dans cLAIr</h3>
+      <p>Daniel &amp; Moskowitz (2016) montrent que le facteur Momentum souffre d'une asymétrie négative sévère (<em>skewness</em> −4,70 en long-short, −0,82 sur la jambe acheteuse) : 14 des 15 pires mois historiques surviennent lors des rebonds violents post-marché baissier (1932, 2009) quand les valeurs massacrées à fort bêta explosent. La parade de <strong>Barroso &amp; Santa-Clara (2015)</strong> consiste à moduler l'exposition inversement à la volatilité réalisée récente (<em>volatility scaling</em>). Par ailleurs, les stratégies à rotation modérée (Qualité annuelle, Conservative Formula trimestrielle) préservent beaucoup mieux leur alpha net de frais et de fiscalité que le momentum pur ou le PEAD (100 à 200 %+ de rotation annuelle).</p>
+
+      <div class="clair-box">
+        <p><strong>Application directe dans l'onglet Screener de cLAIr :</strong> toutes les métriques et stratégies de ce guide — ratio d'Amihud, Z-Score MSCI, neutralisation sectorielle, verrou Anti-Value Trap, Altman Z'' adapté, FS-Score `/10`, accruals TATA, ROIIC, FFO/LTV (REITs), ROTCE (Banques), Rule of 40 hors SBC, Momentum 12-1, Volatilité 36M, Frog-in-the-Pan ID, surprise SUE, Weinstein Phase 2 + Mansfield RS, Minervini 8 règles, TTM Squeeze, VCP, ATR5/60 et Pocket Pivot — sont directement filtrables, triables et disponibles sous forme de <strong>Presets prêts à l'emploi</strong> (100 % calculés localement, 0 crédit API).</p>
+      </div>
+
+      <details class="biblio">
+        <summary>Références académiques et méthodologies institutionnelles clés (sélection sur 151 sources)</summary>
+        <ol>
+          <li>MSCI Quality, Enhanced Value, Momentum &amp; LibertyQ Indexes Methodologies (2014–2025).</li>
+          <li>Amihud, Y. (2002). <em>Illiquidity and stock returns: cross-section and time-series effects</em>. Journal of Financial Markets.</li>
+          <li>Piotroski, J. D. (2000). <em>Value Investing: The Use of Historical Financial Statement Information to Separate Winners from Losers</em>. Journal of Accounting Research.</li>
+          <li>Altman, E. I. (1968, 2000). <em>Financial Ratios, Discriminant Analysis and the Prediction of Corporate Bankruptcy (Z &amp; Z''-Score)</em>. Journal of Finance.</li>
+          <li>Beneish, M. D. (1999). <em>The Detection of Earnings Manipulation</em>. Financial Analysts Journal.</li>
+          <li>Montier, J. (2008). <em>Cooking the Books, or, More Sailing Under the Black Flag (C-Score)</em>. Société Générale Cross Asset Research.</li>
+          <li>Graham, B. (1949, 1973). <em>The Intelligent Investor</em> (Defensive, Enterprising &amp; NCAV Net-Net screens).</li>
+          <li>Greenblatt, J. (2005). <em>The Little Book That Beats the Market</em> (Magic Formula).</li>
+          <li>Carlisle, T. E. (2017). <em>The Acquirer's Multiple</em>.</li>
+          <li>Novy-Marx, R. (2013). <em>The Other Side of Value: The Gross Profitability Premium</em>. Journal of Financial Economics.</li>
+          <li>Asness, C., Frazzini, A., &amp; Pedersen, L. H. (2014/2018). <em>Quality Minus Junk</em>. Review of Accounting Studies.</li>
+          <li>Mohanram, P. S. (2005). <em>Separating Winners from Losers among Low Book-to-Market Stocks using Financial Statement Analysis (G-Score)</em>. Review of Accounting Studies.</li>
+          <li>Technische Universität München — TUM (Déc. 2024). <em>Formula Investing Empirical Comparison (1963–2022)</em>.</li>
+          <li>Weinstein, S. (1988). <em>Secrets for Profiting in Bull and Bear Markets</em> (Stage Analysis 30 WMA &amp; Mansfield RS).</li>
+          <li>Minervini, M. (2013). <em>Trade Like a Stock Market Wizard</em> (SEPA Trend Template 8 Rules &amp; VCP).</li>
+          <li>Wilder, J. W. (1978). <em>New Concepts in Technical Trading Systems</em> (ADX, DMI, ATR, RSI).</li>
+          <li>Morales, G., &amp; Kacher, C. (2010). <em>Trade Like an O'Neil Disciple</em> (Pocket Pivots).</li>
+          <li>Jegadeesh, N., &amp; Titman, S. (1993). <em>Returns to Buying Winners and Selling Losers (12-1 Momentum)</em>. Journal of Finance.</li>
+          <li>Da, Z., Gurun, U. G., &amp; Warachka, M. (2014). <em>Frog in the Pan: Continuous Information and Momentum</em>. Review of Financial Studies.</li>
+          <li>Asness, C., Moskowitz, T., &amp; Pedersen, L. H. (2013). <em>Value and Momentum Everywhere</em>. Journal of Finance.</li>
+          <li>O'Shaughnessy, J. P. (2011). <em>What Works on Wall Street</em> (Value Composite Two &amp; Trending Value).</li>
+          <li>O'Neil, W. J. (1988). <em>How to Make Money in Stocks</em> (CAN SLIM).</li>
+          <li>van Vliet, P., &amp; Blitz, D. (2018). <em>The Conservative Formula: Quantitative Investing Made Easy</em>. Journal of Portfolio Management.</li>
+          <li>Bernard, V. L., &amp; Thomas, J. K. (1989). <em>Post-Earnings-Announcement Drift (PEAD &amp; SUE)</em>. Journal of Accounting Research ; Bonde, P. &amp; Kullamägi, K. (Episodic Pivots).</li>
+          <li>McLean, R. D., &amp; Pontiff, J. (2016). <em>Does Academic Research Destroy Stock Return Predictability?</em> Journal of Finance.</li>
+          <li>Bailey, D. H., &amp; López de Prado, M. (2014). <em>The Deflated Sharpe Ratio &amp; Probability of Backtest Overfitting (CPCV)</em>.</li>
+          <li>Daniel, K., &amp; Moskowitz, T. J. (2016). <em>Momentum Crashes</em>. Journal of Financial Economics ; Barroso, P., &amp; Santa-Clara, P. (2015). <em>Momentum Has Its Moments</em>.</li>
+        </ol>
+      </details>
+    </main>
+
+    <footer class="footer">Guide autonome 4/4 · Architecture &amp; Algorithmes de Screening Quantitatif · cLAIr Marchés Financiers · Novembre 2026</footer>
+  </div>
+</div>
+<a href="#haut" class="top-link" aria-label="Revenir en haut">↑</a>
+<script>
+(function(){
+  const root=document.documentElement;
+  const toggle=document.getElementById('theme-toggle');
+  let saved='light';try{saved=localStorage.getItem('intrinsic-theme')||'light'}catch(e){}
+  function setTheme(t){
+    root.setAttribute('data-theme',t);
+    document.body.classList.toggle('dark',t==='dark');
+    if(toggle)toggle.innerHTML=t==='dark'?'☼ &nbsp; Thème clair':'◐ &nbsp; Thème sombre';
+    try{localStorage.setItem('intrinsic-theme',t)}catch(e){}
+  }
+  setTheme(saved==='dark'?'dark':'light');
+  if(toggle)toggle.addEventListener('click',()=>setTheme(root.getAttribute('data-theme')==='dark'?'light':'dark'));
+
+  const links=[...document.querySelectorAll('#TOC a[href^="#"]')];
+  const mobile=document.getElementById('mobile-toc');
+  links.forEach(a=>{
+    const clone=a.cloneNode(true);
+    clone.addEventListener('click',()=>{const d=document.querySelector('.mobile-nav details');if(d)d.open=false;});
+    if(mobile)mobile.appendChild(clone);
+  });
+
+  const filterInput=document.getElementById('toc-filter');
+  if(filterInput){
+    filterInput.addEventListener('input',()=>{
+      const q=filterInput.value.trim().toLowerCase();
+      links.forEach(a=>{
+        const li=a.parentElement;
+        if(!li)return;
+        const target=document.querySelector(a.getAttribute('href'));
+        const hay=(a.textContent+' '+(target?target.textContent:'')).toLowerCase();
+        li.style.display=(!q||hay.includes(q))?'':'none';
+      });
+    });
+  }
+
+  if('IntersectionObserver' in window){
+    const obs=new IntersectionObserver(entries=>{
+      const visibles=entries.filter(x=>x.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top);
+      if(!visibles.length)return;
+      const id=visibles[0].target.id;
+      links.forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+id));
+    },{rootMargin:'-6% 0px -75% 0px',threshold:0});
+    document.querySelectorAll('.article h2[id]').forEach(x=>obs.observe(x));
+  }
+})();
+</script>
+</body>
+</html>

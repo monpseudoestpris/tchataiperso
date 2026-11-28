@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { createPortal } from "react-dom";
 
 import { findFinanceTerm, type FinanceTermDefinition } from "@/lib/finance-glossary";
+import styles from "./finance-info-tip.module.css";
 
 export type MetricCalcStep = {
   label: string;
@@ -27,16 +28,36 @@ type TooltipCoords = {
   left: number;
   top: number;
   placement: "top" | "bottom";
+  maxHeight: number;
 };
 
-function computeCoords(rect: DOMRect, halfWidth = 180, topThreshold = 190): TooltipCoords {
+function isRichTerm(term: FinanceTermDefinition): boolean {
+  return Boolean(term.why || term.how || term.pitfalls);
+}
+
+function computeCoords(
+  rect: DOMRect,
+  halfWidth = 180,
+  estimatedHeight = 190,
+): TooltipCoords {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const effHalf = Math.min(halfWidth, Math.max(120, (vw - 24) / 2));
   const centerX = rect.left + rect.width / 2;
-  const left = Math.max(halfWidth + 12, Math.min(window.innerWidth - halfWidth - 12, centerX));
-  const preferTop = rect.top > topThreshold;
+  const left = Math.max(effHalf + 12, Math.min(vw - effHalf - 12, centerX));
+
+  const spaceAbove = rect.top - 16;
+  const spaceBelow = vh - rect.bottom - 16;
+  const preferTop =
+    spaceAbove >= estimatedHeight || (spaceAbove > spaceBelow && spaceAbove >= 160);
+  const available = preferTop ? spaceAbove : spaceBelow;
+  const maxHeight = Math.max(180, Math.min(500, Math.floor(available)));
+
   return {
     left,
     top: preferTop ? rect.top - 10 : rect.bottom + 10,
     placement: preferTop ? "top" : "bottom",
+    maxHeight,
   };
 }
 
@@ -44,29 +65,133 @@ function FinanceTooltipPortal({
   id,
   term,
   coords,
+  pinned = false,
+  showPinHint = false,
+  portalRef,
+  onClose,
 }: {
   id: string;
   term: FinanceTermDefinition;
   coords: TooltipCoords | null;
+  pinned?: boolean;
+  showPinHint?: boolean;
+  portalRef?: React.RefObject<HTMLDivElement | null>;
+  onClose?: () => void;
 }) {
   if (!coords || typeof document === "undefined") return null;
 
+  const rich = isRichTerm(term);
+  const classNames = [
+    "finance-info-popover",
+    `is-${coords.placement}`,
+    rich ? styles.richPopover : "",
+    pinned ? styles.interactivePopover : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return createPortal(
     <div
+      ref={portalRef}
       id={id}
-      role="tooltip"
-      className={`finance-info-popover is-${coords.placement}`}
-      style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
+      role={pinned ? "dialog" : "tooltip"}
+      aria-label={pinned ? term.title : undefined}
+      className={classNames}
+      style={{
+        left: `${coords.left}px`,
+        top: `${coords.top}px`,
+        maxHeight: `${coords.maxHeight}px`,
+      }}
+      onMouseDown={pinned ? e => e.stopPropagation() : undefined}
+      onClick={pinned ? e => e.stopPropagation() : undefined}
     >
-      <div className="finance-info-popover-title">{term.title}</div>
-      <p className="finance-info-popover-summary">{term.summary}</p>
-      {term.formula && (
-        <div className="finance-info-popover-meta">
-          <span>Formule :</span> <code>{term.formula}</code>
-        </div>
-      )}
-      {term.interpretation && (
-        <div className="finance-info-popover-interp">{term.interpretation}</div>
+      {rich ? (
+        <>
+          <div className={styles.richHead}>
+            <div className={styles.richTitleWrap}>
+              <span className={styles.richKicker}>Guide indicateur technique</span>
+              <div className="finance-info-popover-title">{term.title}</div>
+            </div>
+            {pinned && onClose && (
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={e => {
+                  e.stopPropagation();
+                  onClose();
+                }}
+                aria-label="Fermer l'explication"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <p className="finance-info-popover-summary">{term.summary}</p>
+
+          {term.why && (
+            <div className={`${styles.sectionBlock} ${styles.sectionWhy}`}>
+              <span className={styles.sectionLabel}>Pourquoi l&apos;utiliser ?</span>
+              <p className={styles.sectionText}>{term.why}</p>
+            </div>
+          )}
+
+          {(term.how || term.formula) && (
+            <div className={`${styles.sectionBlock} ${styles.sectionHow}`}>
+              <span className={styles.sectionLabel}>Comment ça marche ?</span>
+              {term.how && <p className={styles.sectionText}>{term.how}</p>}
+              {term.formula && <div className={styles.formulaBox}>{term.formula}</div>}
+            </div>
+          )}
+
+          {term.interpretation && (
+            <div className={`${styles.sectionBlock} ${styles.sectionInterp}`}>
+              <span className={styles.sectionLabel}>Comment l&apos;interpréter ?</span>
+              <p className={styles.sectionText}>{term.interpretation}</p>
+            </div>
+          )}
+
+          {term.pitfalls && (
+            <div className={`${styles.sectionBlock} ${styles.sectionPitfall}`}>
+              <span className={styles.sectionLabel}>Pièges &amp; limites à connaître</span>
+              <p className={styles.sectionText}>{term.pitfalls}</p>
+            </div>
+          )}
+
+          {!pinned && showPinHint && (
+            <div className={styles.pinHint}>
+              Cliquez sur <strong>?</strong> pour épingler et faire défiler cette fiche (Échap pour fermer).
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className={styles.richHead}>
+            <div className="finance-info-popover-title">{term.title}</div>
+            {pinned && onClose && (
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={e => {
+                  e.stopPropagation();
+                  onClose();
+                }}
+                aria-label="Fermer l'explication"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          <p className="finance-info-popover-summary">{term.summary}</p>
+          {term.formula && (
+            <div className="finance-info-popover-meta">
+              <span>Formule :</span> <code>{term.formula}</code>
+            </div>
+          )}
+          {term.interpretation && (
+            <div className="finance-info-popover-interp">{term.interpretation}</div>
+          )}
+        </>
       )}
     </div>,
     document.body,
@@ -96,7 +221,11 @@ function FinanceCalcPortal({
       id={id}
       role={pinned ? "dialog" : "tooltip"}
       className={`finance-info-popover finance-calc-popover is-${coords.placement}${pinned ? " is-interactive" : ""}`}
-      style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
+      style={{
+        left: `${coords.left}px`,
+        top: `${coords.top}px`,
+        maxHeight: `${coords.maxHeight}px`,
+      }}
       onMouseDown={e => e.stopPropagation()}
     >
       <div className="finance-calc-popover-head">
@@ -183,8 +312,160 @@ function FinanceCalcPortal({
 }
 
 /**
- * Enveloppe un élément existant (ex. bouton d'indicateur technique) pour afficher
- * sa définition au repos du survol ou au focus clavier, sans modifier la mise en page.
+ * Bouton autonome `?` affichant la fiche pédagogique détaillée (Pourquoi / Comment / Interprétation)
+ * au survol et l'épinglant au clic (avec défilement, fermeture `×`, touche Échap et clic extérieur),
+ * sans propager le clic au parent (ne déclenche ni toggle d'indicateur ni tri de colonne).
+ */
+export function FinanceIndicatorHelpButton({
+  termKey,
+  definition,
+  compact = false,
+  delayMs = 150,
+  className,
+}: {
+  termKey?: string;
+  definition?: FinanceTermDefinition | null;
+  compact?: boolean;
+  delayMs?: number;
+  className?: string;
+}) {
+  const term = definition ?? findFinanceTerm(termKey);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const portalRef = useRef<HTMLDivElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const [coords, setCoords] = useState<TooltipCoords | null>(null);
+  const [pinned, setPinned] = useState(false);
+  const tooltipId = useId();
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  useEffect(() => {
+    if (!pinned) return;
+    const onDocDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        btnRef.current &&
+        !btnRef.current.contains(target) &&
+        (!portalRef.current || !portalRef.current.contains(target))
+      ) {
+        setPinned(false);
+        setCoords(null);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPinned(false);
+        setCoords(null);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [pinned]);
+
+  if (!term) return null;
+
+  const rich = isRichTerm(term);
+
+  const openNow = () => {
+    clearTimer();
+    const el = btnRef.current;
+    if (el) {
+      setCoords(
+        computeCoords(
+          el.getBoundingClientRect(),
+          rich ? 220 : 180,
+          rich ? 390 : 190,
+        ),
+      );
+    }
+  };
+
+  const scheduleShow = () => {
+    if (pinned) return;
+    clearTimer();
+    if (delayMs <= 0) {
+      openNow();
+      return;
+    }
+    timerRef.current = window.setTimeout(openNow, delayMs);
+  };
+
+  const hideIfUnpinned = () => {
+    clearTimer();
+    if (!pinned) {
+      setCoords(null);
+    }
+  };
+
+  const btnClasses = [
+    styles.helpBtn,
+    compact ? styles.helpBtnCompact : "",
+    pinned ? styles.helpBtnPinned : "",
+    className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={btnClasses}
+        aria-label={`Explication détaillée : ${term.title}`}
+        aria-expanded={pinned}
+        aria-describedby={coords ? tooltipId : undefined}
+        onMouseEnter={e => {
+          e.stopPropagation();
+          scheduleShow();
+        }}
+        onMouseLeave={hideIfUnpinned}
+        onFocus={scheduleShow}
+        onBlur={hideIfUnpinned}
+        onMouseDown={e => e.stopPropagation()}
+        onClick={e => {
+          e.preventDefault();
+          e.stopPropagation();
+          setPinned(prev => {
+            const next = !prev;
+            if (next) openNow();
+            else setCoords(null);
+            return next;
+          });
+        }}
+      >
+        ?
+      </button>
+      <FinanceTooltipPortal
+        id={tooltipId}
+        term={term}
+        coords={coords}
+        pinned={pinned}
+        showPinHint
+        portalRef={portalRef}
+        onClose={() => {
+          setPinned(false);
+          setCoords(null);
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * Enveloppe un élément existant pour afficher sa définition au repos du survol
+ * ou au focus clavier, sans modifier la mise en page.
  */
 export function FinanceHoverTip({
   termKey,
@@ -216,10 +497,20 @@ export function FinanceHoverTip({
 
   if (!term) return <>{children}</>;
 
+  const rich = isRichTerm(term);
+
   const showNow = () => {
     clearTimer();
     const el = triggerRef.current;
-    if (el) setCoords(computeCoords(el.getBoundingClientRect()));
+    if (el) {
+      setCoords(
+        computeCoords(
+          el.getBoundingClientRect(),
+          rich ? 220 : 180,
+          rich ? 390 : 190,
+        ),
+      );
+    }
   };
 
   const scheduleShow = () => {
@@ -274,6 +565,7 @@ export function FinanceMetricLabel({
   const term = definition ?? findFinanceTerm(termKey) ?? findFinanceTerm(label);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
   const calcBtnRef = useRef<HTMLSpanElement | null>(null);
+  const infoPortalRef = useRef<HTMLDivElement | null>(null);
   const calcPortalRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const [coords, setCoords] = useState<TooltipCoords | null>(null);
@@ -298,6 +590,7 @@ export function FinanceMetricLabel({
       if (
         wrapRef.current &&
         !wrapRef.current.contains(target) &&
+        (!infoPortalRef.current || !infoPortalRef.current.contains(target)) &&
         (!calcPortalRef.current || !calcPortalRef.current.contains(target))
       ) {
         setPinnedMode(null);
@@ -324,6 +617,8 @@ export function FinanceMetricLabel({
     return strong ? <strong>{label}</strong> : <>{label}</>;
   }
 
+  const rich = term ? isRichTerm(term) : false;
+
   const openPanel = (mode: "info" | "calc") => {
     clearTimer();
     const anchorEl = mode === "calc" ? (calcBtnRef.current ?? wrapRef.current) : wrapRef.current;
@@ -331,8 +626,8 @@ export function FinanceMetricLabel({
       setCoords(
         computeCoords(
           anchorEl.getBoundingClientRect(),
-          mode === "calc" ? 260 : 180,
-          mode === "calc" ? 270 : 190,
+          mode === "calc" ? 260 : rich ? 220 : 180,
+          mode === "calc" ? 290 : rich ? 390 : 190,
         ),
       );
       setActiveMode(mode);
@@ -450,7 +745,19 @@ export function FinanceMetricLabel({
       )}
 
       {term && activeMode === "info" && (
-        <FinanceTooltipPortal id={tooltipId} term={term} coords={coords} />
+        <FinanceTooltipPortal
+          id={tooltipId}
+          term={term}
+          coords={coords}
+          pinned={pinnedMode === "info"}
+          showPinHint={rich}
+          portalRef={infoPortalRef}
+          onClose={() => {
+            setPinnedMode(null);
+            setActiveMode(null);
+            setCoords(null);
+          }}
+        />
       )}
       {calcDetail && activeMode === "calc" && (
         <FinanceCalcPortal

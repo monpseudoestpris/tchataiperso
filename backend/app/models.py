@@ -450,6 +450,27 @@ class FinanceCustomIndicator(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
+class FinanceSavedScreener(Base):
+    """Filtre de Screener boursier personnalisé (ou importé Uncle Stock) propre à l'utilisateur."""
+
+    __tablename__ = "finance_saved_screeners"
+    __table_args__ = (UniqueConstraint("user_id", "seed_key", name="uq_finance_saved_screeners_user_seed"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    seed_key: Mapped[str | None] = mapped_column(String(80), nullable=True, default=None)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(80), default="Mes stratégies", index=True)
+    description: Mapped[str] = mapped_column(String(500), default="")
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    config_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class FinanceStockNews(Base):
     """Recherche et synthèse d'actualités sauvegardée pour une action donnée."""
     __tablename__ = "finance_stock_news"

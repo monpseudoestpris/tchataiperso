@@ -1,6 +1,8 @@
 import asyncio
 import datetime
 import logging
+import threading
+import zlib
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -94,9 +96,12 @@ from ..serializers import (
 )
 from ..visual_documents import compile_finance_report_to_visual_doc, remove_visual_doc_dir
 
+from .finance_saved_screeners import router as finance_saved_screeners_router
+
 _logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter()
+router.include_router(finance_saved_screeners_router)
 
 
 @router.get("/details")
@@ -577,75 +582,77 @@ async def import_index_to_watchlist_endpoint(
     requested_name = str(req_body.get("list_name") or defn.get("name") or index_code).strip()[:80]
     default_curr = str(defn.get("currency") or "EUR").upper()[:16]
 
-    with sessions() as db:
-        lists = _ensure_user_watchlists(db, user.id, settings=settings)
-        target: FinanceWatchlist | None = None
-        if target_list_id:
-            target = next((wl for wl in lists if wl.id == target_list_id), None)
-            if not target:
-                raise HTTPException(404, "Liste de suivi introuvable.")
-        else:
-            target = next((wl for wl in lists if wl.name.lower() == requested_name.lower()), None)
-            if not target:
-                max_pos = max((wl.position for wl in lists), default=-1)
-                target = FinanceWatchlist(user_id=user.id, name=requested_name, position=max_pos + 1)
-                db.add(target)
-                db.commit()
-                db.refresh(target)
+    def _persist_index_watchlist() -> dict[str, Any]:
+        with _watchlist_user_lock(user.id), sessions() as db:
+            lists = _ensure_user_watchlists(db, user.id, settings=settings)
+            target: FinanceWatchlist | None = None
+            if target_list_id:
+                target = next((wl for wl in lists if wl.id == target_list_id), None)
+                if not target:
+                    raise HTTPException(404, "Liste de suivi introuvable.")
+            else:
+                target = next((wl for wl in lists if wl.name.lower() == requested_name.lower()), None)
+                if not target:
+                    max_pos = max((wl.position for wl in lists), default=-1)
+                    target = FinanceWatchlist(user_id=user.id, name=requested_name, position=max_pos + 1)
+                    db.add(target)
+                    db.commit()
+                    db.refresh(target)
 
-        existing_rows = db.execute(
-            select(FinanceWatchlistItem.symbol, FinanceWatchlistItem.eod_ticker).where(
-                FinanceWatchlistItem.user_id == user.id,
-                FinanceWatchlistItem.list_id == target.id,
-            )
-        ).all()
-        existing_syms = {str(r[0]).upper() for r in existing_rows if r[0]} | {
-            str(r[1]).upper() for r in existing_rows if r[1]
-        }
-        max_item_pos = db.scalar(
-            select(func.max(FinanceWatchlistItem.position)).where(
-                FinanceWatchlistItem.user_id == user.id,
-                FinanceWatchlistItem.list_id == target.id,
-            )
-        )
-        next_pos = (max_item_pos if max_item_pos is not None else -1) + 1
-        added_count = 0
-        for item in constituents:
-            sym = str(item.get("eod_ticker") or item.get("symbol") or "").strip().upper()[:32]
-            if not sym or sym in existing_syms:
-                continue
-            existing_syms.add(sym)
-            db.add(
-                FinanceWatchlistItem(
-                    user_id=user.id,
-                    list_id=target.id,
-                    symbol=sym,
-                    yahoo_symbol=str(item.get("yahoo_symbol") or sym).strip().upper()[:32],
-                    eod_ticker=str(item.get("eod_ticker") or sym).strip().upper()[:32],
-                    name=str(item.get("name") or sym).strip()[:200],
-                    exchange=str(item.get("exchange") or "")[:80],
-                    currency=default_curr,
-                    position=next_pos,
+            existing_rows = db.execute(
+                select(FinanceWatchlistItem.symbol, FinanceWatchlistItem.eod_ticker).where(
+                    FinanceWatchlistItem.user_id == user.id,
+                    FinanceWatchlistItem.list_id == target.id,
+                )
+            ).all()
+            existing_syms = {str(r[0]).upper() for r in existing_rows if r[0]} | {
+                str(r[1]).upper() for r in existing_rows if r[1]
+            }
+            max_item_pos = db.scalar(
+                select(func.max(FinanceWatchlistItem.position)).where(
+                    FinanceWatchlistItem.user_id == user.id,
+                    FinanceWatchlistItem.list_id == target.id,
                 )
             )
-            next_pos += 1
-            added_count += 1
-        if added_count > 0:
-            db.commit()
-        total_in_list = db.scalar(
-            select(func.count(FinanceWatchlistItem.id)).where(
-                FinanceWatchlistItem.user_id == user.id,
-                FinanceWatchlistItem.list_id == target.id,
+            next_pos = (max_item_pos if max_item_pos is not None else -1) + 1
+            added_count = 0
+            for item in constituents:
+                sym = str(item.get("eod_ticker") or item.get("symbol") or "").strip().upper()[:32]
+                if not sym or sym in existing_syms:
+                    continue
+                existing_syms.add(sym)
+                db.add(
+                    FinanceWatchlistItem(
+                        user_id=user.id,
+                        list_id=target.id,
+                        symbol=sym,
+                        yahoo_symbol=str(item.get("yahoo_symbol") or sym).strip().upper()[:32],
+                        eod_ticker=str(item.get("eod_ticker") or sym).strip().upper()[:32],
+                        name=str(item.get("name") or sym).strip()[:200],
+                        exchange=str(item.get("exchange") or "")[:80],
+                        currency=default_curr,
+                        position=next_pos,
+                    )
+                )
+                next_pos += 1
+                added_count += 1
+            if added_count > 0:
+                db.commit()
+            total_in_list = db.scalar(
+                select(func.count(FinanceWatchlistItem.id)).where(
+                    FinanceWatchlistItem.user_id == user.id,
+                    FinanceWatchlistItem.list_id == target.id,
+                )
             )
-        )
-        _backup_user_watchlists_to_warehouse(settings, db, user.id)
-        wl_payload = watchlist_json(target, int(total_in_list or 0))
+            _backup_user_watchlists_to_warehouse(settings, db, user.id)
+            wl_payload = watchlist_json(target, int(total_in_list or 0))
+        return {
+            "list": wl_payload,
+            "added_count": added_count,
+            "total_constituents": len(constituents),
+        }
 
-    return {
-        "list": wl_payload,
-        "added_count": added_count,
-        "total_constituents": len(constituents),
-    }
+    return await asyncio.to_thread(_persist_index_watchlist)
 
 
 @router.get("/catalog/search")
@@ -885,6 +892,14 @@ async def search_eodhd_funds_endpoint(
 # ---------------------------------------------------------------------------
 
 
+_WATCHLIST_STRIPE_LOCKS: tuple[threading.Lock, ...] = tuple(threading.Lock() for _ in range(64))
+
+
+def _watchlist_user_lock(user_id: str) -> threading.Lock:
+    """Sérialise par utilisateur la double écriture Watchlists (ORM + miroir SQLite WAL) entre onglets concurrents."""
+    return _WATCHLIST_STRIPE_LOCKS[zlib.crc32(user_id.encode("utf-8")) % len(_WATCHLIST_STRIPE_LOCKS)]
+
+
 def _backup_user_watchlists_to_warehouse(settings: Settings | None, db: Any, user_id: str) -> None:
     """Synchronise les listes et actions de l'utilisateur dans `finance_warehouse.db` (volume finance_data)."""
     if settings is None:
@@ -1044,7 +1059,7 @@ def list_user_watchlists(
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
-    with sessions() as db:
+    with _watchlist_user_lock(user.id), sessions() as db:
         lists = _ensure_user_watchlists(db, user.id, settings=settings)
         counts = _watchlist_counts(db, user.id)
     return {"lists": [watchlist_json(wl, counts.get(wl.id, 0)) for wl in lists]}
@@ -1057,7 +1072,7 @@ def create_user_watchlist(
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
-    with sessions() as db:
+    with _watchlist_user_lock(user.id), sessions() as db:
         lists = _ensure_user_watchlists(db, user.id, settings=settings)
         if any(wl.name.lower() == body.name.lower() for wl in lists):
             raise HTTPException(409, f"Une liste nommée « {body.name} » existe déjà.")
@@ -1078,7 +1093,7 @@ def rename_user_watchlist(
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
-    with sessions() as db:
+    with _watchlist_user_lock(user.id), sessions() as db:
         lists, target = _resolve_target_watchlist(db, user.id, list_id, settings=settings)
         if any(wl.id != list_id and wl.name.lower() == body.name.lower() for wl in lists):
             raise HTTPException(409, f"Une liste nommée « {body.name} » existe déjà.")
@@ -1099,7 +1114,7 @@ def reorder_watchlist_items(
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
     """Réordonne les actions d'une liste de suivi et synchronise l'entrepôt local."""
-    with sessions() as db:
+    with _watchlist_user_lock(user.id), sessions() as db:
         _, target = _resolve_target_watchlist(db, user.id, list_id, settings=settings)
         items = list(
             db.scalars(
@@ -1138,7 +1153,7 @@ def delete_user_watchlist(
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
 ):
-    with sessions() as db:
+    with _watchlist_user_lock(user.id), sessions() as db:
         lists, target = _resolve_target_watchlist(db, user.id, list_id, settings=settings)
         if len(lists) <= 1:
             raise HTTPException(400, "Vous devez conserver au moins une liste de suivi.")
@@ -1159,36 +1174,10 @@ async def get_watchlist(
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
-    with sessions() as db:
-        lists, target = _resolve_target_watchlist(db, user.id, list_id, settings=settings)
-        items = list(
-            db.scalars(
-                select(FinanceWatchlistItem)
-                .where(
-                    FinanceWatchlistItem.user_id == user.id,
-                    FinanceWatchlistItem.list_id == target.id,
-                )
-                .order_by(FinanceWatchlistItem.position.asc(), FinanceWatchlistItem.created_at.asc())
-            )
-        )
-        if not items and seed_defaults and target.id == lists[0].id:
-            for idx, seed in enumerate(DEFAULT_WATCHLIST_SEEDS):
-                db.add(
-                    FinanceWatchlistItem(
-                        user_id=user.id,
-                        list_id=target.id,
-                        symbol=seed["symbol"],
-                        yahoo_symbol=seed["yahoo_symbol"],
-                        eod_ticker=seed["eod_ticker"],
-                        name=seed["name"],
-                        exchange=seed["exchange"],
-                        currency=seed["currency"],
-                        position=idx,
-                    )
-                )
-            db.commit()
-            _backup_user_watchlists_to_warehouse(settings, db, user.id)
-            items = list(
+    def _load_or_seed_watchlist() -> tuple[str, list[FinanceWatchlistItem], list[dict[str, Any]]]:
+        with _watchlist_user_lock(user.id), sessions() as db:
+            lists, target = _resolve_target_watchlist(db, user.id, list_id, settings=settings)
+            loaded_items = list(
                 db.scalars(
                     select(FinanceWatchlistItem)
                     .where(
@@ -1198,23 +1187,62 @@ async def get_watchlist(
                     .order_by(FinanceWatchlistItem.position.asc(), FinanceWatchlistItem.created_at.asc())
                 )
             )
-        if items and await repair_watchlist_item_names(settings, items):
-            db.commit()
-            for it in items:
-                db.refresh(it)
-            _backup_user_watchlists_to_warehouse(settings, db, user.id)
-        counts = _watchlist_counts(db, user.id)
-        lists_payload = [watchlist_json(wl, counts.get(wl.id, 0)) for wl in lists]
+            if not loaded_items and seed_defaults and target.id == lists[0].id:
+                for idx, seed in enumerate(DEFAULT_WATCHLIST_SEEDS):
+                    db.add(
+                        FinanceWatchlistItem(
+                            user_id=user.id,
+                            list_id=target.id,
+                            symbol=seed["symbol"],
+                            yahoo_symbol=seed["yahoo_symbol"],
+                            eod_ticker=seed["eod_ticker"],
+                            name=seed["name"],
+                            exchange=seed["exchange"],
+                            currency=seed["currency"],
+                            position=idx,
+                        )
+                    )
+                db.commit()
+                _backup_user_watchlists_to_warehouse(settings, db, user.id)
+                loaded_items = list(
+                    db.scalars(
+                        select(FinanceWatchlistItem)
+                        .where(
+                            FinanceWatchlistItem.user_id == user.id,
+                            FinanceWatchlistItem.list_id == target.id,
+                        )
+                        .order_by(FinanceWatchlistItem.position.asc(), FinanceWatchlistItem.created_at.asc())
+                    )
+                )
+            counts = _watchlist_counts(db, user.id)
+            payload = [watchlist_json(wl, counts.get(wl.id, 0)) for wl in lists]
+            return target.id, loaded_items, payload
+
+    target_id, items, lists_payload = await asyncio.to_thread(_load_or_seed_watchlist)
+    if items and await repair_watchlist_item_names(settings, items):
+        def _persist_repaired_names() -> list[FinanceWatchlistItem]:
+            with _watchlist_user_lock(user.id), sessions() as db:
+                merged_items: list[FinanceWatchlistItem] = []
+                for it in items:
+                    merged = db.merge(it)
+                    merged_items.append(merged)
+                db.commit()
+                for m in merged_items:
+                    db.refresh(m)
+                _backup_user_watchlists_to_warehouse(settings, db, user.id)
+                return merged_items
+
+        items = await asyncio.to_thread(_persist_repaired_names)
 
     if not include_quotes:
         return {
-            "active_list_id": target.id,
+            "active_list_id": target_id,
             "lists": lists_payload,
             "items": [watchlist_item_json(item) for item in items],
         }
     enriched = await fetch_watchlist_quotes(settings, items, refresh=refresh, timeframe=timeframe)
     return {
-        "active_list_id": target.id,
+        "active_list_id": target_id,
         "lists": lists_payload,
         "items": enriched,
     }
@@ -1228,55 +1256,59 @@ async def add_watchlist_item(
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
     resolved = await resolve_watchlist_instrument(settings, body.query)
-    with sessions() as db:
-        _, target = _resolve_target_watchlist(db, user.id, body.list_id, settings=settings)
-        existing = db.scalar(
-            select(FinanceWatchlistItem).where(
-                FinanceWatchlistItem.user_id == user.id,
-                FinanceWatchlistItem.list_id == target.id,
-                FinanceWatchlistItem.symbol == resolved["symbol"],
-            )
-        )
-        if existing:
-            item = existing
-            changed_existing = False
-            if resolved.get("name") and str(existing.name or "").strip().upper() in {
-                str(existing.symbol or "").upper(),
-                str(existing.eod_ticker or "").upper(),
-            } and str(resolved["name"]).upper() != str(existing.symbol or "").upper():
-                existing.name = resolved["name"]
-                changed_existing = True
-            if body.note and body.note != (existing.note or ""):
-                existing.note = body.note
-                changed_existing = True
-            if changed_existing:
-                db.commit()
-                db.refresh(existing)
-                _backup_user_watchlists_to_warehouse(settings, db, user.id)
-        else:
-            max_pos = db.scalar(
-                select(func.max(FinanceWatchlistItem.position)).where(
+
+    def _upsert_watchlist_item() -> FinanceWatchlistItem:
+        with _watchlist_user_lock(user.id), sessions() as db:
+            _, target = _resolve_target_watchlist(db, user.id, body.list_id, settings=settings)
+            existing = db.scalar(
+                select(FinanceWatchlistItem).where(
                     FinanceWatchlistItem.user_id == user.id,
                     FinanceWatchlistItem.list_id == target.id,
+                    FinanceWatchlistItem.symbol == resolved["symbol"],
                 )
             )
-            item = FinanceWatchlistItem(
-                user_id=user.id,
-                list_id=target.id,
-                symbol=resolved["symbol"],
-                yahoo_symbol=resolved["yahoo_symbol"],
-                eod_ticker=resolved["eod_ticker"],
-                name=resolved["name"],
-                exchange=resolved["exchange"],
-                currency=resolved["currency"],
-                note=body.note,
-                position=(max_pos if max_pos is not None else -1) + 1,
-            )
-            db.add(item)
-            db.commit()
-            db.refresh(item)
-            _backup_user_watchlists_to_warehouse(settings, db, user.id)
+            if existing:
+                saved = existing
+                changed_existing = False
+                if resolved.get("name") and str(existing.name or "").strip().upper() in {
+                    str(existing.symbol or "").upper(),
+                    str(existing.eod_ticker or "").upper(),
+                } and str(resolved["name"]).upper() != str(existing.symbol or "").upper():
+                    existing.name = resolved["name"]
+                    changed_existing = True
+                if body.note and body.note != (existing.note or ""):
+                    existing.note = body.note
+                    changed_existing = True
+                if changed_existing:
+                    db.commit()
+                    db.refresh(existing)
+                    _backup_user_watchlists_to_warehouse(settings, db, user.id)
+            else:
+                max_pos = db.scalar(
+                    select(func.max(FinanceWatchlistItem.position)).where(
+                        FinanceWatchlistItem.user_id == user.id,
+                        FinanceWatchlistItem.list_id == target.id,
+                    )
+                )
+                saved = FinanceWatchlistItem(
+                    user_id=user.id,
+                    list_id=target.id,
+                    symbol=resolved["symbol"],
+                    yahoo_symbol=resolved["yahoo_symbol"],
+                    eod_ticker=resolved["eod_ticker"],
+                    name=resolved["name"],
+                    exchange=resolved["exchange"],
+                    currency=resolved["currency"],
+                    note=body.note,
+                    position=(max_pos if max_pos is not None else -1) + 1,
+                )
+                db.add(saved)
+                db.commit()
+                db.refresh(saved)
+                _backup_user_watchlists_to_warehouse(settings, db, user.id)
+            return saved
 
+    item = await asyncio.to_thread(_upsert_watchlist_item)
     enriched = await fetch_watchlist_quotes(settings, [item])
     return enriched[0]
 
@@ -1288,54 +1320,58 @@ async def seed_default_watchlist(
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
-    with sessions() as db:
-        _, target = _resolve_target_watchlist(db, user.id, list_id, settings=settings)
-        existing_symbols = set(
-            db.scalars(
-                select(FinanceWatchlistItem.symbol).where(
+    def _seed_defaults_sync() -> tuple[str, list[FinanceWatchlistItem]]:
+        with _watchlist_user_lock(user.id), sessions() as db:
+            _, target = _resolve_target_watchlist(db, user.id, list_id, settings=settings)
+            existing_symbols = set(
+                db.scalars(
+                    select(FinanceWatchlistItem.symbol).where(
+                        FinanceWatchlistItem.user_id == user.id,
+                        FinanceWatchlistItem.list_id == target.id,
+                    )
+                )
+            )
+            max_pos = db.scalar(
+                select(func.max(FinanceWatchlistItem.position)).where(
                     FinanceWatchlistItem.user_id == user.id,
                     FinanceWatchlistItem.list_id == target.id,
                 )
             )
-        )
-        max_pos = db.scalar(
-            select(func.max(FinanceWatchlistItem.position)).where(
-                FinanceWatchlistItem.user_id == user.id,
-                FinanceWatchlistItem.list_id == target.id,
-            )
-        )
-        next_pos = (max_pos if max_pos is not None else -1) + 1
-        for seed in DEFAULT_WATCHLIST_SEEDS:
-            if seed["symbol"] in existing_symbols:
-                continue
-            db.add(
-                FinanceWatchlistItem(
-                    user_id=user.id,
-                    list_id=target.id,
-                    symbol=seed["symbol"],
-                    yahoo_symbol=seed["yahoo_symbol"],
-                    eod_ticker=seed["eod_ticker"],
-                    name=seed["name"],
-                    exchange=seed["exchange"],
-                    currency=seed["currency"],
-                    position=next_pos,
+            next_pos = (max_pos if max_pos is not None else -1) + 1
+            for seed in DEFAULT_WATCHLIST_SEEDS:
+                if seed["symbol"] in existing_symbols:
+                    continue
+                db.add(
+                    FinanceWatchlistItem(
+                        user_id=user.id,
+                        list_id=target.id,
+                        symbol=seed["symbol"],
+                        yahoo_symbol=seed["yahoo_symbol"],
+                        eod_ticker=seed["eod_ticker"],
+                        name=seed["name"],
+                        exchange=seed["exchange"],
+                        currency=seed["currency"],
+                        position=next_pos,
+                    )
+                )
+                next_pos += 1
+            db.commit()
+            _backup_user_watchlists_to_warehouse(settings, db, user.id)
+            seeded_items = list(
+                db.scalars(
+                    select(FinanceWatchlistItem)
+                    .where(
+                        FinanceWatchlistItem.user_id == user.id,
+                        FinanceWatchlistItem.list_id == target.id,
+                    )
+                    .order_by(FinanceWatchlistItem.position.asc(), FinanceWatchlistItem.created_at.asc())
                 )
             )
-            next_pos += 1
-        db.commit()
-        _backup_user_watchlists_to_warehouse(settings, db, user.id)
-        items = list(
-            db.scalars(
-                select(FinanceWatchlistItem)
-                .where(
-                    FinanceWatchlistItem.user_id == user.id,
-                    FinanceWatchlistItem.list_id == target.id,
-                )
-                .order_by(FinanceWatchlistItem.position.asc(), FinanceWatchlistItem.created_at.asc())
-            )
-        )
+            return target.id, seeded_items
+
+    target_id, items = await asyncio.to_thread(_seed_defaults_sync)
     enriched = await fetch_watchlist_quotes(settings, items)
-    return {"active_list_id": target.id, "items": enriched}
+    return {"active_list_id": target_id, "items": enriched}
 
 
 @router.patch("/watchlist/{item_id}")
@@ -1347,7 +1383,7 @@ def update_watchlist_item_note(
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
     """Met à jour la note personnelle associée à une valeur dans une liste de suivi."""
-    with sessions() as db:
+    with _watchlist_user_lock(user.id), sessions() as db:
         item = db.scalar(
             select(FinanceWatchlistItem).where(
                 FinanceWatchlistItem.id == item_id,
@@ -1370,7 +1406,7 @@ def delete_watchlist_item(
     user: User = Depends(current_user),
     sessions: sessionmaker = Depends(get_sessions),
 ):
-    with sessions() as db:
+    with _watchlist_user_lock(user.id), sessions() as db:
         item = db.scalar(
             select(FinanceWatchlistItem).where(
                 FinanceWatchlistItem.id == item_id,
@@ -1982,11 +2018,21 @@ def get_finance_screener_meta(
     asset_type: str = Query("", max_length=16, description="Filtrer les facettes par type (all | stock | etf)"),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
+    sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
-    """Retourne les champs filtrables, presets et couverture de l'entrepôt pour le Screener."""
+    """Retourne les champs filtrables, presets (incluant Filtres persos) et couverture de l'entrepôt."""
+    from ..finance_saved_screeners import list_user_saved_screeners_payload, saved_screener_user_lock
     from ..finance_screener import get_screener_metadata
 
-    return get_screener_metadata(settings, asset_type=asset_type)
+    with saved_screener_user_lock(user.id), sessions() as db:
+        saved_payload = list_user_saved_screeners_payload(db, user.id, settings=settings)
+
+    return get_screener_metadata(
+        settings,
+        asset_type=asset_type,
+        saved_presets=saved_payload["items"],
+        saved_categories=saved_payload["categories"],
+    )
 
 
 @router.get("/screener/etf-exchanges")
@@ -2024,22 +2070,24 @@ async def load_screener_etf_exchange(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
-    db_path = warehouse_db_path(settings)
-    seeded_count = 0
-    if seed_screener:
-        seeded_map = seed_etfs_from_exchange_catalog(db_path, [exch])
-        seeded_count = int(seeded_map.get(exch) or 0)
+    def _seed_and_read_etf_exchange() -> dict[str, Any]:
+        db_path = warehouse_db_path(settings)
+        seeded_count = 0
+        if seed_screener:
+            seeded_map = seed_etfs_from_exchange_catalog(db_path, [exch])
+            seeded_count = int(seeded_map.get(exch) or 0)
+        etf_exchanges = get_etf_exchange_catalog_counts(db_path)
+        exch_info = next((item for item in etf_exchanges if item["code"] == exch), None)
+        return {
+            "exchange": exch,
+            "source": source,
+            "seeded_count": seeded_count,
+            "exchange_info": exch_info,
+            "etf_exchanges": etf_exchanges,
+            "coverage": get_screener_coverage(db_path, asset_type="etf"),
+        }
 
-    etf_exchanges = get_etf_exchange_catalog_counts(db_path)
-    exch_info = next((item for item in etf_exchanges if item["code"] == exch), None)
-    return {
-        "exchange": exch,
-        "source": source,
-        "seeded_count": seeded_count,
-        "exchange_info": exch_info,
-        "etf_exchanges": etf_exchanges,
-        "coverage": get_screener_coverage(db_path, asset_type="etf"),
-    }
+    return await asyncio.to_thread(_seed_and_read_etf_exchange)
 
 
 @router.post("/screener/hydrate-bars")
@@ -2056,8 +2104,14 @@ async def hydrate_finance_screener_bars(
     if isinstance(body.get("screener_filters"), dict):
         batch_size = max(1, min(300, int(body.get("batch_size") or 50)))
         try:
-            res = _run_screener_query_from_body(
-                body["screener_filters"], settings, user, sessions, only_missing_data=True, limit_override=batch_size
+            res = await asyncio.to_thread(
+                _run_screener_query_from_body,
+                body["screener_filters"],
+                settings,
+                user,
+                sessions,
+                only_missing_data=True,
+                limit_override=batch_size,
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -2087,10 +2141,19 @@ def _run_screener_query_from_body(
     limit_override: int | None = None,
 ) -> dict[str, Any]:
     """Traduit un corps de requête Screener (filtres UI) en appel `query_screener` (lève `ValueError`)."""
-    from ..finance_screener import query_screener
+    from ..finance_saved_screeners import resolve_user_saved_screener_for_query, saved_screener_user_lock
+    from ..finance_screener import query_screener, resolve_screener_preset
 
-    universe_type = str(body.get("universe_type") or "all").strip().lower()
-    universe_value = str(body.get("universe_value") or "").strip() or None
+    raw_preset_id = str(body.get("preset_id") or "").strip()
+    custom_preset: dict[str, Any] | None = None
+    if raw_preset_id and (raw_preset_id.lower().startswith("saved:") or resolve_screener_preset(raw_preset_id) is None):
+        with saved_screener_user_lock(user.id), sessions() as db:
+            custom_preset = resolve_user_saved_screener_for_query(db, user.id, raw_preset_id, settings=settings)
+
+    cfg = (custom_preset.get("filter_config") or {}) if (custom_preset and bool(body.get("apply_preset_rules", False))) else {}
+
+    universe_type = str(body.get("universe_type") or cfg.get("universe_type") or "all").strip().lower()
+    universe_value = str(body.get("universe_value") or cfg.get("universe_value") or "").strip() or None
     wl_symbols: list[str] | None = None
 
     if universe_type == "watchlist":
@@ -2126,38 +2189,42 @@ def _run_screener_query_from_body(
 
     return query_screener(
         settings,
-        timeframe=str(body.get("timeframe") or "day"),
-        asset_type=str(body.get("asset_type") or ""),
+        timeframe=str(body.get("timeframe") or cfg.get("timeframe") or "day"),
+        asset_type=str(body.get("asset_type") or cfg.get("asset_type") or ""),
         universe_type=universe_type,
         universe_value=universe_value,
         watchlist_symbols=wl_symbols,
         index_code=str(body.get("index_code") or ""),
-        index_codes=_str_list("index_codes"),
+        index_codes=_str_list("index_codes") if "index_codes" in body else (cfg.get("index_codes") or None),
         market_zone=str(body.get("market_zone") or ""),
-        market_zones=_str_list("market_zones"),
+        market_zones=_str_list("market_zones") if "market_zones" in body else (cfg.get("market_zones") or None),
         country=str(body.get("country") or ""),
-        countries=_str_list("countries"),
-        cap_category=str(body.get("cap_category") or ""),
-        search=str(body.get("search") or ""),
-        sector=str(body.get("sector") or ""),
+        countries=_str_list("countries") if "countries" in body else (cfg.get("countries") or None),
+        cap_category=str(body.get("cap_category") or cfg.get("cap_category") or ""),
+        search=str(body.get("search") or cfg.get("search") or ""),
+        sector=str(body.get("sector") or cfg.get("sector") or ""),
         exchange=str(body.get("exchange") or ""),
-        exchanges=_str_list("exchanges"),
-        currency=str(body.get("currency") or ""),
-        only_with_fundamentals=bool(body.get("only_with_fundamentals", False)),
+        exchanges=_str_list("exchanges") if "exchanges" in body else (cfg.get("exchanges") or None),
+        currency=str(body.get("currency") or cfg.get("currency") or ""),
+        only_with_fundamentals=bool(body.get("only_with_fundamentals", cfg.get("only_with_fundamentals", False))),
         only_missing_data=only_missing_data,
-        preset_id=str(body.get("preset_id") or ""),
+        preset_id=raw_preset_id,
         preset_mode=str(body.get("preset_mode") or "strict"),
         apply_preset_rules=bool(body.get("apply_preset_rules", False)),
+        custom_preset=custom_preset,
         ranking_weights=body.get("ranking_weights") if isinstance(body.get("ranking_weights"), list) else None,
+        scoring_method=str(body.get("scoring_method") or cfg.get("scoring_method") or "percentile"),
+        sector_neutral=bool(body.get("sector_neutral", cfg.get("sector_neutral", False))),
+        anti_value_trap_gate=bool(body.get("anti_value_trap_gate", cfg.get("anti_value_trap_gate", False))),
         min_turnover_3m_eur=None if only_missing_data else min_turnover_val,
         exclude_financials_reits=False if only_missing_data else bool(body.get("exclude_financials_reits", False)),
         exclude_utilities=False if only_missing_data else bool(body.get("exclude_utilities", False)),
         beneish_guardrail=False if only_missing_data else bool(body.get("beneish_guardrail", False)),
-        advice_filter=str(body.get("advice_filter") or body.get("advice") or ""),
-        category_filter=str(body.get("category_filter") or body.get("category") or ""),
+        advice_filter=str(body.get("advice_filter") or body.get("advice") or cfg.get("advice_filter") or ""),
+        category_filter=str(body.get("category_filter") or body.get("category") or cfg.get("category_filter") or ""),
         rules=[] if only_missing_data else (body.get("rules") if isinstance(body.get("rules"), list) else []),
-        sort_by=str(body.get("sort_by") or "market_cap"),
-        sort_dir=str(body.get("sort_dir") or "desc"),
+        sort_by=str(body.get("sort_by") or cfg.get("sort_by") or "market_cap"),
+        sort_dir=str(body.get("sort_dir") or cfg.get("sort_dir") or "desc"),
         limit=limit_override if limit_override is not None else int(body.get("limit") or 100),
         offset=0 if only_missing_data else int(body.get("offset") or 0),
     )

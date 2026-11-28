@@ -5,29 +5,36 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FinanceThemeSwitcher, useInterfaceTheme } from "@/components/finance-theme-switcher";
 
-export type FinanceHelpGuideId = "intrinsic" | "scores" | "ratios";
+export type FinanceHelpGuideId = "intrinsic" | "scores" | "ratios" | "quant_algos";
 
 const GUIDES: Record<FinanceHelpGuideId, { num: string; tabLabel: string; shortDesc: string; title: string; src: string }> = {
   intrinsic: {
     num: "1",
     tabLabel: "1 · Valeurs intrinsèques (20 chap.)",
     shortDesc: "DCF, Buffett, Graham, EPV, Lynch, WACC",
-    title: "Guide 1/3 — Valeurs intrinsèques & Coût du capital (20 chapitres)",
+    title: "Guide 1/4 — Valeurs intrinsèques & Coût du capital (20 chapitres)",
     src: "/guides/intrinsic-values-guide.html",
   },
   scores: {
     num: "2",
     tabLabel: "2 · 31 Scores Uncle Stock (36 chap.)",
     shortDesc: "Quality, Value, Piotroski, Beneish, Slater, Levermann…",
-    title: "Guide 2/3 — Les 31 Scores Uncle Stock (36 chapitres)",
+    title: "Guide 2/4 — Les 31 Scores Uncle Stock (36 chapitres)",
     src: "/guides/uncle-stock-scores-guide.html",
   },
   ratios: {
     num: "3",
     tabLabel: "3 · Référentiel 508 Ratios & Calculs",
     shortDesc: "Toutes les formules, sous-métriques & export CSV",
-    title: "Guide 3/3 — Référentiel complet des 508 métriques & calculs Uncle Stock",
+    title: "Guide 3/4 — Référentiel complet des 508 métriques & calculs Uncle Stock",
     src: "/guides/uncle-stock-ratios-guide.html",
+  },
+  quant_algos: {
+    num: "4",
+    tabLabel: "4 · Algos Screening Quant (14 chap.)",
+    shortDesc: "Amihud, Z-Score MSCI, Altman Z'', Weinstein, Minervini, Squeeze, Pocket Pivot, Hybrides",
+    title: "Guide 4/4 — Algorithmes & Métriques de Screening Actions (Fondamental, Technique & Hybride)",
+    src: "/guides/quant-screening-algorithms-guide.html",
   },
 };
 
@@ -102,8 +109,8 @@ export function FinanceHelpModal({ isOpen, initialGuide = "intrinsic", onClose }
             <BookOpen size={17} />
             <strong>{meta.title}</strong>
           </div>
-          <div className="finance-help-submodal-tabs" role="tablist" aria-label="Les 3 guides de référence Uncle Stock">
-            {(["intrinsic", "scores", "ratios"] as FinanceHelpGuideId[]).map(gid => (
+          <div className="finance-help-submodal-tabs" role="tablist" aria-label="Les 4 guides de référence Finance & Screening">
+            {(["intrinsic", "scores", "ratios", "quant_algos"] as FinanceHelpGuideId[]).map(gid => (
               <button
                 key={gid}
                 type="button"

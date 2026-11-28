@@ -330,10 +330,15 @@ def test_all_24_presets_compile_and_execute_cleanly(tmp_path: Path) -> None:
     _seed_sample_universe(db_path)
 
     meta = get_screener_metadata(settings)
-    assert len(meta["preset_families"]) == 6
-    assert len(SCREENER_PRESETS) == 24
-    numbered = [p["number"] for p in SCREENER_PRESETS if p.get("number") is not None]
-    assert numbered == list(range(1, 21))
+    assert len(meta["preset_families"]) == 7
+    assert meta["preset_families"][-1]["id"] == "filtres_persos"
+    assert meta["preset_families"][-1]["short_label"] == "Filtres persos"
+    assert len(SCREENER_PRESETS) == 51
+    persos_presets = [p for p in SCREENER_PRESETS if p.get("family") == "filtres_persos"]
+    assert len(persos_presets) == 19
+    assert all(p.get("category") for p in persos_presets)
+    numbered = sorted(p["number"] for p in SCREENER_PRESETS if p.get("number") is not None)
+    assert numbered == list(range(1, 26))
 
     # Chaque preset doit s'exécuter sans erreur SQL en mode strict ET en mode assoupli
     for preset in SCREENER_PRESETS:
@@ -506,5 +511,274 @@ def test_fast_skip_scans_and_stamp_memoization_stay_exact_on_writes(tmp_path: Pa
     assert get_screener_coverage(db_path)["warehouse_symbols_count"] == 2
     assert {"ALPHA.PA", "BETA.MI"}.issubset(get_cached_symbols_set(db_path))
     assert list_warehouse_screener_symbols(db_path) == ["ALPHA.PA", "BETA.MI"]
+
+
+def test_uncle_stock_autres_metrics_negative_ev_and_zone_defaults(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    db_path = warehouse_db_path(settings)
+
+    # 1. Vérifie le calcul local des ratios Uncle Stock (VE négative, Allen EV/EBITDA < 0, NNWC, P/GP, EBIT yield)
+    ext = compute_extended_screener_metrics(
+        currency="EUR",
+        price=12.0,
+        market_cap=40_000_000.0,
+        dividend_yield_pct=2.0,
+        op_margin_pct=18.0,
+        roic_pct=24.0,
+        piotroski_f=8.0,
+        bars=[{"close": 10.0, "adjusted_close": 10.0, "volume": 50_000} for _ in range(130)],
+        ann_series={
+            "TotalRevenue": {"2020": 50e6, "2021": 60e6, "2022": 75e6, "2023": 90e6, "2024": 110e6},
+            "GrossProfit": {"2024": 90e6},
+            "EBIT": {"2024": 12e6},
+            "EBITDA": {"2024": 15e6},
+            "NetIncome": {"2020": 2e6, "2021": 3e6, "2022": 5e6, "2023": 7e6, "2024": 9e6},
+            "DilutedEPS": {"2024": 2.5},
+            "OperatingCashFlow": {"2024": 14e6},
+            "FreeCashFlow": {"2020": 6e6, "2021": 7e6, "2022": 8e6, "2023": 10e6, "2024": 12e6},
+            "TotalAssets": {"2024": 150e6},
+            "CurrentAssets": {"2024": 110e6},
+            "CashAndCashEquivalents": {"2024": 70e6},
+            "AccountsReceivable": {"2024": 20e6},
+            "Inventory": {"2024": 16e6},
+            "TotalLiabilitiesNetMinorityInterest": {"2024": 30e6},
+            "TotalDebt": {"2024": 10e6},
+            "LongTermDebt": {"2020": 12e6, "2021": 10e6, "2022": 10e6, "2023": 10e6, "2024": 10e6},
+            "StockholdersEquity": {"2024": 120e6},
+            "GoodwillAndIntangibleAssets": {"2024": 20e6},
+        },
+        ann_dates=["2020", "2021", "2022", "2023", "2024"],
+        annual_tables={"piotroski": {"scores": [6, 7, 7, 8, 8]}},
+        intrinsic_valuation={"summary": {"corrected": {"intrinsic_value": 24.0, "price_to_iv": 0.5}}},
+    )
+    # Net debt = 10M - 70M = -60M -> EV signée = 40M - 60M = -20M (< 0)
+    assert ext["ev_eur_m"] == -20.0
+    assert ext["allen_ev_ebitda"] == -1.33
+    assert ext["p_ncav"] == 0.50  # 40M / (110M - 30M)
+    assert ext["p_nnwc"] is not None and ext["p_nnwc"] < 1.0  # NNWC = 70 + 15 + 8 - 30 = 63M
+    assert ext["p_tbv"] == 0.40  # 40M / (120M - 20M)
+    assert ext["p_gp"] == 0.44
+    assert ext["p_cfo"] == 2.86
+    assert ext["ebit_yield_pct"] is not None and ext["ebit_yield_pct"] >= 100.0
+    assert ext["ni_cagr_5y_pct"] is not None and ext["ni_cagr_5y_pct"] > 40.0
+    assert ext["fcf_to_lt_debt_5y_pct"] is not None and ext["fcf_to_lt_debt_5y_pct"] > 50.0
+    assert ext["piotroski_5y_avg"] == 7.2
+
+    # 2. Vérifie que `allen_ev_ebitda` est None si EBITDA <= 0 (évite le faux positif EV>0 / EBITDA<0 < 0)
+    ext_loss = compute_extended_screener_metrics(
+        currency="EUR",
+        price=10.0,
+        market_cap=50_000_000.0,
+        dividend_yield_pct=None,
+        op_margin_pct=-10.0,
+        roic_pct=-5.0,
+        piotroski_f=3.0,
+        bars=[],
+        ann_series={
+            "TotalRevenue": {"2024": 40e6},
+            "EBITDA": {"2024": -8e6},
+            "TotalDebt": {"2024": 20e6},
+            "CashAndCashEquivalents": {"2024": 5e6},
+        },
+        ann_dates=["2024"],
+    )
+    assert ext_loss["allen_ev_ebitda"] is None
+
+    # 3. Vérifie le filtrage par zone par défaut (`Europe`) et la surperformance 6M vs secteur
+    upsert_screener_snapshots(
+        db_path,
+        [
+            {
+                "symbol": "NETEU.PA",
+                "eod_ticker": "NETEU.PA",
+                "name": "NetNet Europe SA",
+                "exchange": "PA",
+                "country": "France",
+                "market_zone": "europe",
+                "currency": "EUR",
+                "sector": "Industrials",
+                "market_cap": 40_000_000,
+                "price": 12.0,
+                "current_ratio": 2.4,
+                "pb_ratio": 0.4,
+                "pe_ttm": 6.0,
+                "debt_to_equity_pct": 10.0,
+                "roic_pct": 24.0,
+                "change_1y_pct": 35.0,
+                "has_fundamentals": 1,
+                "bars_count": 200,
+                "scores_json": {"uncle_stock_score": 82.0, "piotroski_f_score": 8.2},
+                "metrics_json": {**ext, "change_6m_pct": 22.0, "rev_yoy_pct": 20.0},
+            },
+            {
+                "symbol": "PEER.PA",
+                "eod_ticker": "PEER.PA",
+                "name": "Peer Europe SA",
+                "exchange": "PA",
+                "country": "France",
+                "market_zone": "europe",
+                "currency": "EUR",
+                "sector": "Industrials",
+                "market_cap": 100_000_000,
+                "price": 20.0,
+                "has_fundamentals": 1,
+                "bars_count": 200,
+                "scores_json": {"uncle_stock_score": 50.0},
+                "metrics_json": {"__v": METRICS_SCHEMA_VERSION, "change_6m_pct": 4.0},
+            },
+            {
+                "symbol": "NETUS.US",
+                "eod_ticker": "NETUS.US",
+                "name": "NetNet America Inc",
+                "exchange": "US",
+                "country": "États-Unis",
+                "market_zone": "north_america",
+                "currency": "USD",
+                "sector": "Industrials",
+                "market_cap": 40_000_000,
+                "price": 12.0,
+                "has_fundamentals": 1,
+                "bars_count": 200,
+                "scores_json": {"uncle_stock_score": 80.0},
+                "metrics_json": {**ext, "change_6m_pct": 20.0},
+            },
+        ],
+        preserve_fundamentals_if_missing=False,
+    )
+
+    # `us_ncac_067_ev_eb_eu` cible l'Europe par défaut -> garde NETEU.PA, écarte NETUS.US
+    res_eu = query_screener(settings, preset_id="us_ncac_067_ev_eb_eu", apply_preset_rules=True, auto_backfill=False)
+    assert [it["symbol"] for it in res_eu["items"]] == ["NETEU.PA"]
+
+    # `us_ncav_067_ev_eb_nae` cible Amérique du Nord + Europe -> garde NETEU.PA et NETUS.US
+    res_nae = query_screener(settings, preset_id="us_ncav_067_ev_eb_nae", apply_preset_rules=True, auto_backfill=False)
+    assert {it["symbol"] for it in res_nae["items"]} == {"NETEU.PA", "NETUS.US"}
+
+    # Si l'utilisateur choisit explicitement les États-Unis, son filtre géographique prime sur le défaut Europe
+    res_override = query_screener(
+        settings,
+        preset_id="us_ncac_067_ev_eb_eu",
+        countries=["États-Unis"],
+        apply_preset_rules=True,
+        auto_backfill=False,
+    )
+    assert [it["symbol"] for it in res_override["items"]] == ["NETUS.US"]
+
+    # `us_baggers_europe_20` utilise `change_6m_vs_sector_pct > 4 %` (NETEU.PA: 22 - médiane(22,4,20)=20 => +2, ajustons via relaxed ou vérifions la valeur exacte)
+    assert res_eu["items"][0]["change_6m_vs_sector_pct"] == 2.0
+
+
+def test_institutional_scoring_msci_zscore_sector_neutral_anti_trap_and_new_presets(tmp_path: Path) -> None:
+    from app.finance_screener_scoring import compute_institutional_composite_scores
+
+    # 1. Neutralisation sectorielle (>= 5 pairs par secteur) & Verrou Anti-Value Trap
+    items = [
+        {"symbol": f"TECH{i}.US", "sector": "Technology", "ev_ebit": 14.0 + i * 2.0, "roic_pct": 25.0, "mom_12_1_pct": 18.0, "weinstein_stage": 2}
+        for i in range(5)
+    ] + [
+        {"symbol": f"IND{i}.PA", "sector": "Industrials", "ev_ebit": 6.0 + i * 1.0, "roic_pct": 25.0, "mom_12_1_pct": 12.0, "weinstein_stage": 2}
+        for i in range(5)
+    ]
+    # Un éditeur logiciel à EV/EBIT = 14 est le moins cher de son secteur (Tech: 14..22), bien que > Industrials (6..10)
+    weights = [{"field": "ev_ebit", "weight": 1.0, "asc": True}]
+    compute_institutional_composite_scores(items, weights, scoring_method="percentile", sector_neutral=False)
+    raw_tech0 = next(x["composite_rank_score"] for x in items if x["symbol"] == "TECH0.US")
+    assert raw_tech0 == 50.0  # Pénalisé sans neutralisation sectorielle
+
+    compute_institutional_composite_scores(items, weights, scoring_method="percentile", sector_neutral=True)
+    sec_tech0 = next(x["composite_rank_score"] for x in items if x["symbol"] == "TECH0.US")
+    assert sec_tech0 == 100.0  # N°1 au sein de son secteur Tech !
+
+    # Z-Score MSCI + Verrou Anti-Value Trap sur couteau qui tombe (Phase 4 / Mom 12-1 < -15 %)
+    items[5]["weinstein_stage"] = 4
+    items[5]["mom_12_1_pct"] = -28.0
+    compute_institutional_composite_scores(
+        items,
+        weights,
+        scoring_method="zscore_msci",
+        sector_neutral=True,
+        anti_value_trap_gate=True,
+    )
+    trapped_ind0 = next(x["composite_rank_score"] for x in items if x["symbol"] == "IND0.PA")
+    assert trapped_ind0 is not None and trapped_ind0 <= 35.0
+
+    # 2. Exécution des nouveaux presets (REITs FFO/LTV, Conservative Formula, Minervini 8/8) via query_screener
+    settings = _settings(tmp_path)
+    db_path = warehouse_db_path(settings)
+    upsert_screener_snapshots(
+        db_path,
+        [
+            {
+                "symbol": "REIT1.PA",
+                "eod_ticker": "REIT1.PA",
+                "name": "Foncière Prime SIIC",
+                "exchange": "PA",
+                "country": "France",
+                "market_zone": "europe",
+                "currency": "EUR",
+                "sector": "Real Estate",
+                "market_cap": 2_000_000_000,
+                "price": 80.0,
+                "dividend_yield_pct": 5.8,
+                "change_1y_pct": 28.0,
+                "has_fundamentals": 1,
+                "bars_count": 300,
+                "metrics_json": {
+                    "__v": METRICS_SCHEMA_VERSION,
+                    "avg_turnover_3m_eur": 1_500_000,
+                    "is_reit_sector": 1,
+                    "p_ffo": 10.5,
+                    "ltv_pct": 38.0,
+                    "vol_36m_pct": 18.0,
+                    "net_payout_yield_pct": 6.2,
+                    "mom_12_1_pct": 16.0,
+                },
+            },
+            {
+                "symbol": "LEADER.US",
+                "eod_ticker": "LEADER.US",
+                "name": "Leader SEPA Corp",
+                "exchange": "US",
+                "country": "États-Unis",
+                "market_zone": "north_america",
+                "currency": "USD",
+                "sector": "Technology",
+                "market_cap": 5_000_000_000,
+                "price": 150.0,
+                "change_1y_pct": 65.0,
+                "has_fundamentals": 1,
+                "bars_count": 300,
+                "metrics_json": {
+                    "__v": METRICS_SCHEMA_VERSION,
+                    "avg_turnover_3m_eur": 8_000_000,
+                    "minervini_7_rules": 7,
+                    "atr_ratio_5_60": 0.62,
+                    "sma200_slope_20d_pct": 4.5,
+                    "vol_36m_pct": 21.0,
+                    "net_payout_yield_pct": 3.2,
+                    "mom_12_1_pct": 48.0,
+                },
+            },
+        ],
+        preserve_fundamentals_if_missing=False,
+    )
+
+    reit_res = query_screener(settings, preset_id="reits_ffo_yield", apply_preset_rules=True, auto_backfill=False)
+    assert [r["symbol"] for r in reit_res["items"]] == ["REIT1.PA"]
+
+    cons_res = query_screener(
+        settings,
+        preset_id="conservative_formula_van_vliet",
+        apply_preset_rules=True,
+        scoring_method="zscore_msci",
+        auto_backfill=False,
+    )
+    assert {r["symbol"] for r in cons_res["items"]} == {"REIT1.PA", "LEADER.US"}
+
+    minervini_res = query_screener(settings, preset_id="minervini_trend_template", apply_preset_rules=True, auto_backfill=False)
+    assert [r["symbol"] for r in minervini_res["items"]] == ["LEADER.US"]
+    assert minervini_res["items"][0]["minervini_score"] == 8.0
+
+
 
 

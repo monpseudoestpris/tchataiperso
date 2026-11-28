@@ -47,6 +47,7 @@ import { FinanceStatements } from "@/components/finance-statements";
 import { FinanceTvChart } from "@/components/finance-tv-chart";
 import { FinanceWatchlistTable } from "@/components/finance-watchlist-table";
 import { loadSavedWatchlistColumns, saveWatchlistColumns } from "@/lib/finance-watchlist-columns";
+import { buildStandaloneStudioHref } from "@/lib/studio-standalone-registry";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -145,6 +146,7 @@ export type FinanceMainTab =
 type FinanceModalProps = {
   isOpen: boolean;
   onClose: () => void;
+  standalone?: boolean;
   initialQuery?: string | null;
   initialData?: FinancialDashboardData | null;
   initialMainTab?: FinanceMainTab | null;
@@ -375,6 +377,7 @@ function formatAnalystRecommendation(rec?: string | null): {
 export function FinanceModal({
   isOpen,
   onClose,
+  standalone = false,
   initialQuery,
   initialData,
   initialMainTab,
@@ -628,6 +631,9 @@ export function FinanceModal({
     if (!isOpen) return;
     let cancelled = false;
     const poll = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
       fetchFinanceSyncStatus()
         .then(st => {
           if (cancelled) return;
@@ -640,13 +646,20 @@ export function FinanceModal({
         })
         .catch(() => {});
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        poll();
+      }
+    };
     poll();
     const timer = window.setInterval(poll, isBgSyncRunning ? 2500 : 18000);
     window.addEventListener("finance-sync-started", poll);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("finance-sync-started", poll);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, isBgSyncRunning]);
@@ -681,12 +694,14 @@ export function FinanceModal({
           setWatchlistFullscreen(false);
           return;
         }
-        onClose();
+        if (!standalone) {
+          onClose();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, modelModalOpen, helpOpen, indicatorModalOpen, fullscreenTickerOpen, chartFullscreen, watchlistFullscreen, onClose]);
+  }, [isOpen, standalone, modelModalOpen, helpOpen, indicatorModalOpen, fullscreenTickerOpen, chartFullscreen, watchlistFullscreen, onClose]);
 
   const visibleCatalogMatches = searchFocused && query.trim().length >= 2 ? catalogMatches : [];
 
@@ -1828,12 +1843,12 @@ export function FinanceModal({
                 <span>Listes ({watchlist.length})</span>
               </button>
               <FinanceThemeSwitcher />
-              <div className="finance-timeframe-selector" role="group" aria-label="Guides d'aide Uncle Stock (3 pages)">
+              <div className="finance-timeframe-selector" role="group" aria-label="Guides d'aide Finance & Screening (4 pages)">
                 <button
                   type="button"
                   className="finance-tf-btn"
                   onClick={() => openHelpGuide("intrinsic")}
-                  title="Guide 1/3 : Valeurs intrinsèques & WACC (20 chapitres)"
+                  title="Guide 1/4 : Valeurs intrinsèques & WACC (20 chapitres)"
                 >
                   <HelpCircle size={13} />
                   <span>Aide · VI</span>
@@ -1842,7 +1857,7 @@ export function FinanceModal({
                   type="button"
                   className="finance-tf-btn"
                   onClick={() => openHelpGuide("scores")}
-                  title="Guide 2/3 : Les 31 Scores Uncle Stock (36 chapitres)"
+                  title="Guide 2/4 : Les 31 Scores Uncle Stock (36 chapitres)"
                 >
                   <span>31 Scores</span>
                 </button>
@@ -1850,20 +1865,46 @@ export function FinanceModal({
                   type="button"
                   className="finance-tf-btn"
                   onClick={() => openHelpGuide("ratios")}
-                  title="Guide 3/3 : Référentiel complet des 508 Ratios & Calculs"
+                  title="Guide 3/4 : Référentiel complet des 508 Ratios & Calculs"
                 >
                   <span>508 Ratios</span>
                 </button>
+                <button
+                  type="button"
+                  className="finance-tf-btn"
+                  onClick={() => openHelpGuide("quant_algos")}
+                  title="Guide 4/4 : Algorithmes & Métriques de Screening Quantitatif (14 chapitres)"
+                >
+                  <span>Algos Quant</span>
+                </button>
               </div>
-              <button
-                type="button"
-                className="finance-modal-close-btn"
-                onClick={onClose}
-                aria-label="Fermer la fenêtre Marchés Financiers"
-                title="Fermer (Échap)"
-              >
-                <X size={20} />
-              </button>
+              {!standalone && (
+                <>
+                  <a
+                    href={buildStandaloneStudioHref("finance", {
+                      symbol: data?.symbol || query || null,
+                      tab: mainTab,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="finance-help-btn"
+                    title="Ouvrir Marchés Financiers dans un nouvel onglet indépendant"
+                    aria-label="Ouvrir Marchés Financiers dans un nouvel onglet"
+                  >
+                    <ExternalLink size={14} />
+                    <span>Onglet</span>
+                  </a>
+                  <button
+                    type="button"
+                    className="finance-modal-close-btn"
+                    onClick={onClose}
+                    aria-label="Fermer la fenêtre Marchés Financiers"
+                    title="Fermer (Échap)"
+                  >
+                    <X size={20} />
+                  </button>
+                </>
+              )}
             </div>
           </div>
 

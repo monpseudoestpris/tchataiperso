@@ -22,8 +22,10 @@ import {
   Volume2,
   X,
   ArrowRight,
+  ExternalLink,
 } from "lucide-react";
 import type { DynamicComponentSummary } from "@/lib/api";
+import { buildStandaloneStudioHref, type StandaloneStudioSlug, type StandaloneStudioParams } from "@/lib/studio-standalone-registry";
 import { ComponentIcon } from "./dynamic-component-renderer";
 import styles from "./tools-modal.module.css";
 
@@ -94,6 +96,23 @@ export function ToolsModal({
   function handleSelect(action: () => void) {
     onClose();
     action();
+  }
+
+  function renderNewTabLink(slug: StandaloneStudioSlug, label: string, params?: StandaloneStudioParams) {
+    return (
+      <a
+        href={buildStandaloneStudioHref(slug, params)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={styles.newTabLink}
+        onClick={onClose}
+        title={`Ouvrir ${label} dans un nouvel onglet`}
+        aria-label={`Ouvrir ${label} dans un nouvel onglet`}
+      >
+        <span>Onglet</span>
+        <ExternalLink size={12} />
+      </a>
+    );
   }
 
   return (
@@ -182,28 +201,30 @@ export function ToolsModal({
               <h3 className={styles.sectionTitle}>Mes Composants Épinglés</h3>
               <div className={styles.grid}>
                 {pinnedComponents.map((comp) => (
-                  <button
-                    key={comp.id}
-                    type="button"
-                    className={styles.toolCard}
-                    onClick={() => handleSelect(() => onOpenComponentById(comp.id))}
-                    title={comp.tagline || comp.mission || comp.name}
-                  >
-                    <div className={styles.toolCardHeader}>
-                      <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
-                        <ComponentIcon icon={comp.icon} size={19} />
+                  <div key={comp.id} className={styles.toolCardWrap}>
+                    <button
+                      type="button"
+                      className={`${styles.toolCard} ${styles.hasNewTab}`}
+                      onClick={() => handleSelect(() => onOpenComponentById(comp.id))}
+                      title={comp.tagline || comp.mission || comp.name}
+                    >
+                      <div className={styles.toolCardHeader}>
+                        <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                          <ComponentIcon icon={comp.icon} size={19} />
+                        </div>
+                        <span className={`${styles.toolTag} ${styles.active}`}>Épinglé</span>
                       </div>
-                      <span className={`${styles.toolTag} ${styles.active}`}>Épinglé</span>
-                    </div>
-                    <h4 className={styles.toolTitle}>{comp.name}</h4>
-                    <p className={styles.toolDesc}>
-                      {comp.tagline || comp.mission || "Composant dynamique personnalisé."}
-                    </p>
-                    <div className={styles.toolActionRow}>
-                      <span>Ouvrir le composant</span>
-                      <ArrowRight size={14} />
-                    </div>
-                  </button>
+                      <h4 className={styles.toolTitle}>{comp.name}</h4>
+                      <p className={styles.toolDesc}>
+                        {comp.tagline || comp.mission || "Composant dynamique personnalisé."}
+                      </p>
+                      <div className={styles.toolActionRow}>
+                        <span>Ouvrir le composant</span>
+                        <ArrowRight size={14} />
+                      </div>
+                    </button>
+                    {renderNewTabLink("components", comp.name, { id: comp.id, posture: "use" })}
+                  </div>
                 ))}
               </div>
             </div>
@@ -214,393 +235,436 @@ export function ToolsModal({
             <div className={styles.grid}>
               {/* Mes Composants Dynamiques (Fabrique Briques Lego & Mode Wizard) */}
               {onOpenComponents && (
-                <button
-                  type="button"
-                  className={styles.toolCard}
-                  onClick={() => handleSelect(onOpenComponents)}
-                  title="Ouvrir votre bibliothèque et fabrique de composants dynamiques (Mode Wizard & Briques Lego)"
-                >
-                  <div className={styles.toolCardHeader}>
-                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
-                      <Puzzle size={19} />
+                <div className={styles.toolCardWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.toolCard} ${styles.hasNewTab}`}
+                    onClick={() => handleSelect(onOpenComponents)}
+                    title="Ouvrir votre bibliothèque et fabrique de composants dynamiques (Mode Wizard & Briques Lego)"
+                  >
+                    <div className={styles.toolCardHeader}>
+                      <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                        <Puzzle size={19} />
+                      </div>
+                      {componentsCount > 0 ? (
+                        <span className={`${styles.toolTag} ${styles.active}`}>
+                          {componentsCount} outil{componentsCount > 1 ? "s" : ""}
+                        </span>
+                      ) : (
+                        <span className={styles.toolTag}>Wizard · Briques IA</span>
+                      )}
                     </div>
-                    {componentsCount > 0 ? (
-                      <span className={`${styles.toolTag} ${styles.active}`}>
-                        {componentsCount} outil{componentsCount > 1 ? "s" : ""}
-                      </span>
-                    ) : (
-                      <span className={styles.toolTag}>Wizard · Briques IA</span>
-                    )}
-                  </div>
-                  <h4 className={styles.toolTitle}>Mes Composants</h4>
-                  <p className={styles.toolDesc}>
-                    Créez vos propres outils IA dynamiques par assemblage de briques ou Wizard (Web, Finance, Docs, Médias, Tchat).
-                  </p>
-                  <div className={styles.toolActionRow}>
-                    <span>Ouvrir la fabrique</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </button>
+                    <h4 className={styles.toolTitle}>Mes Composants</h4>
+                    <p className={styles.toolDesc}>
+                      Créez vos propres outils IA dynamiques par assemblage de briques ou Wizard (Web, Finance, Docs, Médias, Tchat).
+                    </p>
+                    <div className={styles.toolActionRow}>
+                      <span>Ouvrir la fabrique</span>
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                  {renderNewTabLink("components", "Mes Composants")}
+                </div>
               )}
               {/* Studio Présentations façon NotebookLM */}
               {onOpenPresentations && (
-                <button
-                  type="button"
-                  className={styles.toolCard}
-                  onClick={() => handleSelect(onOpenPresentations)}
-                  title="Ouvrir le Studio Présentations façon NotebookLM (PDF, Word .doc/.docx, notes et visuels 16:9 Nano Banana Pro)"
-                >
-                  <div className={styles.toolCardHeader}>
-                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
-                      <Presentation size={19} />
+                <div className={styles.toolCardWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.toolCard} ${styles.hasNewTab}`}
+                    onClick={() => handleSelect(onOpenPresentations)}
+                    title="Ouvrir le Studio Présentations façon NotebookLM (PDF, Word .doc/.docx, notes et visuels 16:9 Nano Banana Pro)"
+                  >
+                    <div className={styles.toolCardHeader}>
+                      <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                        <Presentation size={19} />
+                      </div>
+                      {presentationsCount > 0 ? (
+                        <span className={`${styles.toolTag} ${styles.active}`}>
+                          {presentationsCount} deck{presentationsCount > 1 ? "s" : ""}
+                        </span>
+                      ) : (
+                        <span className={styles.toolTag}>NotebookLM · Nano Banana Pro</span>
+                      )}
                     </div>
-                    {presentationsCount > 0 ? (
-                      <span className={`${styles.toolTag} ${styles.active}`}>
-                        {presentationsCount} deck{presentationsCount > 1 ? "s" : ""}
-                      </span>
-                    ) : (
-                      <span className={styles.toolTag}>NotebookLM · Nano Banana Pro</span>
-                    )}
-                  </div>
-                  <h4 className={styles.toolTitle}>Studio Présentations</h4>
-                  <p className={styles.toolDesc}>
-                    Transformez vos consignes, textes, PDF et fichiers .doc en présentations 16:9 illustrées avec styles prédéfinis et export PDF.
-                  </p>
-                  <div className={styles.toolActionRow}>
-                    <span>Créer une présentation</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </button>
+                    <h4 className={styles.toolTitle}>Studio Présentations</h4>
+                    <p className={styles.toolDesc}>
+                      Transformez vos consignes, textes, PDF et fichiers .doc en présentations 16:9 illustrées avec styles prédéfinis et export PDF.
+                    </p>
+                    <div className={styles.toolActionRow}>
+                      <span>Créer une présentation</span>
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                  {renderNewTabLink("presentations", "Studio Présentations")}
+                </div>
               )}
 
               {/* Mes Vidéos (YouTube · Transcripts & Résumés) */}
               {onOpenVideos && (
-                <button
-                  type="button"
-                  className={styles.toolCard}
-                  onClick={() => handleSelect(onOpenVideos)}
-                  title="Ouvrir votre espace Mes Vidéos : liens YouTube, transcriptions intégrales et résumés IA"
-                >
-                  <div className={styles.toolCardHeader}>
-                    <div className={`${styles.toolIconWrap} ${styles.toneCrimson}`}>
-                      <Film size={19} />
+                <div className={styles.toolCardWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.toolCard} ${styles.hasNewTab}`}
+                    onClick={() => handleSelect(onOpenVideos)}
+                    title="Ouvrir votre espace Mes Vidéos : liens YouTube, transcriptions intégrales et résumés IA"
+                  >
+                    <div className={styles.toolCardHeader}>
+                      <div className={`${styles.toolIconWrap} ${styles.toneCrimson}`}>
+                        <Film size={19} />
+                      </div>
+                      {savedVideosCount > 0 ? (
+                        <span className={`${styles.toolTag} ${styles.active}`}>
+                          {savedVideosCount} vidéo{savedVideosCount > 1 ? "s" : ""}
+                        </span>
+                      ) : (
+                        <span className={styles.toolTag}>YouTube · Transcript</span>
+                      )}
                     </div>
-                    {savedVideosCount > 0 ? (
-                      <span className={`${styles.toolTag} ${styles.active}`}>
-                        {savedVideosCount} vidéo{savedVideosCount > 1 ? "s" : ""}
-                      </span>
-                    ) : (
-                      <span className={styles.toolTag}>YouTube · Transcript</span>
-                    )}
-                  </div>
-                  <h4 className={styles.toolTitle}>Mes Vidéos</h4>
-                  <p className={styles.toolDesc}>
-                    Retrouvez toutes vos vidéos YouTube importées : titres, liens, transcriptions intégrales et résumés structurés.
-                  </p>
-                  <div className={styles.toolActionRow}>
-                    <span>Ouvrir ma vidéothèque</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </button>
+                    <h4 className={styles.toolTitle}>Mes Vidéos</h4>
+                    <p className={styles.toolDesc}>
+                      Retrouvez toutes vos vidéos YouTube importées : titres, liens, transcriptions intégrales et résumés structurés.
+                    </p>
+                    <div className={styles.toolActionRow}>
+                      <span>Ouvrir ma vidéothèque</span>
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                  {renderNewTabLink("videos", "Mes Vidéos")}
+                </div>
               )}
 
               {/* Documents Illustrés (Mistral OCR + Schémas WebP) */}
               {onOpenVisualDocs && (
-                <button
-                  type="button"
-                  className={styles.toolCard}
-                  onClick={() => handleSelect(onOpenVisualDocs)}
-                  title="Ingérer un PDF ou une série d'images (règles de jeu, manuels) avec Mistral OCR et schémas WebP"
-                >
-                  <div className={styles.toolCardHeader}>
-                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
-                      <BookOpen size={19} />
+                <div className={styles.toolCardWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.toolCard} ${styles.hasNewTab}`}
+                    onClick={() => handleSelect(onOpenVisualDocs)}
+                    title="Ingérer un PDF ou une série d'images (règles de jeu, manuels) avec Mistral OCR et schémas WebP"
+                  >
+                    <div className={styles.toolCardHeader}>
+                      <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                        <BookOpen size={19} />
+                      </div>
+                      {visualDocsCount > 0 ? (
+                        <span className={`${styles.toolTag} ${styles.active}`}>
+                          {visualDocsCount} actif{visualDocsCount > 1 ? "s" : ""}
+                        </span>
+                      ) : (
+                        <span className={styles.toolTag}>Mistral OCR · WebP</span>
+                      )}
                     </div>
-                    {visualDocsCount > 0 ? (
-                      <span className={`${styles.toolTag} ${styles.active}`}>
-                        {visualDocsCount} actif{visualDocsCount > 1 ? "s" : ""}
-                      </span>
-                    ) : (
-                      <span className={styles.toolTag}>Mistral OCR · WebP</span>
-                    )}
-                  </div>
-                  <h4 className={styles.toolTitle}>Documents Illustrés</h4>
-                  <p className={styles.toolDesc}>
-                    Ingérez un PDF ou des photos de livret (règles de jeu, manuels) : réponses illustrées en direct avec schémas et pages cliquables [p. X].
-                  </p>
-                  <div className={styles.toolActionRow}>
-                    <span>Ingérer ou interroger</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </button>
+                    <h4 className={styles.toolTitle}>Documents Illustrés</h4>
+                    <p className={styles.toolDesc}>
+                      Ingérez un PDF ou des photos de livret (règles de jeu, manuels) : réponses illustrées en direct avec schémas et pages cliquables [p. X].
+                    </p>
+                    <div className={styles.toolActionRow}>
+                      <span>Ingérer ou interroger</span>
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                  {renderNewTabLink("visual-docs", "Documents Illustrés")}
+                </div>
               )}
 
               {/* Hermes Agent */}
               {onOpenHermes && (
-                <button
-                  type="button"
-                  className={styles.toolCard}
-                  onClick={() => handleSelect(onOpenHermes)}
-                  title="Ouvrir Hermes Agent (Nous Research)"
-                >
-                  <div className={styles.toolCardHeader}>
-                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
-                      <Bot size={19} />
+                <div className={styles.toolCardWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.toolCard} ${styles.hasNewTab}`}
+                    onClick={() => handleSelect(onOpenHermes)}
+                    title="Ouvrir Hermes Agent (Nous Research)"
+                  >
+                    <div className={styles.toolCardHeader}>
+                      <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                        <Bot size={19} />
+                      </div>
+                      <span className={styles.toolTag}>Nous Research · Agent</span>
                     </div>
-                    <span className={styles.toolTag}>Nous Research · Agent</span>
-                  </div>
-                  <h4 className={styles.toolTitle}>Hermes Agent</h4>
-                  <p className={styles.toolDesc}>
-                    Agent autonome à boucle d&apos;outils, mémoire persistante USER.md et création de compétences.
-                  </p>
-                  <div className={styles.toolActionRow}>
-                    <span>Lancer une mission</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </button>
+                    <h4 className={styles.toolTitle}>Hermes Agent</h4>
+                    <p className={styles.toolDesc}>
+                      Agent autonome à boucle d&apos;outils, mémoire persistante USER.md et création de compétences.
+                    </p>
+                    <div className={styles.toolActionRow}>
+                      <span>Lancer une mission</span>
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                  {renderNewTabLink("hermes", "Hermes Agent")}
+                </div>
               )}
 
               {/* cLAIr Pages */}
               {onOpenWebPages && (
-                <button
-                  type="button"
-                  className={styles.toolCard}
-                  onClick={() => handleSelect(onOpenWebPages)}
-                  title="Ouvrir cLAIr Pages"
-                >
-                  <div className={styles.toolCardHeader}>
-                    <div className={`${styles.toolIconWrap} ${styles.toneInfo}`}>
-                      <Globe size={19} />
+                <div className={styles.toolCardWrap}>
+                  <button
+                    type="button"
+                    className={`${styles.toolCard} ${styles.hasNewTab}`}
+                    onClick={() => handleSelect(onOpenWebPages)}
+                    title="Ouvrir cLAIr Pages"
+                  >
+                    <div className={styles.toolCardHeader}>
+                      <div className={`${styles.toolIconWrap} ${styles.toneInfo}`}>
+                        <Globe size={19} />
+                      </div>
+                      <span className={styles.toolTag}>HTML5 · Autonome</span>
                     </div>
-                    <span className={styles.toolTag}>HTML5 · Autonome</span>
-                  </div>
-                  <h4 className={styles.toolTitle}>cLAIr Pages</h4>
-                  <p className={styles.toolDesc}>
-                    Générateur de pages web interactives autonomes (HTML/CSS/SVG/JS) sans serveur ni compilation.
-                  </p>
-                  <div className={styles.toolActionRow}>
-                    <span>Générer une page web</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </button>
+                    <h4 className={styles.toolTitle}>cLAIr Pages</h4>
+                    <p className={styles.toolDesc}>
+                      Générateur de pages web interactives autonomes (HTML/CSS/SVG/JS) sans serveur ni compilation.
+                    </p>
+                    <div className={styles.toolActionRow}>
+                      <span>Générer une page web</span>
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                  {renderNewTabLink("pages", "cLAIr Pages")}
+                </div>
               )}
 
               {/* DeepSearch */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenDeepSearch)}
-                title="Ouvrir DeepSearch"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneInfo}`}>
-                    <Compass size={19} />
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={`${styles.toolCard} ${styles.hasNewTab}`}
+                  onClick={() => handleSelect(onOpenDeepSearch)}
+                  title="Ouvrir DeepSearch"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneInfo}`}>
+                      <Compass size={19} />
+                    </div>
+                    <span className={styles.toolTag}>SearXNG</span>
                   </div>
-                  <span className={styles.toolTag}>SearXNG</span>
-                </div>
-                <h4 className={styles.toolTitle}>DeepSearch</h4>
-                <p className={styles.toolDesc}>
-                  Recherche approfondie multi-sources, analyse critique et grands rapports HTML structurés.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Consulter les rapports</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>DeepSearch</h4>
+                  <p className={styles.toolDesc}>
+                    Recherche approfondie multi-sources, analyse critique et grands rapports HTML structurés.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Consulter les rapports</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+                {renderNewTabLink("deepsearch", "DeepSearch")}
+              </div>
 
               {/* Cours & Didactique */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenLearn)}
-                title="Ouvrir mes cours et formations"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
-                    <GraduationCap size={19} />
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={`${styles.toolCard} ${styles.hasNewTab}`}
+                  onClick={() => handleSelect(onOpenLearn)}
+                  title="Ouvrir mes cours et formations"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
+                      <GraduationCap size={19} />
+                    </div>
+                    <span className={styles.toolTag}>Apprentissage</span>
                   </div>
-                  <span className={styles.toolTag}>Apprentissage</span>
-                </div>
-                <h4 className={styles.toolTitle}>Cours & Formations</h4>
-                <p className={styles.toolDesc}>
-                  Conception de cours didactiques pas-à-pas, fiches de révision et exercices interactifs.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Accéder aux cours</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Cours & Formations</h4>
+                  <p className={styles.toolDesc}>
+                    Conception de cours didactiques pas-à-pas, fiches de révision et exercices interactifs.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Accéder aux cours</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+                {renderNewTabLink("learn", "Cours & Formations")}
+              </div>
 
               {/* Mode Réviser */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenStudy)}
-                title="Ouvrir le Mode Réviser"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
-                    <Sparkles size={19} />
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={`${styles.toolCard} ${styles.hasNewTab}`}
+                  onClick={() => handleSelect(onOpenStudy)}
+                  title="Ouvrir le Mode Réviser"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
+                      <Sparkles size={19} />
+                    </div>
+                    <span className={styles.toolTag}>3D & Quiz</span>
                   </div>
-                  <span className={styles.toolTag}>3D & Quiz</span>
-                </div>
-                <h4 className={styles.toolTitle}>Mode Réviser</h4>
-                <p className={styles.toolDesc}>
-                  Flashcards 3D animées, Quizz interactifs et textes à trous extraits de vos échanges.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>S&apos;entraîner</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Mode Réviser</h4>
+                  <p className={styles.toolDesc}>
+                    Flashcards 3D animées, Quizz interactifs et textes à trous extraits de vos échanges.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>S&apos;entraîner</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+                {renderNewTabLink("study", "Mode Réviser")}
+              </div>
 
-              {/* Canvas Code */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenCanvas)}
-                title="Ouvrir le Canvas Code"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
-                    <Code2 size={19} />
+              {/* Canvas Code (panneau latéral du tchat) */}
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={styles.toolCard}
+                  onClick={() => handleSelect(onOpenCanvas)}
+                  title="Ouvrir le Canvas Code"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                      <Code2 size={19} />
+                    </div>
+                    {canvasFilesCount > 0 ? (
+                      <span className={`${styles.toolTag} ${styles.active}`}>
+                        {canvasFilesCount} fichier{canvasFilesCount > 1 ? "s" : ""}
+                      </span>
+                    ) : (
+                      <span className={styles.toolTag}>Éditeur</span>
+                    )}
                   </div>
-                  {canvasFilesCount > 0 ? (
-                    <span className={`${styles.toolTag} ${styles.active}`}>
-                      {canvasFilesCount} fichier{canvasFilesCount > 1 ? "s" : ""}
-                    </span>
-                  ) : (
-                    <span className={styles.toolTag}>Éditeur</span>
-                  )}
-                </div>
-                <h4 className={styles.toolTitle}>Canvas Code</h4>
-                <p className={styles.toolDesc}>
-                  Éditeur multi-fichiers interactif avec aperçu en direct et téléchargement .zip.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Ouvrir le Canvas</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Canvas Code</h4>
+                  <p className={styles.toolDesc}>
+                    Éditeur multi-fichiers interactif avec aperçu en direct et téléchargement .zip.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Ouvrir le Canvas</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+              </div>
 
               {/* Studio Image */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenImageStudio)}
-                title="Ouvrir le Studio Image"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneCrimson}`}>
-                    <ImagePlus size={19} />
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={`${styles.toolCard} ${styles.hasNewTab}`}
+                  onClick={() => handleSelect(onOpenImageStudio)}
+                  title="Ouvrir le Studio Image"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneCrimson}`}>
+                      <ImagePlus size={19} />
+                    </div>
+                    <span className={styles.toolTag}>Studio IA</span>
                   </div>
-                  <span className={styles.toolTag}>Studio IA</span>
-                </div>
-                <h4 className={styles.toolTitle}>Studio Image</h4>
-                <p className={styles.toolDesc}>
-                  Génération et retouche d&apos;illustrations artistiques et visuels haute résolution.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Créer des images</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Studio Image</h4>
+                  <p className={styles.toolDesc}>
+                    Génération et retouche d&apos;illustrations artistiques et visuels haute résolution.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Créer des images</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+                {renderNewTabLink("images", "Studio Image")}
+              </div>
 
               {/* Sons & Musique */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenSoundStudio)}
-                title="Ouvrir le Studio Son & Musique"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneAmber}`}>
-                    <Volume2 size={19} />
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={`${styles.toolCard} ${styles.hasNewTab}`}
+                  onClick={() => handleSelect(onOpenSoundStudio)}
+                  title="Ouvrir le Studio Son & Musique"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneAmber}`}>
+                      <Volume2 size={19} />
+                    </div>
+                    <span className={styles.toolTag}>ElevenLabs</span>
                   </div>
-                  <span className={styles.toolTag}>ElevenLabs</span>
-                </div>
-                <h4 className={styles.toolTitle}>Sons & Musique</h4>
-                <p className={styles.toolDesc}>
-                  Création d&apos;effets sonores immersifs et composition de pistes musicales via IA.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Composer de l&apos;audio</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Sons & Musique</h4>
+                  <p className={styles.toolDesc}>
+                    Création d&apos;effets sonores immersifs et composition de pistes musicales via IA.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Composer de l&apos;audio</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+                {renderNewTabLink("sounds", "Sons & Musique")}
+              </div>
 
-              {/* Conseil Multi-Agents */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenMultiAgent)}
-                title="Ouvrir le Conseil Multi-Agents"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
-                    <Users size={19} />
+              {/* Conseil Multi-Agents (mode conversation) */}
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={styles.toolCard}
+                  onClick={() => handleSelect(onOpenMultiAgent)}
+                  title="Ouvrir le Conseil Multi-Agents"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneAccent}`}>
+                      <Users size={19} />
+                    </div>
+                    {isMultiAgentActive ? (
+                      <span className={`${styles.toolTag} ${styles.active}`}>Actif</span>
+                    ) : (
+                      <span className={styles.toolTag}>Délibération</span>
+                    )}
                   </div>
-                  {isMultiAgentActive ? (
-                    <span className={`${styles.toolTag} ${styles.active}`}>Actif</span>
-                  ) : (
-                    <span className={styles.toolTag}>Délibération</span>
-                  )}
-                </div>
-                <h4 className={styles.toolTitle}>Conseil IA</h4>
-                <p className={styles.toolDesc}>
-                  Débat contradictoire ou synthèse collaborative entre plusieurs modèles et experts IA.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Configurer le conseil</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Conseil IA</h4>
+                  <p className={styles.toolDesc}>
+                    Débat contradictoire ou synthèse collaborative entre plusieurs modèles et experts IA.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Configurer le conseil</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+              </div>
 
               {/* Blogs d'actualité */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenBlog)}
-                title="Ouvrir mes blogs"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneAmber}`}>
-                    <Newspaper size={19} />
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={`${styles.toolCard} ${styles.hasNewTab}`}
+                  onClick={() => handleSelect(onOpenBlog)}
+                  title="Ouvrir mes blogs"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneAmber}`}>
+                      <Newspaper size={19} />
+                    </div>
+                    <span className={styles.toolTag}>Veille web</span>
                   </div>
-                  <span className={styles.toolTag}>Veille web</span>
-                </div>
-                <h4 className={styles.toolTitle}>Blogs d&apos;actualité</h4>
-                <p className={styles.toolDesc}>
-                  Synthèses d&apos;articles et veille d&apos;actualité générées automatiquement via SearXNG.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Lire les articles</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Blogs d&apos;actualité</h4>
+                  <p className={styles.toolDesc}>
+                    Synthèses d&apos;articles et veille d&apos;actualité générées automatiquement via SearXNG.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Lire les articles</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+                {renderNewTabLink("blogs", "Blogs d'actualité")}
+              </div>
 
               {/* Marchés & Bourse */}
-              <button
-                type="button"
-                className={styles.toolCard}
-                onClick={() => handleSelect(onOpenFinance)}
-                title="Ouvrir le tableau de bord financier"
-              >
-                <div className={styles.toolCardHeader}>
-                  <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
-                    <TrendingUp size={19} />
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={`${styles.toolCard} ${styles.hasNewTab}`}
+                  onClick={() => handleSelect(onOpenFinance)}
+                  title="Ouvrir le tableau de bord financier"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
+                      <TrendingUp size={19} />
+                    </div>
+                    <span className={styles.toolTag}>Cotations</span>
                   </div>
-                  <span className={styles.toolTag}>Cotations</span>
-                </div>
-                <h4 className={styles.toolTitle}>Marchés Financiers</h4>
-                <p className={styles.toolDesc}>
-                  Courbes de cours boursiers en direct, graphiques interactifs et bilans Yahoo Finance.
-                </p>
-                <div className={styles.toolActionRow}>
-                  <span>Voir les cotations</span>
-                  <ArrowRight size={14} />
-                </div>
-              </button>
+                  <h4 className={styles.toolTitle}>Marchés Financiers</h4>
+                  <p className={styles.toolDesc}>
+                    Courbes de cours boursiers en direct, graphiques interactifs et bilans Yahoo Finance.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Voir les cotations</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </button>
+                {renderNewTabLink("finance", "Marchés Financiers")}
+              </div>
             </div>
           </div>
         </div>

@@ -73,6 +73,7 @@ def prepare_schema(settings: Settings) -> None:
         "0035_add_dynamic_components",
         "0036_add_youtube_channels",
         "0037_add_jarvis_personal_actions",
+        "0038_add_finance_saved_screeners",
     }:
         raise SystemExit(f"Révision de base non reconnue : {current}")
 

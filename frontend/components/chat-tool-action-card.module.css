@@ -101,6 +101,13 @@
   text-overflow: ellipsis;
 }
 
+.cardActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .openButton {
   display: inline-flex;
   align-items: center;
@@ -121,14 +128,34 @@
     transform var(--dur-fast, 130ms) var(--ease-out, ease-out);
 }
 
-.openButton:hover {
+.openButton:hover,
+.newTabButton:hover {
   background: var(--bg-hover);
   transform: translateY(-1px);
 }
 
-.openButton:focus-visible {
+.openButton:focus-visible,
+.newTabButton:focus-visible {
   outline: 2px solid var(--accent-primary, currentColor);
   outline-offset: 2px;
+}
+
+.newTabButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-height: 36px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-strong, var(--border-subtle));
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  text-decoration: none;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    border-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    transform var(--dur-fast, 130ms) var(--ease-out, ease-out);
 }
 
 .mediaWrap {
@@ -301,9 +328,13 @@
     align-items: stretch;
   }
 
+  .cardActions {
+    width: 100%;
+  }
+
   .openButton {
     justify-content: center;
-    width: 100%;
+    flex: 1;
   }
 
   .slashHint {
@@ -314,12 +345,14 @@
 @media (prefers-reduced-motion: reduce) {
   .actionCard,
   .openButton,
+  .newTabButton,
   .inlinePill,
   .slashItem {
     transition: none;
   }
 
-  .openButton:hover {
+  .openButton:hover,
+  .newTabButton:hover {
     transform: none;
   }
 }

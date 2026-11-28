@@ -42,6 +42,7 @@ from .finance_screener_presets import (
     build_hygiene_sql_clauses,
     compute_composite_rank_scores,
     compute_universe_rs_12m_map,
+    compute_universe_sector_6m_map,
     resolve_screener_preset,
 )
 from .finance_technicals import (
@@ -535,14 +536,20 @@ def build_screener_snapshot_from_dossier(
             },
         }
 
+    sec_hdr = str(hdr.get("sector") or (meta or {}).get("sector") or "")
+    ind_hdr = str(hdr.get("industry") or (meta or {}).get("industry") or "")
+    alt_latest = _round_opt(_num((ann.get("altman") or {}).get("latest_score")), 2)
     metrics_payload = compute_extended_screener_metrics(
         currency=currency_val,
+        sector=sec_hdr,
+        industry=ind_hdr,
         price=price,
         market_cap=market_cap,
         dividend_yield_pct=div_yield_pct,
         op_margin_pct=op_margin,
         roic_pct=roic_val,
         piotroski_f=pio_latest,
+        altman_z=alt_latest,
         bars=bars,
         ann_series=eff_ann_series,
         ann_dates=eff_ann_dates,
@@ -954,16 +961,21 @@ def build_screener_snapshot_from_warehouse(
         str(gen.get("Type") or cat_row.get("type") or ""),
     )
 
+    sec_resolved = str(gen.get("Sector") or y_prof.get("sector") or meta.get("sector") or "")
+    ind_resolved = str(gen.get("Industry") or y_prof.get("industry") or meta.get("industry") or "")
     qtr_dates = sorted({d for m in qtr_series.values() if isinstance(m, dict) for d in m.keys()}) if qtr_series else []
     eff_fx = fx_map if fx_map is not None else load_fx_to_eur_map(db_path)
     metrics_payload = compute_extended_screener_metrics(
         currency=currency,
+        sector=sec_resolved,
+        industry=ind_resolved,
         price=price,
         market_cap=market_cap,
         dividend_yield_pct=div_yield_pct,
         op_margin_pct=op_margin,
         roic_pct=roic_pct,
         piotroski_f=piotroski_f,
+        altman_z=altman_z,
         bars=bars,
         ann_series=deduped_ann,
         ann_dates=deduped_dates,
@@ -1493,7 +1505,11 @@ def query_screener(
     preset_id: str = "",
     preset_mode: str = "strict",
     apply_preset_rules: bool = False,
+    custom_preset: dict[str, Any] | None = None,
     ranking_weights: list[dict[str, Any]] | None = None,
+    scoring_method: str = "percentile",
+    sector_neutral: bool = False,
+    anti_value_trap_gate: bool = False,
     min_turnover_3m_eur: float | None = None,
     exclude_financials_reits: bool = False,
     exclude_utilities: bool = False,
@@ -1524,9 +1540,13 @@ def query_screener(
             if _ensure_geography_backfilled_if_needed(db_path) or ext_updated:
                 cov = get_screener_coverage(db_path, asset_type=clean_asset)
 
-    resolved_preset = resolve_screener_preset(preset_id) if str(preset_id or "").strip() else None
-    if str(preset_id or "").strip() and resolved_preset is None:
-        raise ValueError(f"Preset de screening inconnu : {preset_id!r}.")
+    clean_preset_id = str(preset_id or "").strip()
+    resolved_preset = custom_preset or (resolve_screener_preset(clean_preset_id) if clean_preset_id else None)
+    if clean_preset_id and resolved_preset is None:
+        if clean_preset_id.lower().startswith("saved:") and not apply_preset_rules:
+            resolved_preset = None
+        else:
+            raise ValueError(f"Preset de screening inconnu : {preset_id!r}.")
 
     mode_norm = "relaxed" if str(preset_mode or "").strip().lower() in ("relaxed", "assoupli", "ranking") else "strict"
     eff_rules = list(rules or [])
@@ -1550,6 +1570,20 @@ def query_screener(
             eff_excl_util = True
         if not eff_beneish and hyg.get("beneish_guardrail"):
             eff_beneish = True
+        preset_zones = resolved_preset.get("default_market_zones") or []
+        has_explicit_geo = bool(
+            market_zone
+            or market_zones
+            or country
+            or countries
+            or exchange
+            or exchanges
+            or index_code
+            or index_codes
+            or (universe_type or "all").strip().lower() != "all"
+        )
+        if preset_zones and not has_explicit_geo:
+            market_zones = list(preset_zones)
 
     eff_ranking = (
         ranking_weights
@@ -1716,7 +1750,7 @@ def query_screener(
         safe_sort = "market_cap"
 
     safe_dir = "ASC" if str(sort_dir or "").strip().lower() == "asc" else "DESC"
-    is_dynamic_sort = safe_sort in ("composite_rank_score", "rs_12m_pct")
+    is_dynamic_sort = safe_sort in ("composite_rank_score", "rs_12m_pct", "change_6m_vs_sector_pct", "minervini_score")
     if is_dynamic_sort:
         sql_sort_expr = "s.market_cap"
         order_sql = f"ORDER BY ({sql_sort_expr} IS NULL) ASC, {sql_sort_expr} DESC, s.symbol ASC"
@@ -1776,6 +1810,7 @@ def query_screener(
         missing_data_count = int((missing_row["cnt"] if missing_row else 0) or 0)
 
         rs_map = compute_universe_rs_12m_map(conn)
+        sec_6m_map = compute_universe_sector_6m_map(conn)
 
         if not needs_python_pass:
             total_row = conn.execute(
@@ -1789,7 +1824,12 @@ def query_screener(
             ).fetchall()
             items = [_row_to_screener_dict(r, main_tf=main_tf) for r in raw_rows]
             for it in items:
-                it["rs_12m_pct"] = rs_map.get(str(it.get("symbol") or ""))
+                sym_k = str(it.get("symbol") or "")
+                rs_v = rs_map.get(sym_k)
+                it["rs_12m_pct"] = rs_v
+                it["change_6m_vs_sector_pct"] = sec_6m_map.get(sym_k)
+                m7 = _num(it.get("minervini_7_rules"))
+                it["minervini_score"] = (m7 + (1.0 if (rs_v is not None and rs_v >= 70.0) else 0.0)) if m7 is not None else None
                 it["composite_rank_score"] = None
         else:
             raw_rows = conn.execute(
@@ -1798,7 +1838,12 @@ def query_screener(
             ).fetchall()
             candidates = [_row_to_screener_dict(r, main_tf=main_tf) for r in raw_rows]
             for it in candidates:
-                it["rs_12m_pct"] = rs_map.get(str(it.get("symbol") or ""))
+                sym_k = str(it.get("symbol") or "")
+                rs_v = rs_map.get(sym_k)
+                it["rs_12m_pct"] = rs_v
+                it["change_6m_vs_sector_pct"] = sec_6m_map.get(sym_k)
+                m7 = _num(it.get("minervini_7_rules"))
+                it["minervini_score"] = (m7 + (1.0 if (rs_v is not None and rs_v >= 70.0) else 0.0)) if m7 is not None else None
 
             for pr in post_rules:
                 kind = str(pr.get("kind") or "metric").strip().lower()
@@ -1807,7 +1852,13 @@ def query_screener(
                 else:
                     candidates = [c for c in candidates if _match_dynamic_numeric_rule(c, pr)]
 
-            compute_composite_rank_scores(candidates, eff_ranking)
+            compute_composite_rank_scores(
+                candidates,
+                eff_ranking,
+                scoring_method=scoring_method,
+                sector_neutral=sector_neutral,
+                anti_value_trap_gate=anti_value_trap_gate,
+            )
             if is_dynamic_sort or post_rules:
                 _sort_candidates_in_python(candidates, safe_sort, safe_dir)
             total = len(candidates)
@@ -1828,8 +1879,14 @@ def query_screener(
     }
 
 
-def get_screener_metadata(settings: Settings, *, asset_type: str = "") -> dict[str, Any]:
-    """Retourne le schéma des filtres, les unités temporelles, les 6 familles de presets et la couverture locale."""
+def get_screener_metadata(
+    settings: Settings,
+    *,
+    asset_type: str = "",
+    saved_presets: list[dict[str, Any]] | None = None,
+    saved_categories: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Retourne le schéma des filtres, les unités temporelles, les 7 familles de presets et la couverture locale."""
     clean_asset = str(asset_type or "").strip().lower()
     if clean_asset not in ("stock", "etf"):
         clean_asset = ""
@@ -1844,11 +1901,20 @@ def get_screener_metadata(settings: Settings, *, asset_type: str = "") -> dict[s
         seeded = seed_screener_from_exchange_catalogs(db_path)
         if _ensure_geography_backfilled_if_needed(db_path) or seeded or ext_updated:
             cov = get_screener_coverage(db_path, asset_type=clean_asset)
+
+    if saved_presets is not None:
+        static_presets = [p for p in SCREENER_PRESETS if p.get("family") != "filtres_persos"]
+        effective_presets = [*static_presets, *saved_presets]
+    else:
+        effective_presets = list(SCREENER_PRESETS)
+
     return {
         "fields": list(SCREENER_FIELDS),
         "timeframes": [{"key": k, "label": TIMEFRAME_LABELS[k]} for k in SUPPORTED_TIMEFRAMES],
         "preset_families": list(SCREENER_PRESET_FAMILIES),
-        "presets": list(SCREENER_PRESETS),
+        "presets": effective_presets,
+        "saved_filters": list(saved_presets) if saved_presets is not None else [],
+        "saved_filter_categories": list(saved_categories or []),
         "preset_aliases": dict(PRESET_ID_ALIASES),
         "coverage": cov,
         "formula_engine": {

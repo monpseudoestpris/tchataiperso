@@ -2,6 +2,7 @@ import json
 import ipaddress
 import os
 import re
+import urllib.parse
 from pathlib import Path
 from typing import Any, Literal
 
@@ -961,9 +962,24 @@ class Settings(BaseSettings):
 
     @property
     def origins(self) -> list[str]:
-        if self.cors_origins.strip().startswith("["):
-            return json.loads(self.cors_origins)
-        return [value.strip() for value in self.cors_origins.split(",") if value.strip()]
+        raw_list = (
+            json.loads(self.cors_origins)
+            if self.cors_origins.strip().startswith("[")
+            else [value.strip() for value in self.cors_origins.split(",") if value.strip()]
+        )
+        result = list(dict.fromkeys(raw_list))
+        raw_https_port = (os.environ.get("HTTPS_PORT") or "").strip()
+        if raw_https_port.isdigit() and int(raw_https_port) > 0:
+            https_port = int(raw_https_port)
+            port_suffix = "" if https_port == 443 else f":{https_port}"
+            for origin in list(result):
+                parsed = urllib.parse.urlsplit(origin)
+                if parsed.scheme in {"http", "https"} and parsed.hostname:
+                    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+                    candidate = f"https://{host}{port_suffix}"
+                    if candidate not in result:
+                        result.append(candidate)
+        return result
 
     @property
     def db_url(self) -> str:

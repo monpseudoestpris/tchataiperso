@@ -3,8 +3,10 @@
 import {
   ArrowDown,
   ArrowUp,
+  BookmarkPlus,
   Database,
   Filter,
+  FolderTree,
   LineChart,
   LoaderCircle,
   Plus,
@@ -13,18 +15,24 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FinanceHelpGuideId } from "@/components/finance-help-modal";
+import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
 import { FinanceScreenerColumnPicker } from "@/components/finance-screener-column-picker";
 import { FinanceScreenerMultiSelect, type MultiSelectOption } from "@/components/finance-screener-multi-select";
 import { FinanceScreenerPresetsBar } from "@/components/finance-screener-presets-bar";
+import {
+  FinanceScreenerSavedModal,
+  type SavedModalInitialTab,
+} from "@/components/finance-screener-saved-modal";
 import {
   boostFundamentalsQueue,
   exportScreenerToWatchlist,
   fetchFinanceScreenerMeta,
   fetchFinanceSyncStatus,
   queryFinanceScreener,
+  updateSavedScreenerFilter,
   type FinanceSyncProgress,
   type FinanceWatchlistMeta,
   type PrincipalIndexInfo,
@@ -35,8 +43,15 @@ import {
   type ScreenerPresetFamily,
   type ScreenerQueryRequest,
   type ScreenerRow,
+  type ScreenerScoringMethod,
   type ScreenerTimeframe,
 } from "@/lib/api";
+import {
+  captureScreenerFilterConfig,
+  hasUnsavedChangesFromPreset,
+  isPersonalPreset,
+  mergePersonalFiltersIntoPresets,
+} from "@/lib/finance-saved-filters";
 import {
   buildScreenerQueryPayload,
   editableToApiRules,
@@ -186,6 +201,7 @@ export function FinanceScreenerPanel({
   const [universeValue, setUniverseValue] = useState<string>("");
   const [selectedIndices, setSelectedIndices] = useState<string[]>([]);
   const [selectedZones, setSelectedZones] = useState<string[]>([]);
+  const presetZonesAppliedRef = useRef<boolean>(false);
   const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
   const [selectedExchanges, setSelectedExchanges] = useState<string[]>([]);
   const [currencyFilter, setCurrencyFilter] = useState<string>("");
@@ -201,6 +217,9 @@ export function FinanceScreenerPanel({
   const [beneishGuardrail, setBeneishGuardrail] = useState<boolean>(false);
   const [adviceFilter, setAdviceFilter] = useState<string>("");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const [scoringMethod, setScoringMethod] = useState<ScreenerScoringMethod>("percentile");
+  const [sectorNeutral, setSectorNeutral] = useState<boolean>(false);
+  const [antiValueTrapGate, setAntiValueTrapGate] = useState<boolean>(false);
 
   const [rules, setRules] = useState<EditableRule[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
@@ -221,6 +240,12 @@ export function FinanceScreenerPanel({
   const [exporting, setExporting] = useState<boolean>(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedModalState, setSavedModalState] = useState<{
+    open: boolean;
+    tab: SavedModalInitialTab;
+    saveTarget: "new" | "update";
+  }>({ open: false, tab: "save", saveTarget: "new" });
+  const [savingQuickUpdate, setSavingQuickUpdate] = useState<boolean>(false);
   const [nameColWidth, setNameColWidth] = useState<number>(() => {
     if (typeof window === "undefined") return 320;
     try {
@@ -358,6 +383,85 @@ export function FinanceScreenerPanel({
     return cols;
   }, [activePreset]);
 
+  const personalPresets = useMemo(
+    () => presets.filter(p => isPersonalPreset(p)),
+    [presets],
+  );
+
+  const capturedFilterConfig = useMemo(
+    () =>
+      captureScreenerFilterConfig({
+        timeframe,
+        assetType,
+        universeType,
+        universeValue,
+        selectedIndices,
+        selectedZones,
+        selectedCountries,
+        selectedExchanges,
+        sectorFilter,
+        currencyFilter,
+        capCategoryFilter,
+        searchText,
+        onlyWithFundamentals,
+        liquidityEnabled,
+        minTurnoverKeur,
+        excludeFinancialsReits,
+        excludeUtilities,
+        beneishGuardrail,
+        adviceFilter,
+        categoryFilter,
+        scoringMethod,
+        sectorNeutral,
+        antiValueTrapGate,
+        sortBy,
+        sortDir,
+        columnGroup,
+        presetColumns: presetViewColumns,
+        customColumns,
+        rankingWeights: activePreset?.ranking_weights ?? [],
+        apiRules,
+        relaxedRules: activePreset?.relaxed_rules,
+      }),
+    [
+      timeframe,
+      assetType,
+      universeType,
+      universeValue,
+      selectedIndices,
+      selectedZones,
+      selectedCountries,
+      selectedExchanges,
+      sectorFilter,
+      currencyFilter,
+      capCategoryFilter,
+      searchText,
+      onlyWithFundamentals,
+      liquidityEnabled,
+      minTurnoverKeur,
+      excludeFinancialsReits,
+      excludeUtilities,
+      beneishGuardrail,
+      adviceFilter,
+      categoryFilter,
+      scoringMethod,
+      sectorNeutral,
+      antiValueTrapGate,
+      sortBy,
+      sortDir,
+      columnGroup,
+      presetViewColumns,
+      customColumns,
+      activePreset,
+      apiRules,
+    ],
+  );
+
+  const activePersonalHasChanges = useMemo(
+    () => hasUnsavedChangesFromPreset(activePreset, capturedFilterConfig),
+    [activePreset, capturedFilterConfig],
+  );
+
   const hasAnyActiveFilter = Boolean(
     assetType ||
       rules.length > 0 ||
@@ -375,7 +479,10 @@ export function FinanceScreenerPanel({
       excludeUtilities ||
       beneishGuardrail ||
       adviceFilter ||
-      categoryFilter,
+      categoryFilter ||
+      scoringMethod !== "percentile" ||
+      sectorNeutral ||
+      antiValueTrapGate,
   );
 
   const queryRequest = useMemo<ScreenerQueryRequest>(
@@ -396,6 +503,9 @@ export function FinanceScreenerPanel({
         onlyWithFundamentals,
         activePresetId,
         presetMode,
+        scoringMethod,
+        sectorNeutral,
+        antiValueTrapGate,
         liquidityEnabled,
         minTurnoverKeur,
         excludeFinancialsReits,
@@ -424,6 +534,9 @@ export function FinanceScreenerPanel({
       onlyWithFundamentals,
       activePresetId,
       presetMode,
+      scoringMethod,
+      sectorNeutral,
+      antiValueTrapGate,
       liquidityEnabled,
       minTurnoverKeur,
       excludeFinancialsReits,
@@ -542,6 +655,57 @@ export function FinanceScreenerPanel({
     setSortBy(preset.sort_by || "market_cap");
     setSortDir(preset.sort_dir || "desc");
 
+    const cfg = preset.filter_config;
+    if (cfg) {
+      setTimeframe(cfg.timeframe || "day");
+      setAssetType(cfg.asset_type || "");
+      const nextUType = cfg.universe_type === "watchlist" ? "watchlist" : "all";
+      setUniverseType(nextUType);
+      setUniverseValue(
+        nextUType === "watchlist" ? cfg.universe_value || activeListId || watchlists[0]?.id || "" : "",
+      );
+      setSelectedIndices([...(cfg.index_codes || [])]);
+      setSelectedZones([...(cfg.market_zones || [])]);
+      presetZonesAppliedRef.current = (cfg.market_zones || []).length > 0;
+      setSelectedCountries([...(cfg.countries || [])]);
+      setSelectedExchanges([...(cfg.exchanges || [])]);
+      setSectorFilter(cfg.sector || "");
+      setCurrencyFilter(cfg.currency || "");
+      setCapCategoryFilter(cfg.cap_category || "");
+      setSearchText(cfg.search || "");
+      setOnlyWithFundamentals(Boolean(cfg.only_with_fundamentals));
+      setAdviceFilter(cfg.advice_filter || "");
+      setCategoryFilter(cfg.category_filter || "");
+      setScoringMethod(cfg.scoring_method || "percentile");
+      setSectorNeutral(Boolean(cfg.sector_neutral));
+      setAntiValueTrapGate(Boolean(cfg.anti_value_trap_gate));
+
+      const hyg = cfg.hygiene || preset.hygiene;
+      if (hyg?.min_turnover_3m_eur != null && hyg.min_turnover_3m_eur > 0) {
+        setLiquidityEnabled(true);
+        setMinTurnoverKeur(Math.round(hyg.min_turnover_3m_eur / 1000));
+      } else {
+        setLiquidityEnabled(false);
+      }
+      setExcludeFinancialsReits(Boolean(hyg?.exclude_financials_reits));
+      setExcludeUtilities(Boolean(hyg?.exclude_utilities));
+      setBeneishGuardrail(Boolean(hyg?.beneish_guardrail));
+
+      if (cfg.column_group === "custom" && cfg.custom_columns && cfg.custom_columns.length > 0) {
+        setCustomColumns(cfg.custom_columns);
+        saveScreenerColumns(cfg.custom_columns);
+        setColumnGroup("custom");
+      } else if (cfg.column_group && cfg.column_group !== "preset") {
+        setColumnGroup(cfg.column_group);
+      } else if (preset.preset_columns && preset.preset_columns.length > 0) {
+        setColumnGroup("preset");
+      } else {
+        setColumnGroup("overview");
+      }
+      setBanner(null);
+      return;
+    }
+
     const hyg = preset.hygiene;
     if (hyg) {
       if (hyg.min_turnover_3m_eur != null && hyg.min_turnover_3m_eur > 0) {
@@ -555,12 +719,48 @@ export function FinanceScreenerPanel({
       setBeneishGuardrail(Boolean(hyg.beneish_guardrail));
     }
 
+    const defZones = preset.default_market_zones ?? [];
+    const hasManualSubGeo =
+      selectedCountries.length > 0 || selectedExchanges.length > 0 || selectedIndices.length > 0;
+    if (defZones.length > 0 && !hasManualSubGeo && (selectedZones.length === 0 || presetZonesAppliedRef.current)) {
+      setSelectedZones([...defZones]);
+      presetZonesAppliedRef.current = true;
+    } else if (defZones.length === 0 && presetZonesAppliedRef.current) {
+      setSelectedZones([]);
+      presetZonesAppliedRef.current = false;
+    }
+
     if (preset.preset_columns && preset.preset_columns.length > 0) {
       setColumnGroup("preset");
     } else if (preset.family === "clair_technical") {
       setColumnGroup("technical");
     }
     setBanner(null);
+  }
+
+  function handlePersonalPresetsUpdated(nextPersonalItems: ScreenerPreset[], selectItem?: ScreenerPreset | null) {
+    setPresets(prev => mergePersonalFiltersIntoPresets(prev, nextPersonalItems));
+    if (selectItem === null) {
+      setActivePresetId(null);
+    } else if (selectItem) {
+      setActivePresetId(selectItem.id);
+    }
+  }
+
+  async function handleQuickUpdateActivePersonal() {
+    if (!activePreset || !isPersonalPreset(activePreset) || savingQuickUpdate) return;
+    setSavingQuickUpdate(true);
+    setError(null);
+    try {
+      const targetId = activePreset.saved_filter_id || activePreset.id;
+      const res = await updateSavedScreenerFilter(targetId, { config: capturedFilterConfig });
+      handlePersonalPresetsUpdated(res.items, res.item);
+      setBanner(`Filtre perso « ${res.item.name} » mis à jour.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Impossible de mettre à jour ce filtre personnel.");
+    } finally {
+      setSavingQuickUpdate(false);
+    }
   }
 
   function handleChangePresetMode(nextMode: "strict" | "relaxed") {
@@ -582,6 +782,7 @@ export function FinanceScreenerPanel({
     setRules([]);
     setSelectedIndices([]);
     setSelectedZones([]);
+    presetZonesAppliedRef.current = false;
     setSelectedCountries([]);
     setSelectedExchanges([]);
     setCurrencyFilter("");
@@ -596,6 +797,9 @@ export function FinanceScreenerPanel({
     setBeneishGuardrail(false);
     setAdviceFilter("");
     setCategoryFilter("");
+    setScoringMethod("percentile");
+    setSectorNeutral(false);
+    setAntiValueTrapGate(false);
     setSortBy("market_cap");
     setSortDir("desc");
     if (columnGroup === "preset") {
@@ -683,10 +887,18 @@ export function FinanceScreenerPanel({
       "peg_ratio",
       "ev_ebit",
       "ev_ebitda",
+      "allen_ev_ebitda",
       "ev_fcf",
+      "ev_sales",
+      "ev_eur_m",
       "pb_ratio",
+      "p_tbv",
       "ps_ratio",
+      "p_gp",
+      "p_cfo",
       "p_ncav",
+      "p_nnwc",
+      "price_to_iv",
       "net_debt_ebitda",
       "debt_to_equity_pct",
       "beta",
@@ -924,7 +1136,10 @@ export function FinanceScreenerPanel({
               placeholder="Toutes les zones"
               options={zoneSelectOptions}
               selected={selectedZones}
-              onChange={setSelectedZones}
+              onChange={zones => {
+                presetZonesAppliedRef.current = false;
+                setSelectedZones(zones);
+              }}
             />
           )}
 
@@ -1102,7 +1317,22 @@ export function FinanceScreenerPanel({
             onChangeAdviceFilter={setAdviceFilter}
             categoryFilter={categoryFilter}
             onChangeCategoryFilter={setCategoryFilter}
+            scoringMethod={scoringMethod}
+            onChangeScoringMethod={setScoringMethod}
+            sectorNeutral={sectorNeutral}
+            onToggleSectorNeutral={setSectorNeutral}
+            antiValueTrapGate={antiValueTrapGate}
+            onToggleAntiValueTrapGate={setAntiValueTrapGate}
             onOpenHelp={onOpenHelp}
+            activePersonalHasChanges={activePersonalHasChanges}
+            savingQuickUpdate={savingQuickUpdate}
+            onOpenSaveModal={(saveTarget = "new") =>
+              setSavedModalState({ open: true, tab: "save", saveTarget })
+            }
+            onOpenManageModal={() =>
+              setSavedModalState({ open: true, tab: "manage", saveTarget: "new" })
+            }
+            onQuickUpdateActivePersonal={() => void handleQuickUpdateActivePersonal()}
           />
         )}
       </div>
@@ -1126,6 +1356,22 @@ export function FinanceScreenerPanel({
             </button>
             <button type="button" className={styles.addRuleBtn} onClick={() => handleAddCompareRule("price")}>
               <Plus size={13} /> Comparer Cours / MM
+            </button>
+            <button
+              type="button"
+              className={styles.addRuleBtn}
+              onClick={() => setSavedModalState({ open: true, tab: "save", saveTarget: "new" })}
+              title="Enregistrer et classer ces critères dans Filtres persos"
+            >
+              <BookmarkPlus size={13} /> Sauvegarder dans Filtres persos
+            </button>
+            <button
+              type="button"
+              className={styles.addRuleBtn}
+              onClick={() => setSavedModalState({ open: true, tab: "manage", saveTarget: "new" })}
+              title="Classer, renommer ou réordonner vos Filtres persos"
+            >
+              <FolderTree size={13} /> Filtres persos ({personalPresets.length})
             </button>
           </div>
         </div>
@@ -1182,6 +1428,7 @@ export function FinanceScreenerPanel({
                         ))}
                       </optgroup>
                     </select>
+                    <FinanceIndicatorHelpButton termKey={r.left} compact />
                     <select
                       className={styles.opSelect}
                       value={r.op}
@@ -1243,6 +1490,7 @@ export function FinanceScreenerPanel({
                         ))}
                       </optgroup>
                     </select>
+                    <FinanceIndicatorHelpButton termKey={r.right} compact />
                     <select
                       className={styles.ruleTfSelect}
                       value={r.timeframe}
@@ -1291,6 +1539,7 @@ export function FinanceScreenerPanel({
                       </optgroup>
                     ))}
                   </select>
+                  <FinanceIndicatorHelpButton termKey={r.field} compact />
 
                   {isSignal ? (
                     <select
@@ -1586,12 +1835,15 @@ export function FinanceScreenerPanel({
                         IH /9 {renderSortIcon("ih_score")}
                       </th>
                       <th className={styles.numCol} onClick={() => handleToggleSort("rsi_14")}>
-                        RSI 14 {renderSortIcon("rsi_14")}
+                        RSI 14 <FinanceIndicatorHelpButton termKey="rsi_14" compact /> {renderSortIcon("rsi_14")}
                       </th>
                       <th onClick={() => handleToggleSort("isopressure_20_50_diff")}>
-                        Iso 20/50 {renderSortIcon("isopressure_20_50_diff")}
+                        Iso 20/50 <FinanceIndicatorHelpButton termKey="isopressure_20_50_diff" compact />{" "}
+                        {renderSortIcon("isopressure_20_50_diff")}
                       </th>
-                      <th>Supertrend</th>
+                      <th>
+                        Supertrend <FinanceIndicatorHelpButton termKey="supertrend" compact />
+                      </th>
                     </>
                   )}
 
@@ -1656,30 +1908,38 @@ export function FinanceScreenerPanel({
                   {columnGroup === "technical" && (
                     <>
                       <th className={styles.numCol} onClick={() => handleToggleSort("isopressure_p5")}>
-                        Iso 5 {renderSortIcon("isopressure_p5")}
+                        Iso 5 <FinanceIndicatorHelpButton termKey="isopressure_p5" compact />{" "}
+                        {renderSortIcon("isopressure_p5")}
                       </th>
                       <th className={styles.numCol} onClick={() => handleToggleSort("isopressure_p20")}>
-                        Iso 20 {renderSortIcon("isopressure_p20")}
+                        Iso 20 <FinanceIndicatorHelpButton termKey="isopressure_p20" compact />{" "}
+                        {renderSortIcon("isopressure_p20")}
                       </th>
                       <th className={styles.numCol} onClick={() => handleToggleSort("isopressure_p50")}>
-                        Iso 50 {renderSortIcon("isopressure_p50")}
+                        Iso 50 <FinanceIndicatorHelpButton termKey="isopressure_p50" compact />{" "}
+                        {renderSortIcon("isopressure_p50")}
                       </th>
                       <th onClick={() => handleToggleSort("isopressure_20_50_diff")}>
-                        Iso 20/50 {renderSortIcon("isopressure_20_50_diff")}
+                        Iso 20/50 <FinanceIndicatorHelpButton termKey="isopressure_20_50_diff" compact />{" "}
+                        {renderSortIcon("isopressure_20_50_diff")}
                       </th>
                       <th className={styles.numCol} onClick={() => handleToggleSort("rsi_14")}>
-                        RSI 14 {renderSortIcon("rsi_14")}
+                        RSI 14 <FinanceIndicatorHelpButton termKey="rsi_14" compact /> {renderSortIcon("rsi_14")}
                       </th>
                       <th className={styles.numCol} onClick={() => handleToggleSort("dist_sma50_pct")}>
-                        vs SMA50 {renderSortIcon("dist_sma50_pct")}
+                        vs SMA50 <FinanceIndicatorHelpButton termKey="dist_sma50_pct" compact />{" "}
+                        {renderSortIcon("dist_sma50_pct")}
                       </th>
                       <th className={styles.numCol} onClick={() => handleToggleSort("dist_sma200_pct")}>
-                        vs SMA200 {renderSortIcon("dist_sma200_pct")}
+                        vs SMA200 <FinanceIndicatorHelpButton termKey="dist_sma200_pct" compact />{" "}
+                        {renderSortIcon("dist_sma200_pct")}
                       </th>
                       <th className={styles.numCol} onClick={() => handleToggleSort("macd_hist")}>
-                        MACD {renderSortIcon("macd_hist")}
+                        MACD <FinanceIndicatorHelpButton termKey="macd_hist" compact /> {renderSortIcon("macd_hist")}
                       </th>
-                      <th>Supertrend</th>
+                      <th>
+                        Supertrend <FinanceIndicatorHelpButton termKey="supertrend" compact />
+                      </th>
                     </>
                   )}
 
@@ -1693,6 +1953,7 @@ export function FinanceScreenerPanel({
                       const fMeta = fieldsByKey.get(colKey);
                       const spMeta = SPECIAL_TEXT_COLUMNS.find(s => s.key === colKey);
                       const isTextCol = Boolean(spMeta);
+                      const lookupKey = colKey.replace(/^(score|iv):/, "");
                       return (
                         <th
                           key={colKey}
@@ -1700,7 +1961,9 @@ export function FinanceScreenerPanel({
                           title={fMeta?.description || spMeta?.description || fMeta?.label || colKey}
                           onClick={() => handleToggleSort(colKey)}
                         >
-                          {shortColumnHeader(colKey, fMeta)} {!isTextCol && renderSortIcon(colKey)}
+                          {shortColumnHeader(colKey, fMeta)}{" "}
+                          <FinanceIndicatorHelpButton termKey={lookupKey} compact />{" "}
+                          {!isTextCol && renderSortIcon(colKey)}
                         </th>
                       );
                     })}
@@ -1933,6 +2196,19 @@ export function FinanceScreenerPanel({
           )}
         </div>
       </div>
+
+      {savedModalState.open && (
+        <FinanceScreenerSavedModal
+          initialTab={savedModalState.tab}
+          initialSaveTarget={savedModalState.saveTarget}
+          personalPresets={personalPresets}
+          activePreset={activePreset}
+          capturedConfig={capturedFilterConfig}
+          onClose={() => setSavedModalState(prev => ({ ...prev, open: false }))}
+          onPersonalPresetsUpdated={handlePersonalPresetsUpdated}
+          onApplyPreset={preset => handleApplyPreset(preset)}
+        />
+      )}
     </div>
   );
 }

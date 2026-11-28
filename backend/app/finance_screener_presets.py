@@ -20,6 +20,16 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .finance_screener_presets_uncle_stock import (
+    UNCLE_STOCK_OTHER_FAMILY,
+    UNCLE_STOCK_OTHER_PRESETS,
+    compute_universe_sector_6m_map,
+)
+from .finance_screener_scoring import (
+    PDF_INSTITUTIONAL_PRESETS,
+    compute_institutional_composite_scores,
+)
+
 SCREENER_PRESET_FAMILIES: tuple[dict[str, Any], ...] = (
     {
         "id": "value_deep",
@@ -63,6 +73,7 @@ SCREENER_PRESET_FAMILIES: tuple[dict[str, Any], ...] = (
         "short_label": "Technique & IV",
         "description": "Signaux propriétaires IsoPressure multi-unités, décote sur Valeur Intrinsèque et tendances.",
     },
+    UNCLE_STOCK_OTHER_FAMILY,
 )
 
 # Alias rétrocompatibles (tchat IA, Jarvis, liens existants)
@@ -900,6 +911,8 @@ SCREENER_PRESETS: tuple[dict[str, Any], ...] = (
             {"kind": "metric", "field": "adx_14", "op": "gte", "value": 16},
         ],
     },
+    *PDF_INSTITUTIONAL_PRESETS,
+    *UNCLE_STOCK_OTHER_PRESETS,
 )
 
 PRESET_BY_ID: dict[str, dict[str, Any]] = {p["id"]: p for p in SCREENER_PRESETS}
@@ -1035,68 +1048,16 @@ def _extract_item_metric_for_rank(item: dict[str, Any], field: str) -> float | N
 def compute_composite_rank_scores(
     items: list[dict[str, Any]],
     ranking_weights: list[dict[str, Any]] | None,
+    *,
+    scoring_method: str = "percentile",
+    sector_neutral: bool = False,
+    anti_value_trap_gate: bool = False,
 ) -> None:
-    """Enrichit en place `item['composite_rank_score']` (0–100) selon `ranking_weights`."""
-    if not items or not ranking_weights:
-        for it in items:
-            it.setdefault("composite_rank_score", None)
-        return
-
-    valid_weights = [
-        {
-            "field": str(w.get("field") or "").strip(),
-            "weight": float(w.get("weight") or 0.0),
-            "asc": bool(w.get("asc", False)),
-        }
-        for w in ranking_weights
-        if isinstance(w, dict) and str(w.get("field") or "").strip() and float(w.get("weight") or 0.0) > 0
-    ]
-    total_w = sum(w["weight"] for w in valid_weights)
-    if total_w <= 0:
-        for it in items:
-            it["composite_rank_score"] = None
-        return
-
-    # Pour chaque facteur, calcul du rang centile (du moins bon vers le meilleur : `(avg_rank + 1) / m * 100`)
-    per_field_pct: dict[str, dict[int, float]] = {}
-    for w in valid_weights:
-        fld = w["field"]
-        asc = w["asc"]
-        pairs: list[tuple[float, int]] = []
-        for idx, it in enumerate(items):
-            val = _extract_item_metric_for_rank(it, fld)
-            if val is not None:
-                # Trier du moins bon au meilleur : si `asc=True` (bas = meilleur), trier décroissant (-val)
-                sort_key = -val if asc else val
-                pairs.append((sort_key, idx))
-        pairs.sort(key=lambda t: t[0])
-        m = len(pairs)
-        pct_by_idx: dict[int, float] = {}
-        if m == 1:
-            pct_by_idx[pairs[0][1]] = 100.0
-        elif m > 1:
-            p_i = 0
-            while p_i < m:
-                p_j = p_i
-                while p_j + 1 < m and pairs[p_j + 1][0] == pairs[p_i][0]:
-                    p_j += 1
-                avg_pos = (p_i + p_j) / 2.0 + 1.0  # 1..m
-                pct_val = (avg_pos / m) * 100.0
-                for p_k in range(p_i, p_j + 1):
-                    pct_by_idx[pairs[p_k][1]] = pct_val
-                p_i = p_j + 1
-        per_field_pct[fld] = pct_by_idx
-
-    for idx, it in enumerate(items):
-        acc = 0.0
-        has_any = False
-        for w in valid_weights:
-            fld = w["field"]
-            wt = w["weight"] / total_w
-            val_pct = per_field_pct[fld].get(idx)
-            if val_pct is not None:
-                has_any = True
-                acc += wt * val_pct
-            else:
-                acc += wt * 25.0
-        it["composite_rank_score"] = round(acc, 1) if has_any else None
+    """Enrichit en place `item['composite_rank_score']` (0–100) selon `ranking_weights` et la normalisation choisie."""
+    compute_institutional_composite_scores(
+        items,
+        ranking_weights,
+        scoring_method=scoring_method,
+        sector_neutral=sector_neutral,
+        anti_value_trap_gate=anti_value_trap_gate,
+    )

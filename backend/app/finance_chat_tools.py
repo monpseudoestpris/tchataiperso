@@ -299,7 +299,11 @@ FINANCE_CHAT_TOOLS: list[dict[str, Any]] = [
                     "preset_id": {
                         "type": "string",
                         "enum": sorted({*[p["id"] for p in SCREENER_PRESETS], *PRESET_ID_ALIASES.keys()}),
-                        "description": "Identifiant d'un des 24 presets quantitatifs/techniques (cumulable avec `rules`).",
+                        "description": "Identifiant d'un preset quantitatif/technique ou Uncle Stock (cumulable avec `rules`).",
+                    },
+                    "saved_filter": {
+                        "type": "string",
+                        "description": "Nom ou identifiant d'un filtre personnel de l'utilisateur enregistré dans « Filtres persos ».",
                     },
                     "preset_mode": {
                         "type": "string",
@@ -969,13 +973,26 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
     if sort_dir not in ("asc", "desc"):
         sort_dir = "desc"
 
-    preset_raw = str(args.get("preset_id") or "").strip().lower()
+    preset_raw = str(args.get("preset_id") or args.get("saved_filter") or "").strip()
     preset_mode = "relaxed" if str(args.get("preset_mode") or "").strip().lower() == "relaxed" else "strict"
-    preset = resolve_screener_preset(preset_raw) if preset_raw else None
+    preset = resolve_screener_preset(preset_raw.lower()) if preset_raw else None
+    custom_preset: dict[str, Any] | None = None
+    if preset_raw and preset is None and ctx.sessions is not None and ctx.user_id:
+        from .finance_saved_screeners import resolve_user_saved_screener_for_query, saved_screener_user_lock
+
+        with saved_screener_user_lock(ctx.user_id), ctx.sessions() as db:
+            custom_preset = resolve_user_saved_screener_for_query(
+                db, ctx.user_id, preset_raw, settings=ctx.settings
+            )
+            if custom_preset is not None:
+                preset = custom_preset
     if preset_raw and not preset:
-        return {"error": f"Preset inconnu : {preset_raw!r}. Disponibles : {[p['id'] for p in SCREENER_PRESETS]}"}
+        return {"error": f"Preset ou filtre perso inconnu : {preset_raw!r}. Disponibles : {[p['id'] for p in SCREENER_PRESETS]}"}
+    saved_cfg = (custom_preset.get("filter_config") or {}) if custom_preset else {}
+    if saved_cfg.get("timeframe") and not args.get("timeframe"):
+        tf = _normalize_timeframe(saved_cfg["timeframe"], default=tf)
     if preset:
-        src_rules = preset.get("relaxed_rules") if preset_mode == "relaxed" else preset.get("rules")
+        src_rules = preset.get("relaxed_rules") if (preset_mode == "relaxed" and preset.get("relaxed_rules")) else preset.get("rules")
         preset_rules = [_normalize_rule(r, tf) for r in (src_rules or [])]
         rules = [*preset_rules, *rules]
         if not args.get("sort_by"):
@@ -1003,6 +1020,37 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
     exchanges_arg = [str(x).strip().upper() for x in (args.get("exchanges") or []) if str(x).strip()] if isinstance(args.get("exchanges"), list) else None
     zones_arg = [str(z).strip() for z in (args.get("market_zones") or []) if str(z).strip()] if isinstance(args.get("market_zones"), list) else None
     indices_arg = [str(ic).strip().upper() for ic in (args.get("index_codes") or []) if str(ic).strip()] if isinstance(args.get("index_codes"), list) else None
+    if saved_cfg and not (
+        zones_arg
+        or str(args.get("market_zone") or "").strip()
+        or country
+        or countries_arg
+        or exchanges_arg
+        or str(args.get("exchange") or "").strip()
+        or indices_arg
+        or str(args.get("index_code") or "").strip()
+        or watchlist_ref
+    ):
+        if saved_cfg.get("countries"):
+            countries_arg = [canonicalize_country(str(c)) for c in saved_cfg["countries"]]
+        if saved_cfg.get("exchanges"):
+            exchanges_arg = [str(x).strip().upper() for x in saved_cfg["exchanges"]]
+        if saved_cfg.get("market_zones"):
+            zones_arg = list(saved_cfg["market_zones"])
+        if saved_cfg.get("index_codes"):
+            indices_arg = [str(ic).strip().upper() for ic in saved_cfg["index_codes"]]
+    elif preset and preset.get("default_market_zones") and not (
+        zones_arg
+        or str(args.get("market_zone") or "").strip()
+        or country
+        or countries_arg
+        or exchanges_arg
+        or str(args.get("exchange") or "").strip()
+        or indices_arg
+        or str(args.get("index_code") or "").strip()
+        or watchlist_ref
+    ):
+        zones_arg = list(preset["default_market_zones"])
 
     hyg_defaults = (preset.get("hygiene") or {}) if preset else {}
     min_turn = _num(args.get("min_turnover_3m_eur"))
@@ -1035,16 +1083,20 @@ def _tool_screener_query(args: dict[str, Any], ctx: FinanceToolContext) -> dict[
             exchange=str(args.get("exchange") or "").strip(),
             exchanges=exchanges_arg,
             currency=str(args.get("currency") or "").strip(),
-            only_with_fundamentals=bool(args.get("only_with_fundamentals", False)),
+            only_with_fundamentals=bool(args.get("only_with_fundamentals", saved_cfg.get("only_with_fundamentals", False))),
             preset_id=preset["id"] if preset else "",
             preset_mode=preset_mode,
             apply_preset_rules=False,
+            custom_preset=custom_preset,
+            scoring_method=str(args.get("scoring_method") or saved_cfg.get("scoring_method") or "percentile"),
+            sector_neutral=bool(args.get("sector_neutral", saved_cfg.get("sector_neutral", False))),
+            anti_value_trap_gate=bool(args.get("anti_value_trap_gate", saved_cfg.get("anti_value_trap_gate", False))),
             min_turnover_3m_eur=min_turn,
             exclude_financials_reits=excl_fin,
             exclude_utilities=excl_util,
             beneish_guardrail=ben_guard,
-            advice_filter=str(args.get("advice") or "").strip(),
-            category_filter=str(args.get("category") or "").strip(),
+            advice_filter=str(args.get("advice") or saved_cfg.get("advice_filter") or "").strip(),
+            category_filter=str(args.get("category") or saved_cfg.get("category_filter") or "").strip(),
             rules=rules,
             sort_by=sort_by,
             sort_dir=sort_dir,

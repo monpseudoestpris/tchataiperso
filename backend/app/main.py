@@ -62,6 +62,17 @@ from .serializers import (
 )
 
 
+def _engine_pool_kwargs(db_url: str) -> dict[str, object]:
+    """Configure les options du moteur SQLAlchemy selon le pilote (SQLite WAL vs pool PostgreSQL multi-onglets)."""
+    if db_url.startswith("sqlite"):
+        return {"connect_args": {"check_same_thread": False, "timeout": 30}}
+    return {
+        "pool_size": 12,
+        "max_overflow": 24,
+        "pool_timeout": 30,
+    }
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     settings.models  # Fail early with a useful configuration error.
@@ -69,7 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     upload_dir = settings.app_data_dir.resolve() / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
 
-    kwargs = {"connect_args": {"check_same_thread": False, "timeout": 30}} if settings.db_url.startswith("sqlite") else {}
+    kwargs = _engine_pool_kwargs(settings.db_url)
     engine = create_engine(settings.db_url, pool_pre_ping=True, **kwargs)
     if settings.db_url.startswith("sqlite"):
         @event.listens_for(engine, "connect")

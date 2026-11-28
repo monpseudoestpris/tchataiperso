@@ -28,6 +28,7 @@ const {
   formatScreenerCellValue,
   getPresetRulesForMode,
   ruleToEditable,
+  shortColumnHeader,
 } = loadScreenerColumnsModule();
 
 test("serializes multi-market selections and hygiene filters into ScreenerQueryRequest", () => {
@@ -171,5 +172,107 @@ test("FinanceHelpModal and FinanceModal stop click propagation so formula guides
     /className="modal-backdrop finance-modal-backdrop"[\s\S]*?if\s*\(e\.target\s*===\s*e\.currentTarget\)\s*onClose\(\);/,
   );
 });
+
+test("formats Uncle Stock 'Autres' preset metrics and exposes the 'Autres' preset selector", () => {
+  assert.equal(shortColumnHeader("allen_ev_ebitda"), "Allen EV/EB");
+  assert.equal(shortColumnHeader("p_nnwc"), "P/NNWC");
+  assert.equal(shortColumnHeader("change_6m_vs_sector_pct"), "6M vs Sect.");
+
+  const row = {
+    symbol: "NETEU.PA",
+    currency: "EUR",
+    allen_ev_ebitda: -1.35,
+    ev_eur_m: -20.0,
+    p_nnwc: 0.62,
+    change_6m_vs_sector_pct: 6.4,
+    piotroski_5y_avg: 7.2,
+  };
+  assert.equal(formatScreenerCellValue(row, "allen_ev_ebitda").text, "-1.35×");
+  assert.equal(formatScreenerCellValue(row, "allen_ev_ebitda").tone, "pos");
+  assert.equal(formatScreenerCellValue(row, "ev_eur_m").text, "-20.0 M€");
+  assert.equal(formatScreenerCellValue(row, "ev_eur_m").tone, "pos");
+  assert.equal(formatScreenerCellValue(row, "p_nnwc").text, "0.62×");
+  assert.equal(
+    formatScreenerCellValue(row, "change_6m_vs_sector_pct", { key: "change_6m_vs_sector_pct", type: "number", unit: "pct" }).text,
+    "+6.4%",
+  );
+  assert.equal(
+    formatScreenerCellValue(row, "piotroski_5y_avg", { key: "piotroski_5y_avg", type: "number", unit: "score9" }).text,
+    "7.2/9",
+  );
+
+  const barSrc = fs.readFileSync(path.resolve(process.cwd(), "components/finance-screener-presets-bar.tsx"), "utf8");
+  assert.match(barSrc, /PERSONAL_FILTERS_FAMILY_ID/);
+  assert.match(barSrc, /Filtres persos/);
+});
+
+test("integrates Guide 4/4 HTML, MSCI Z-Score / sector-neutral options, and institutional signal badges", () => {
+  const guideHtml = fs.readFileSync(
+    path.resolve(process.cwd(), "public/guides/quant-screening-algorithms-guide.html"),
+    "utf8",
+  );
+  assert.match(guideHtml, /Pipeline de Screening Quantitatif en 4 Couches/);
+  assert.match(guideHtml, /Mansfield Relative Strength/);
+  assert.match(guideHtml, /McLean &amp; Pontiff/);
+
+  const helpModalSrc = fs.readFileSync(path.resolve(process.cwd(), "components/finance-help-modal.tsx"), "utf8");
+  assert.match(helpModalSrc, /quant_algos/);
+  assert.match(helpModalSrc, /\/guides\/quant-screening-algorithms-guide\.html/);
+
+  const payload = buildScreenerQueryPayload({
+    timeframe: "day",
+    assetType: "stock",
+    universeType: "all",
+    universeValue: "",
+    selectedIndices: [],
+    selectedZones: [],
+    selectedCountries: [],
+    selectedExchanges: [],
+    currencyFilter: "",
+    capCategoryFilter: "",
+    searchText: "",
+    sectorFilter: "",
+    onlyWithFundamentals: false,
+    activePresetId: "conservative_formula_van_vliet",
+    presetMode: "strict",
+    scoringMethod: "zscore_msci",
+    sectorNeutral: true,
+    antiValueTrapGate: true,
+    liquidityEnabled: true,
+    minTurnoverKeur: 150,
+    excludeFinancialsReits: false,
+    excludeUtilities: false,
+    beneishGuardrail: false,
+    adviceFilter: "",
+    categoryFilter: "",
+    apiRules: [],
+    sortBy: "composite_rank_score",
+    sortDir: "desc",
+  });
+  assert.equal(payload.scoring_method, "zscore_msci");
+  assert.equal(payload.sector_neutral, true);
+  assert.equal(payload.anti_value_trap_gate, true);
+
+  const sample = {
+    symbol: "SEPA.US",
+    currency: "USD",
+    weinstein_stage: 2,
+    ttm_squeeze_state: 2,
+    minervini_score: 8,
+    fs_score_10: 9,
+    p_ffo: 11.2,
+    frog_in_pan_id: -0.34,
+    pocket_pivot_signal: 1,
+  };
+  assert.equal(formatScreenerCellValue(sample, "weinstein_stage").text, "Phase 2 ↑");
+  assert.equal(formatScreenerCellValue(sample, "weinstein_stage").tone, "badgePos");
+  assert.equal(formatScreenerCellValue(sample, "ttm_squeeze_state").text, "Sortie ↑");
+  assert.equal(formatScreenerCellValue(sample, "minervini_score").text, "8/8");
+  assert.equal(formatScreenerCellValue(sample, "fs_score_10").text, "9/10");
+  assert.equal(formatScreenerCellValue(sample, "p_ffo").text, "11.20×");
+  assert.equal(formatScreenerCellValue(sample, "frog_in_pan_id").tone, "pos");
+  assert.equal(formatScreenerCellValue(sample, "pocket_pivot_signal").text, "Pocket ↑");
+});
+
 
 

@@ -20,7 +20,17 @@ import time
 from pathlib import Path
 from typing import Any
 
-METRICS_SCHEMA_VERSION = 2
+from .finance_screener_presets_uncle_stock import (
+    UNCLE_STOCK_EXTENDED_FIELDS,
+    compute_uncle_stock_extra_metrics,
+)
+from .finance_screener_quant_algos import (
+    QUANT_ALGO_EXTENDED_FIELDS,
+    compute_quant_algo_screener_metrics,
+    load_benchmark_weekly_closes,
+)
+
+METRICS_SCHEMA_VERSION = 4
 _logger = logging.getLogger("uvicorn.error")
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_RUNNING_PATHS: set[str] = set()
@@ -279,6 +289,8 @@ EXTENDED_METRIC_FIELDS: tuple[dict[str, Any], ...] = (
     # Piotroski N-1 (Preset #19)
     {"key": "piotroski_f_prev", "label": "Piotroski F-Score (N-1)", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "score9", "comparable": True, "compare_group": "piotroski", "storage": "metrics", "description": "Piotroski F-Score de l'exercice précédent (N-1)"},
     {"key": "piotroski_f_delta", "label": "Variation Piotroski (N vs N-1)", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Évolution sur 1 an du Piotroski F-Score (> 0 = redressement)"},
+    *UNCLE_STOCK_EXTENDED_FIELDS,
+    *QUANT_ALGO_EXTENDED_FIELDS,
 )
 
 # Les 29 Scores numériques Uncle Stock exposés dans l'interface et les filtres du Screener
@@ -357,12 +369,15 @@ def _annual_dividends_per_share(
 def compute_extended_screener_metrics(
     *,
     currency: str,
+    sector: str = "",
+    industry: str = "",
     price: float | None,
     market_cap: float | None,
     dividend_yield_pct: float | None,
     op_margin_pct: float | None,
     roic_pct: float | None,
     piotroski_f: float | None,
+    altman_z: float | None = None,
     bars: list[dict[str, Any]] | None,
     ann_series: dict[str, Any] | None,
     ann_dates: list[str] | None,
@@ -375,6 +390,7 @@ def compute_extended_screener_metrics(
     yahoo_sum: dict[str, Any] | None = None,
     dividends_list: list[dict[str, Any]] | None = None,
     fx_map: dict[str, float] | None = None,
+    benchmark_weekly: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Calcule le dictionnaire `metrics_json` complet pour une ligne `finance_screener_snapshots`."""
     rates = fx_map or _FX_TO_EUR_FALLBACK
@@ -777,6 +793,48 @@ def compute_extended_screener_metrics(
     out["us_advice"] = adv_txt if (adv_txt and adv_txt != "Indisponible") else None
     out["us_categories"] = cat_txt if (cat_txt and cat_txt != "Neutre / Mixte") else None
 
+    out.update(
+        compute_uncle_stock_extra_metrics(
+            currency=currency,
+            cur_p=cur_p,
+            market_cap=market_cap,
+            cur_rev=cur_rev,
+            cur_gp=cur_gp,
+            cur_ebit=cur_ebit,
+            cur_cfo=cur_cfo,
+            cur_liab=cur_liab,
+            cur_net_debt=cur_net_debt,
+            piotroski_f=piotroski_f,
+            ann_series=ann_series,
+            ann_dates=ann_dates,
+            annual_tables=annual_tables,
+            eod_fund=eod_fund,
+            convert_to_eur_fn=convert_amount_to_eur,
+            fx_map=rates,
+        )
+    )
+    eff_altman_z = altman_z
+    if eff_altman_z is None and annual_tables:
+        eff_altman_z = _num((annual_tables.get("altman") or {}).get("latest_score"))
+    out.update(
+        compute_quant_algo_screener_metrics(
+            currency=currency,
+            sector=sector,
+            industry=industry,
+            cur_p=cur_p,
+            market_cap=market_cap,
+            altman_z=eff_altman_z,
+            bars=bars,
+            ann_series=ann_series,
+            ann_dates=ann_dates,
+            eod_fund=eod_fund,
+            rev_yoy_pct=_num(out.get("rev_yoy_pct")),
+            convert_to_eur_fn=convert_amount_to_eur,
+            fx_map=rates,
+            benchmark_weekly=benchmark_weekly,
+        )
+    )
+
     return out
 
 
@@ -803,9 +861,9 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
     with _connect(db_path) as conn:
         stale_rows = conn.execute(
             """
-            SELECT symbol, currency, price, market_cap, dividend_yield_pct, op_margin_pct,
-                   net_margin_pct, roe_pct, roic_pct, piotroski_f, beta, pe_ttm, pe_forward,
-                   peg_ratio, pb_ratio, ev_ebitda, has_fundamentals, scores_json
+            SELECT symbol, currency, sector, industry, market_zone, price, market_cap, dividend_yield_pct,
+                   op_margin_pct, net_margin_pct, roe_pct, roic_pct, piotroski_f, altman_z, beta,
+                   pe_ttm, pe_forward, peg_ratio, pb_ratio, ev_ebitda, has_fundamentals, scores_json
             FROM finance_screener_snapshots
             WHERE (has_fundamentals = 1 OR bars_count > 0)
               AND COALESCE(CAST(json_extract(metrics_json, '$.__v') AS INTEGER), 0) < ?
@@ -837,6 +895,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
             use_ui_progress = False
 
     fx_map = load_fx_to_eur_map(db_path)
+    bench_by_zone = load_benchmark_weekly_closes(db_path)
     updated_total = 0
     batch_updates: list[tuple[str, str, str]] = []
 
@@ -858,35 +917,44 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
             sym = str(r["symbol"])
             has_fund = bool(r["has_fundamentals"])
             currency = str(r["currency"] or "")
+            sec_str = str(r["sector"] or "")
+            ind_str = str(r["industry"] or "")
+            m_zone = str(r["market_zone"] or "")
+            bench_w = bench_by_zone.get("europe" if m_zone in ("europe", "eurozone") else "us") or bench_by_zone.get("us")
             price = _num(r["price"])
             market_cap = _num(r["market_cap"])
             div_yield_pct = _num(r["dividend_yield_pct"])
             op_margin = _num(r["op_margin_pct"])
             roic_pct = _num(r["roic_pct"])
             pio_f = _num(r["piotroski_f"])
+            alt_z = _num(r["altman_z"])
             beta_val = _num(r["beta"])
             existing_scores_str = str(r["scores_json"] or "{}")
 
             try:
                 if not has_fund:
-                    # Chemin ultra-rapide (< 0.2 ms) : 135 dernières séances suffisent pour liquidité 3M & perf 6M
-                    bars = get_stored_eod_bars(db_path, sym, limit=135)
+                    # 270 séances permettent aussi Minervini 200+20j, Weinstein 30W, Mom 12-1 & Compressions
+                    bars = get_stored_eod_bars(db_path, sym, limit=270)
                     metrics_payload = compute_extended_screener_metrics(
                         currency=currency,
+                        sector=sec_str,
+                        industry=ind_str,
                         price=price,
                         market_cap=market_cap,
                         dividend_yield_pct=div_yield_pct,
                         op_margin_pct=op_margin,
                         roic_pct=roic_pct,
                         piotroski_f=pio_f,
+                        altman_z=alt_z,
                         bars=bars,
                         ann_series=None,
                         ann_dates=None,
                         fx_map=fx_map,
+                        benchmark_weekly=bench_w,
                     )
                     batch_updates.append((json.dumps(metrics_payload, ensure_ascii=False), existing_scores_str, sym))
                 else:
-                    bars = get_stored_eod_bars(db_path, sym, limit=270)
+                    bars = get_stored_eod_bars(db_path, sym, limit=800)
                     ann_series, _, _, _ = load_fundamental_series(db_path, sym, "annual")
                     qtr_series, _, _, _ = load_fundamental_series(db_path, sym, "quarterly")
                     eod_snap = get_snapshot(db_path, sym, "fundamentals", provider="eodhd", include_raw=True)
@@ -965,12 +1033,15 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
 
                     metrics_payload = compute_extended_screener_metrics(
                         currency=currency,
+                        sector=sec_str,
+                        industry=ind_str,
                         price=price,
                         market_cap=market_cap,
                         dividend_yield_pct=div_yield_pct,
                         op_margin_pct=op_margin,
                         roic_pct=roic_pct,
                         piotroski_f=pio_f,
+                        altman_z=alt_z,
                         bars=bars,
                         ann_series=deduped_ann or None,
                         ann_dates=deduped_dates or None,
@@ -983,6 +1054,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                         yahoo_sum=yahoo_sum,
                         dividends_list=div_list,
                         fx_map=fx_map,
+                        benchmark_weekly=bench_w,
                     )
                     batch_updates.append((json.dumps(metrics_payload, ensure_ascii=False), scores_json_out, sym))
             except Exception as exc:

@@ -8,6 +8,7 @@ import {
   Bot,
   Code2,
   Compass,
+  ExternalLink,
   Film,
   FolderKanban,
   Globe,
@@ -28,6 +29,7 @@ import {
   type SlashToolCommandSpec,
   type StudioToolId,
 } from "@/lib/chat-studio-dispatcher";
+import { buildStandaloneHrefFromToolAction } from "@/lib/studio-standalone-registry";
 import styles from "./chat-tool-action-card.module.css";
 
 export function StudioIcon({ studio, size = 17 }: { studio: StudioToolId; size?: number }) {
@@ -108,6 +110,7 @@ export function ChatToolActionCards({
     <div className={styles.cardStack} role="region" aria-label="Outils et Studios liés à ce message">
       {actions.map((item, idx) => {
         const badge = actionBadgeLabel(item.action);
+        const standaloneHref = buildStandaloneHrefFromToolAction(item);
         const key = item.id || `${item.studio}-${item.resource_id || idx}`;
         return (
           <div key={key} className={styles.actionCard}>
@@ -131,14 +134,28 @@ export function ChatToolActionCards({
                   )}
                 </div>
               </div>
-              <button
-                type="button"
-                className={styles.openButton}
-                onClick={() => onTriggerAction(item)}
-              >
-                <span>{item.cta_label || `Ouvrir ${studioLabel(item.studio)}`}</span>
-                <ArrowRight size={14} />
-              </button>
+              <div className={styles.cardActions}>
+                <button
+                  type="button"
+                  className={styles.openButton}
+                  onClick={() => onTriggerAction(item)}
+                >
+                  <span>{item.cta_label || `Ouvrir ${studioLabel(item.studio)}`}</span>
+                  <ArrowRight size={14} />
+                </button>
+                {standaloneHref && (
+                  <a
+                    href={standaloneHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.newTabButton}
+                    title={`Ouvrir ${studioLabel(item.studio)} dans un nouvel onglet`}
+                    aria-label={`Ouvrir ${studioLabel(item.studio)} dans un nouvel onglet`}
+                  >
+                    <ExternalLink size={14} />
+                  </a>
+                )}
+              </div>
             </div>
             {item.media_url && item.media_type === "audio" && (
               <div className={styles.mediaWrap}>

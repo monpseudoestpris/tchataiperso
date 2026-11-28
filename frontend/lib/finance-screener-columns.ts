@@ -7,6 +7,7 @@ import type {
   ScreenerQueryRequest,
   ScreenerRow,
   ScreenerRule,
+  ScreenerScoringMethod,
   ScreenerTimeframe,
 } from "./finance-api";
 
@@ -235,6 +236,24 @@ export function shortColumnHeader(colKey: string, meta?: ScreenerFieldMeta): str
   if (colKey === "market_cap_eur") return "Cap. (€)";
   if (colKey === "avg_turnover_3m_eur") return "Liq. 3M";
   if (colKey === "p_ncav") return "P/NCAV";
+  if (colKey === "p_nnwc") return "P/NNWC";
+  if (colKey === "p_tbv") return "P/TBV";
+  if (colKey === "p_gp") return "P/GP";
+  if (colKey === "p_cfo") return "P/CFO";
+  if (colKey === "ev_sales") return "EV/CA";
+  if (colKey === "allen_ev_ebitda") return "Allen EV/EB";
+  if (colKey === "ebit_yield_pct") return "EBIT Yield";
+  if (colKey === "change_6m_vs_sector_pct") return "6M vs Sect.";
+  if (colKey === "ni_cagr_5y_pct") return "RN 5A";
+  if (colKey === "net_debt_to_equity_pct") return "DN/FP";
+  if (colKey === "fcf_to_lt_debt_5y_pct") return "FCF/DLT 5A";
+  if (colKey === "piotroski_5y_avg") return "Pio. 5A";
+  if (colKey === "ev_eur_m") return "VE (€)";
+  if (colKey === "ebit_ttm_m") return "EBIT (€)";
+  if (colKey === "ebitda_ttm_m") return "EBITDA (€)";
+  if (colKey === "cfo_ttm_m") return "CFO (€)";
+  if (colKey === "eps_ttm_eur") return "BPA (€)";
+  if (colKey === "price_eur") return "Cours (€)";
   if (colKey === "net_cash_to_mcap_pct") return "Cash/Cap";
   if (colKey === "shares_change_3y_pct") return "Act. 3A";
   if (colKey === "shares_cagr_3y_pct") return "Rachat/an";
@@ -258,6 +277,40 @@ export function shortColumnHeader(colKey: string, meta?: ScreenerFieldMeta): str
   if (colKey === "iv_corrected") return "VI Corr.";
   if (colKey === "price_to_iv") return "Cours/VI";
   if (colKey === "economic_spread_pct") return "ROIC−WACC";
+  if (colKey === "amihud_illiq") return "Amihud";
+  if (colKey === "zero_vol_days_pct") return "Jours 0 Vol";
+  if (colKey === "altman_z_double_prime") return "Altman Z''";
+  if (colKey === "altman_z_adapted") return "Altman Z/Z''";
+  if (colKey === "fs_score_10") return "FS-Score";
+  if (colKey === "tata_accruals_pct") return "TATA Accr.";
+  if (colKey === "roiic_3y_pct") return "ROIIC 3A";
+  if (colKey === "sgr_pct") return "SGR";
+  if (colKey === "net_payout_yield_pct") return "Net Payout";
+  if (colKey === "p_ffo") return "P/FFO";
+  if (colKey === "ltv_pct") return "LTV";
+  if (colKey === "rotce_pct") return "ROTCE";
+  if (colKey === "rule_of_40_sbc_adj_pct") return "R40 ex-SBC";
+  if (colKey === "mom_12_1_pct") return "Mom 12-1";
+  if (colKey === "mom_6_1_pct") return "Mom 6-1";
+  if (colKey === "vol_36m_pct") return "Vol. 36M";
+  if (colKey === "risk_adj_mom_score") return "Mom/Risque";
+  if (colKey === "frog_in_pan_id") return "Frog ID";
+  if (colKey === "sue_score") return "SUE (σ)";
+  if (colKey === "earnings_surprise_pct") return "Surp. BPA";
+  if (colKey === "sma200_slope_20d_pct") return "Pente MM200";
+  if (colKey === "minervini_score") return "Minervini";
+  if (colKey === "minervini_7_rules") return "Minerv. /7";
+  if (colKey === "weinstein_stage") return "Weinstein";
+  if (colKey === "mansfield_rs") return "Mansfield RS";
+  if (colKey === "dmi_bullish") return "Wilder DMI";
+  if (colKey === "ttm_squeeze_state") return "TTM Squeeze";
+  if (colKey === "boll_squeeze_6m") return "BB Sqz 6M";
+  if (colKey === "atr_ratio_5_60") return "ATR 5/60";
+  if (colKey === "vcp_detected") return "VCP";
+  if (colKey === "nr7_inside_signal") return "NR7 / IB";
+  if (colKey === "pocket_pivot_signal") return "Pocket Piv.";
+  if (colKey === "episodic_pivot_signal") return "Episodic Piv.";
+  if (colKey === "gap_open_pct") return "Gap 1J";
   if (!meta) return colKey.replace(/^score:/, "");
   return meta.label
     .replace(/^US · /, "")
@@ -322,6 +375,46 @@ export function formatScreenerCellValue(
     return { text: `${fmtCompactMoney(val, "€")}/j`, tone: val >= 150_000 ? "plain" : "neg" };
   }
 
+  if (colKey === "weinstein_stage") {
+    if (val === 2) return { text: "Phase 2 ↑", tone: "badgePos", title: "Phase 2 : avancée haussière achetable (30 WMA montante)" };
+    if (val === 1) return { text: "Phase 1", tone: "badgeNeutral", title: "Phase 1 : fondation latérale" };
+    if (val === 3) return { text: "Phase 3", tone: "badgeNeutral", title: "Phase 3 : plafonnement / distribution" };
+    if (val === 4) return { text: "Phase 4 ↓", tone: "badgeNeg", title: "Phase 4 : déclin baissier" };
+  }
+  if (colKey === "ttm_squeeze_state") {
+    if (val === 2) return { text: "Sortie ↑", tone: "badgePos", title: "Relâchement haussier hors Squeeze (≤ 3 séances)" };
+    if (val === 1) return { text: "En Squeeze", tone: "rank", title: "Bandes de Bollinger à l'intérieur des canaux de Keltner" };
+    if (val === -1) return { text: "Sortie ↓", tone: "badgeNeg", title: "Relâchement baissier hors Squeeze" };
+    return { text: "Hors Sqz", tone: "plain" };
+  }
+  if (colKey === "nr7_inside_signal") {
+    if (val === 2) return { text: "NR7 + IB", tone: "badgePos", title: "Double compression : NR7 et Inside Bar simultanés" };
+    if (val === 1) return { text: "NR7 / IB", tone: "badgeNeutral", title: "NR7 ou Inside Bar sur la dernière séance" };
+    return { text: "Non", tone: "plain" };
+  }
+  if (colKey === "pocket_pivot_signal") {
+    return val === 1
+      ? { text: "Pocket ↑", tone: "badgePos", title: "Pocket Pivot institutionnel détecté (≤ 3 séances)" }
+      : { text: "—", tone: "plain" };
+  }
+  if (colKey === "episodic_pivot_signal") {
+    return val === 1
+      ? { text: "Catalyseur ↑", tone: "badgePos", title: "Episodic Pivot sur volume massif (≤ 5 séances)" }
+      : { text: "—", tone: "plain" };
+  }
+  if (colKey === "minervini_score") {
+    const tone = val >= 8 ? "badgePos" : val >= 6 ? "badgeNeutral" : "badgeNeg";
+    return { text: `${val.toFixed(0)}/8`, tone, title: "Règles validées du Trend Template de Mark Minervini" };
+  }
+  if (colKey === "minervini_7_rules") {
+    const tone = val >= 7 ? "badgePos" : val >= 5 ? "badgeNeutral" : "badgeNeg";
+    return { text: `${val.toFixed(0)}/7`, tone };
+  }
+  if (colKey === "fs_score_10") {
+    const tone = val >= 8 ? "badgePos" : val <= 3 ? "badgeNeg" : "badgeNeutral";
+    return { text: `${val.toFixed(0)}/10`, tone, title: "FS-Score Alpha Architect sur 10" };
+  }
+
   if (meta?.type === "signal") {
     if (colKey === "supertrend_dir") {
       return val === 1 ? { text: "Haussier", tone: "badgePos" } : { text: "Baissier", tone: "badgeNeg" };
@@ -354,7 +447,8 @@ export function formatScreenerCellValue(
 
   const unit = meta?.unit;
   if (unit === "score9") {
-    return { text: `${val.toFixed(0)}/9`, tone: val >= 7 ? "badgePos" : val <= 3 ? "badgeNeg" : "badgeNeutral" };
+    const digits = colKey === "piotroski_5y_avg" ? 1 : 0;
+    return { text: `${val.toFixed(digits)}/9`, tone: val >= 7 ? "badgePos" : val <= 3 ? "badgeNeg" : "badgeNeutral" };
   }
   if (unit === "currency") {
     return { text: `${val.toFixed(2)} ${row.currency || ""}`.trim(), tone: "plain" };
@@ -363,43 +457,89 @@ export function formatScreenerCellValue(
     const signed =
       colKey.startsWith("change_") ||
       colKey.startsWith("dist_") ||
+      colKey.startsWith("mom_") ||
       colKey.includes("yoy") ||
       colKey.includes("cagr") ||
       colKey === "mos_intrinsic_pct" ||
       colKey === "ebit_margin_exp_3y_pts" ||
       colKey === "shares_change_3y_pct" ||
-      colKey === "economic_spread_pct";
+      colKey === "economic_spread_pct" ||
+      colKey === "earnings_surprise_pct" ||
+      colKey === "sma200_slope_20d_pct" ||
+      colKey === "gap_open_pct" ||
+      colKey === "tata_accruals_pct";
     const suffix = colKey === "ebit_margin_exp_3y_pts" ? " pts" : "%";
     const text = `${signed && val > 0 ? "+" : ""}${val.toFixed(1)}${suffix}`;
+    if (colKey === "tata_accruals_pct") {
+      return { text, tone: val <= 0 ? "pos" : val > 3.1 ? "neg" : "plain" };
+    }
     if (colKey === "shares_change_3y_pct" || colKey === "shares_cagr_3y_pct") {
       return { text, tone: val <= 0 ? "pos" : "neg" };
+    }
+    if (colKey === "net_debt_to_equity_pct") {
+      return { text, tone: val <= 0 ? "pos" : val >= 100 ? "neg" : "plain" };
     }
     if (signed) {
       return { text, tone: val > 0 ? "pos" : val < 0 ? "neg" : "plain" };
     }
     return { text, tone: "plain" };
   }
-  if (colKey === "fcf_ttm_m" || colKey === "net_debt_m") {
-    const tone = colKey === "fcf_ttm_m" ? (val > 0 ? "pos" : "neg") : val <= 0 ? "pos" : "plain";
+  if (
+    colKey === "fcf_ttm_m" ||
+    colKey === "net_debt_m" ||
+    colKey === "ev_eur_m" ||
+    colKey === "ebit_ttm_m" ||
+    colKey === "ebitda_ttm_m" ||
+    colKey === "cfo_ttm_m"
+  ) {
+    const isDebtOrEv = colKey === "net_debt_m" || colKey === "ev_eur_m";
+    const tone = isDebtOrEv ? (val <= 0 ? "pos" : "plain") : val > 0 ? "pos" : "neg";
     return { text: `${val.toFixed(1)} M€`, tone };
+  }
+  if (colKey === "eps_ttm_eur" || colKey === "price_eur") {
+    return { text: `${val.toFixed(2)} €`, tone: "plain" };
   }
   if (unit === "index") {
     return { text: val.toFixed(1), tone: colKey === "rs_12m_pct" && val >= 75 ? "pos" : "plain" };
+  }
+  if (colKey === "frog_in_pan_id") {
+    return {
+      text: val.toFixed(2),
+      tone: val < -0.05 ? "pos" : val > 0.1 ? "neg" : "plain",
+      title: "Information Discreteness : négatif = chemin haussier continu régulier",
+    };
+  }
+  if (colKey === "sue_score") {
+    return { text: `${val > 0 ? "+" : ""}${val.toFixed(2)}σ`, tone: val >= 1.5 ? "pos" : val < 0 ? "neg" : "plain" };
+  }
+  if (colKey === "mansfield_rs") {
+    return { text: `${val > 0 ? "+" : ""}${val.toFixed(1)}`, tone: val > 0 ? "pos" : val < 0 ? "neg" : "plain" };
+  }
+  if (colKey === "atr_ratio_5_60") {
+    return { text: val.toFixed(2), tone: val <= 0.75 ? "pos" : "plain" };
   }
   const xCols = new Set([
     "pe_ttm",
     "pe_forward",
     "ev_ebitda",
+    "allen_ev_ebitda",
     "ev_ebit",
     "ev_fcf",
+    "ev_sales",
     "pb_ratio",
+    "p_tbv",
+    "p_ffo",
     "ps_ratio",
+    "p_gp",
+    "p_cfo",
     "p_ncav",
+    "p_nnwc",
     "net_debt_ebitda",
     "interest_coverage",
     "price_to_iv",
   ]);
-  return { text: `${val.toFixed(2)}${xCols.has(colKey) ? "×" : ""}`, tone: "plain" };
+  const ratioTone = colKey === "allen_ev_ebitda" && val < 0 ? "pos" : "plain";
+  return { text: `${val.toFixed(2)}${xCols.has(colKey) ? "×" : ""}`, tone: ratioTone };
 }
 
 export function buildScreenerQueryPayload(params: {
@@ -418,6 +558,9 @@ export function buildScreenerQueryPayload(params: {
   onlyWithFundamentals: boolean;
   activePresetId: string | null;
   presetMode: "strict" | "relaxed";
+  scoringMethod?: ScreenerScoringMethod;
+  sectorNeutral?: boolean;
+  antiValueTrapGate?: boolean;
   liquidityEnabled: boolean;
   minTurnoverKeur: number;
   excludeFinancialsReits: boolean;
@@ -452,6 +595,9 @@ export function buildScreenerQueryPayload(params: {
     preset_id: params.activePresetId || "",
     preset_mode: params.presetMode,
     apply_preset_rules: false,
+    scoring_method: params.scoringMethod ?? "percentile",
+    sector_neutral: Boolean(params.sectorNeutral),
+    anti_value_trap_gate: Boolean(params.antiValueTrapGate),
     min_turnover_3m_eur: minTurnEur,
     exclude_financials_reits: params.excludeFinancialsReits,
     exclude_utilities: params.excludeUtilities,

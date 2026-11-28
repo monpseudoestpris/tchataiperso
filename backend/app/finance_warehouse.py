@@ -228,6 +228,25 @@ CREATE TABLE IF NOT EXISTS finance_user_watchlist_items (
 
 CREATE INDEX IF NOT EXISTS idx_fin_user_wl_items_list ON finance_user_watchlist_items (user_id, list_id, position);
 
+CREATE TABLE IF NOT EXISTS finance_user_saved_screeners (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    seed_key TEXT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Mes stratégies',
+    description TEXT NOT NULL DEFAULT '',
+    rationale TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0,
+    is_pinned INTEGER NOT NULL DEFAULT 0,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT,
+    updated_at TEXT,
+    UNIQUE (user_id, seed_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fin_user_scr_user ON finance_user_saved_screeners (user_id, is_deleted, position);
+
 CREATE TABLE IF NOT EXISTS finance_ai_analyses (
     id TEXT PRIMARY KEY,
     symbol TEXT NOT NULL,
@@ -1631,6 +1650,80 @@ def load_user_watchlists_from_warehouse(db_path: Path, user_id: str) -> dict[str
         "lists": [dict(r) for r in wl_rows],
         "items": [dict(r) for r in item_rows],
     }
+
+
+def sync_user_saved_screeners_to_warehouse(
+    db_path: Path,
+    user_id: str,
+    items: list[dict[str, Any]],
+) -> None:
+    """Sauvegarde en miroir dans `finance_warehouse.db` les filtres Screener personnels d'un utilisateur."""
+    clean_uid = (user_id or "").strip()
+    if not clean_uid:
+        return
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM finance_user_saved_screeners WHERE user_id = ?", (clean_uid,))
+        if items:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO finance_user_saved_screeners
+                    (id, user_id, seed_key, name, category, description, rationale,
+                     position, is_pinned, is_deleted, config_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        str(it["id"]),
+                        clean_uid,
+                        str(it["seed_key"]) if it.get("seed_key") else None,
+                        str(it.get("name") or "Filtre perso")[:120],
+                        str(it.get("category") or "Mes stratégies")[:80],
+                        str(it.get("description") or "")[:500],
+                        str(it.get("rationale") or ""),
+                        int(it.get("position") or 0),
+                        1 if it.get("is_pinned") else 0,
+                        1 if it.get("is_deleted") else 0,
+                        json.dumps(it.get("config_json") or {}, ensure_ascii=False),
+                        str(it.get("created_at") or _utc_iso()),
+                        str(it.get("updated_at") or _utc_iso()),
+                    )
+                    for it in items
+                ],
+            )
+
+
+def load_user_saved_screeners_from_warehouse(db_path: Path, user_id: str) -> list[dict[str, Any]]:
+    """Charge depuis `finance_warehouse.db` les filtres Screener personnels mémorisés d'un utilisateur."""
+    clean_uid = (user_id or "").strip()
+    if not clean_uid or not db_path.exists():
+        return []
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, user_id, seed_key, name, category, description, rationale,
+                   position, is_pinned, is_deleted, config_json, created_at, updated_at
+            FROM finance_user_saved_screeners
+            WHERE user_id = ?
+            ORDER BY position ASC, created_at ASC
+            """,
+            (clean_uid,),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        raw_cfg = d.get("config_json")
+        if isinstance(raw_cfg, str):
+            try:
+                parsed = json.loads(raw_cfg)
+                d["config_json"] = parsed if isinstance(parsed, dict) else {}
+            except ValueError:
+                d["config_json"] = {}
+        elif not isinstance(raw_cfg, dict):
+            d["config_json"] = {}
+        d["is_pinned"] = bool(d.get("is_pinned"))
+        d["is_deleted"] = bool(d.get("is_deleted"))
+        out.append(d)
+    return out
 
 
 def _row_to_ai_analysis(row: sqlite3.Row) -> dict[str, Any]:

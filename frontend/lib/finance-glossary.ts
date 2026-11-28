@@ -1,8 +1,16 @@
+import {
+  TECHNICAL_INDICATORS_ALIASES,
+  TECHNICAL_INDICATORS_GLOSSARY,
+} from "./finance-technical-indicators-help";
+
 export type FinanceTermDefinition = {
   title: string;
   summary: string;
+  why?: string;
+  how?: string;
   formula?: string;
   interpretation?: string;
+  pitfalls?: string;
 };
 
 /**
@@ -698,97 +706,6 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
     summary: "Capacité commerciale des actifs à générer du volume de ventes.",
   },
 
-  // === INDICATEURS TECHNIQUES (GRAPHIQUE TRADINGVIEW) ===
-  sma20: {
-    title: "SMA 20 — Moyenne mobile simple 20 périodes",
-    summary: "Moyenne arithmétique des 20 dernières clôtures. Suit la tendance court terme.",
-  },
-  sma50: {
-    title: "SMA 50 — Moyenne mobile simple 50 périodes",
-    summary: "Moyenne des 50 dernières clôtures. Repère classique de tendance intermédiaire.",
-  },
-  sma200: {
-    title: "SMA 200 — Moyenne mobile simple 200 périodes",
-    summary: "Moyenne des 200 dernières clôtures. Frontière de tendance haussière/baissière de long terme.",
-  },
-  ema20: {
-    title: "EMA 20 — Moyenne mobile exponentielle",
-    summary: "Accorde un poids plus important aux séances récentes pour réagir plus vite aux retournements.",
-  },
-  ema50: {
-    title: "EMA 50 — Moyenne mobile exponentielle 50",
-    summary: "Moyenne exponentielle intermédiaire, plus réactive que la SMA 50 lors des accélérations.",
-  },
-  boll: {
-    title: "Bandes de Bollinger",
-    summary: "Enveloppe dynamique tracée à ±2 écarts-types autour d'une moyenne mobile : s'élargit avec la volatilité et se resserre avant les cassures.",
-  },
-  supertrend: {
-    title: "Supertrend (ATR)",
-    summary: "Indicateur suiveur de tendance basé sur l'ATR : affiche un support vert en phase haussière et une résistance rouge en phase baissière.",
-  },
-  vwap: {
-    title: "VWAP — Prix moyen pondéré par le volume",
-    summary: "Prix d'équilibre moyen pondéré par les volumes échangés : référence clé des ordres institutionnels.",
-  },
-  sar: {
-    title: "Parabolic SAR (Stop And Reverse)",
-    summary: "Points paraboliques suivant le prix pour matérialiser des stops suiveurs et détecter les inversions de tendance.",
-  },
-  volume: {
-    title: "Volume d'échanges",
-    summary: "Nombre de titres échangés par barre : valide la conviction derrière une cassure ou un retournement.",
-  },
-  rsi: {
-    title: "RSI — Relative Strength Index",
-    summary: "Oscillateur de momentum borné entre 0 et 100 mesurant la vitesse des hausses vs baisses récentes.",
-    interpretation: "> 70 : zone de surachat ; < 30 : zone de survente (ou divergence avec le cours).",
-  },
-  macd: {
-    title: "MACD (Moving Average Convergence Divergence)",
-    summary: "Différence entre deux moyennes exponentielles (12 et 26) accompagnée de sa ligne de signal (9) et d'un histogramme de momentum.",
-  },
-  rex: {
-    title: "REX — Rex Oscillator",
-    summary: "Mesure la 'vraie' valeur comportementale des bougies (TVB : position de clôture vs haut/bas/ouverture) lissée par sa ligne de signal.",
-  },
-  isopressure: {
-    title: "IsoPressure (Isostock Pressure Backtested)",
-    summary:
-      "Oscillateur composite combinant RSI, Stochastique, CCI et MFI (volume) avec plusieurs moyennes mobiles de lissage pour capter la pression acheteuse/vendeuse.",
-  },
-  stoch: {
-    title: "Stochastique (%K / %D)",
-    summary: "Compare la clôture actuelle à la fourchette haut-bas des N dernières périodes pour repérer l'essoufflement d'un mouvement.",
-    interpretation: "> 80 : surachat ; < 20 : survente.",
-  },
-  willr: {
-    title: "Williams %R",
-    summary: "Oscillateur borné entre 0 et −100 mesurant la proximité de la clôture par rapport au plus haut récent.",
-    interpretation: "Entre 0 et −20 : surachat ; entre −80 et −100 : survente.",
-  },
-  cci: {
-    title: "CCI — Commodity Channel Index",
-    summary: "Mesure l'écart du prix typique par rapport à sa moyenne mobile statistique.",
-    interpretation: "> +100 : forte impulsion / surachat ; < −100 : pression baissière / survente.",
-  },
-  roc: {
-    title: "ROC — Rate of Change",
-    summary: "Variation en pourcentage du cours par rapport à N périodes plus tôt : mesure pure de la vitesse de progression.",
-  },
-  atr: {
-    title: "ATR — Average True Range",
-    summary: "Amplitude moyenne réelle des séances (incluant les gaps). Sert à dimensionner stops et volatilité courante.",
-  },
-  adx: {
-    title: "ADX — Average Directional Index",
-    summary: "Mesure la force d'une tendance (sans indiquer son sens) : faible en range (< 20), fort en tendance marquée (> 25).",
-  },
-  obv: {
-    title: "OBV — On-Balance Volume",
-    summary: "Cumul directionnel des volumes (ajoutés les jours de hausse, retranchés les jours de baisse) pour repérer l'accumulation ou la distribution.",
-  },
-
   // === WATCHLIST / SÉANCES / ÉTATS ===
   open_adj: {
     title: "Ouverture ajustée",
@@ -983,6 +900,7 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
     summary:
       "Pilier gouvernance mesurant l'indépendance du conseil, la rémunération des dirigeants, l'éthique et les droits des actionnaires.",
   },
+  ...TECHNICAL_INDICATORS_GLOSSARY,
 };
 
 const ALIAS_MAP: Record<string, string> = {
@@ -1130,6 +1048,7 @@ const ALIAS_MAP: Record<string, string> = {
   "marge nette (profit margin)": "net_m",
   "ebitda (résultat opérationnel brut)": "ebitda",
   "bénéfice net attribuable (net income)": "ni",
+  ...TECHNICAL_INDICATORS_ALIASES,
 };
 
 function normalizeLookup(raw: string): string {
