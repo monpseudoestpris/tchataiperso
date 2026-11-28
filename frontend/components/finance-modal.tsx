@@ -15,6 +15,7 @@ import { FinanceGamePanel } from "@/components/finance-game-panel";
 import { FinanceHelpGuideId, FinanceHelpModal } from "@/components/finance-help-modal";
 import { FinanceThemeSwitcher, useInterfaceTheme } from "@/components/finance-theme-switcher";
 import { ModelModal } from "@/components/model-modal";
+import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import {
   FinanceEodhdIndxBrowser,
   FinanceIndexCompositionDrawer,
@@ -532,11 +533,13 @@ export function FinanceModal({
     try {
       const res = await api<{ models: Model[]; default_model?: string }>("/models?refresh=true");
       if (res?.models?.length) {
+        completeCatalogRefresh(res.models, "llm");
         setFallbackModels(res.models);
         if (res.default_model) setFallbackDefaultModel(res.default_model);
       }
     } catch {
       const cfg = await api<Config>("/config");
+      completeCatalogRefresh(cfg.models || [], "llm");
       setFallbackModels(cfg.models || []);
       if (cfg.default_model) setFallbackDefaultModel(cfg.default_model);
     }

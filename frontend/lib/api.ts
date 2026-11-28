@@ -41,6 +41,28 @@ export type ModelParametersResponse = {
   parameters: ModelParameterSpec[];
 };
 
+export type ModelBenchmarkScore = {
+  benchmark: string;
+  score: string;
+};
+
+export type ModelWebSource = {
+  title: string;
+  url: string;
+};
+
+export type ModelProfile = {
+  summary_fr: string;
+  best_for: string[];
+  strengths_fr?: string[];
+  limitations_fr?: string;
+  benchmarks: ModelBenchmarkScore[];
+  competitors: string[];
+  source: "curated" | "searxng" | "heuristic";
+  updated_at?: string | null;
+  web_sources?: ModelWebSource[];
+};
+
 export type Model = {
   id: string;
   name: string;
@@ -59,6 +81,8 @@ export type Model = {
   provider?: string;
   reasoning?: boolean;
   supported_parameters?: string[];
+  created?: number | null;
+  profile?: ModelProfile;
 };
 export type ImageModel = {
   id: string;
@@ -71,6 +95,8 @@ export type ImageModel = {
   supported_resolutions?: string[];
   supports_image_editing?: boolean;
   is_top?: boolean;
+  created?: number | null;
+  profile?: ModelProfile;
 };
 export type Config = {
   models: Model[];
@@ -4283,6 +4309,20 @@ export async function streamPresentationRender(
     body,
     signal,
     onEvent,
+  );
+}
+
+export async function enrichModelProfile(
+  modelId: string,
+  category: "llm" | "image" = "llm",
+  force = false,
+): Promise<{ model_id: string; category: "llm" | "image"; profile: ModelProfile }> {
+  return api<{ model_id: string; category: "llm" | "image"; profile: ModelProfile }>(
+    "/models/enrich-profile",
+    {
+      method: "POST",
+      body: JSON.stringify({ model_id: modelId, category, force }),
+    },
   );
 }
 

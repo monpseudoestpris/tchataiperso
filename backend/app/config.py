@@ -778,10 +778,12 @@ class Settings(BaseSettings):
         )
 
     def get_models(self, force_refresh: bool = False) -> list[dict[str, Any]]:
+        from .model_profiles import attach_profiles_to_models
+
         self.refresh_from_env_file()
         fallback = self.configured_models
         if self.demo_mode:
-            return fallback
+            return attach_profiles_to_models(fallback, self, category="llm")
         has_openrouter = self.enabled(self.llm_api_key)
         has_gc = self.google_cloud_enabled
         if not has_openrouter:
@@ -792,8 +794,8 @@ class Settings(BaseSettings):
                     if item["id"] not in seen:
                         merged.append(item)
                         seen.add(item["id"])
-                return merged
-            return fallback
+                return attach_profiles_to_models(merged, self, category="llm")
+            return attach_profiles_to_models(fallback, self, category="llm")
 
         from .openrouter import fetch_openrouter_models
         key = _clean_api_key(self.llm_api_key)
@@ -809,7 +811,7 @@ class Settings(BaseSettings):
                 fallback_entry = next((m for m in fallback if m["id"] == self.default_model), None)
                 if fallback_entry:
                     dynamic.insert(0, fallback_entry)
-            return dynamic
+            return attach_profiles_to_models(dynamic, self, category="llm")
         if has_gc:
             merged = [dict(item) for item in DEFAULT_GOOGLE_CLOUD_MODELS]
             seen = {m["id"] for m in merged}
@@ -817,8 +819,8 @@ class Settings(BaseSettings):
                 if item["id"] not in seen:
                     merged.append(item)
                     seen.add(item["id"])
-            return merged
-        return fallback
+            return attach_profiles_to_models(merged, self, category="llm")
+        return attach_profiles_to_models(fallback, self, category="llm")
 
     @property
     def models(self) -> list[dict]:
@@ -826,6 +828,7 @@ class Settings(BaseSettings):
 
     def get_image_models(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         from .google_cloud import is_google_model
+        from .model_profiles import attach_profiles_to_models
 
         self.refresh_from_env_file()
         if self.demo_mode:
@@ -877,7 +880,7 @@ class Settings(BaseSettings):
                             ),
                         }
                         filtered.append(entry)
-                    return filtered
+                    return attach_profiles_to_models(filtered, self, category="image")
             except Exception:
                 pass
 
@@ -925,7 +928,7 @@ class Settings(BaseSettings):
                                 "routed_via": "google_cloud",
                             })
                             seen_ids.add(mid)
-                return results
+                return attach_profiles_to_models(results, self, category="image")
 
         # 3. Fallback to default catalog if dynamic fetch is empty or offline
         for item in DEFAULT_IMAGE_MODELS:
@@ -946,7 +949,7 @@ class Settings(BaseSettings):
             elif prov == "openrouter" and has_openrouter:
                 results.append({**item, "routed_via": "openrouter"})
 
-        return results
+        return attach_profiles_to_models(results, self, category="image")
 
     @property
     def available_image_models(self) -> list[dict[str, Any]]:

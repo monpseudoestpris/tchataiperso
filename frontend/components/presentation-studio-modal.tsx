@@ -795,6 +795,7 @@ export function PresentationStudioModal({
           setSelectedTextModel(mid);
           setShowTextModelModal(false);
         }}
+        onRefreshModels={onRefreshModels}
       />
     </div>
   );

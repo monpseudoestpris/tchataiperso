@@ -4,6 +4,7 @@ from app.config import Settings
 from app.openrouter import (
     _CACHE,
     _IMAGE_CACHE,
+    clear_openrouter_cache,
     fetch_openrouter_image_models,
     fetch_openrouter_models,
     format_openrouter_model,
@@ -76,6 +77,7 @@ def test_format_openrouter_model():
             "mandatory": False,
             "supported_efforts": ["high", "low"],
         },
+        "created": 1764000000,
     }
     formatted = format_openrouter_model(raw)
     assert formatted["id"] == "openai/gpt-6-astra"
@@ -87,6 +89,7 @@ def test_format_openrouter_model():
     assert formatted["input_cache_read_price_1m"] == 1.0
     assert formatted["provider"] == "openai"
     assert formatted["reasoning"] is True
+    assert formatted["created"] == 1764000000
 
 
 def test_fetch_openrouter_models_caching():
@@ -110,16 +113,19 @@ def test_fetch_openrouter_models_caching():
         ]
     }
 
-    with patch("httpx.Client.get", return_value=mock_resp):
-        models = fetch_openrouter_models(force_refresh=True)
-        assert len(models) == 1
-        assert models[0]["id"] == "openai/gpt-6-astra"
+    try:
+        with patch("httpx.Client.get", return_value=mock_resp):
+            models = fetch_openrouter_models(force_refresh=True)
+            assert len(models) == 1
+            assert models[0]["id"] == "openai/gpt-6-astra"
 
-        # Second call should use cache without calling httpx.Client.get again
-        with patch("httpx.Client.get") as second_get:
-            cached = fetch_openrouter_models(force_refresh=False)
-            assert cached == models
-            second_get.assert_not_called()
+            # Second call should use cache without calling httpx.Client.get again
+            with patch("httpx.Client.get") as second_get:
+                cached = fetch_openrouter_models(force_refresh=False)
+                assert cached == models
+                second_get.assert_not_called()
+    finally:
+        clear_openrouter_cache()
 
 
 def test_models_api_endpoint(tmp_path):
@@ -158,6 +164,7 @@ def test_fetch_openrouter_image_models_marks_editing_support():
                     {
                         "id": "google/gemini-3.1-flash-image",
                         "name": "Nano Banana 2",
+                        "created": 1764100000,
                         "supported_parameters": {"aspect_ratio": {"values": ["1:1", "16:9"]}},
                     },
                     {
@@ -176,9 +183,14 @@ def test_fetch_openrouter_image_models_marks_editing_support():
             resp.status_code = 404
         return resp
 
-    with patch("httpx.Client.get", new=fake_get):
-        models = fetch_openrouter_image_models(force_refresh=True)
-    by_id = {m["id"]: m for m in models}
-    assert by_id["google/gemini-3.1-flash-image"]["supports_image_editing"] is False
-    assert by_id["custom/image-only-model"]["supports_image_editing"] is False
-    assert by_id["custom/editor-by-param"]["supports_image_editing"] is False
+    try:
+        with patch("httpx.Client.get", new=fake_get):
+            models = fetch_openrouter_image_models(force_refresh=True)
+        by_id = {m["id"]: m for m in models}
+        assert by_id["google/gemini-3.1-flash-image"]["supports_image_editing"] is False
+        assert by_id["google/gemini-3.1-flash-image"]["created"] == 1764100000
+        assert by_id["custom/image-only-model"]["supports_image_editing"] is False
+        assert by_id["custom/image-only-model"]["created"] is None
+        assert by_id["custom/editor-by-param"]["supports_image_editing"] is False
+    finally:
+        clear_openrouter_cache()

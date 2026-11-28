@@ -69,7 +69,8 @@ import { VoiceSettingsMenu } from "@/components/voice-settings-menu";
 import { ComposerCollapseHandle, ComposerCollapsedDock } from "@/components/composer-collapse-bar";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { synthesizeSpeech } from "@/lib/voice-api";
-import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchDynamicComponents, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type DynamicComponentSummary, type FamilyGroupInfo, type FinancialDashboardData, type GeneratedSound, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
+import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchDynamicComponents, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type DynamicComponentSummary, type FamilyGroupInfo, type FinancialDashboardData, type GeneratedSound, type ImageModel, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
+import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import { extractDocMetaFromImageSrc, isIncompleteLocalDocImage, isLocalVisualDocImage, linkifyPageCitations, parseAssetCitationHref, parsePageCitationHref, prepareStreamingVisualMarkdown } from "@/lib/visual-doc-markdown";
 import { collectConversationCanvasFiles, createZipBlob, extractCanvasFiles, hasExplicitCanvasFiles, triggerBlobDownload, type CanvasFile } from "@/lib/code-canvas";
 import { hasInteractiveLearnModules, stripInteractiveModulesForBody } from "@/lib/learn-parser";
@@ -1956,15 +1957,44 @@ export function ChatApp() {
   }, [currentModelInfo]);
 
   async function refreshModels() {
-    try {
-      const res = await api<{ models: Model[]; default_model: string }>("/models?refresh=true");
-      if (res?.models) {
-        setConfig(old => old ? { ...old, models: res.models } : old);
-      }
-    } catch {
-      const newConfig = await api<Config>("/config");
-      setConfig(newConfig);
+    const [llmSettled, imgSettled] = await Promise.allSettled([
+      api<{ models: Model[]; default_model: string }>("/models?refresh=true"),
+      api<ImageModel[]>("/images/models?force_refresh=true"),
+    ]);
+
+    const freshLlm =
+      llmSettled.status === "fulfilled" && Array.isArray(llmSettled.value?.models)
+        ? llmSettled.value.models
+        : null;
+    const freshImg =
+      imgSettled.status === "fulfilled" && Array.isArray(imgSettled.value)
+        ? imgSettled.value
+        : null;
+
+    if (freshLlm) {
+      completeCatalogRefresh(freshLlm, "llm");
     }
+    if (freshImg) {
+      completeCatalogRefresh(freshImg, "image");
+    }
+
+    if (freshLlm || freshImg) {
+      setConfig(old =>
+        old
+          ? {
+              ...old,
+              ...(freshLlm ? { models: freshLlm } : {}),
+              ...(freshImg ? { image_models: freshImg } : {}),
+            }
+          : old,
+      );
+      return;
+    }
+
+    const newConfig = await api<Config>("/config");
+    completeCatalogRefresh(newConfig.models ?? [], "llm");
+    completeCatalogRefresh(newConfig.image_models ?? [], "image");
+    setConfig(newConfig);
   }
 
   const filteredMentionSkills = useMemo(() => {

@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  CheckCircle2,
   ChevronDown,
   CircleAlert,
+  Clock,
   Coins,
   Eye,
   ImagePlus,
@@ -17,7 +19,23 @@ import {
   X,
 } from "lucide-react";
 import type { ImageModel } from "@/lib/api";
+import {
+  beginCatalogRefresh,
+  completeCatalogRefresh,
+  formatModelReleaseDate,
+  getLastRefreshOutcome,
+  hasPendingCatalogRefresh,
+  type RefreshReconcileOutcome,
+  useModelCatalogTracker,
+} from "@/lib/model-catalog-diff";
 import { useModelFavorites } from "@/lib/model-favorites";
+import {
+  getEffectiveModelProfile,
+  ModelProfileCardSection,
+  modelProfileMatchesQuery,
+  triggerBackgroundModelEnrichment,
+} from "./model-profile-card-section";
+import updateStyles from "./model-modal-updates.module.css";
 
 type ImageModelModalProps = {
   currentModel: string;
@@ -27,13 +45,18 @@ type ImageModelModalProps = {
   onRefreshModels?: () => Promise<void>;
 };
 
-type SortOption = "recommended" | "name_asc";
+type SortOption = "recommended" | "created_desc" | "name_asc";
+
+type RefreshFeedback =
+  | { kind: "outcome"; outcome: RefreshReconcileOutcome; previousSort: SortOption }
+  | { kind: "error"; message: string };
 
 const IMAGE_PROVIDERS = [
   { id: "all", label: "Tous" },
-  { id: "favorites", label: "⭐ Favoris" },
-  { id: "editing", label: "🪄 Édition (Ideogram)" },
-  { id: "top", label: "⭐ Top Collection" },
+  { id: "favorites", label: "Favoris" },
+  { id: "new", label: "Nouveaux" },
+  { id: "editing", label: "Édition (Ideogram)" },
+  { id: "top", label: "Top Collection" },
   { id: "ideogram", label: "Ideogram" },
   { id: "google", label: "Google" },
   { id: "openai", label: "OpenAI" },
@@ -78,11 +101,20 @@ export function ImageModelModal({
   onRefreshModels,
 }: ImageModelModalProps) {
   const { favoritesSet, isFavorite, toggleFavorite } = useModelFavorites("image");
+  const { referenceNowMs, newModelIdsSet, recentModelIdsSet, isNewModel, isRecentModel } =
+    useModelCatalogTracker("image", models);
   const [query, setQuery] = useState("");
   const [activeTab, setActiveTab] = useState<string>("all");
   const [sort, setSort] = useState<SortOption>("recommended");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshFeedback, setRefreshFeedback] = useState<RefreshFeedback | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const listContainerRef = useRef<HTMLDivElement>(null);
+  const latestModelsRef = useRef<ImageModel[]>(models);
+
+  useEffect(() => {
+    latestModelsRef.current = models;
+  }, [models]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches) {
@@ -97,11 +129,44 @@ export function ImageModelModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
+  const hasNewCatalogItems = newModelIdsSet.size > 0;
+  const newTabTargetSet = hasNewCatalogItems ? newModelIdsSet : recentModelIdsSet;
+
   async function handleRefresh() {
     if (!onRefreshModels || isRefreshing) return;
+    const prevSort = sort;
+    const startedAt = Date.now();
+    beginCatalogRefresh(models, "image");
     setIsRefreshing(true);
+    setRefreshFeedback(null);
     try {
       await onRefreshModels();
+      let outcome = getLastRefreshOutcome("image");
+      if (!outcome || outcome.completedAt < startedAt) {
+        if (hasPendingCatalogRefresh("image")) {
+          outcome = completeCatalogRefresh(latestModelsRef.current, "image");
+        }
+      }
+      if (outcome) {
+        setRefreshFeedback({ kind: "outcome", outcome, previousSort: prevSort });
+        if (outcome.activeNewIds.length > 0) {
+          setQuery("");
+          setActiveTab("new");
+          setSort("created_desc");
+          void triggerBackgroundModelEnrichment(outcome.addedNowIds, "image", 2);
+        } else if (outcome.recentIds.length > 0) {
+          setQuery("");
+          if (activeTab !== "new") setActiveTab("all");
+          setSort("created_desc");
+        }
+        listContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Impossible d'actualiser la liste des modèles d'image.";
+      setRefreshFeedback({ kind: "error", message: msg });
     } finally {
       setIsRefreshing(false);
     }
@@ -113,6 +178,7 @@ export function ImageModelModal({
     return models.filter(item => {
       // Tab filter
       if (activeTab === "favorites" && !favoritesSet.has(item.id)) return false;
+      if (activeTab === "new" && !newTabTargetSet.has(item.id)) return false;
       if (activeTab === "editing" && !item.supports_image_editing) return false;
       if (activeTab === "top" && !item.is_top) return false;
       if (activeTab === "google" && !item.id.toLowerCase().startsWith("google/")) return false;
@@ -148,19 +214,36 @@ export function ImageModelModal({
         const nameMatch = item.name.toLowerCase().includes(q);
         const descMatch = (item.description || "").toLowerCase().includes(q);
         const priceMatch = (item.pricing_text || "").toLowerCase().includes(q);
-        if (!idMatch && !nameMatch && !descMatch && !priceMatch) {
+        const profileMatch = modelProfileMatchesQuery(
+          getEffectiveModelProfile(item, "image"),
+          q,
+        );
+        if (!idMatch && !nameMatch && !descMatch && !priceMatch && !profileMatch) {
           return false;
         }
       }
 
       return true;
     });
-  }, [models, query, activeTab, favoritesSet]);
+  }, [models, query, activeTab, favoritesSet, newTabTargetSet]);
 
-  // Sort models: favorites appear at the top ("en tête")
+  // Sort models: favorites appear at the top except when sorting explicitly by newest releases
   const sortedModels = useMemo(() => {
     const list = [...filteredModels];
     return list.sort((a, b) => {
+      if (sort === "created_desc" || activeTab === "new") {
+        const aNew = newModelIdsSet.has(a.id);
+        const bNew = newModelIdsSet.has(b.id);
+        if (aNew && !bNew) return -1;
+        if (!aNew && bNew) return 1;
+
+        const aCreated = a.created ?? 0;
+        const bCreated = b.created ?? 0;
+        if (aCreated !== bCreated) return bCreated - aCreated;
+
+        return a.name.localeCompare(b.name);
+      }
+
       // 1. Favorites always first
       const aFav = favoritesSet.has(a.id);
       const bFav = favoritesSet.has(b.id);
@@ -170,6 +253,11 @@ export function ImageModelModal({
       // 2. Active model first within its tier
       if (a.id === currentModel) return -1;
       if (b.id === currentModel) return 1;
+
+      const aNew = newModelIdsSet.has(a.id);
+      const bNew = newModelIdsSet.has(b.id);
+      if (aNew && !bNew) return -1;
+      if (!aNew && bNew) return 1;
 
       // 3. User sort selection
       if (sort === "name_asc") {
@@ -191,9 +279,17 @@ export function ImageModelModal({
       if (!a.is_top && b.is_top) return 1;
       return a.name.localeCompare(b.name);
     });
-  }, [filteredModels, sort, currentModel, favoritesSet]);
+  }, [filteredModels, sort, activeTab, currentModel, favoritesSet, newModelIdsSet]);
 
   const activeModelObj = models.find(m => m.id === currentModel) || models[0];
+
+  const visibleProviders = useMemo(
+    () =>
+      IMAGE_PROVIDERS.filter(
+        (p) => p.id !== "new" || newTabTargetSet.size > 0 || activeTab === "new",
+      ),
+    [newTabTargetSet.size, activeTab],
+  );
 
   return (
     <div
@@ -226,7 +322,7 @@ export function ImageModelModal({
                 onClick={handleRefresh}
                 disabled={isRefreshing}
                 aria-label="Actualiser la liste des modèles d'image"
-                title="Actualiser les modèles et tarifs en temps réel depuis OpenRouter"
+                title="Actualiser les modèles et tarifs en temps réel et afficher les nouveautés"
               >
                 <RefreshCw size={14} className={isRefreshing ? "spin-icon" : ""} />
                 <span>{isRefreshing ? "Actualisation…" : "Actualiser"}</span>
@@ -242,6 +338,144 @@ export function ImageModelModal({
             </button>
           </div>
         </header>
+
+        {/* Bandeau de résultat d'actualisation */}
+        {refreshFeedback?.kind === "error" && (
+          <div className={`${updateStyles.refreshBanner} ${updateStyles.refreshBannerError}`} role="alert">
+            <div className={updateStyles.bannerLeft}>
+              <span className={updateStyles.bannerIcon}>
+                <CircleAlert size={15} />
+              </span>
+              <span className={updateStyles.bannerText}>{refreshFeedback.message}</span>
+            </div>
+            <div className={updateStyles.bannerActions}>
+              <button
+                type="button"
+                className={updateStyles.bannerActionBtn}
+                onClick={() => void handleRefresh()}
+              >
+                <RefreshCw size={12} />
+                <span>Réessayer</span>
+              </button>
+              <button
+                type="button"
+                className={updateStyles.bannerDismissBtn}
+                onClick={() => setRefreshFeedback(null)}
+                aria-label="Masquer le message d'actualisation"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {refreshFeedback?.kind === "outcome" && (() => {
+          const { outcome, previousSort } = refreshFeedback;
+          const hasNew = outcome.activeNewIds.length > 0;
+          const previewList = (
+            outcome.addedNowNames.length > 0 ? outcome.addedNowNames : outcome.activeNewNames
+          ).slice(0, 3);
+          const extraCount = Math.max(0, outcome.activeNewIds.length - previewList.length);
+
+          return (
+            <div
+              className={`${updateStyles.refreshBanner} ${hasNew ? updateStyles.refreshBannerNew : ""}`}
+              role="status"
+              aria-live="polite"
+            >
+              <div className={updateStyles.bannerLeft}>
+                <span className={updateStyles.bannerIcon}>
+                  {hasNew ? <Sparkles size={15} /> : <CheckCircle2 size={15} />}
+                </span>
+                <span className={updateStyles.bannerText}>
+                  {outcome.status === "found_new" ? (
+                    <>
+                      <strong>
+                        {outcome.addedNowIds.length}{" "}
+                        {outcome.addedNowIds.length > 1
+                          ? "nouveaux modèles d'image ajoutés"
+                          : "nouveau modèle d'image ajouté"}
+                      </strong>
+                      {previewList.length > 0 && (
+                        <span className={updateStyles.bannerPreviewNames}>
+                          — {previewList.join(", ")}
+                          {extraCount > 0 ? ` (+${extraCount})` : ""}
+                        </span>
+                      )}
+                    </>
+                  ) : outcome.status === "found_session_new" ? (
+                    <>
+                      <strong>
+                        Catalogue à jour · {outcome.activeNewIds.length}{" "}
+                        {outcome.activeNewIds.length > 1
+                          ? "nouveaux modèles détectés récemment"
+                          : "nouveau modèle détecté récemment"}
+                      </strong>
+                      {previewList.length > 0 && (
+                        <span className={updateStyles.bannerPreviewNames}>
+                          — {previewList.join(", ")}
+                          {extraCount > 0 ? ` (+${extraCount})` : ""}
+                        </span>
+                      )}
+                    </>
+                  ) : outcome.recentIds.length > 0 ? (
+                    <>
+                      <strong>Catalogue à jour</strong> — aucun ajout inédit depuis la dernière synchro ; les{" "}
+                      <strong>{outcome.recentIds.length} dernières sorties</strong> sont affichées en tête.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Catalogue actualisé</strong> ({outcome.totalCount} modèles disponibles) — aucun nouveau modèle détecté.
+                    </>
+                  )}
+                </span>
+              </div>
+              <div className={updateStyles.bannerActions}>
+                {hasNew ? (
+                  activeTab === "new" ? (
+                    <button
+                      type="button"
+                      className={updateStyles.bannerActionBtn}
+                      onClick={() => {
+                        setActiveTab("all");
+                        setSort(previousSort);
+                      }}
+                    >
+                      <span>Voir tous ({models.length})</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={updateStyles.bannerActionBtn}
+                      onClick={() => {
+                        setQuery("");
+                        setActiveTab("new");
+                      }}
+                    >
+                      <span>Voir les nouveaux ({outcome.activeNewIds.length})</span>
+                    </button>
+                  )
+                ) : outcome.recentIds.length > 0 && sort === "created_desc" && previousSort !== "created_desc" ? (
+                  <button
+                    type="button"
+                    className={updateStyles.bannerActionBtn}
+                    onClick={() => setSort(previousSort)}
+                  >
+                    <span>Tri habituel</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={updateStyles.bannerDismissBtn}
+                  onClick={() => setRefreshFeedback(null)}
+                  aria-label="Fermer la notification d'actualisation"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Bannière du modèle actif */}
         {activeModelObj && (
@@ -327,6 +561,7 @@ export function ImageModelModal({
                 onChange={e => setSort(e.target.value as SortOption)}
               >
                 <option value="recommended">Recommandés (Top Collection)</option>
+                <option value="created_desc">Plus récents (Nouveautés)</option>
                 <option value="name_asc">Nom alphabétique (A-Z)</option>
               </select>
               <ChevronDown size={14} />
@@ -336,12 +571,21 @@ export function ImageModelModal({
 
         {/* Onglets de filtrage par famille / provider */}
         <div className="model-filter-tabs">
-          {IMAGE_PROVIDERS.map(provider => {
+          {visibleProviders.map(provider => {
             const isSelected = activeTab === provider.id;
             const tabLabel =
               provider.id === "favorites"
-                ? `⭐ Favoris (${favoritesSet.size})`
-                : provider.label;
+                ? `Favoris (${favoritesSet.size})`
+                : provider.id === "new"
+                  ? hasNewCatalogItems
+                    ? `Nouveaux (${newModelIdsSet.size})`
+                    : `Récents (${recentModelIdsSet.size})`
+                  : provider.label;
+            const tabIcon =
+              provider.id === "favorites" ? <Star size={13} /> :
+              provider.id === "new" ? <Sparkles size={13} /> :
+              provider.id === "editing" ? <WandSparkles size={13} /> :
+              provider.id === "top" ? <Sparkles size={13} /> : null;
             return (
               <button
                 key={provider.id}
@@ -349,14 +593,15 @@ export function ImageModelModal({
                 className={`model-filter-tab ${isSelected ? "is-active" : ""}`}
                 onClick={() => setActiveTab(provider.id)}
               >
-                {tabLabel}
+                {tabIcon}
+                <span>{tabLabel}</span>
               </button>
             );
           })}
         </div>
 
         {/* Liste des cartes de modèles */}
-        <div className="model-modal-list">
+        <div className="model-modal-list" ref={listContainerRef}>
           {sortedModels.length === 0 ? (
             <div className="model-empty-state">
               <CircleAlert size={36} />
@@ -378,6 +623,12 @@ export function ImageModelModal({
               {sortedModels.map(item => {
                 const isSelected = item.id === currentModel;
                 const isFav = isFavorite(item.id);
+                const isNew = isNewModel(item.id);
+                const isRecent = isRecentModel(item.id);
+                const releaseLabel =
+                  isNew || isRecent || sort === "created_desc"
+                    ? formatModelReleaseDate(item.created, referenceNowMs)
+                    : null;
                 const pColor = providerColor(item.id);
                 const isGoogleCloud = item.routed_via === "google_cloud" || item.provider === "google";
                 const providerLabel =
@@ -390,7 +641,7 @@ export function ImageModelModal({
                 return (
                   <div
                     key={item.id}
-                    className={`model-card ${isSelected ? "is-selected" : ""} ${isFav ? "is-favorite" : ""}`}
+                    className={`model-card ${isSelected ? "is-selected" : ""} ${isFav ? "is-favorite" : ""} ${isNew && !isSelected ? updateStyles.newCardHighlight : ""}`}
                     onClick={() => {
                       onSelectModel(item.id);
                       onClose();
@@ -463,6 +714,18 @@ export function ImageModelModal({
                     {/* ID du modèle & Top badge */}
                     <div className="model-card-id-row">
                       <code className="model-card-id">{item.id}</code>
+                      {isNew && (
+                        <span className={updateStyles.newBadge} title="Nouveau modèle d'image ajouté au catalogue">
+                          <Sparkles size={10} />
+                          <span>Nouveau</span>
+                        </span>
+                      )}
+                      {!isNew && isRecent && releaseLabel && (
+                        <span className={updateStyles.recentBadge} title="Modèle d'image sorti récemment">
+                          <Clock size={10} />
+                          <span>{releaseLabel}</span>
+                        </span>
+                      )}
                       {isFav && (
                         <span
                           className="image-model-top-badge"
@@ -516,12 +779,15 @@ export function ImageModelModal({
                       )}
                     </div>
 
-                    {/* Description */}
-                    {item.description && (
-                      <p className="model-card-desc" title={item.description}>
-                        {item.description}
-                      </p>
-                    )}
+                    {/* Fiche francophone : usages, benchmarks, concurrents & SearXNG */}
+                    <ModelProfileCardSection
+                      model={item}
+                      category="image"
+                      onFilterCompetitor={(comp) => {
+                        setActiveTab("all");
+                        setQuery(comp.split("(")[0]?.trim() || comp);
+                      }}
+                    />
                   </div>
                 );
               })}
@@ -546,4 +812,3 @@ export function ImageModelModal({
     </div>
   );
 }
-

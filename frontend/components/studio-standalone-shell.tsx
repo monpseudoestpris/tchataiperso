@@ -36,8 +36,11 @@ import {
   type AuthUser,
   type Config,
   type GeneratedSound,
+  type ImageModel,
+  type Model,
   type StageModelsConfig,
 } from "@/lib/api";
+import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import {
   broadcastCatalogMutated,
   broadcastCrossTabLogout,
@@ -175,12 +178,44 @@ export function StudioStandaloneShell({
   }, [authState]);
 
   const refreshModels = useCallback(async () => {
-    try {
-      const fresh = await api<Config>("/config");
-      setConfig(fresh);
-    } catch {
-      // Conservation silencieuse de la configuration courante
+    const [llmSettled, imgSettled] = await Promise.allSettled([
+      api<{ models: Model[]; default_model?: string }>("/models?refresh=true"),
+      api<ImageModel[]>("/images/models?force_refresh=true"),
+    ]);
+
+    const freshLlm =
+      llmSettled.status === "fulfilled" && Array.isArray(llmSettled.value?.models)
+        ? llmSettled.value.models
+        : null;
+    const freshImg =
+      imgSettled.status === "fulfilled" && Array.isArray(imgSettled.value)
+        ? imgSettled.value
+        : null;
+
+    if (freshLlm) {
+      completeCatalogRefresh(freshLlm, "llm");
     }
+    if (freshImg) {
+      completeCatalogRefresh(freshImg, "image");
+    }
+
+    if (freshLlm || freshImg) {
+      setConfig((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...(freshLlm ? { models: freshLlm } : {}),
+              ...(freshImg ? { image_models: freshImg } : {}),
+            }
+          : prev,
+      );
+      return;
+    }
+
+    const fresh = await api<Config>("/config");
+    completeCatalogRefresh(fresh.models ?? [], "llm");
+    completeCatalogRefresh(fresh.image_models ?? [], "image");
+    setConfig(fresh);
   }, []);
 
   const sendToChat = useCallback(

@@ -97,6 +97,17 @@ def is_chat_model(m: dict[str, Any]) -> bool:
     return True
 
 
+def _parse_created_timestamp(raw: Any) -> int | None:
+    """Normalize an optional OpenRouter Unix timestamp (seconds) into a positive int."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        ts = int(float(raw))
+        return ts if ts > 0 else None
+    except (ValueError, TypeError):
+        return None
+
+
 def format_openrouter_model(m: dict[str, Any]) -> dict[str, Any]:
     """Format raw OpenRouter model JSON into application model metadata."""
     mid = m["id"]
@@ -155,6 +166,7 @@ def format_openrouter_model(m: dict[str, Any]) -> dict[str, Any]:
         "provider": provider,
         "reasoning": has_reasoning,
         "supported_parameters": supported_params,
+        "created": _parse_created_timestamp(m.get("created")),
     }
 
 
@@ -386,6 +398,9 @@ def fetch_openrouter_image_models(
 
                 is_top = mid in TOP_IMAGE_MODELS
                 rank = TOP_IMAGE_MODELS.index(mid) if is_top else 999
+                created_ts = _parse_created_timestamp(m.get("created")) or (
+                    _parse_created_timestamp(chat_counterpart.get("created")) if chat_counterpart else None
+                )
 
                 return {
                     "id": mid,
@@ -397,6 +412,7 @@ def fetch_openrouter_image_models(
                     "supported_resolutions": [str(r) for r in resolutions],
                     "supports_image_editing": False,
                     "is_top": is_top,
+                    "created": created_ts,
                     "_rank": rank,
                 }
 

@@ -22,6 +22,7 @@ import {
 } from "@/components/image-studio-upscale-panel";
 import { ImageStudioSvgPanel } from "@/components/image-studio-svg-panel";
 import { useModelFavorites } from "@/lib/model-favorites";
+import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import extStyles from "./image-studio-ext.module.css";
 
 const ASPECT_RATIOS = [
@@ -561,10 +562,14 @@ export function ImageStudioModal({
     try {
       const list = await api<ImageModel[]>(`/images/models${force ? "?force_refresh=true" : ""}`);
       if (Array.isArray(list) && list.length > 0) {
+        if (force) {
+          completeCatalogRefresh(list, "image");
+        }
         setDynamicImageModels(list);
       }
-    } catch {
-      // Keep existing list
+    } catch (err) {
+      if (force) throw err;
+      // Keep existing list on passive initial load
     } finally {
       setLoadingModels(false);
     }

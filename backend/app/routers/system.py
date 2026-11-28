@@ -4,19 +4,22 @@ import os
 from pathlib import Path
 import signal
 
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 from ..config import Settings
-from ..deps import get_sessions, get_settings, require_admin
+from ..deps import current_user, get_sessions, get_settings, require_admin
 from ..finance_funds import is_sync_task_running, stop_active_sync_task
 from ..finance_warehouse import checkpoint_warehouse, warehouse_db_path
 from ..google_cloud import has_llm_access
 from ..jarvis import build_jarvis_config_payload
+from ..model_profiles import enrich_model_profile_via_searxng
 from ..models import User
+from ..providers import ProviderError
 from ..sampling import PARAMETER_CATALOG
 from ..schemas import CONVERSATION_THEMES
 from ..voice import GOOGLE_TTS_TONES, GOOGLE_TTS_VOICES, has_stt_access, has_tts_access, resolve_stt_provider, resolve_voice_name
@@ -130,11 +133,39 @@ def config(settings: Settings = Depends(get_settings)):
     }
 
 
+class EnrichModelProfileRequest(BaseModel):
+    model_id: str = Field(..., min_length=1, max_length=160)
+    category: Literal["llm", "image"] = "llm"
+    force: bool = False
+
+
 @router.get("/api/models")
 def models_directory(refresh: bool = False, settings: Settings = Depends(get_settings)):
     return {
         "models": settings.get_models(force_refresh=refresh),
         "default_model": settings.default_model,
+    }
+
+
+@router.post("/api/models/enrich-profile")
+async def enrich_model_profile_endpoint(
+    body: EnrichModelProfileRequest,
+    _user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+):
+    try:
+        profile = await enrich_model_profile_via_searxng(
+            settings,
+            body.model_id,
+            category=body.category,
+            force=body.force,
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "model_id": body.model_id.strip(),
+        "category": body.category,
+        "profile": profile,
     }
 
 
