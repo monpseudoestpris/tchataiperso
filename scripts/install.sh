@@ -213,6 +213,14 @@ install_local_stack() {
   log_info "Installation des dépendances Python backend (requirements-dev.txt)..."
   "$repo_dir/backend/.venv/bin/python" -m pip install --quiet --upgrade pip
   "$repo_dir/backend/.venv/bin/python" -m pip install --requirement "$repo_dir/backend/requirements-dev.txt"
+  shopt -s nullglob
+  local local_wheels=("$repo_dir/backend/vendor/wheels"/*.whl)
+  shopt -u nullglob
+  if (( ${#local_wheels[@]} > 0 )); then
+    log_info "Installation hors-ligne des wheels privés détectés (${#local_wheels[@]} fichier(s), ex. VectorBT PRO)..."
+    "$repo_dir/backend/.venv/bin/python" -m pip install --no-deps "${local_wheels[@]}"
+    log_ok "Wheel(s) local/locaux installé(s) dans backend/.venv."
+  fi
   log_ok "Dépendances Python installées."
 
   log_info "Installation des dépendances frontend (npm ci)..."

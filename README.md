@@ -55,6 +55,13 @@ l’export documentaire existant. Le rendu exact et la fidélité de la synthès
 
 ## Démarrer avec Docker (ou installer sur un nouveau PC)
 
+> **Guide complet de migration / nouvelle machine (incluant VectorBT PRO & sauvegarde des bases)** : consultez le pas-à-pas détaillé dans **[docs/INSTALLATION_NOUVELLE_MACHINE.md](docs/INSTALLATION_NOUVELLE_MACHINE.md)**.
+
+En résumé, pour installer l'application sur une autre machine **avec le moteur de Backtesting Finance VectorBT PRO actif** :
+1. Sur votre machine actuelle, récupérez le wheel hors-ligne pur Python déjà généré dans `backend/vendor/wheels/vectorbtpro-*.whl` (ou régénérez-le sans jeton privé via `python3 scripts/package_vbtpro_wheel.py ~/vbt_pro/.venv`).
+2. Sur la nouvelle machine, clonez le dépôt et déposez ce fichier `.whl` dans `backend/vendor/wheels/` *(si vous ne le copiez pas, l'application démarrera quand même normalement sur son moteur vectorisé autonome NumPy/Pandas)*.
+3. Lancez `./scripts/install.sh` : le Dockerfile et le mode `--local` détectent et installent automatiquement tout fichier `.whl` présent dans `backend/vendor/wheels/`.
+
 Le script d'installation prépare un PC neuf de bout en bout (Linux `apt`/`dnf`/`pacman`/`zypper`, WSL2 ou macOS `brew`) : il vérifie et propose d'installer automatiquement les prérequis manquants (Docker Engine + Compose v2, Python 3.12+, Node.js 24, `curl`, `git`, `acl`), crée `.env` en mode `600` avec secrets aléatoires et assistant interactif facultatif pour vos clés API, prépare le fichier Google Cloud ADC (`~/.config/gcloud/application_default_credentials.json`) et ses permissions UID `10001`, télécharge les banques SVG locales, initialise la base, crée le premier administrateur et démarre toute la stack.
 
 ```bash
@@ -223,6 +230,8 @@ scripts/install_lib/  Modules de l'installeur (prérequis système, .env sécuri
 scripts/compose.sh    Compose avec prise en charge du proxy TLS cloud
 scripts/dev.sh        Démarrage local des deux serveurs
 scripts/smoke.py      Parcours de validation via le proxy frontend
+scripts/package_vbtpro_wheel.py  Génération hors-ligne sans secret du wheel VectorBT PRO
+docs/INSTALLATION_NOUVELLE_MACHINE.md  Guide pas-à-pas d'installation / migration sur un autre PC
 docs/architecture.md  Flux et décisions techniques
 docs/services.md      Services, alternatives et maîtrise du budget
 ```
