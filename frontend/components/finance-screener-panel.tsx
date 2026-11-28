@@ -6,6 +6,7 @@ import {
   BookmarkPlus,
   Database,
   Filter,
+  FlaskConical,
   FolderTree,
   LineChart,
   LoaderCircle,
@@ -52,6 +53,7 @@ import {
   isPersonalPreset,
   mergePersonalFiltersIntoPresets,
 } from "@/lib/finance-saved-filters";
+import type { SavedScreenerFilterConfig } from "@/lib/finance-api";
 import {
   buildScreenerQueryPayload,
   editableToApiRules,
@@ -76,6 +78,7 @@ type FinanceScreenerPanelProps = {
   onWatchlistExported: (listId: string) => void | Promise<void>;
   onOpenDataSync?: () => void;
   onOpenHelp?: (guide: FinanceHelpGuideId) => void;
+  onBacktestFilter?: (config: SavedScreenerFilterConfig, label: string) => void;
 };
 
 type ColumnGroup = "preset" | "overview" | "valuation" | "quality" | "scores_iv" | "technical" | "custom";
@@ -189,6 +192,7 @@ export function FinanceScreenerPanel({
   onWatchlistExported,
   onOpenDataSync,
   onOpenHelp,
+  onBacktestFilter,
 }: FinanceScreenerPanelProps) {
   const [fields, setFields] = useState<ScreenerFieldMeta[]>([]);
   const [presetFamilies, setPresetFamilies] = useState<ScreenerPresetFamily[]>([]);
@@ -1094,6 +1098,17 @@ export function FinanceScreenerPanel({
           </div>
 
           <div className={styles.syncActions}>
+            {onBacktestFilter && (
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => onBacktestFilter(capturedFilterConfig, activePreset?.name || "Filtre Screener")}
+                title="Transférer les règles de ce filtre dans l'onglet 7 · Backtest (VectorBT PRO Point-in-Time)"
+              >
+                <FlaskConical size={13} />
+                <span>Backtester ce filtre</span>
+              </button>
+            )}
             {onOpenDataSync && (
               <button
                 type="button"

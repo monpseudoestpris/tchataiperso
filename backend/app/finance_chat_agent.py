@@ -57,6 +57,7 @@ _FINANCE_INTENT_RE = re.compile(
     r"levermann|greenblatt|oshaughnessy|pim[- ]?van[- ]?vliet|erp5|slater|ohlson|beneish|dechow|trap[- ]?score|"
     r"\brsi\b|rsi\s*14|\bmacd\b|sma\s*(?:20|50|200)|ema\s*(?:20|50)|bollinger|\badx\b|stochastique|\bstoch\b|"
     r"\batr\b|\broc\b|supertrend|isopressure|isopression|golden\s+cross|death\s+cross|survente|surachat|survendeu?|"
+    r"backtest(?:s|er|ing)?|\bsharpe\b|\bsortino\b|\bcalmar\b|\bdrawdown\b|vector\s*bt|"
     r"\broic\b|\broe\b|ev\s*/\s*ebitda|ve\s*/\s*ebitda|fcf[- ]?yield|marge\s+de\s+securite|valeur\s+intrinseque|"
     r"\bdcf\b|\bpeg\b|price[- ]to[- ]book|dette\s+nette\s*/\s*ebitda|screener|\bper\b|"
     r"watchlist|listes?\s+de\s+suivi|\bmoat\b|rapports?\s+trimestriels?|avis\s+d['’]experts?|"

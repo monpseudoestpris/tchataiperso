@@ -2315,6 +2315,7 @@ export function ChatApp() {
           "screener",
           "data_sync",
           "trading_game",
+          "backtest",
         ];
         const fTab = validTabs.includes(action.tab as FinanceMainTab)
           ? (action.tab as FinanceMainTab)

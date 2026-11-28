@@ -1,0 +1,779 @@
+"""Constructeur de matrices Point-in-Time `(DatetimeIndex × symboles)` pour le Backtesting.
+
+Garantit l'absence totale de *look-ahead bias* (`ADR-0012`) :
+1. **Cours OHLCV & Total Return** : applique le ratio `adjusted_close / close` de façon
+   homogène à `open`, `high`, `low` et `close` (préservant la géométrie intra-barre lors
+   des splits/dividendes) tout en conservant `raw_close_major` pour les multiples de capitalisation.
+2. **Fondamentaux Point-in-Time (`merge_asof`)** : chaque exercice annuel ou trimestriel
+   n'est visible qu'à partir de `effective_date = filing_date ?? (period_date + lag_days)`.
+3. **Indicateurs Techniques & Formules AST** : calcul paresseux mis en cache sur le panneau.
+"""
+
+from __future__ import annotations
+
+import datetime
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from .finance_backtest_ast import evaluate_custom_formula_on_bars
+from .finance_screener_metrics import _FX_TO_EUR_FALLBACK, _SUBUNIT_FACTOR
+from .finance_technicals import (
+    adx,
+    atr,
+    bollinger,
+    ema,
+    iso_pressure,
+    macd,
+    roc,
+    rsi,
+    sma,
+    stochastic,
+    supertrend,
+    wma,
+)
+
+
+def _add_days_iso(date_str: str, days: int) -> str:
+    try:
+        dt = datetime.date.fromisoformat(date_str[:10])
+        return (dt + datetime.timedelta(days=days)).isoformat()
+    except ValueError:
+        return date_str[:10]
+
+
+def _safe_div(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None or b == 0 or not math.isfinite(a) or not math.isfinite(b):
+        return None
+    val = a / b
+    return val if math.isfinite(val) else None
+
+
+def _currency_to_major_and_eur(currency: str) -> tuple[float, float]:
+    curr = (currency or "EUR").strip().upper()
+    if curr in _SUBUNIT_FACTOR:
+        major_code, sub_factor = _SUBUNIT_FACTOR[curr]
+        return sub_factor, _FX_TO_EUR_FALLBACK.get(major_code, 1.0)
+    return 1.0, _FX_TO_EUR_FALLBACK.get(curr, 1.0)
+
+
+@dataclass
+class BacktestMarketPanel:
+    """Panneau matriciel aligné `(dates × symbols)` prêt pour VectorBT PRO."""
+
+    dates: pd.DatetimeIndex
+    symbols: list[str]
+    open_df: pd.DataFrame
+    high_df: pd.DataFrame
+    low_df: pd.DataFrame
+    close_df: pd.DataFrame
+    raw_close_major_df: pd.DataFrame
+    volume_df: pd.DataFrame
+    tradable_df: pd.DataFrame
+    meta_by_symbol: dict[str, dict[str, str]]
+    benchmark_close: pd.Series | None = None
+    custom_formulas: dict[str, str] = field(default_factory=dict)
+    fundamental_cache: dict[str, pd.DataFrame] = field(default_factory=dict)
+    technical_cache: dict[str, pd.DataFrame] = field(default_factory=dict)
+    bars_by_symbol: dict[str, dict[str, list[float]]] = field(default_factory=dict)
+
+    def get_feature(self, key: str) -> pd.DataFrame:
+        """Retourne la matrice `(dates × symbols)` d'un indicateur technique ou ratio fondamental PIT."""
+        norm = key.strip()
+        if norm in self.fundamental_cache:
+            return self.fundamental_cache[norm]
+        if norm in self.technical_cache:
+            return self.technical_cache[norm]
+        computed = _compute_technical_feature_matrix(self, norm)
+        self.technical_cache[norm] = computed
+        return computed
+
+
+def build_ohlcv_panel(
+    bars_by_symbol: dict[str, list[dict[str, Any]]],
+    meta_by_symbol: dict[str, dict[str, str]],
+    *,
+    use_adjusted_prices: bool = True,
+    convert_to_eur: bool = False,
+    benchmark_bars: list[dict[str, Any]] | None = None,
+) -> BacktestMarketPanel:
+    """Assemble les séries OHLCV multi-actifs sur un `DatetimeIndex` unifié."""
+    valid_syms = [s for s, rows in bars_by_symbol.items() if len(rows) >= 5]
+    if not valid_syms:
+        raise ValueError("Aucun instrument de l'univers sélectionné ne possède assez d'historique EOD en base.")
+
+    series_open: dict[str, pd.Series] = {}
+    series_high: dict[str, pd.Series] = {}
+    series_low: dict[str, pd.Series] = {}
+    series_close: dict[str, pd.Series] = {}
+    series_raw_major: dict[str, pd.Series] = {}
+    series_vol: dict[str, pd.Series] = {}
+    series_tradable: dict[str, pd.Series] = {}
+
+    for sym in valid_syms:
+        rows = bars_by_symbol[sym]
+        meta = meta_by_symbol.get(sym) or {}
+        sub_factor, fx_eur = _currency_to_major_and_eur(meta.get("currency", "EUR"))
+        price_scale = sub_factor * (fx_eur if convert_to_eur else 1.0)
+
+        idx = pd.to_datetime([r["date"] for r in rows], format="%Y-%m-%d")
+        raw_c = np.array([float(r["close"]) for r in rows], dtype=np.float64)
+        adj_c = np.array([float(r.get("adjusted_close") or r["close"]) for r in rows], dtype=np.float64)
+        raw_o = np.array([float(r["open"]) for r in rows], dtype=np.float64)
+        raw_h = np.array([float(r["high"]) for r in rows], dtype=np.float64)
+        raw_l = np.array([float(r["low"]) for r in rows], dtype=np.float64)
+        vol = np.array([float(r.get("volume") or 0.0) for r in rows], dtype=np.float64)
+
+        if use_adjusted_prices:
+            adj_ratio = np.where(raw_c > 0, adj_c / raw_c, 1.0)
+            c_vec = adj_c * price_scale
+            o_vec = raw_o * adj_ratio * price_scale
+            h_vec = raw_h * adj_ratio * price_scale
+            l_vec = raw_l * adj_ratio * price_scale
+        else:
+            c_vec = raw_c * price_scale
+            o_vec = raw_o * price_scale
+            h_vec = raw_h * price_scale
+            l_vec = raw_l * price_scale
+
+        # Déduplication défensive par date
+        s_o = pd.Series(o_vec, index=idx, dtype=np.float64)
+        s_o = s_o[~s_o.index.duplicated(keep="last")]
+        s_h = pd.Series(h_vec, index=idx, dtype=np.float64)[~idx.duplicated(keep="last")]
+        s_l = pd.Series(l_vec, index=idx, dtype=np.float64)[~idx.duplicated(keep="last")]
+        s_c = pd.Series(c_vec, index=idx, dtype=np.float64)[~idx.duplicated(keep="last")]
+        s_rm = pd.Series(raw_c * sub_factor, index=idx, dtype=np.float64)[~idx.duplicated(keep="last")]
+        s_v = pd.Series(vol, index=idx, dtype=np.float64)[~idx.duplicated(keep="last")]
+
+        series_open[sym] = s_o
+        series_high[sym] = s_h
+        series_low[sym] = s_l
+        series_close[sym] = s_c
+        series_raw_major[sym] = s_rm
+        series_vol[sym] = s_v
+        series_tradable[sym] = pd.Series(True, index=s_c.index, dtype=bool)
+
+    close_df = pd.DataFrame(series_close).sort_index()
+    dates = close_df.index
+    tradable_df = pd.DataFrame(series_tradable, index=dates).fillna(False)
+
+    # Propagation avant uniquement entre la première et la dernière cotation réelle de chaque titre
+    # (évite qu'un jour férié local ne fasse tomber la valeur du titre à NaN, sans inventer le titre avant son IPO)
+    close_ff = close_df.ffill()
+    last_valid_mask = close_df.bfill().notna()
+    active_mask = close_ff.notna() & last_valid_mask
+
+    close_aligned = close_ff.where(active_mask)
+    raw_major_aligned = pd.DataFrame(series_raw_major, index=dates).ffill().where(active_mask)
+
+    open_raw_df = pd.DataFrame(series_open, index=dates)
+    high_raw_df = pd.DataFrame(series_high, index=dates)
+    low_raw_df = pd.DataFrame(series_low, index=dates)
+    vol_df = pd.DataFrame(series_vol, index=dates).fillna(0.0)
+
+    # Les jours fériés locaux sans cotation prennent close précédent pour O/H/L (variation = 0 %)
+    open_aligned = open_raw_df.fillna(close_aligned)
+    high_aligned = np.maximum(high_raw_df.fillna(close_aligned), np.maximum(open_aligned, close_aligned))
+    low_aligned = np.minimum(low_raw_df.fillna(close_aligned), np.minimum(open_aligned, close_aligned))
+
+    bars_vecs: dict[str, dict[str, list[float]]] = {}
+    for sym in valid_syms:
+        c_arr = close_aligned[sym].ffill().bfill().fillna(1.0).to_numpy(dtype=float)
+        o_arr = open_aligned[sym].ffill().bfill().fillna(1.0).to_numpy(dtype=float)
+        h_arr = high_aligned[sym].ffill().bfill().fillna(1.0).to_numpy(dtype=float)
+        l_arr = low_aligned[sym].ffill().bfill().fillna(1.0).to_numpy(dtype=float)
+        v_arr = vol_df[sym].fillna(0.0).to_numpy(dtype=float)
+        bars_vecs[sym] = {
+            "open": o_arr.tolist(),
+            "high": h_arr.tolist(),
+            "low": l_arr.tolist(),
+            "close": c_arr.tolist(),
+            "volume": v_arr.tolist(),
+            "valid_mask": active_mask[sym].to_numpy(dtype=bool).tolist(),
+        }
+
+    bench_series: pd.Series | None = None
+    if benchmark_bars:
+        b_idx = pd.to_datetime([r["date"] for r in benchmark_bars], format="%Y-%m-%d")
+        b_vals = [
+            float(r.get("adjusted_close") or r["close"]) if use_adjusted_prices else float(r["close"])
+            for r in benchmark_bars
+        ]
+        s_b = pd.Series(b_vals, index=b_idx, dtype=np.float64)
+        s_b = s_b[~s_b.index.duplicated(keep="last")].reindex(dates).ffill()
+        bench_series = s_b
+
+    return BacktestMarketPanel(
+        dates=dates,
+        symbols=valid_syms,
+        open_df=open_aligned,
+        high_df=high_aligned,
+        low_df=low_aligned,
+        close_df=close_aligned,
+        raw_close_major_df=raw_major_aligned,
+        volume_df=vol_df,
+        tradable_df=tradable_df,
+        meta_by_symbol=meta_by_symbol,
+        benchmark_close=bench_series,
+        bars_by_symbol=bars_vecs,
+    )
+
+
+FUNDAMENTAL_PIT_FIELDS: tuple[dict[str, str], ...] = (
+    {"key": "pe_ttm", "label": "PER (P/E)", "unit": "ratio", "group": "Valorisation"},
+    {"key": "pb_ratio", "label": "Price / Book (P/B)", "unit": "ratio", "group": "Valorisation"},
+    {"key": "ps_ratio", "label": "Price / Sales (P/S)", "unit": "ratio", "group": "Valorisation"},
+    {"key": "ev_ebit", "label": "EV / EBIT", "unit": "ratio", "group": "Valorisation"},
+    {"key": "ev_ebitda", "label": "EV / EBITDA", "unit": "ratio", "group": "Valorisation"},
+    {"key": "ev_fcf", "label": "EV / FCF", "unit": "ratio", "group": "Valorisation"},
+    {"key": "earnings_yield_pct", "label": "Earnings Yield (EBIT/EV %)", "unit": "pct", "group": "Valorisation"},
+    {"key": "fcf_yield_pct", "label": "FCF Yield (%)", "unit": "pct", "group": "Valorisation"},
+    {"key": "dividend_yield_pct", "label": "Rendement Dividende (%)", "unit": "pct", "group": "Valorisation"},
+    {"key": "ncav_ratio", "label": "Price / NCAV (Graham)", "unit": "ratio", "group": "Valorisation"},
+    {"key": "roe_pct", "label": "ROE (%)", "unit": "pct", "group": "Qualité & Rentabilité"},
+    {"key": "roic_pct", "label": "ROIC (%)", "unit": "pct", "group": "Qualité & Rentabilité"},
+    {"key": "gp_to_assets_pct", "label": "Novy-Marx GP / Assets (%)", "unit": "pct", "group": "Qualité & Rentabilité"},
+    {"key": "gross_margin_pct", "label": "Marge Brute (%)", "unit": "pct", "group": "Qualité & Rentabilité"},
+    {"key": "op_margin_pct", "label": "Marge Opérationnelle (%)", "unit": "pct", "group": "Qualité & Rentabilité"},
+    {"key": "net_margin_pct", "label": "Marge Nette (%)", "unit": "pct", "group": "Qualité & Rentabilité"},
+    {"key": "fcf_conversion_pct", "label": "Conversion FCF / RN (%)", "unit": "pct", "group": "Qualité & Rentabilité"},
+    {"key": "net_debt_ebitda", "label": "Dette Nette / EBITDA", "unit": "ratio", "group": "Bilan & Scores"},
+    {"key": "debt_to_equity", "label": "Dette / Capitaux Propres", "unit": "ratio", "group": "Bilan & Scores"},
+    {"key": "current_ratio", "label": "Current Ratio (Liquidité)", "unit": "ratio", "group": "Bilan & Scores"},
+    {"key": "piotroski_f", "label": "Score Piotroski F (/9)", "unit": "score", "group": "Bilan & Scores"},
+    {"key": "altman_z_adapted", "label": "Altman Z / Z'' Adapté", "unit": "ratio", "group": "Bilan & Scores"},
+    {"key": "revenue_growth_yoy_pct", "label": "Croissance CA YoY (%)", "unit": "pct", "group": "Croissance"},
+    {"key": "eps_growth_yoy_pct", "label": "Croissance BPA YoY (%)", "unit": "pct", "group": "Croissance"},
+    {"key": "market_cap_eur", "label": "Capitalisation (M€)", "unit": "meur", "group": "Taille"},
+)
+
+
+def _compute_piotroski_point_in_time(curr: dict[str, float | None], prev: dict[str, float | None] | None) -> float | None:
+    ta = curr.get("total_assets")
+    ni = curr.get("net_income")
+    ocf = curr.get("ocf")
+    if ta is None or ta <= 0 or ni is None:
+        return None
+    roa = ni / ta
+    score = 0
+    if roa > 0:
+        score += 1
+    if ocf is not None and ocf > 0:
+        score += 1
+    if ocf is not None and ocf > ni:
+        score += 1
+    if prev is not None and (prev.get("total_assets") or 0) > 0:
+        ta_p = float(prev["total_assets"])  # type: ignore[arg-type]
+        if prev.get("net_income") is not None and roa > (float(prev["net_income"]) / ta_p):  # type: ignore[arg-type]
+            score += 1
+        lev_c = (curr.get("long_term_debt") or 0.0) / ta
+        lev_p = (prev.get("long_term_debt") or 0.0) / ta_p
+        if lev_c <= lev_p:
+            score += 1
+        cr_c = _safe_div(curr.get("current_assets"), curr.get("current_liabilities"))
+        cr_p = _safe_div(prev.get("current_assets"), prev.get("current_liabilities"))
+        if cr_c is not None and cr_p is not None and cr_c > cr_p:
+            score += 1
+        sh_c, sh_p = curr.get("shares"), prev.get("shares")
+        if sh_c is None or sh_p is None or sh_c <= sh_p * 1.01:
+            score += 1
+        gm_c, gm_p = curr.get("gross_margin_pct"), prev.get("gross_margin_pct")
+        if gm_c is not None and gm_p is not None and gm_c > gm_p:
+            score += 1
+        at_c = _safe_div(curr.get("revenue"), ta)
+        at_p = _safe_div(prev.get("revenue"), ta_p)
+        if at_c is not None and at_p is not None and at_c > at_p:
+            score += 1
+    return float(score)
+
+
+def populate_pit_fundamentals(
+    panel: BacktestMarketPanel,
+    facts_by_symbol: dict[str, dict[str, dict[str, dict[str, float]]]],
+    filing_dates_by_symbol: dict[str, dict[str, dict[str, str]]],
+    *,
+    annual_lag_days: int = 90,
+    quarterly_lag_days: int = 45,
+) -> None:
+    """Calcule et attache à `panel.fundamental_cache` toutes les matrices fondamentales Point-in-Time."""
+    all_keys = [f["key"] for f in FUNDAMENTAL_PIT_FIELDS]
+    per_metric_cols: dict[str, dict[str, pd.Series]] = {k: {} for k in all_keys}
+    dates_df = pd.DataFrame({"dt": panel.dates})
+
+    for sym in panel.symbols:
+        sym_facts = facts_by_symbol.get(sym) or {"annual": {}, "quarterly": {}}
+        sym_filings = filing_dates_by_symbol.get(sym) or {"annual": {}, "quarterly": {}}
+        meta = panel.meta_by_symbol.get(sym) or {}
+        _, fx_eur = _currency_to_major_and_eur(meta.get("currency", "EUR"))
+
+        # Construire les événements fondamentaux datés par `effective_date` (sans look-ahead)
+        events: list[dict[str, Any]] = []
+
+        ann = sym_facts.get("annual") or {}
+        ann_filings = sym_filings.get("annual") or {}
+        ann_dates = sorted({d for m in ann.values() for d in m.keys()})
+
+        def _val(bucket: dict[str, dict[str, float]], key: str, d: str) -> float | None:
+            v = (bucket.get(key) or {}).get(d)
+            return float(v) if v is not None and math.isfinite(v) else None
+
+        prev_snap: dict[str, float | None] | None = None
+        last_known_shares: float | None = None
+
+        for p_date in ann_dates:
+            eff_date = ann_filings.get(p_date) or _add_days_iso(p_date, annual_lag_days)
+            if eff_date < p_date:
+                eff_date = _add_days_iso(p_date, annual_lag_days)
+            rev = _val(ann, "TotalRevenue", p_date)
+            gp = _val(ann, "GrossProfit", p_date)
+            ebit = _val(ann, "EBIT", p_date) or _val(ann, "OperatingIncome", p_date)
+            ebitda = _val(ann, "EBITDA", p_date)
+            ni = _val(ann, "NetIncome", p_date)
+            eps = _val(ann, "DilutedEPS", p_date) or _val(ann, "BasicEPS", p_date)
+            ocf = _val(ann, "OperatingCashFlow", p_date)
+            capex = _val(ann, "CapitalExpenditure", p_date)
+            fcf = _val(ann, "FreeCashFlow", p_date)
+            if fcf is None and ocf is not None and capex is not None:
+                fcf = ocf - abs(capex)
+            divs = _val(ann, "CashDividendsPaid", p_date)
+            ta = _val(ann, "TotalAssets", p_date)
+            ca = _val(ann, "CurrentAssets", p_date)
+            tl = _val(ann, "TotalLiabilitiesNetMinorityInterest", p_date)
+            cl = _val(ann, "CurrentLiabilities", p_date)
+            eq = _val(ann, "StockholdersEquity", p_date)
+            ltd = _val(ann, "LongTermDebt", p_date)
+            td = _val(ann, "TotalDebt", p_date)
+            cash = _val(ann, "CashCashEquivalentsAndShortTermInvestments", p_date) or _val(ann, "CashAndCashEquivalents", p_date)
+            nd = _val(ann, "NetDebt", p_date)
+            if nd is None and td is not None:
+                nd = td - (cash or 0.0)
+            re_earn = _val(ann, "RetainedEarnings", p_date)
+            wc = _val(ann, "WorkingCapital", p_date)
+            if wc is None and ca is not None and cl is not None:
+                wc = ca - cl
+            sh = _val(ann, "CommonStockSharesOutstanding", p_date) or _val(ann, "DilutedAverageShares", p_date)
+            if sh is None and ni is not None and eps is not None and eps != 0:
+                sh = abs(ni / eps)
+            if sh is not None and sh > 0:
+                last_known_shares = sh
+            else:
+                sh = last_known_shares
+
+            gm_pct = (_safe_div(gp, rev) or 0.0) * 100.0 if (gp is not None and rev) else None
+            opm_pct = (_safe_div(ebit, rev) or 0.0) * 100.0 if (ebit is not None and rev) else None
+            nm_pct = (_safe_div(ni, rev) or 0.0) * 100.0 if (ni is not None and rev) else None
+            roe_pct = (_safe_div(ni, eq) or 0.0) * 100.0 if (ni is not None and eq and eq > 0) else None
+            inv_cap = (eq + (nd or 0.0)) if eq is not None else None
+            roic_pct = (_safe_div(ebit * 0.75, inv_cap) or 0.0) * 100.0 if (ebit is not None and inv_cap and inv_cap > 0) else None
+            gp_assets = (_safe_div(gp, ta) or 0.0) * 100.0 if (gp is not None and ta and ta > 0) else None
+            fcf_conv = (_safe_div(fcf, ni) or 0.0) * 100.0 if (fcf is not None and ni and ni > 0) else None
+            nd_ebitda = _safe_div(nd, ebitda) if (nd is not None and ebitda and ebitda > 0) else None
+            d_eq = _safe_div(td, eq) if (td is not None and eq and eq > 0) else None
+            curr_ratio = _safe_div(ca, cl) if (ca is not None and cl and cl > 0) else None
+
+            rev_g = None
+            eps_g = None
+            if prev_snap is not None:
+                p_rev = prev_snap.get("revenue")
+                if rev is not None and p_rev is not None and p_rev > 0:
+                    rev_g = ((rev - p_rev) / p_rev) * 100.0
+                p_eps = prev_snap.get("eps")
+                if eps is not None and p_eps is not None and p_eps > 0:
+                    eps_g = ((eps - p_eps) / p_eps) * 100.0
+
+            altman_z_prime = None
+            if ta and ta > 0 and wc is not None and re_earn is not None and ebit is not None and eq is not None and tl and tl > 0:
+                altman_z_prime = 6.56 * (wc / ta) + 3.26 * (re_earn / ta) + 6.72 * (ebit / ta) + 1.05 * (eq / tl)
+
+            snap_dict: dict[str, float | None] = {
+                "revenue": rev,
+                "ebit": ebit,
+                "ebitda": ebitda,
+                "net_income": ni,
+                "eps": eps,
+                "ocf": ocf,
+                "fcf": fcf,
+                "dividends": abs(divs) if divs is not None else None,
+                "total_assets": ta,
+                "current_assets": ca,
+                "total_liabilities": tl,
+                "current_liabilities": cl,
+                "equity": eq,
+                "long_term_debt": ltd,
+                "net_debt": nd,
+                "shares": sh,
+                "gross_margin_pct": gm_pct,
+                "op_margin_pct": opm_pct,
+                "net_margin_pct": nm_pct,
+                "roe_pct": roe_pct,
+                "roic_pct": roic_pct,
+                "gp_to_assets_pct": gp_assets,
+                "fcf_conversion_pct": fcf_conv,
+                "net_debt_ebitda": nd_ebitda,
+                "debt_to_equity": d_eq,
+                "current_ratio": curr_ratio,
+                "revenue_growth_yoy_pct": rev_g,
+                "eps_growth_yoy_pct": eps_g,
+                "altman_z_adapted": altman_z_prime,
+            }
+            snap_dict["piotroski_f"] = _compute_piotroski_point_in_time(snap_dict, prev_snap)
+            prev_snap = snap_dict
+            events.append({"eff_dt": pd.Timestamp(eff_date), "period_date": p_date, **snap_dict})
+
+        # Ajouter également les mises à jour trimestrielles TTM (4 trimestres glissants) lorsqu'elles existent
+        qtr = sym_facts.get("quarterly") or {}
+        qtr_filings = sym_filings.get("quarterly") or {}
+        q_dates = sorted({d for m in qtr.values() for d in m.keys()})
+        if len(q_dates) >= 4:
+            for qi in range(3, len(q_dates)):
+                win_d = q_dates[qi - 3 : qi + 1]
+                p_date = win_d[-1]
+                eff_date = qtr_filings.get(p_date) or _add_days_iso(p_date, quarterly_lag_days)
+                if eff_date < p_date:
+                    eff_date = _add_days_iso(p_date, quarterly_lag_days)
+
+                def _sum4(m_key: str) -> float | None:
+                    vals = [_val(qtr, m_key, d) for d in win_d]
+                    return sum(v for v in vals if v is not None) if all(v is not None for v in vals) else None
+
+                rev_q = _sum4("TotalRevenue")
+                ebit_q = _sum4("EBIT") or _sum4("OperatingIncome")
+                ni_q = _sum4("NetIncome")
+                ocf_q = _sum4("OperatingCashFlow")
+                capex_q = _sum4("CapitalExpenditure")
+                fcf_q = _sum4("FreeCashFlow")
+                if fcf_q is None and ocf_q is not None and capex_q is not None:
+                    fcf_q = ocf_q - abs(capex_q)
+                eq_q = _val(qtr, "StockholdersEquity", p_date)
+                ta_q = _val(qtr, "TotalAssets", p_date)
+                ca_q = _val(qtr, "CurrentAssets", p_date)
+                tl_q = _val(qtr, "TotalLiabilitiesNetMinorityInterest", p_date)
+                cl_q = _val(qtr, "CurrentLiabilities", p_date)
+                td_q = _val(qtr, "TotalDebt", p_date)
+                cash_q = _val(qtr, "CashCashEquivalentsAndShortTermInvestments", p_date) or _val(qtr, "CashAndCashEquivalents", p_date)
+                nd_q = _val(qtr, "NetDebt", p_date)
+                if nd_q is None and td_q is not None:
+                    nd_q = td_q - (cash_q or 0.0)
+                sh_q = _val(qtr, "CommonStockSharesOutstanding", p_date) or last_known_shares
+                if sh_q is not None and sh_q > 0:
+                    last_known_shares = sh_q
+                if rev_q is None and ni_q is None and eq_q is None:
+                    continue
+                roe_q = (_safe_div(ni_q, eq_q) or 0.0) * 100.0 if (ni_q is not None and eq_q and eq_q > 0) else None
+                inv_q = (eq_q + (nd_q or 0.0)) if eq_q is not None else None
+                roic_q = (_safe_div(ebit_q * 0.75, inv_q) or 0.0) * 100.0 if (ebit_q is not None and inv_q and inv_q > 0) else None
+                events.append(
+                    {
+                        "eff_dt": pd.Timestamp(eff_date),
+                        "period_date": p_date,
+                        "revenue": rev_q,
+                        "ebit": ebit_q,
+                        "ebitda": _sum4("EBITDA"),
+                        "net_income": ni_q,
+                        "eps": _sum4("DilutedEPS"),
+                        "fcf": fcf_q,
+                        "dividends": None,
+                        "total_assets": ta_q,
+                        "current_assets": ca_q,
+                        "total_liabilities": tl_q,
+                        "current_liabilities": cl_q,
+                        "equity": eq_q,
+                        "net_debt": nd_q,
+                        "shares": sh_q,
+                        "gross_margin_pct": None,
+                        "op_margin_pct": (_safe_div(ebit_q, rev_q) or 0.0) * 100.0 if (ebit_q is not None and rev_q) else None,
+                        "net_margin_pct": (_safe_div(ni_q, rev_q) or 0.0) * 100.0 if (ni_q is not None and rev_q) else None,
+                        "roe_pct": roe_q,
+                        "roic_pct": roic_q,
+                        "gp_to_assets_pct": None,
+                        "fcf_conversion_pct": (_safe_div(fcf_q, ni_q) or 0.0) * 100.0 if (fcf_q is not None and ni_q and ni_q > 0) else None,
+                        "net_debt_ebitda": None,
+                        "debt_to_equity": _safe_div(td_q, eq_q) if (td_q is not None and eq_q and eq_q > 0) else None,
+                        "current_ratio": _safe_div(ca_q, cl_q) if (ca_q is not None and cl_q and cl_q > 0) else None,
+                        "revenue_growth_yoy_pct": None,
+                        "eps_growth_yoy_pct": None,
+                        "altman_z_adapted": None,
+                        "piotroski_f": None,
+                    }
+                )
+
+        if not events:
+            continue
+
+        ev_df = pd.DataFrame(events).sort_values(["eff_dt", "period_date"]).drop_duplicates(subset=["eff_dt"], keep="last")
+        # Propager uniquement vers l'avant les champs non renseignés en trimestriel (ex. Piotroski annuel)
+        ev_cols = [c for c in ev_df.columns if c not in {"eff_dt", "period_date"}]
+        ev_df[ev_cols] = ev_df[ev_cols].ffill()
+
+        merged = pd.merge_asof(
+            dates_df,
+            ev_df.drop(columns=["period_date"]),
+            left_on="dt",
+            right_on="eff_dt",
+            direction="backward",
+        ).set_index("dt")
+
+        raw_px = panel.raw_close_major_df[sym]
+        shares_s = merged["shares"]
+        mcap = raw_px * shares_s
+        mcap_pos = mcap.where(mcap > 0)
+        ev_s = mcap_pos + merged["net_debt"].fillna(0.0)
+        ev_pos = ev_s.where(ev_s > 0)
+
+        per_metric_cols["market_cap_eur"][sym] = (mcap_pos * fx_eur) / 1e6
+        per_metric_cols["pe_ttm"][sym] = mcap_pos / merged["net_income"].where(merged["net_income"] > 0)
+        per_metric_cols["pb_ratio"][sym] = mcap_pos / merged["equity"].where(merged["equity"] > 0)
+        per_metric_cols["ps_ratio"][sym] = mcap_pos / merged["revenue"].where(merged["revenue"] > 0)
+        per_metric_cols["ev_ebit"][sym] = ev_pos / merged["ebit"].where(merged["ebit"] > 0)
+        per_metric_cols["ev_ebitda"][sym] = ev_pos / merged["ebitda"].where(merged["ebitda"] > 0)
+        per_metric_cols["ev_fcf"][sym] = ev_pos / merged["fcf"].where(merged["fcf"] > 0)
+        per_metric_cols["earnings_yield_pct"][sym] = (merged["ebit"] / ev_pos) * 100.0
+        per_metric_cols["fcf_yield_pct"][sym] = (merged["fcf"] / mcap_pos) * 100.0
+        per_metric_cols["dividend_yield_pct"][sym] = (merged["dividends"] / mcap_pos) * 100.0
+        ncav = merged["current_assets"] - merged["total_liabilities"]
+        per_metric_cols["ncav_ratio"][sym] = mcap_pos / ncav.where(ncav > 0)
+
+        for static_k in (
+            "roe_pct",
+            "roic_pct",
+            "gp_to_assets_pct",
+            "gross_margin_pct",
+            "op_margin_pct",
+            "net_margin_pct",
+            "fcf_conversion_pct",
+            "net_debt_ebitda",
+            "debt_to_equity",
+            "current_ratio",
+            "piotroski_f",
+            "altman_z_adapted",
+            "revenue_growth_yoy_pct",
+            "eps_growth_yoy_pct",
+        ):
+            per_metric_cols[static_k][sym] = merged[static_k]
+
+    for k in all_keys:
+        df_m = pd.DataFrame(per_metric_cols[k], index=panel.dates).reindex(columns=panel.symbols)
+        panel.fundamental_cache[k] = df_m.replace([np.inf, -np.inf], np.nan)
+
+
+def _compute_weinstein_daily_series(closes: list[float]) -> list[float | None]:
+    """Approximation quotidienne fluide des 4 phases de Weinstein (SMA 150j ≈ WMA 30 sem. + pente 20j)."""
+    n = len(closes)
+    sma150 = sma(closes, 150)
+    out: list[float | None] = [None] * n
+    for i in range(170, n):
+        m_now = sma150[i]
+        m_prev = sma150[i - 20]
+        if m_now is None or m_prev is None or m_prev <= 0:
+            continue
+        slope_pct = ((m_now - m_prev) / m_prev) * 100.0
+        px = closes[i]
+        if px > m_now and slope_pct > 0.4:
+            out[i] = 2.0
+        elif px < m_now and slope_pct < -0.4:
+            out[i] = 4.0
+        elif px >= m_now:
+            out[i] = 3.0
+        else:
+            out[i] = 1.0
+    return out
+
+
+def _compute_minervini_daily_score(closes: list[float]) -> list[float | None]:
+    """Calcule quotidiennement le Trend Template de Mark Minervini sur 7 règles prix (/7)."""
+    n = len(closes)
+    s50 = sma(closes, 50)
+    s150 = sma(closes, 150)
+    s200 = sma(closes, 200)
+    out: list[float | None] = [None] * n
+    for i in range(252, n):
+        m50, m150, m200, m200_prev = s50[i], s150[i], s200[i], s200[i - 21]
+        if m50 is None or m150 is None or m200 is None or m200_prev is None:
+            continue
+        win52 = closes[i - 251 : i + 1]
+        hi52, lo52 = max(win52), min(win52)
+        px = closes[i]
+        pts = 0
+        if px > m150 and px > m200:
+            pts += 1
+        if m150 > m200:
+            pts += 1
+        if m200 > m200_prev:
+            pts += 1
+        if m50 > m150 and m50 > m200:
+            pts += 1
+        if px > m50:
+            pts += 1
+        if lo52 > 0 and px >= lo52 * 1.30:
+            pts += 1
+        if hi52 > 0 and px >= hi52 * 0.75:
+            pts += 1
+        out[i] = float(pts)
+    return out
+
+
+def _compute_technical_feature_matrix(panel: BacktestMarketPanel, key: str) -> pd.DataFrame:
+    """Calcule une matrice `(dates × symbols)` pour tout indicateur technique supporté."""
+    k = key.strip()
+    kl = k.lower()
+    if kl in {"close", "price"}:
+        return panel.close_df
+    if kl == "open":
+        return panel.open_df
+    if kl == "high":
+        return panel.high_df
+    if kl == "low":
+        return panel.low_df
+    if kl == "volume":
+        return panel.volume_df
+
+    # Rendements & volatilité purement matriciels Pandas (ultra-rapides)
+    if kl == "ret_1m_pct":
+        return panel.close_df.pct_change(21) * 100.0
+    if kl == "ret_3m_pct":
+        return panel.close_df.pct_change(63) * 100.0
+    if kl in {"ret_6m_pct", "perf_6m_pct"}:
+        return panel.close_df.pct_change(126) * 100.0
+    if kl in {"ret_12m_pct", "perf_1y_pct"}:
+        return panel.close_df.pct_change(252) * 100.0
+    if kl == "mom_12_1_pct":
+        return ((panel.close_df.shift(21) / panel.close_df.shift(252)) - 1.0) * 100.0
+    if kl == "vol_63d_pct":
+        return panel.close_df.pct_change().rolling(63).std() * math.sqrt(252.0) * 100.0
+    if kl == "rel_volume_20d":
+        avg20 = panel.volume_df.rolling(20).mean().replace(0, np.nan)
+        return panel.volume_df / avg20
+
+    # Mansfield RS vs benchmark (ou médiane de l'univers si pas de benchmark)
+    if kl == "mansfield_rs":
+        bench = panel.benchmark_close
+        if bench is None or bench.dropna().empty:
+            bench = panel.close_df.median(axis=1)
+        rp = panel.close_df.div(bench.replace(0, np.nan), axis=0)
+        rp_ma = rp.rolling(252, min_periods=120).mean()
+        return ((rp / rp_ma) - 1.0) * 100.0
+
+    cols: dict[str, list[float | None]] = {}
+    for sym in panel.symbols:
+        vecs = panel.bars_by_symbol[sym]
+        opens = vecs["open"]
+        highs = vecs["high"]
+        lows = vecs["low"]
+        closes = vecs["close"]
+        volumes = vecs["volume"]
+        valid_mask = vecs["valid_mask"]
+
+        series_out: list[float | None]
+        if k.startswith("custom:"):
+            cid = k[7:]
+            formula = panel.custom_formulas.get(cid)
+            if not formula:
+                raise ValueError(f"Indicateur personnalisé introuvable : {cid}")
+            series_out = evaluate_custom_formula_on_bars(formula, opens, highs, lows, closes, volumes)
+        elif k.startswith("formula:"):
+            series_out = evaluate_custom_formula_on_bars(k[8:], opens, highs, lows, closes, volumes)
+        elif kl.startswith("sma_") or (kl.startswith("sma") and kl[3:].isdigit()):
+            per = int(kl.split("_")[1] if "_" in kl else kl[3:])
+            series_out = sma(closes, max(1, min(500, per)))
+        elif kl.startswith("ema_") or (kl.startswith("ema") and kl[3:].isdigit()):
+            per = int(kl.split("_")[1] if "_" in kl else kl[3:])
+            series_out = ema(closes, max(1, min(500, per)))
+        elif kl.startswith("wma_"):
+            series_out = wma(closes, max(1, min(500, int(kl.split("_")[1]))))
+        elif kl.startswith("rsi"):
+            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
+            series_out = rsi(closes, per)
+        elif kl.startswith("roc"):
+            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 12
+            series_out = roc(closes, per)
+        elif kl.startswith("atr_pct"):
+            per = int(kl.split("_")[-1]) if kl.split("_")[-1].isdigit() else 14
+            a_v = atr(highs, lows, closes, per)
+            series_out = [((a_v[i] / closes[i]) * 100.0) if (a_v[i] is not None and closes[i] > 0) else None for i in range(len(closes))]
+        elif kl.startswith("atr"):
+            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
+            series_out = atr(highs, lows, closes, per)
+        elif kl.startswith("adx"):
+            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
+            series_out = adx(highs, lows, closes, per)["adx"]
+        elif kl == "plus_di":
+            series_out = adx(highs, lows, closes, 14)["plus_di"]
+        elif kl == "minus_di":
+            series_out = adx(highs, lows, closes, 14)["minus_di"]
+        elif kl in {"macd_line", "macd_signal", "macd_hist"}:
+            m_res = macd(closes, 12, 26, 9)
+            sub = "line" if kl == "macd_line" else ("signal" if kl == "macd_signal" else "hist")
+            series_out = m_res[sub]
+        elif kl in {"boll_upper", "boll_mid", "boll_lower", "boll_pct_b", "boll_width_pct"}:
+            bb = bollinger(closes, 20, 2.0)
+            if kl in {"boll_upper", "boll_mid", "boll_lower"}:
+                series_out = bb[kl.split("_")[1]]
+            elif kl == "boll_pct_b":
+                series_out = [
+                    ((closes[i] - bb["lower"][i]) / (bb["upper"][i] - bb["lower"][i])) * 100.0  # type: ignore[operator]
+                    if (bb["upper"][i] is not None and bb["lower"][i] is not None and bb["upper"][i] != bb["lower"][i])
+                    else None
+                    for i in range(len(closes))
+                ]
+            else:
+                series_out = [
+                    ((bb["upper"][i] - bb["lower"][i]) / bb["mid"][i]) * 100.0  # type: ignore[operator]
+                    if (bb["upper"][i] is not None and bb["lower"][i] is not None and bb["mid"][i])
+                    else None
+                    for i in range(len(closes))
+                ]
+        elif kl == "supertrend_dir":
+            st = supertrend(highs, lows, closes, 10, 3.0)["direction"]
+            series_out = [float(x) if x is not None else None for x in st]
+        elif kl in {"stoch_k", "stoch_d"}:
+            st_res = stochastic(highs, lows, closes, 14, 3)
+            series_out = st_res["k" if kl == "stoch_k" else "d"]
+        elif kl.startswith("isopressure"):
+            iso = iso_pressure(highs, lows, closes, volumes)
+            if kl == "isopressure_20_50_diff":
+                p20, p50 = iso["p20"], iso["p50"]
+                series_out = [(p20[i] - p50[i]) if (p20[i] is not None and p50[i] is not None) else None for i in range(len(closes))]
+            else:
+                sub_k = kl.replace("isopressure_", "")
+                series_out = iso.get(sub_k if sub_k in iso else "p20", iso["p20"])
+        elif kl == "weinstein_stage":
+            series_out = _compute_weinstein_daily_series(closes)
+        elif kl == "minervini_score":
+            series_out = _compute_minervini_daily_score(closes)
+        elif kl == "ttm_squeeze_on":
+            bb = bollinger(closes, 20, 2.0)
+            kc_mid = ema(closes, 20)
+            kc_atr = atr(highs, lows, closes, 20)
+            series_out = [
+                1.0
+                if (
+                    bb["upper"][i] is not None
+                    and bb["lower"][i] is not None
+                    and kc_mid[i] is not None
+                    and kc_atr[i] is not None
+                    and bb["upper"][i] < kc_mid[i] + 1.5 * kc_atr[i]  # type: ignore[operator]
+                    and bb["lower"][i] > kc_mid[i] - 1.5 * kc_atr[i]  # type: ignore[operator]
+                )
+                else 0.0
+                for i in range(len(closes))
+            ]
+        elif kl.startswith("highest_"):
+            per = max(2, min(500, int(kl.split("_")[1])))
+            # Plus haut des `per` séances précédentes (exclut la barre courante pour cassure propre !)
+            series_out = [None] * per + [max(highs[i - per : i]) for i in range(per, len(closes))]
+        elif kl.startswith("lowest_"):
+            per = max(2, min(500, int(kl.split("_")[1])))
+            series_out = [None] * per + [min(lows[i - per : i]) for i in range(per, len(closes))]
+        elif kl in {"dist_sma50_pct", "dist_sma200_pct"}:
+            per = 50 if "50" in kl else 200
+            m_v = sma(closes, per)
+            series_out = [((closes[i] - m_v[i]) / m_v[i]) * 100.0 if (m_v[i] is not None and m_v[i] > 0) else None for i in range(len(closes))]
+        else:
+            raise ValueError(f"Indicateur ou facteur de backtest inconnu : {key!r}")
+
+        cols[sym] = [series_out[i] if valid_mask[i] else None for i in range(len(closes))]
+
+    return pd.DataFrame(cols, index=panel.dates, dtype=np.float64)

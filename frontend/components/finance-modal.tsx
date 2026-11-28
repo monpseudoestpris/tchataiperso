@@ -7,6 +7,10 @@ import { FinanceDossierPanel } from "@/components/finance-dossier-panel";
 import { FinanceEufundBrowser } from "@/components/finance-eufund-browser";
 import { FinanceExpertsPanel } from "@/components/finance-experts-panel";
 import { FinanceFullscreenTickerSwitcher } from "@/components/finance-fullscreen-ticker-switcher";
+import {
+  FinanceBacktestPanel,
+  type PendingScreenerBacktestImport,
+} from "@/components/finance-backtest-panel";
 import { FinanceGamePanel } from "@/components/finance-game-panel";
 import { FinanceHelpGuideId, FinanceHelpModal } from "@/components/finance-help-modal";
 import { FinanceThemeSwitcher, useInterfaceTheme } from "@/components/finance-theme-switcher";
@@ -64,6 +68,7 @@ import {
   Database,
   ExternalLink,
   FileText,
+  FlaskConical,
   HelpCircle,
   History,
   LineChart,
@@ -141,7 +146,8 @@ export type FinanceMainTab =
   | "chart_tech"
   | "screener"
   | "data_sync"
-  | "trading_game";
+  | "trading_game"
+  | "backtest";
 
 type FinanceModalProps = {
   isOpen: boolean;
@@ -447,6 +453,7 @@ export function FinanceModal({
   const [editingIndicator, setEditingIndicator] = useState<CustomIndicator | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpGuide, setHelpGuide] = useState<FinanceHelpGuideId>("intrinsic");
+  const [pendingBacktestImport, setPendingBacktestImport] = useState<PendingScreenerBacktestImport | null>(null);
 
   function openHelpGuide(guide: FinanceHelpGuideId = "intrinsic") {
     setHelpGuide(guide);
@@ -1995,6 +2002,18 @@ export function FinanceModal({
               <span className="finance-main-tab-label">Défi Replay</span>
               <span className="finance-main-tab-meta">Jeu · Aveugle</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mainTab === "backtest"}
+              className={`finance-main-tab-btn ${mainTab === "backtest" ? "active" : ""}`}
+              onClick={() => switchMainTab("backtest")}
+            >
+              <span className="finance-main-tab-num">7</span>
+              <FlaskConical size={15} />
+              <span className="finance-main-tab-label">Backtest</span>
+              <span className="finance-main-tab-meta">VectorBT PRO</span>
+            </button>
           </nav>
         </div>
 
@@ -2200,7 +2219,7 @@ export function FinanceModal({
               </div>
             )}
 
-            {mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "data_sync" && mainTab !== "trading_game" && loading && !data && (
+            {mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
               <div className="finance-modal-loading">
                 <LoaderCircle size={36} className="spin text-emerald" />
                 <p>Téléchargement des cours live et des états financiers (EOD Historical Data)…</p>
@@ -2228,6 +2247,10 @@ export function FinanceModal({
                   }}
                   onOpenDataSync={() => switchMainTab("data_sync")}
                   onOpenHelp={openHelpGuide}
+                  onBacktestFilter={(cfg, label) => {
+                    setPendingBacktestImport({ nonce: Date.now(), config: cfg, label });
+                    switchMainTab("backtest");
+                  }}
                 />
               </div>
             )}
@@ -2264,6 +2287,32 @@ export function FinanceModal({
                     });
                   }}
                   onOpenDataSync={() => switchMainTab("data_sync")}
+                />
+              </div>
+            )}
+
+            {/* ONGLET 7 : Studio de Backtesting VectorBT PRO */}
+            {(mainTab === "backtest" || mountedMainTabs.backtest) && (
+              <div hidden={mainTab !== "backtest"}>
+                <FinanceBacktestPanel
+                  isActive={isOpen && mainTab === "backtest"}
+                  dark={theme.mode === "dark"}
+                  activeSymbol={data?.symbol ?? null}
+                  activeWatchlistId={activeListId}
+                  pendingScreenerImport={pendingBacktestImport}
+                  onOpenStock={sym => {
+                    setQuery(sym);
+                    setMainTab("fundamentals");
+                    void loadDetails(sym);
+                  }}
+                  onInsertIntoChat={
+                    onInsertIntoChat
+                      ? md => {
+                          onInsertIntoChat(md);
+                          if (!standalone) onClose();
+                        }
+                      : undefined
+                  }
                 />
               </div>
             )}

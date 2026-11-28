@@ -362,7 +362,7 @@ def _setup_fixture(tmp_path: Path):
 
 
 def test_tool_schemas_are_flat_and_gemini_compatible():
-    assert len(FINANCE_CHAT_TOOLS) == 8
+    assert len(FINANCE_CHAT_TOOLS) == 9
     for tool in FINANCE_CHAT_TOOLS:
         raw = str(tool)
         assert "$defs" not in raw

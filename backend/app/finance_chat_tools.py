@@ -578,6 +578,59 @@ FINANCE_CHAT_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "finance_run_backtest",
+            "description": (
+                "Exécute localement sous VectorBT PRO un backtest sans look-ahead bias (exécution Open J+1, fondamentaux Point-in-Time) "
+                "d'une stratégie Technique, Fondamentale ou Mix Hybride sur un titre, un panier, un indice ou un pays, "
+                "ou directement à partir d'un Filtre perso (`saved_filter`) ou d'un preset (`preset_id`)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "symbol": {"type": "string", "description": "Ticker unique à tester (ex. 'AI.PA', 'MSFT.US')."},
+                    "symbols": {"type": "array", "items": {"type": "string"}, "description": "Liste de tickers à tester."},
+                    "index_code": {"type": "string", "description": "Code d'indice pour un backtest de portefeuille (ex. 'CAC40', 'SP500')."},
+                    "country": {"type": "string", "description": "Pays pour un backtest de marché (ex. 'France')."},
+                    "saved_filter": {"type": "string", "description": "Nom ou ID d'un Filtre perso Screener de l'utilisateur à backtester."},
+                    "preset_id": {
+                        "type": "string",
+                        "description": (
+                            "ID d'un preset Backtest ('tech_isopressure_20_50', 'tech_weinstein_stage2', 'tech_minervini_breakout', "
+                            "'tech_rsi_pullback_uptrend', 'fund_greenblatt_magic', 'fund_piotroski_compounders', "
+                            "'hybrid_quality_trend_shield', 'hybrid_baggers_isopressure') ou d'un preset Screener."
+                        ),
+                    },
+                    "mode": {"type": "string", "enum": ["technical", "fundamental", "hybrid"]},
+                    "start_date": {"type": "string", "description": "Date de début ISO YYYY-MM-DD (ex. '2021-01-01')."},
+                    "end_date": {"type": "string", "description": "Date de fin ISO YYYY-MM-DD optionnelle."},
+                    "rebalance_freq": {
+                        "type": "string",
+                        "enum": ["daily", "weekly", "biweekly", "monthly", "quarterly", "semiannual", "annual"],
+                        "description": (
+                            "Fréquence de décision/rebalancement (défaut: 'monthly' en technique, "
+                            "'quarterly' en fondamental/hybride ; n'utiliser 'daily' que sur demande explicite)."
+                        ),
+                    },
+                    "top_n": {"type": "integer", "description": "Nombre max d'actions simultanées en portefeuille (défaut 10)."},
+                    "max_positions_mode": {
+                        "type": "string",
+                        "enum": ["capped", "all_eligible"],
+                        "description": "'capped' (limité à top_n) ou 'all_eligible' (prendre toutes les actions éligibles).",
+                    },
+                    "allocation_mode": {
+                        "type": "string",
+                        "enum": ["fixed_slots", "redistribute"],
+                        "description": "'fixed_slots' (1/Max, reste en Cash) ou 'redistribute' (répartir sur les éligibles).",
+                    },
+                    "stop_loss_pct": {"type": "number", "description": "Stop-Loss fixe en % (optionnel)."},
+                    "trailing_stop_pct": {"type": "number", "description": "Trailing Stop en % (optionnel)."},
+                },
+            },
+        },
+    },
 ]
 
 
@@ -1932,6 +1985,9 @@ def format_tool_status_label(name: str, args: dict[str, Any]) -> str:
         return f"📰 Actualités en cache : {args.get('symbol', '')}…"
     if name == "finance_search_catalog":
         return f"🔎 Recherche catalogue boursier : « {args.get('query', '')} »…"
+    if name == "finance_run_backtest":
+        target = args.get("saved_filter") or args.get("preset_id") or args.get("symbol") or args.get("index_code") or "stratégie"
+        return f"🧪 Backtest VectorBT PRO : {target}…"
     return f"📊 Consultation Finance ({name})…"
 
 
@@ -1974,6 +2030,11 @@ async def execute_finance_tool(
             res = _tool_news(args, ctx)
         elif name == "finance_search_catalog":
             res = _tool_search_catalog(args, ctx)
+        elif name == "finance_run_backtest":
+            import asyncio
+            from .routers.finance_backtest import execute_chat_backtest_tool
+
+            res = await asyncio.to_thread(execute_chat_backtest_tool, args, ctx)
         else:
             res = {"error": f"Outil Finance inconnu : {name}"}
     except Exception as exc:

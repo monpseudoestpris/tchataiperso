@@ -96,12 +96,14 @@ from ..serializers import (
 )
 from ..visual_documents import compile_finance_report_to_visual_doc, remove_visual_doc_dir
 
+from .finance_backtest import router as finance_backtest_router
 from .finance_saved_screeners import router as finance_saved_screeners_router
 
 _logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter()
 router.include_router(finance_saved_screeners_router)
+router.include_router(finance_backtest_router)
 
 
 @router.get("/details")

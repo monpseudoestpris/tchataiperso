@@ -29,6 +29,8 @@ frontend/public/vad/
 .certs/
 frontend/public/clair-lan-ca.crt
 
-
+# Private local wheels (e.g. VectorBT PRO) — never committed to Git
+backend/vendor/wheels/*.whl
+!backend/vendor/wheels/.gitkeep
 ~/vbt_pro/
 ~/vbt_pro/*

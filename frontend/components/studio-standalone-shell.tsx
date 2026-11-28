@@ -73,6 +73,7 @@ const VALID_FINANCE_TABS: readonly FinanceMainTab[] = [
   "screener",
   "data_sync",
   "trading_game",
+  "backtest",
 ];
 
 function noop(): void {

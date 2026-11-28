@@ -471,6 +471,25 @@ class FinanceSavedScreener(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
+class FinanceBacktestStrategy(Base):
+    """Stratégie de backtesting personnalisée (Technique, Fondamentale ou Mix Hybride) propre à l'utilisateur."""
+
+    __tablename__ = "finance_backtest_strategies"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(80), default="Mes stratégies", index=True)
+    mode: Mapped[str] = mapped_column(String(24), default="hybrid")  # technical | fundamental | hybrid
+    description: Mapped[str] = mapped_column(String(500), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    config_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_summary_json: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class FinanceStockNews(Base):
     """Recherche et synthèse d'actualités sauvegardée pour une action donnée."""
     __tablename__ = "finance_stock_news"
