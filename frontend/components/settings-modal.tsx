@@ -72,6 +72,7 @@ export function SettingsModal({
   const [defaultSystemPrompt, setDefaultSystemPrompt] = useState("");
   const [presets, setPresets] = useState<PromptPreset[]>([]);
   const [personas, setPersonas] = useState<Array<{ id: string; name: string; role: string; avatar: string; prompt: string }>>([]);
+  const [hasPendingApiKeys, setHasPendingApiKeys] = useState(false);
 
   function stopVoicePreview() {
     if (previewAbortRef.current) {
@@ -192,6 +193,16 @@ export function SettingsModal({
   if (!isOpen) return null;
 
   async function handleSave() {
+    if (hasPendingApiKeys) {
+      setError(
+        "Vos clés API saisies ne sont pas encore enregistrées : entrez votre mot de passe administrateur dans l'encadré Clés API ci-dessus et cliquez sur « Chiffrer & Appliquer ».",
+      );
+      const bar = document.getElementById("settings-vault-sudo-bar");
+      bar?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const pwd = bar?.querySelector("input[type='password']") as HTMLInputElement | null;
+      pwd?.focus();
+      return;
+    }
     setSaving(true);
     setError(null);
     setSuccessMessage(null);
@@ -291,7 +302,10 @@ export function SettingsModal({
         <div className="settings-modal-body">
           <InterfaceThemePicker />
           {currentUser.is_admin && (
-            <SettingsApiKeysSection onApiKeysUpdated={onApiKeysUpdated} />
+            <SettingsApiKeysSection
+              onApiKeysUpdated={onApiKeysUpdated}
+              onPendingChangesChange={setHasPendingApiKeys}
+            />
           )}
           {loading ? (
             <div className="settings-loading-state">

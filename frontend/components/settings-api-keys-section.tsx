@@ -32,6 +32,7 @@ import styles from "./settings-api-keys-section.module.css";
 
 type SettingsApiKeysSectionProps = {
   onApiKeysUpdated?: () => void;
+  onPendingChangesChange?: (hasPending: boolean) => void;
 };
 
 type ProbeState = {
@@ -74,7 +75,10 @@ function formatUpdatedAt(iso: string | null | undefined): string {
   }).format(date);
 }
 
-export function SettingsApiKeysSection({ onApiKeysUpdated }: SettingsApiKeysSectionProps) {
+export function SettingsApiKeysSection({
+  onApiKeysUpdated,
+  onPendingChangesChange,
+}: SettingsApiKeysSectionProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
@@ -136,6 +140,10 @@ export function SettingsApiKeysSection({ onApiKeysUpdated }: SettingsApiKeysSect
   );
 
   const hasPendingChanges = nonEmptyDraftEntries.length > 0 || clearKeysList.length > 0;
+
+  useEffect(() => {
+    onPendingChangesChange?.(hasPendingChanges);
+  }, [hasPendingChanges, onPendingChangesChange]);
 
   const activeTotal = useMemo(
     () => items.filter((item) => item.status !== "missing").length,
@@ -502,7 +510,7 @@ export function SettingsApiKeysSection({ onApiKeysUpdated }: SettingsApiKeysSect
           </div>
 
           {hasPendingChanges && (
-            <div className={styles.sudoBar}>
+            <div id="settings-vault-sudo-bar" className={styles.sudoBar}>
               <div className={styles.sudoInfo}>
                 <span className={styles.sudoIcon} aria-hidden="true">
                   <Lock size={16} />
