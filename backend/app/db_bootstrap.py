@@ -15,6 +15,7 @@ from .base_prompt import BASE_USER_PROMPT
 from .config import Settings
 from .dynamic_component_manifest import convert_legacy_app_to_component_fields
 from .models import Base, DynamicComponent, User, WebPage
+from . import language_models  # noqa: F401  (enregistre les tables Langues dans Base.metadata — ADR-0014)
 
 
 def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Settings) -> None:

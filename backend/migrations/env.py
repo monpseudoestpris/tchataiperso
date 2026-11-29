@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 
 from app.config import Settings
 from app.models import Base
+from app import language_models  # noqa: F401  (tables Langues — ADR-0014)
 
 config = context.config
 if config.config_file_name is not None:

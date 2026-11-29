@@ -1,0 +1,272 @@
+"use client";
+
+import { Check, LoaderCircle, Snail, Volume2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { checkPronunciation, checkTypedAnswer, type PronunciationResult, type QuizItem } from "@/lib/language-api";
+import type { SpeechPlayer } from "@/lib/language-audio";
+import type { LanguageContext } from "./language-studio";
+import styles from "./language-studio.module.css";
+import { VoiceRecorderButton } from "./voice-recorder-button";
+
+export interface QuizOutcome {
+  correct: number;
+  total: number;
+}
+
+const PROMPTS: Record<QuizItem["kind"], string> = {
+  mcq_to_fr: "Que signifie ce mot ?",
+  mcq_to_target: "Comment dit-on… ?",
+  listen_choose: "Écoutez et choisissez la traduction",
+  listen_type: "Écoutez et écrivez ce que vous entendez",
+  speak: "Dites-le à voix haute",
+};
+
+/** Bouton « écouter » (vitesse normale + lente) réutilisé par les leçons, le quiz et les révisions. */
+export function ListenButtons({ text, ctx, player }: { text: string; ctx: LanguageContext; player: SpeechPlayer }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function play(rate: number) {
+    setBusy(true);
+    setError(null);
+    try {
+      await player.speak(text, { language: ctx.profile.language, variant: ctx.profile.variant, rate });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={styles.row} style={{ justifyContent: "center" }}>
+      <button type="button" className={styles.btn} onClick={() => void play(1)} disabled={busy} aria-label="Écouter">
+        {busy ? <LoaderCircle size={15} className="spin" /> : <Volume2 size={15} />}
+        Écouter
+      </button>
+      <button type="button" className={styles.btnGhost} onClick={() => void play(0.75)} disabled={busy} aria-label="Écouter lentement">
+        <Snail size={15} />
+        Lent
+      </button>
+      {error && <span className={styles.muted} role="alert">{error}</span>}
+    </div>
+  );
+}
+
+/** Micro → transcription dans la langue cible → diff mot à mot avec la phrase attendue. */
+export function RepeatAndCheck({
+  expected,
+  ctx,
+  onResult,
+}: {
+  expected: string;
+  ctx: LanguageContext;
+  onResult?: (result: PronunciationResult) => void;
+}) {
+  const [result, setResult] = useState<PronunciationResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const stt = ctx.language.variants.find((v) => v.id === ctx.profile.variant)?.stt_language ?? ctx.profile.language;
+
+  async function handleTranscript(text: string) {
+    setError(null);
+    try {
+      const res = await checkPronunciation({ expected, transcript: text, language: ctx.profile.language });
+      setResult(res);
+      onResult?.(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+      <div className={styles.row} style={{ justifyContent: "center" }}>
+        <span className={styles.muted}>Répétez :</span>
+        <VoiceRecorderButton
+          sttEnabled={ctx.sttEnabled}
+          language={stt}
+          onTranscribed={(t) => void handleTranscript(t)}
+          onError={setError}
+        />
+      </div>
+      {result && (
+        <>
+          <span className={styles.score} aria-live="polite">
+            {result.score_pct} %
+          </span>
+          <div className={styles.diffWords}>
+            {result.words.map((w, i) => (
+              <span
+                key={`${w.word}-${i}`}
+                className={w.status === "ok" ? styles.diffOk : w.status === "wrong" ? styles.diffWrong : styles.diffMissing}
+                title={w.status === "wrong" ? `Entendu : ${w.heard}` : undefined}
+              >
+                {w.word}
+              </span>
+            ))}
+          </div>
+          <span className={styles.muted}>Entendu : « {result.transcript || "…"} »</span>
+        </>
+      )}
+      {error && <span className={styles.muted} role="alert">{error}</span>}
+    </div>
+  );
+}
+
+export function QuizRunner({
+  items,
+  ctx,
+  player,
+  onFinish,
+  onAnswer,
+}: {
+  items: QuizItem[];
+  ctx: LanguageContext;
+  player: SpeechPlayer;
+  onFinish: (outcome: QuizOutcome) => void;
+  onAnswer?: (item: QuizItem, correct: boolean) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [correct, setCorrect] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  const [verdict, setVerdict] = useState<boolean | null>(null);
+  const [checking, setChecking] = useState(false);
+  const item = items[index];
+  const isListen = item?.kind === "listen_choose" || item?.kind === "listen_type";
+
+  useEffect(() => {
+    if (!item || !isListen) return;
+    void player.speak(item.term, { language: ctx.profile.language, variant: ctx.profile.variant }).catch(() => undefined);
+  }, [item, isListen, player, ctx.profile.language, ctx.profile.variant]);
+
+  if (!item) return null;
+
+  function record(ok: boolean) {
+    setVerdict(ok);
+    if (ok) setCorrect((c) => c + 1);
+    onAnswer?.(item, ok);
+  }
+
+  function next() {
+    const nextIndex = index + 1;
+    if (nextIndex >= items.length) {
+      onFinish({ correct, total: items.length });
+      return;
+    }
+    setIndex(nextIndex);
+    setPicked(null);
+    setTyped("");
+    setVerdict(null);
+  }
+
+  async function submitTyped() {
+    if (!typed.trim() || verdict !== null) return;
+    setChecking(true);
+    try {
+      const res = await checkTypedAnswer(item.answer, typed);
+      record(res.correct);
+    } catch {
+      record(false);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const prompt = item.kind === "mcq_to_target" ? item.translation : item.kind === "speak" ? item.translation : item.term;
+  const showTerm = item.kind === "mcq_to_fr";
+
+  return (
+    <section className={styles.card} aria-live="polite">
+      <div className={styles.row} style={{ justifyContent: "space-between" }}>
+        <span className={styles.muted}>{PROMPTS[item.kind]}</span>
+        <span className={styles.tileMeta}>
+          {index + 1} / {items.length}
+        </span>
+      </div>
+      <div className={styles.progressBar} aria-hidden="true" style={{ margin: "8px 0 16px" }}>
+        <div className={styles.progressFill} style={{ transform: `scaleX(${index / items.length})` }} />
+      </div>
+      <div className={styles.wordCard}>
+        {item.emoji && !isListen && <span className={styles.wordEmoji} aria-hidden="true">{item.emoji}</span>}
+        {!isListen && <span className={styles.wordTerm}>{prompt}</span>}
+        {showTerm && item.transliteration && <span className={styles.wordTranslit}>{item.transliteration}</span>}
+        {(isListen || showTerm) && <ListenButtons text={item.term} ctx={ctx} player={player} />}
+
+        {item.options && (
+          <div className={styles.options}>
+            {item.options.map((opt) => {
+              const state =
+                verdict === null ? "" : opt === item.answer ? styles.optionCorrect : opt === picked ? styles.optionWrong : "";
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  className={`${styles.option} ${state}`}
+                  disabled={verdict !== null}
+                  onClick={() => {
+                    setPicked(opt);
+                    record(opt === item.answer);
+                  }}
+                >
+                  {opt}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {item.kind === "listen_type" && (
+          <form
+            className={styles.row}
+            style={{ width: "100%", maxWidth: 480 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitTyped();
+            }}
+          >
+            <input
+              className={styles.input}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder="Écrivez ce que vous entendez"
+              aria-label="Votre réponse"
+              disabled={verdict !== null}
+              autoFocus
+            />
+            <button type="submit" className={styles.btnPrimary} disabled={checking || verdict !== null || !typed.trim()}>
+              Valider
+            </button>
+          </form>
+        )}
+
+        {item.kind === "speak" && verdict === null && (
+          <>
+            <RepeatAndCheck expected={item.answer} ctx={ctx} onResult={(r) => record(r.passed)} />
+            <button type="button" className={styles.btnGhost} onClick={() => record(false)}>
+              Je ne sais pas
+            </button>
+          </>
+        )}
+
+        {verdict !== null && (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+            <span className={styles.row} style={{ fontWeight: 600 }}>
+              {verdict ? <Check size={18} aria-hidden="true" /> : <X size={18} aria-hidden="true" />}
+              {verdict ? "Correct !" : "Pas tout à fait"}
+            </span>
+            {!verdict && (
+              <span className={styles.muted}>
+                Réponse : <strong>{item.answer}</strong>
+                {item.answer !== item.translation ? ` — ${item.translation}` : ` — ${item.term}`}
+              </span>
+            )}
+            <button type="button" className={styles.btnPrimary} onClick={next} autoFocus>
+              {index + 1 >= items.length ? "Terminer" : "Suivant"}
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

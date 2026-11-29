@@ -42,6 +42,8 @@ export interface VoiceRecorderButtonProps {
   disabled?: boolean;
   sttEnabled: boolean;
   sttProvider?: string | null;
+  /** Code langue STT (`[a-z]{2}`), défaut `fr`. */
+  language?: string;
   onTranscribed: (text: string) => void;
   onError: (message: string) => void;
 }
@@ -50,6 +52,7 @@ export function VoiceRecorderButton({
   disabled = false,
   sttEnabled,
   sttProvider,
+  language = "fr",
   onTranscribed,
   onError,
 }: VoiceRecorderButtonProps) {
@@ -145,7 +148,7 @@ export function VoiceRecorderButton({
 
         setPhase("transcribing");
         const ext = extensionForMime(recordedMime);
-        void transcribeAudio(audioBlob, `dictation.${ext}`, "fr")
+        void transcribeAudio(audioBlob, `dictation.${ext}`, language)
           .then((result) => {
             const text = (result.text || "").trim();
             if (text) {

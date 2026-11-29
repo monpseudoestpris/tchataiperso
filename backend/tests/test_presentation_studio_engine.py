@@ -214,7 +214,8 @@ async def test_google_image_slides_sequence_and_auto_retry_on_429_and_empty_cand
     async def fake_generate_image(_settings, prompt, aspect_ratio, _neg, *, model, **_kw):
         nonlocal in_flight, max_in_flight
         assert aspect_ratio == "16:9"
-        assert model == PREFERRED_NANO_BANANA_PRO_ID
+        # Bascule voulue (ADR-0013) : Nano Banana Pro, puis Nano Banana 2 après un HTTP 429
+        assert model in {PREFERRED_NANO_BANANA_PRO_ID, presentation_studio.FALLBACK_NANO_BANANA_2_ID}
         in_flight += 1
         max_in_flight = max(max_in_flight, in_flight)
         await presentation_studio.asyncio.sleep(0.002)

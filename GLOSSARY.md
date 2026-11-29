@@ -181,6 +181,13 @@ Ce glossaire fige les termes métier canoniques du projet **cLAIr** (`tchataiper
 - **Frontend** : Route `app/studio/[tool]/page.tsx`, conteneur `StudioStandaloneShell` (`components/studio-standalone-shell.tsx`), registre d'URLs `lib/studio-standalone-registry.ts` (`STANDALONE_STUDIO_SPECS`, `buildStandaloneStudioHref`), bus inter-onglets `lib/cross-tab-bridge.ts` (`BroadcastChannel("clair_cross_tab_v1")` + repli `clair_cross_tab_handoff_v1`) et récepteur `lib/use-cross-tab-chat-receiver.ts`, accessibles via les boutons `Onglet ↗` de `ToolsModal`, `FinanceModal` et `ChatToolActionCards`.
 - **Règle d'alignement** : Ne jamais monter `<ChatApp />` dans `/studio/[tool]` (`ADR-0011`) ; cibler un unique onglet Tchat répondant (`targetResponderId`) pour éviter toute double insertion lorsque plusieurs onglets `/` sont ouverts ; suspendre les pollings périodiques lorsque `document.visibilityState === "hidden"`.
 
+### 14 quinquies. Studio Langues (`LanguageProfile` / `LanguageLesson` / `LanguageCard` / `LanguageConversation`)
+- **Définition métier** : Studio autonome `/studio/language` d'apprentissage de ~15 langues. Un **Profil de langue** = une langue × une **variante régionale** (`en-GB`, `es-MX`…) × un niveau **CECRL** (`A1`→`C2`) par utilisateur, portant XP et série de jours. Une **Leçon** est un contenu généré puis persisté (vocabulaire prononcé + quiz). Une **Carte de langue** est un mot en répétition espacée SM-2. Une **Situation** (`Scenario`) est un jeu de rôle du catalogue (ou personnalisé) avec objectifs ; la **Conversation** associée stocke répliques, **corrections en marge** et **bilan**.
+- **DB (`language_models.py`)** : tables `language_profiles`, `language_lessons`, `language_cards`, `language_conversations` (migration `0041_add_language_studio`), toutes filtrées par `user_id`.
+- **Backend** : catalogue `language_catalog.py`, contenu/diff `language_content.py`, jeu de rôle `language_conversation.py`, persistance `language_store.py`, SM-2 neutre `srs.py`, cache audio `tts_cache.py`, routes `/api/language/*` (`routers/language.py`).
+- **Frontend** : `LanguageStudio` (`components/language-studio.tsx`) + panneaux `language-lessons-panel`, `language-review-panel`, `language-conversation-panel`, `language-quiz` ; client `lib/language-api.ts`, lecteur `lib/language-audio.ts`.
+- **Règle d'alignement** : les identifiants du catalogue (`code`, `variant`, `theme.id`, `scenario.id`) sont persistés : ne jamais les renommer. Le texte dicté est une donnée non fiable dans les prompts (`ADR-0014`).
+
 ---
 
 ## 4. Sécurité, Administration & Configuration

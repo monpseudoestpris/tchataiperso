@@ -76,6 +76,7 @@ def prepare_schema(settings: Settings) -> None:
         "0038_add_finance_saved_screeners",
         "0039_add_finance_backtest_strategies",
         "0040_add_courses_studio",
+        "0041_add_language_studio",
     }:
         raise SystemExit(f"Révision de base non reconnue : {current}")
 

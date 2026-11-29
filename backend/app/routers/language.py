@@ -1,0 +1,512 @@
+"""Routeur FastAPI `/api/language/*` du Studio Langues (ADR-0014).
+
+Toutes les routes exigent `current_user` et filtrent par `user_id` (profil, leçon, carte, conversation).
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import Settings
+from ..deps import current_user, get_db, get_settings
+from ..google_cloud import ProviderError
+from ..language_catalog import (
+    CUSTOM_SCENARIO_ID,
+    DEFAULT_TEACHER_VOICE,
+    catalog_payload,
+    get_language,
+    get_scenario,
+    get_theme,
+    is_valid_level,
+    resolve_variant,
+)
+from ..language_content import (
+    LanguageLLMUnavailable,
+    build_quiz,
+    check_typed_answer,
+    compare_pronunciation,
+    generate_vocab_lesson,
+)
+from ..language_conversation import (
+    append_assistant_turn,
+    append_user_message,
+    build_objectives,
+    generate_report,
+    generate_turn,
+    mark_objectives,
+)
+from ..language_models import LanguageConversation, LanguageLesson, LanguageProfile
+from ..language_store import (
+    award_xp,
+    due_cards,
+    enqueue_cards,
+    get_owned_card,
+    get_owned_conversation,
+    get_owned_lesson,
+    get_owned_profile,
+    review_card,
+    serialize_card,
+    serialize_conversation,
+    serialize_lesson,
+    serialize_profile,
+    upsert_profile,
+)
+from ..models import User
+from ..tts_cache import TtsDiskCache, tts_cache_key
+from ..voice import has_tts_access, is_valid_voice_id, synthesize_speech_google
+
+router = APIRouter(prefix="/api/language", tags=["language"])
+_logger = logging.getLogger("uvicorn.error")
+
+XP_LESSON_COMPLETE = 15
+XP_CARD_REVIEW = 2
+XP_CONVERSATION_FINISH = 25
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def _profile_or_404(db: Session, user: User, profile_id: str) -> LanguageProfile:
+    profile = get_owned_profile(db, user.id, profile_id)
+    if profile is None:
+        raise HTTPException(404, "Profil de langue introuvable.")
+    return profile
+
+
+def _lang_variant(profile: LanguageProfile):
+    language = get_language(profile.language)
+    if language is None:
+        raise HTTPException(409, "Langue du profil non prise en charge.")
+    return language, resolve_variant(language, profile.variant)
+
+
+def _provider_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, LanguageLLMUnavailable):
+        return HTTPException(503, str(exc))
+    _logger.warning("Studio Langues : erreur fournisseur %s", exc)
+    return HTTPException(502, str(exc))
+
+
+def _tts_cache(request: Request, settings: Settings) -> TtsDiskCache:
+    cache = getattr(request.app.state, "language_tts_cache", None)
+    if cache is None:
+        cache = TtsDiskCache(Path(settings.app_data_dir) / "tts_cache")
+        request.app.state.language_tts_cache = cache
+    return cache
+
+
+# ------------------------------------------------------------------ catalogue & profils
+
+
+@router.get("/catalog")
+def get_catalog(_user: User = Depends(current_user)) -> dict[str, Any]:
+    return catalog_payload()
+
+
+class ProfileUpsert(BaseModel):
+    language: str = Field(..., min_length=2, max_length=8)
+    variant: str | None = Field(default=None, max_length=16)
+    level: str = Field(default="A1", min_length=2, max_length=4)
+
+
+@router.get("/profiles")
+def list_profiles(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    profiles = db.scalars(
+        select(LanguageProfile).where(LanguageProfile.user_id == user.id).order_by(LanguageProfile.updated_at.desc())
+    )
+    return [serialize_profile(db, p) for p in profiles]
+
+
+@router.post("/profiles")
+def save_profile(body: ProfileUpsert, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    level = body.level.strip().upper()
+    if not is_valid_level(level):
+        raise HTTPException(400, "Niveau CECRL invalide (A1 à C2).")
+    try:
+        profile = upsert_profile(db, user.id, language=body.language, variant=body.variant, level=level)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    db.commit()
+    return serialize_profile(db, profile)
+
+
+# ------------------------------------------------------------------ leçons
+
+
+class LessonCreate(BaseModel):
+    theme_id: str | None = Field(default=None, max_length=40)
+    theme_label: str | None = Field(default=None, max_length=160)
+    count: int = Field(default=10, ge=4, le=15)
+
+
+@router.get("/profiles/{profile_id}/lessons")
+def list_lessons(profile_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    profile = _profile_or_404(db, user, profile_id)
+    lessons = db.scalars(
+        select(LanguageLesson)
+        .where(LanguageLesson.profile_id == profile.id, LanguageLesson.user_id == user.id)
+        .order_by(LanguageLesson.created_at.desc())
+        .limit(200)
+    )
+    return [serialize_lesson(lesson, with_content=False) for lesson in lessons]
+
+
+@router.post("/profiles/{profile_id}/lessons")
+async def create_lesson(
+    profile_id: str,
+    body: LessonCreate,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    language, variant = _lang_variant(profile)
+    theme = get_theme(body.theme_id)
+    theme_label = (theme["label"] if theme else (body.theme_label or "").strip())[:160]
+    if not theme_label:
+        raise HTTPException(400, "Choisissez un thème ou saisissez un thème libre.")
+    try:
+        generated = await generate_vocab_lesson(
+            settings, language=language, variant=variant, level=profile.level, theme_label=theme_label, count=body.count
+        )
+    except (LanguageLLMUnavailable, ProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+    lesson = LanguageLesson(
+        user_id=user.id,
+        profile_id=profile.id,
+        kind="vocab",
+        theme_id=theme["id"] if theme else "",
+        theme_label=theme_label,
+        level=profile.level,
+        title=generated["title"],
+        content_json={"intro_fr": generated["intro_fr"], "words": generated["words"], "model_used": generated["model_used"]},
+    )
+    db.add(lesson)
+    db.commit()
+    return serialize_lesson(lesson)
+
+
+@router.get("/lessons/{lesson_id}")
+def get_lesson(lesson_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    lesson = get_owned_lesson(db, user.id, lesson_id)
+    if lesson is None:
+        raise HTTPException(404, "Leçon introuvable.")
+    return serialize_lesson(lesson)
+
+
+@router.get("/lessons/{lesson_id}/quiz")
+def lesson_quiz(
+    lesson_id: str,
+    size: int = Query(default=10, ge=3, le=30),
+    seed: int | None = Query(default=None),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    lesson = get_owned_lesson(db, user.id, lesson_id)
+    if lesson is None:
+        raise HTTPException(404, "Leçon introuvable.")
+    words = (lesson.content_json or {}).get("words") or []
+    return {"lesson_id": lesson.id, "items": build_quiz(words, size=size, seed=seed)}
+
+
+class LessonComplete(BaseModel):
+    score_pct: int = Field(default=0, ge=0, le=100)
+
+
+@router.post("/lessons/{lesson_id}/complete")
+def complete_lesson(
+    lesson_id: str, body: LessonComplete, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    lesson = get_owned_lesson(db, user.id, lesson_id)
+    if lesson is None:
+        raise HTTPException(404, "Leçon introuvable.")
+    profile = _profile_or_404(db, user, lesson.profile_id)
+    created = enqueue_cards(
+        db, profile, (lesson.content_json or {}).get("words") or [], lesson_id=lesson.id, theme_id=lesson.theme_id
+    )
+    lesson.best_score_pct = max(lesson.best_score_pct, body.score_pct)
+    progress = award_xp(profile, XP_LESSON_COMPLETE + body.score_pct // 10)
+    db.commit()
+    return {"cards_created": created, "progress": progress, "profile": serialize_profile(db, profile)}
+
+
+# ------------------------------------------------------------------ cartes SM-2
+
+
+@router.get("/profiles/{profile_id}/cards/due")
+def list_due_cards(
+    profile_id: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    profile = _profile_or_404(db, user, profile_id)
+    return [serialize_card(card) for card in due_cards(db, profile, limit=limit)]
+
+
+@router.get("/profiles/{profile_id}/review-quiz")
+def review_quiz(
+    profile_id: str,
+    size: int = Query(default=10, ge=3, le=30),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    cards = due_cards(db, profile, limit=40)
+    words = [
+        {"term": c.term, "translation": c.translation, "transliteration": c.transliteration, "emoji": c.emoji, "card_id": c.id}
+        for c in cards
+    ]
+    return {"items": build_quiz(words, size=size)}
+
+
+class CardReview(BaseModel):
+    quality: int = Field(..., ge=0, le=5)
+
+
+@router.post("/cards/{card_id}/review")
+def post_card_review(card_id: str, body: CardReview, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    card = get_owned_card(db, user.id, card_id)
+    if card is None:
+        raise HTTPException(404, "Carte introuvable.")
+    profile = _profile_or_404(db, user, card.profile_id)
+    review_card(card, body.quality)
+    progress = award_xp(profile, XP_CARD_REVIEW)
+    db.commit()
+    return {"card": serialize_card(card), "progress": progress}
+
+
+# ------------------------------------------------------------------ prononciation & réponses
+
+
+class PronunciationCheck(BaseModel):
+    expected: str = Field(..., min_length=1, max_length=500)
+    transcript: str = Field(default="", max_length=1000)
+    language: str = Field(..., min_length=2, max_length=8)
+
+
+@router.post("/pronunciation/check")
+def check_pronunciation(body: PronunciationCheck, _user: User = Depends(current_user)) -> dict[str, Any]:
+    language = get_language(body.language)
+    if language is None:
+        raise HTTPException(400, "Langue non prise en charge.")
+    return compare_pronunciation(body.expected, body.transcript, script=language.script)
+
+
+class TypedAnswerCheck(BaseModel):
+    expected: str = Field(..., min_length=1, max_length=500)
+    given: str = Field(default="", max_length=500)
+
+
+@router.post("/answers/check")
+def check_answer(body: TypedAnswerCheck, _user: User = Depends(current_user)) -> dict[str, bool]:
+    return {"correct": check_typed_answer(body.expected, body.given)}
+
+
+# ------------------------------------------------------------------ TTS multilingue en cache
+
+
+class LanguageTTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=800)
+    language: str = Field(..., min_length=2, max_length=8)
+    variant: str | None = Field(default=None, max_length=16)
+    voice: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/tts")
+async def language_tts(
+    body: LanguageTTSRequest,
+    request: Request,
+    _user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    language = get_language(body.language)
+    if language is None:
+        raise HTTPException(400, "Langue non prise en charge.")
+    variant = resolve_variant(language, body.variant)
+    voice = body.voice if is_valid_voice_id(body.voice) else DEFAULT_TEACHER_VOICE
+    text = " ".join(body.text.split())
+    cache = _tts_cache(request, settings)
+    key = tts_cache_key(text, locale=variant.tts_locale, voice=voice)
+    audio = cache.get(key)
+    if audio is None:
+        if not has_tts_access(settings):
+            raise HTTPException(503, "La synthèse vocale nécessite une clé Google (Gemini TTS) côté serveur.")
+        try:
+            audio, _mime = await synthesize_speech_google(settings, text, voice=voice, language_code=variant.tts_locale)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except ProviderError as exc:
+            _logger.warning("Studio Langues TTS : %s", exc)
+            raise HTTPException(502, str(exc)) from exc
+        if not getattr(settings, "demo_mode", False):
+            cache.put(key, audio)
+    return Response(
+        content=audio,
+        media_type="audio/wav",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"},
+    )
+
+
+# ------------------------------------------------------------------ conversations
+
+
+class ConversationCreate(BaseModel):
+    scenario_id: str = Field(default=CUSTOM_SCENARIO_ID, max_length=40)
+    custom_brief: str = Field(default="", max_length=600)
+
+
+class ConversationTurn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1200)
+
+
+@router.get("/profiles/{profile_id}/conversations")
+def list_conversations(profile_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    profile = _profile_or_404(db, user, profile_id)
+    convs = db.scalars(
+        select(LanguageConversation)
+        .where(LanguageConversation.profile_id == profile.id, LanguageConversation.user_id == user.id)
+        .order_by(LanguageConversation.created_at.desc())
+        .limit(100)
+    )
+    return [serialize_conversation(c, with_messages=False) for c in convs]
+
+
+@router.post("/profiles/{profile_id}/conversations")
+async def start_conversation(
+    profile_id: str,
+    body: ConversationCreate,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    language, variant = _lang_variant(profile)
+    scenario = get_scenario(body.scenario_id)
+    brief = body.custom_brief.strip()
+    if scenario is None and not brief:
+        raise HTTPException(400, "Choisissez une situation ou décrivez une situation personnalisée.")
+    objectives = build_objectives(scenario, brief)
+    try:
+        turn = await generate_turn(
+            settings,
+            language=language,
+            variant=variant,
+            level=profile.level,
+            scenario=scenario,
+            custom_brief=brief,
+            messages=[],
+            objective_count=len(objectives),
+        )
+    except (LanguageLLMUnavailable, ProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+    conv = LanguageConversation(
+        user_id=user.id,
+        profile_id=profile.id,
+        scenario_id=scenario.id if scenario else CUSTOM_SCENARIO_ID,
+        title=scenario.title if scenario else brief[:120],
+        custom_brief=brief,
+        level=profile.level,
+        voice=scenario.voice if scenario else DEFAULT_TEACHER_VOICE,
+        status="active",
+        messages_json=append_assistant_turn([], turn),
+        objectives_json=objectives,
+    )
+    db.add(conv)
+    db.commit()
+    return serialize_conversation(conv)
+
+
+@router.get("/conversations/{conversation_id}")
+def get_conversation_detail(conversation_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    conv = get_owned_conversation(db, user.id, conversation_id)
+    if conv is None:
+        raise HTTPException(404, "Conversation introuvable.")
+    return serialize_conversation(conv)
+
+
+@router.post("/conversations/{conversation_id}/turn")
+async def conversation_turn(
+    conversation_id: str,
+    body: ConversationTurn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    conv = get_owned_conversation(db, user.id, conversation_id)
+    if conv is None:
+        raise HTTPException(404, "Conversation introuvable.")
+    if conv.status != "active":
+        raise HTTPException(409, "Cette conversation est terminée.")
+    profile = _profile_or_404(db, user, conv.profile_id)
+    language, variant = _lang_variant(profile)
+    try:
+        messages = append_user_message(list(conv.messages_json or []), body.text)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    objectives = list(conv.objectives_json or [])
+    try:
+        turn = await generate_turn(
+            settings,
+            language=language,
+            variant=variant,
+            level=conv.level,
+            scenario=get_scenario(conv.scenario_id),
+            custom_brief=conv.custom_brief,
+            messages=messages,
+            objective_count=len(objectives),
+        )
+    except (LanguageLLMUnavailable, ProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+    conv.messages_json = append_assistant_turn(messages, turn)
+    conv.objectives_json = mark_objectives(objectives, turn["objectives_done"])
+    db.commit()
+    return {
+        "reply": turn["reply"],
+        "corrections": turn["corrections"],
+        "hint_fr": turn["hint_fr"],
+        "ended": turn["ended"],
+        "conversation": serialize_conversation(conv),
+    }
+
+
+@router.post("/conversations/{conversation_id}/finish")
+async def finish_conversation(
+    conversation_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    conv = get_owned_conversation(db, user.id, conversation_id)
+    if conv is None:
+        raise HTTPException(404, "Conversation introuvable.")
+    profile = _profile_or_404(db, user, conv.profile_id)
+    if conv.status == "finished" and conv.report_json:
+        return {"conversation": serialize_conversation(conv), "cards_created": 0, "progress": None}
+    language, variant = _lang_variant(profile)
+    try:
+        report = await generate_report(
+            settings,
+            language=language,
+            variant=variant,
+            level=conv.level,
+            messages=list(conv.messages_json or []),
+            objectives=list(conv.objectives_json or []),
+        )
+    except (LanguageLLMUnavailable, ProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+    created = enqueue_cards(db, profile, report["new_words"], source_kind="conversation")
+    conv.report_json = report
+    conv.status = "finished"
+    user_turns = sum(1 for m in (conv.messages_json or []) if m.get("role") == "user")
+    progress = award_xp(profile, XP_CONVERSATION_FINISH if user_turns >= 3 else user_turns * 5)
+    db.commit()
+    return {"conversation": serialize_conversation(conv), "cards_created": created, "progress": progress}

@@ -10,6 +10,7 @@ import {
   Globe,
   GraduationCap,
   ImagePlus,
+  Languages,
   LayoutGrid,
   Newspaper,
   Pause,
@@ -471,6 +472,35 @@ export function ToolsModal({
                   </div>
                 </button>
                 {renderNewTabLink("learn", "Cours & Formations")}
+              </div>
+
+              {/* Studio Langues (onglet autonome, ADR-0014) */}
+              <div className={styles.toolCardWrap}>
+                <button
+                  type="button"
+                  className={styles.toolCard}
+                  onClick={() =>
+                    handleSelect(() => {
+                      window.open(buildStandaloneStudioHref("language"), "_blank", "noopener,noreferrer");
+                    })
+                  }
+                  title="Ouvrir le Studio Langues dans un nouvel onglet"
+                >
+                  <div className={styles.toolCardHeader}>
+                    <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
+                      <Languages size={19} />
+                    </div>
+                    <span className={styles.toolTag}>Apprentissage</span>
+                  </div>
+                  <h4 className={styles.toolTitle}>Studio Langues</h4>
+                  <p className={styles.toolDesc}>
+                    15 langues : conversation vocale en situation, vocabulaire prononcé à répéter, quiz et révisions espacées.
+                  </p>
+                  <div className={styles.toolActionRow}>
+                    <span>Ouvrir le studio</span>
+                    <ExternalLink size={14} />
+                  </div>
+                </button>
               </div>
 
               {/* Canvas Code (panneau latéral du tchat) */}

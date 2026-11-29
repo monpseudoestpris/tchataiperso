@@ -9,6 +9,7 @@ export type StudioToolId =
   | "visual_docs"
   | "deep_search"
   | "learn"
+  | "language"
   | "study"
   | "canvas"
   | "blogs"

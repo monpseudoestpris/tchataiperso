@@ -1,0 +1,295 @@
+/**
+ * Client API TypeScript strict du Studio Langues (ADR-0014).
+ * Requêtes same-origin (proxy Next `/api`) : le cookie de session est envoyé par défaut.
+ */
+
+export interface LanguageVariantInfo {
+  id: string;
+  label: string;
+  tts_locale: string;
+  stt_language: string;
+}
+
+export interface LanguageInfo {
+  code: string;
+  name_fr: string;
+  native_name: string;
+  flag: string;
+  script: string;
+  needs_transliteration: boolean;
+  variants: LanguageVariantInfo[];
+}
+
+export interface CefrLevel {
+  id: string;
+  label: string;
+  guidance: string;
+}
+
+export interface LanguageTheme {
+  id: string;
+  label: string;
+  emoji: string;
+  min_level: string;
+  max_level: string;
+}
+
+export interface LanguageScenario {
+  id: string;
+  title: string;
+  emoji: string;
+  min_level: string;
+  max_level: string;
+  bot_role: string;
+  user_role: string;
+  objectives: string[];
+}
+
+export const CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
+
+export function isLevelInRange(level: string, minLevel?: string, maxLevel?: string): boolean {
+  const cur = CEFR_ORDER.indexOf(level as (typeof CEFR_ORDER)[number]);
+  if (cur === -1) return true;
+  const min = minLevel ? CEFR_ORDER.indexOf(minLevel as (typeof CEFR_ORDER)[number]) : 0;
+  const max = maxLevel ? CEFR_ORDER.indexOf(maxLevel as (typeof CEFR_ORDER)[number]) : CEFR_ORDER.length - 1;
+  return cur >= (min === -1 ? 0 : min) && cur <= (max === -1 ? CEFR_ORDER.length - 1 : max);
+}
+
+export function formatLevelRange(minLevel?: string, maxLevel?: string): string {
+  if (!minLevel) return "";
+  if (!maxLevel || maxLevel === minLevel) return minLevel;
+  return `${minLevel}–${maxLevel}`;
+}
+
+export interface LanguageCatalog {
+  languages: LanguageInfo[];
+  levels: CefrLevel[];
+  themes: LanguageTheme[];
+  scenarios: LanguageScenario[];
+}
+
+export interface LanguageProfile {
+  id: string;
+  language: string;
+  variant: string;
+  level: string;
+  daily_goal_xp: number;
+  xp_total: number;
+  xp_today: number;
+  streak_days: number;
+  last_active_on: string;
+  cards_due: number;
+  cards_total: number;
+  cards_mastered: number;
+  created_at: string | null;
+}
+
+export interface VocabWord {
+  term: string;
+  translation: string;
+  transliteration: string;
+  emoji: string;
+  example: string;
+  example_translation: string;
+  tip_fr: string;
+}
+
+export interface LanguageLesson {
+  id: string;
+  profile_id: string;
+  kind: string;
+  theme_id: string;
+  theme_label: string;
+  level: string;
+  title: string;
+  best_score_pct: number;
+  word_count: number;
+  created_at: string | null;
+  content?: { intro_fr?: string; words?: VocabWord[]; model_used?: string };
+}
+
+export type QuizKind = "mcq_to_fr" | "mcq_to_target" | "listen_choose" | "listen_type" | "speak";
+
+export interface QuizItem {
+  id: string;
+  kind: QuizKind;
+  term: string;
+  translation: string;
+  transliteration: string;
+  emoji: string;
+  options?: string[];
+  answer: string;
+}
+
+export interface LanguageCard {
+  id: string;
+  term: string;
+  translation: string;
+  transliteration: string;
+  example: string;
+  example_translation: string;
+  emoji: string;
+  theme_id: string;
+  source_kind: string;
+  interval_days: number;
+  repetitions: number;
+  next_review_at: string | null;
+}
+
+export interface ProgressDelta {
+  gained: number;
+  xp_total: number;
+  xp_today: number;
+  streak_days: number;
+}
+
+export interface PronunciationWord {
+  word: string;
+  status: "ok" | "wrong" | "missing";
+  heard: string;
+}
+
+export interface PronunciationResult {
+  score_pct: number;
+  words: PronunciationWord[];
+  transcript: string;
+  passed: boolean;
+}
+
+export interface ConversationCorrection {
+  original: string;
+  corrected: string;
+  explanation_fr: string;
+}
+
+export interface ConversationMessage {
+  role: "user" | "assistant";
+  content: string;
+  ts?: string;
+  hint_fr?: string;
+  corrections?: ConversationCorrection[];
+}
+
+export interface ConversationObjective {
+  text: string;
+  done: boolean;
+}
+
+export interface ConversationReport {
+  summary_fr: string;
+  score_pct: number;
+  strengths_fr: string[];
+  recurring_errors: Array<{ pattern_fr: string; example: string; fix: string }>;
+  new_words: VocabWord[];
+  objectives_done: number;
+  objectives_total: number;
+  corrections_count: number;
+}
+
+export interface LanguageConversation {
+  id: string;
+  profile_id: string;
+  scenario_id: string;
+  title: string;
+  level: string;
+  voice: string;
+  status: "active" | "finished";
+  objectives: ConversationObjective[];
+  report: ConversationReport | null;
+  turns: number;
+  created_at: string | null;
+  messages?: ConversationMessage[];
+}
+
+export interface ConversationTurnResponse {
+  reply: string;
+  corrections: ConversationCorrection[];
+  hint_fr: string;
+  ended: boolean;
+  conversation: LanguageConversation;
+}
+
+const BASE = "/api/language";
+
+async function readError(res: Response): Promise<Error> {
+  let msg = `Erreur ${res.status}`;
+  try {
+    const err = (await res.json()) as { detail?: unknown };
+    if (typeof err?.detail === "string" && err.detail) msg = err.detail;
+  } catch {
+    // corps d'erreur non JSON
+  }
+  return new Error(msg);
+}
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) throw await readError(res);
+  return (await res.json()) as T;
+}
+
+function postJson<T>(url: string, body?: unknown): Promise<T> {
+  return apiJson<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+const enc = encodeURIComponent;
+
+export const fetchLanguageCatalog = () => apiJson<LanguageCatalog>(`${BASE}/catalog`);
+export const fetchLanguageProfiles = () => apiJson<LanguageProfile[]>(`${BASE}/profiles`);
+export const saveLanguageProfile = (body: { language: string; variant?: string | null; level: string }) =>
+  postJson<LanguageProfile>(`${BASE}/profiles`, body);
+
+export const fetchLessons = (profileId: string) => apiJson<LanguageLesson[]>(`${BASE}/profiles/${enc(profileId)}/lessons`);
+export const createLesson = (profileId: string, body: { theme_id?: string; theme_label?: string; count?: number }) =>
+  postJson<LanguageLesson>(`${BASE}/profiles/${enc(profileId)}/lessons`, body);
+export const fetchLesson = (lessonId: string) => apiJson<LanguageLesson>(`${BASE}/lessons/${enc(lessonId)}`);
+export const fetchLessonQuiz = (lessonId: string, size = 10) =>
+  apiJson<{ lesson_id: string; items: QuizItem[] }>(`${BASE}/lessons/${enc(lessonId)}/quiz?size=${size}`);
+export const completeLesson = (lessonId: string, scorePct: number) =>
+  postJson<{ cards_created: number; progress: ProgressDelta; profile: LanguageProfile }>(
+    `${BASE}/lessons/${enc(lessonId)}/complete`,
+    { score_pct: Math.max(0, Math.min(100, Math.round(scorePct))) },
+  );
+
+export const fetchDueCards = (profileId: string, limit = 20) =>
+  apiJson<LanguageCard[]>(`${BASE}/profiles/${enc(profileId)}/cards/due?limit=${limit}`);
+export const fetchReviewQuiz = (profileId: string, size = 10) =>
+  apiJson<{ items: QuizItem[] }>(`${BASE}/profiles/${enc(profileId)}/review-quiz?size=${size}`);
+export const reviewCard = (cardId: string, quality: number) =>
+  postJson<{ card: LanguageCard; progress: ProgressDelta }>(`${BASE}/cards/${enc(cardId)}/review`, { quality });
+
+export const checkPronunciation = (body: { expected: string; transcript: string; language: string }) =>
+  postJson<PronunciationResult>(`${BASE}/pronunciation/check`, body);
+export const checkTypedAnswer = (expected: string, given: string) =>
+  postJson<{ correct: boolean }>(`${BASE}/answers/check`, { expected, given });
+
+export const fetchConversations = (profileId: string) =>
+  apiJson<LanguageConversation[]>(`${BASE}/profiles/${enc(profileId)}/conversations`);
+export const startConversation = (profileId: string, body: { scenario_id: string; custom_brief?: string }) =>
+  postJson<LanguageConversation>(`${BASE}/profiles/${enc(profileId)}/conversations`, body);
+export const fetchConversation = (conversationId: string) =>
+  apiJson<LanguageConversation>(`${BASE}/conversations/${enc(conversationId)}`);
+export const sendConversationTurn = (conversationId: string, text: string) =>
+  postJson<ConversationTurnResponse>(`${BASE}/conversations/${enc(conversationId)}/turn`, { text });
+export const finishConversation = (conversationId: string) =>
+  postJson<{ conversation: LanguageConversation; cards_created: number; progress: ProgressDelta | null }>(
+    `${BASE}/conversations/${enc(conversationId)}/finish`,
+  );
+
+export async function fetchLanguageSpeech(
+  body: { text: string; language: string; variant?: string | null; voice?: string | null },
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const res = await fetch(`${BASE}/tts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw await readError(res);
+  return await res.blob();
+}

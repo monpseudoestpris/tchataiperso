@@ -11,13 +11,14 @@ Gère :
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .srs import apply_sm2
 from .models import (
     Course,
     CourseArtifact,
@@ -305,27 +306,8 @@ def restore_document(db: Session, course: Course, doc: CourseDocument) -> None:
 
 
 def apply_sm2_review(card: CourseSrsCard, quality: int, reviewed_at: datetime | None = None) -> CourseSrsCard:
-    """Applique l'algorithme SuperMemo SM-2 (`quality` de 0 à 5) à une carte de révision."""
-    q = max(0, min(5, int(quality)))
-    ts = reviewed_at or datetime.now(timezone.utc)
-
-    if q < 3:
-        card.repetitions = 0
-        card.interval_days = 1
-    else:
-        if card.repetitions == 0:
-            card.interval_days = 1
-        elif card.repetitions == 1:
-            card.interval_days = 6
-        else:
-            card.interval_days = max(1, round(card.interval_days * card.ease_factor))
-        card.repetitions += 1
-
-    ef = card.ease_factor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))
-    card.ease_factor = round(max(1.3, ef), 4)
-    card.last_reviewed_at = ts
-    card.next_review_at = ts + timedelta(days=card.interval_days)
-    return card
+    """Applique l'algorithme SuperMemo SM-2 (`quality` de 0 à 5) — façade vers le module neutre `srs` (ADR-0014)."""
+    return apply_sm2(card, quality, reviewed_at)
 
 
 def enqueue_srs_cards(

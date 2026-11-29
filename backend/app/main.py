@@ -30,6 +30,7 @@ from .routers import (
     hermes_mcp,
     images,
     jarvis,
+    language,
     memories,
     messages,
     pages,
@@ -187,6 +188,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(components.router)
     app.include_router(presentations.router)
     app.include_router(courses.router)
+    app.include_router(language.router)
     app.include_router(hermes.router)
     app.include_router(hermes_mcp.router)
     app.include_router(videos.router)

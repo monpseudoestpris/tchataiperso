@@ -13,7 +13,8 @@ export type StandaloneStudioSlug =
   | "blogs"
   | "study"
   | "deepsearch"
-  | "learn";
+  | "learn"
+  | "language";
 
 export interface StandaloneStudioSpec {
   slug: StandaloneStudioSlug;
@@ -119,6 +120,13 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
     title: "Cours & Formations",
     shortTitle: "Cours",
     aliases: ["cours", "study", "reviser"],
+  },
+  {
+    slug: "language",
+    studio: "language",
+    title: "Studio Langues",
+    shortTitle: "Langues",
+    aliases: ["langues", "langue", "languages"],
   },
 ];
 

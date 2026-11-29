@@ -22,6 +22,7 @@ import { HermesAgentModal } from "@/components/hermes-agent-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { CourseStudioModal } from "@/components/course-studio-modal";
+import { LanguageStudio } from "@/components/language-studio";
 import { PresentationStudioModal } from "@/components/presentation-studio-modal";
 import { QuickThemeToggle } from "@/components/quick-theme-toggle";
 import { SoundStudioModal } from "@/components/sound-studio-modal";
@@ -608,6 +609,8 @@ export function StudioStandaloneShell({
             onClose={noop}
           />
         )}
+
+        {spec.slug === "language" && <LanguageStudio initialTab={initialTab} />}
 
         {spec.slug === "deepsearch" && (
           <DeepSearchModal

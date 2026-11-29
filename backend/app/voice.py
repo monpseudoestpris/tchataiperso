@@ -35,6 +35,7 @@ OPENROUTER_VOXTRAL_MODEL = "mistralai/voxtral-small-24b-2507"
 MAX_STT_AUDIO_BYTES = 15 * 1024 * 1024  # 15 Mo
 _DEFAULT_SAMPLE_RATE = 24000
 _RATE_RE = re.compile(r"rate=(\d+)", flags=re.IGNORECASE)
+_TTS_LOCALE_RE = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
 # Mémorise uniquement le hash SHA-256 d'une clé Mistral ayant renvoyé 401/403 pour éviter 300 ms de latence perdue à chaque tour
 _REJECTED_MISTRAL_KEY_HASHES: set[str] = set()
 
@@ -409,9 +410,12 @@ async def synthesize_speech_google(
     *,
     voice: str | None = None,
     tone: str | None = None,
+    language_code: str = "fr-FR",
     client: httpx.AsyncClient | None = None,
 ) -> tuple[bytes, str]:
-    """Filtre le texte Markdown et génère un audio WAV via Google Gemini TTS."""
+    """Filtre le texte Markdown et génère un audio WAV via Google Gemini TTS (locale `language_code`, défaut `fr-FR`)."""
+    if not _TTS_LOCALE_RE.fullmatch(language_code or ""):
+        raise ValueError("Code de langue TTS invalide (format attendu : ll-RR, ex. en-US).")
     clean_text = prepare_text_for_speech(text)
     if not clean_text:
         raise ValueError("Aucun texte lisible à synthétiser après filtrage des éléments non parlés.")
@@ -439,7 +443,7 @@ async def synthesize_speech_google(
                 "generationConfig": {
                     "responseModalities": ["AUDIO"],
                     "speechConfig": {
-                        "languageCode": "fr-FR",
+                        "languageCode": language_code,
                         "voiceConfig": {
                             "prebuiltVoiceConfig": {
                                 "voiceName": voice_name,
@@ -464,8 +468,8 @@ async def synthesize_speech_google(
             cloud_tts_body = {
                 "input": {"text": chunk},
                 "voice": {
-                    "languageCode": "fr-FR",
-                    "name": f"fr-FR-Chirp3-HD-{voice_name}",
+                    "languageCode": language_code,
+                    "name": f"{language_code}-Chirp3-HD-{voice_name}",
                 },
                 "audioConfig": {
                     "audioEncoding": "LINEAR16",
