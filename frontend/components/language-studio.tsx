@@ -1,6 +1,19 @@
 "use client";
 
-import { BookOpen, Flame, Home, Languages, Layers, LoaderCircle, MessagesSquare, RefreshCw, Target, X } from "lucide-react";
+import {
+  AlertCircle,
+  BookOpen,
+  Flame,
+  GraduationCap,
+  Home,
+  Languages,
+  Layers,
+  LoaderCircle,
+  MessagesSquare,
+  RefreshCw,
+  Target,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   fetchLanguageCatalog,
@@ -12,11 +25,13 @@ import {
   type LanguageProfile,
 } from "@/lib/language-api";
 import { LanguageConversationPanel } from "./language-conversation-panel";
+import { LanguageCoursesPanel } from "./language-courses-panel";
 import { LanguageLessonsPanel } from "./language-lessons-panel";
+import { LanguageMistakesPanel } from "./language-mistakes-panel";
 import { LanguageReviewPanel } from "./language-review-panel";
 import styles from "./language-studio.module.css";
 
-type TabId = "home" | "lessons" | "review" | "conversation";
+type TabId = "home" | "lessons" | "courses" | "review" | "conversation" | "mistakes";
 
 export interface LanguageStudioProps {
   onClose?: () => void;
@@ -50,7 +65,14 @@ function storeProfileId(id: string): void {
 }
 
 function isTab(value: string | null | undefined): value is TabId {
-  return value === "home" || value === "lessons" || value === "review" || value === "conversation";
+  return (
+    value === "home" ||
+    value === "lessons" ||
+    value === "courses" ||
+    value === "review" ||
+    value === "conversation" ||
+    value === "mistakes"
+  );
 }
 
 export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
@@ -180,7 +202,8 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
       {ctx && !needsSetup && (
         <nav className={styles.tabs} aria-label="Sections du Studio Langues">
           <TabButton id="home" current={tab} onSelect={setTab} icon={<Home size={15} />} label="Accueil" />
-          <TabButton id="lessons" current={tab} onSelect={setTab} icon={<BookOpen size={15} />} label="Leçons & quiz" />
+          <TabButton id="lessons" current={tab} onSelect={setTab} icon={<BookOpen size={15} />} label="Vocabulaire" />
+          <TabButton id="courses" current={tab} onSelect={setTab} icon={<GraduationCap size={15} />} label="Cours & oral" />
           <TabButton
             id="review"
             current={tab}
@@ -196,6 +219,7 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
             icon={<MessagesSquare size={15} />}
             label="Conversation"
           />
+          <TabButton id="mistakes" current={tab} onSelect={setTab} icon={<AlertCircle size={15} />} label="Erreurs" />
         </nav>
       )}
 
@@ -225,8 +249,10 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
           )}
           {ctx && !needsSetup && tab === "home" && <HomePanel ctx={ctx} onGoto={setTab} onSaved={handleSaved} />}
           {ctx && !needsSetup && tab === "lessons" && <LanguageLessonsPanel key={ctx.profile.id} ctx={ctx} />}
+          {ctx && !needsSetup && tab === "courses" && <LanguageCoursesPanel key={ctx.profile.id} ctx={ctx} />}
           {ctx && !needsSetup && tab === "review" && <LanguageReviewPanel key={ctx.profile.id} ctx={ctx} />}
           {ctx && !needsSetup && tab === "conversation" && <LanguageConversationPanel key={ctx.profile.id} ctx={ctx} />}
+          {ctx && !needsSetup && tab === "mistakes" && <LanguageMistakesPanel key={ctx.profile.id} ctx={ctx} />}
         </div>
       </main>
       </div>
@@ -431,6 +457,16 @@ function HomePanel({ ctx, onGoto, onSaved }: { ctx: LanguageContext; onGoto: (t:
             {catalog.scenarios.filter((s) => isLevelInRange(profile.level, s.min_level, s.max_level)).length} situations ·
             niveau {profile.level}
           </span>
+        </button>
+        <button type="button" className={styles.tile} onClick={() => onGoto("courses")}>
+          <GraduationCap size={18} aria-hidden="true" />
+          <span className={styles.tileTitle}>Cours, grammaire &amp; shadowing</span>
+          <span className={styles.tileMeta}>Petits cours, conjugaison, histoires</span>
+        </button>
+        <button type="button" className={styles.tile} onClick={() => onGoto("mistakes")}>
+          <AlertCircle size={18} aria-hidden="true" />
+          <span className={styles.tileTitle}>Carnet d&apos;erreurs</span>
+          <span className={styles.tileMeta}>Fautes corrigées → exercices ciblés</span>
         </button>
       </section>
     </>

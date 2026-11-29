@@ -45,9 +45,12 @@ Ajouter un studio autonome « Apprendre une langue » permettant d'apprendre ~15
   `[Two-Way] · [Runtime] · [~450 lines / 3 files] · [Seams checked: N/A]`
 - [ ] **T3d — Recette manuelle navigateur** (micro réel, Gemini TTS sur locales `cmn-CN` / `ar-XA` / `es-US`, rendu mobile 375 px et thèmes clair/sombre)
 ### V2 — Approfondissement
-- [ ] **T4** — Analyse fine prononciation Gemini Audio + shadowing
-- [ ] **T5** — Carnet d'erreurs + exercices ordre / trous / paires
-- [ ] **T6** — Petits cours thématiques, fiches grammaire/conjugaison, histoires graduées
+- [x] **T4 — Analyse fine prononciation Gemini Audio + Shadowing**
+  `[Two-Way] · [Runtime] · [~350 lines / 4 files] · [Seams checked: Yes]`
+- [x] **T5 — Carnet d'erreurs + exercices ordre / trous / paires**
+  `[Two-Way] · [Runtime] · [~480 lines / 4 files] · [Seams checked: Yes]`
+- [x] **T6 — Petits cours thématiques, fiches grammaire/conjugaison, histoires graduées**
+  `[Two-Way] · [Runtime] · [~500 lines / 3 files] · [Seams checked: Yes]`
 ### V3 — Engagement
 - [ ] **T7** — Gamification (XP, cœurs, coffres, quêtes, badges, série + gel)
 - [ ] **T8** — Images thème (Nano Banana 2 + cache concept), translittération, test de positionnement, outil tchat
@@ -57,5 +60,7 @@ Ajouter un studio autonome « Apprendre une langue » permettant d'apprendre ~15
 - Commandes : `pytest backend/tests` → **797 passed** (après réalignement de `test_presentation_studio_engine.py` sur la bascule Nano Banana 2, échec hérité du commit Cours) ; `npm --prefix frontend test` → **88 passed / 0 failed** ; `tsc --noEmit` → 0 erreur ; ESLint ciblé (12 fichiers) `--max-warnings 0` → 0 ; `next build` → voir HANDOFF.
 - Écarts assumés : tour de conversation renvoyé en JSON complet (pas de streaming token) puis TTS phrase par phrase côté client (ADR-0014 §3) ; date de série calculée en UTC.
 
+- **T4→T6 V2 (2026-11-29)** — Backend : `language_pronunciation.py` (Gemini Audio multimodal + shadowing), `language_exercises.py` (`match_pairs`, `word_order`, `fill_blank`, carnet d'erreurs + drills), `language_courses.py` (`course`, `grammar`, `story` persistés dans `language_lessons` sans migration), `routers/language.py`, `test_language_v2.py`. Frontend : `language-advanced-quiz.tsx`, `language-courses-panel.tsx`, `language-mistakes-panel.tsx`, `language-quiz.tsx` (bouton Analyse fine Gemini Audio), `voice-recorder-button.tsx` (`onRecordedBlob`), `language-lessons-panel.tsx`, `language-studio.tsx`, `lib/language-api.ts`. Vérifié : `18 passed` (pytest Langues), `tsc --noEmit` 0 erreur, `eslint --max-warnings 0` 0 erreur/warning sur 10 fichiers, `npm test` `88 passed`, `next build` OK.
+
 ## 5. Prochaine Tranche
-**T3d** — recette manuelle navigateur de la V1, puis **T4** (analyse fine prononciation Gemini Audio + shadowing).
+**V3 — T7** (gamification : XP, cœurs non bloquants, coffres, quêtes, badges, série + gel) puis **T8** (images Nano Banana 2 + cache concept, test de positionnement, outil tchat).

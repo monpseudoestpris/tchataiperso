@@ -9,10 +9,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import Settings
@@ -43,7 +43,10 @@ from ..language_conversation import (
     generate_turn,
     mark_objectives,
 )
+from ..language_courses import generate_graded_story, generate_grammar_sheet, generate_mini_course
+from ..language_exercises import build_advanced_quiz, collect_mistake_notebook, generate_mistake_drills
 from ..language_models import LanguageConversation, LanguageLesson, LanguageProfile
+from ..language_pronunciation import analyze_pronunciation_audio, generate_shadowing_session
 from ..language_store import (
     award_xp,
     due_cards,
@@ -61,7 +64,7 @@ from ..language_store import (
 )
 from ..models import User
 from ..tts_cache import TtsDiskCache, tts_cache_key
-from ..voice import has_tts_access, is_valid_voice_id, synthesize_speech_google
+from ..voice import MAX_STT_AUDIO_BYTES, has_tts_access, is_valid_voice_id, synthesize_speech_google
 
 router = APIRouter(prefix="/api/language", tags=["language"])
 _logger = logging.getLogger("uvicorn.error")
@@ -141,21 +144,29 @@ def save_profile(body: ProfileUpsert, user: User = Depends(current_user), db: Se
 # ------------------------------------------------------------------ leçons
 
 
+_VALID_LESSON_KINDS = {"vocab", "shadowing", "course", "grammar", "story"}
+
+
 class LessonCreate(BaseModel):
+    kind: str = Field(default="vocab", max_length=20)
     theme_id: str | None = Field(default=None, max_length=40)
     theme_label: str | None = Field(default=None, max_length=160)
     count: int = Field(default=10, ge=4, le=15)
+    force_regenerate: bool = Field(default=False)
 
 
 @router.get("/profiles/{profile_id}/lessons")
-def list_lessons(profile_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_lessons(
+    profile_id: str,
+    kind: str | None = Query(default=None, max_length=20),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
     profile = _profile_or_404(db, user, profile_id)
-    lessons = db.scalars(
-        select(LanguageLesson)
-        .where(LanguageLesson.profile_id == profile.id, LanguageLesson.user_id == user.id)
-        .order_by(LanguageLesson.created_at.desc())
-        .limit(200)
-    )
+    stmt = select(LanguageLesson).where(LanguageLesson.profile_id == profile.id, LanguageLesson.user_id == user.id)
+    if kind and kind.strip().lower() in _VALID_LESSON_KINDS:
+        stmt = stmt.where(LanguageLesson.kind == kind.strip().lower())
+    lessons = db.scalars(stmt.order_by(LanguageLesson.created_at.desc()).limit(200))
     return [serialize_lesson(lesson, with_content=False) for lesson in lessons]
 
 
@@ -169,25 +180,74 @@ async def create_lesson(
 ) -> dict[str, Any]:
     profile = _profile_or_404(db, user, profile_id)
     language, variant = _lang_variant(profile)
+    kind = (body.kind or "vocab").strip().lower()
+    if kind not in _VALID_LESSON_KINDS:
+        raise HTTPException(400, "Type de contenu invalide (vocab, shadowing, course, grammar, story).")
     theme = get_theme(body.theme_id)
+    theme_id = theme["id"] if theme else ""
     theme_label = (theme["label"] if theme else (body.theme_label or "").strip())[:160]
     if not theme_label:
         raise HTTPException(400, "Choisissez un thème ou saisissez un thème libre.")
+
+    # Réutiliser la leçon déjà sauvegardée pour ce (profil, type, niveau, thème) afin d'éviter toute régénération inutile
+    existing_stmt = select(LanguageLesson).where(
+        LanguageLesson.user_id == user.id,
+        LanguageLesson.profile_id == profile.id,
+        LanguageLesson.kind == kind,
+        LanguageLesson.level == profile.level,
+    )
+    if theme_id:
+        existing_stmt = existing_stmt.where(LanguageLesson.theme_id == theme_id)
+    else:
+        existing_stmt = existing_stmt.where(func.lower(LanguageLesson.theme_label) == theme_label.lower())
+    existing = db.scalar(existing_stmt.order_by(LanguageLesson.created_at.desc()).limit(1))
+    if existing is not None and not body.force_regenerate:
+        return serialize_lesson(existing)
+
     try:
-        generated = await generate_vocab_lesson(
-            settings, language=language, variant=variant, level=profile.level, theme_label=theme_label, count=body.count
-        )
+        if kind == "shadowing":
+            generated = await generate_shadowing_session(
+                settings, language=language, variant=variant, level=profile.level, theme_label=theme_label, count=min(body.count, 10)
+            )
+            content_json = {k: v for k, v in generated.items() if k != "title"}
+        elif kind == "course":
+            generated = await generate_mini_course(
+                settings, language=language, variant=variant, level=profile.level, topic=theme_label
+            )
+            content_json = {k: v for k, v in generated.items() if k != "title"}
+        elif kind == "grammar":
+            generated = await generate_grammar_sheet(
+                settings, language=language, variant=variant, level=profile.level, topic=theme_label
+            )
+            content_json = {k: v for k, v in generated.items() if k != "title"}
+        elif kind == "story":
+            generated = await generate_graded_story(
+                settings, language=language, variant=variant, level=profile.level, theme_label=theme_label
+            )
+            content_json = {k: v for k, v in generated.items() if k != "title"}
+        else:
+            generated = await generate_vocab_lesson(
+                settings, language=language, variant=variant, level=profile.level, theme_label=theme_label, count=body.count
+            )
+            content_json = {"intro_fr": generated["intro_fr"], "words": generated["words"], "model_used": generated["model_used"]}
     except (LanguageLLMUnavailable, ProviderError) as exc:
         raise _provider_http_error(exc) from exc
+
+    if existing is not None:
+        existing.title = generated["title"]
+        existing.content_json = content_json
+        db.commit()
+        return serialize_lesson(existing)
+
     lesson = LanguageLesson(
         user_id=user.id,
         profile_id=profile.id,
-        kind="vocab",
-        theme_id=theme["id"] if theme else "",
+        kind=kind,
+        theme_id=theme_id,
         theme_label=theme_label,
         level=profile.level,
         title=generated["title"],
-        content_json={"intro_fr": generated["intro_fr"], "words": generated["words"], "model_used": generated["model_used"]},
+        content_json=content_json,
     )
     db.add(lesson)
     db.commit()
@@ -215,6 +275,21 @@ def lesson_quiz(
         raise HTTPException(404, "Leçon introuvable.")
     words = (lesson.content_json or {}).get("words") or []
     return {"lesson_id": lesson.id, "items": build_quiz(words, size=size, seed=seed)}
+
+
+@router.get("/lessons/{lesson_id}/advanced-quiz")
+def lesson_advanced_quiz(
+    lesson_id: str,
+    size: int = Query(default=8, ge=2, le=20),
+    seed: int | None = Query(default=None),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    lesson = get_owned_lesson(db, user.id, lesson_id)
+    if lesson is None:
+        raise HTTPException(404, "Leçon introuvable.")
+    words = (lesson.content_json or {}).get("words") or []
+    return {"lesson_id": lesson.id, "items": build_advanced_quiz(words, size=size, seed=seed)}
 
 
 class LessonComplete(BaseModel):
@@ -299,6 +374,74 @@ def check_pronunciation(body: PronunciationCheck, _user: User = Depends(current_
     if language is None:
         raise HTTPException(400, "Langue non prise en charge.")
     return compare_pronunciation(body.expected, body.transcript, script=language.script)
+
+
+@router.post("/pronunciation/analyze")
+async def analyze_pronunciation(
+    file: UploadFile = File(...),
+    expected: str = Form(..., min_length=1, max_length=500),
+    language: str = Form(..., min_length=2, max_length=8),
+    variant: str | None = Form(default=None, max_length=16),
+    _user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    lang = get_language(language)
+    if lang is None:
+        raise HTTPException(400, "Langue non prise en charge.")
+    resolved = resolve_variant(lang, variant)
+    audio_bytes = await file.read(MAX_STT_AUDIO_BYTES + 1)
+    if len(audio_bytes) > MAX_STT_AUDIO_BYTES:
+        raise HTTPException(413, "L'enregistrement audio dépasse la limite autorisée de 15 Mo.")
+    try:
+        return await analyze_pronunciation_audio(
+            settings,
+            audio_bytes,
+            expected=expected,
+            language=lang,
+            variant=resolved,
+            filename=file.filename or "repeat.webm",
+            content_type=file.content_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ProviderError as exc:
+        raise _provider_http_error(exc) from exc
+
+
+# ------------------------------------------------------------------ carnet d'erreurs
+
+
+@router.get("/profiles/{profile_id}/mistakes")
+def list_mistakes(
+    profile_id: str,
+    limit: int = Query(default=50, ge=1, le=100),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    entries = collect_mistake_notebook(db, profile, limit=limit)
+    return {"items": entries}
+
+
+@router.post("/profiles/{profile_id}/mistakes/drills")
+async def create_mistake_drills(
+    profile_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    language, variant = _lang_variant(profile)
+    mistakes = collect_mistake_notebook(db, profile, limit=12)
+    if not mistakes:
+        raise HTTPException(400, "Aucune erreur enregistrée : faites d'abord une conversation.")
+    try:
+        drills = await generate_mistake_drills(
+            settings, language=language, variant=variant, level=profile.level, mistakes=mistakes
+        )
+    except (LanguageLLMUnavailable, ProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+    return {"drills": drills}
 
 
 class TypedAnswerCheck(BaseModel):

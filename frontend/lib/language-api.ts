@@ -94,10 +94,45 @@ export interface VocabWord {
   tip_fr: string;
 }
 
+export type LessonKind = "vocab" | "shadowing" | "course" | "grammar" | "story";
+
+export interface ShadowingSentence {
+  sentence: string;
+  translation: string;
+  transliteration: string;
+  focus_fr: string;
+}
+
+export interface LessonExample {
+  text: string;
+  translation: string;
+  transliteration: string;
+}
+
+export interface CourseSection {
+  heading: string;
+  body_fr: string;
+  examples: LessonExample[];
+}
+
+export interface GrammarTable {
+  title: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface ComprehensionQuestion {
+  id: string;
+  question_fr: string;
+  options: string[];
+  answer: string;
+  explanation_fr: string;
+}
+
 export interface LanguageLesson {
   id: string;
   profile_id: string;
-  kind: string;
+  kind: LessonKind | string;
   theme_id: string;
   theme_label: string;
   level: string;
@@ -105,7 +140,75 @@ export interface LanguageLesson {
   best_score_pct: number;
   word_count: number;
   created_at: string | null;
-  content?: { intro_fr?: string; words?: VocabWord[]; model_used?: string };
+  content?: {
+    intro_fr?: string;
+    words?: VocabWord[];
+    sentences?: ShadowingSentence[];
+    summary_fr?: string;
+    sections?: CourseSection[];
+    pitfalls_fr?: string[];
+    rule_fr?: string;
+    tables?: GrammarTable[];
+    examples?: LessonExample[];
+    exceptions_fr?: string[];
+    paragraphs?: LessonExample[];
+    questions?: ComprehensionQuestion[];
+    model_used?: string;
+  };
+}
+
+export interface PronunciationAnalysis extends PronunciationResult {
+  fluency_pct: number;
+  intonation_pct: number;
+  mispronounced: Array<{ word: string; issue_fr: string; tip_fr: string }>;
+  advice_fr: string;
+  model_used: string;
+}
+
+export type AdvancedQuizItem =
+  | {
+      id: string;
+      kind: "match_pairs";
+      pairs: Array<{ id: string; term: string; translation: string; emoji: string; transliteration: string }>;
+    }
+  | {
+      id: string;
+      kind: "word_order";
+      prompt_fr: string;
+      tokens: string[];
+      answer_tokens: string[];
+      answer: string;
+      term: string;
+      translation: string;
+    }
+  | {
+      id: string;
+      kind: "fill_blank";
+      sentence_masked: string;
+      prompt_fr: string;
+      options: string[];
+      answer: string;
+      term: string;
+      translation: string;
+    };
+
+export interface MistakeEntry {
+  id: string;
+  source: "conversation" | "report" | string;
+  conversation_title: string;
+  level: string;
+  original: string;
+  corrected: string;
+  explanation_fr: string;
+}
+
+export interface MistakeDrill {
+  id: string;
+  prompt_fr: string;
+  sentence_masked: string;
+  options: string[];
+  answer: string;
+  explanation_fr: string;
 }
 
 export type QuizKind = "mcq_to_fr" | "mcq_to_target" | "listen_choose" | "listen_type" | "speak";
@@ -243,17 +346,44 @@ export const fetchLanguageProfiles = () => apiJson<LanguageProfile[]>(`${BASE}/p
 export const saveLanguageProfile = (body: { language: string; variant?: string | null; level: string }) =>
   postJson<LanguageProfile>(`${BASE}/profiles`, body);
 
-export const fetchLessons = (profileId: string) => apiJson<LanguageLesson[]>(`${BASE}/profiles/${enc(profileId)}/lessons`);
-export const createLesson = (profileId: string, body: { theme_id?: string; theme_label?: string; count?: number }) =>
-  postJson<LanguageLesson>(`${BASE}/profiles/${enc(profileId)}/lessons`, body);
+export const fetchLessons = (profileId: string, kind?: LessonKind) =>
+  apiJson<LanguageLesson[]>(`${BASE}/profiles/${enc(profileId)}/lessons${kind ? `?kind=${enc(kind)}` : ""}`);
+export const createLesson = (
+  profileId: string,
+  body: { kind?: LessonKind; theme_id?: string; theme_label?: string; count?: number; force_regenerate?: boolean },
+) => postJson<LanguageLesson>(`${BASE}/profiles/${enc(profileId)}/lessons`, body);
 export const fetchLesson = (lessonId: string) => apiJson<LanguageLesson>(`${BASE}/lessons/${enc(lessonId)}`);
 export const fetchLessonQuiz = (lessonId: string, size = 10) =>
   apiJson<{ lesson_id: string; items: QuizItem[] }>(`${BASE}/lessons/${enc(lessonId)}/quiz?size=${size}`);
+export const fetchLessonAdvancedQuiz = (lessonId: string, size = 8) =>
+  apiJson<{ lesson_id: string; items: AdvancedQuizItem[] }>(`${BASE}/lessons/${enc(lessonId)}/advanced-quiz?size=${size}`);
 export const completeLesson = (lessonId: string, scorePct: number) =>
   postJson<{ cards_created: number; progress: ProgressDelta; profile: LanguageProfile }>(
     `${BASE}/lessons/${enc(lessonId)}/complete`,
     { score_pct: Math.max(0, Math.min(100, Math.round(scorePct))) },
   );
+
+export const fetchMistakes = (profileId: string, limit = 50) =>
+  apiJson<{ items: MistakeEntry[] }>(`${BASE}/profiles/${enc(profileId)}/mistakes?limit=${limit}`);
+export const generateMistakeDrills = (profileId: string) =>
+  postJson<{ drills: MistakeDrill[] }>(`${BASE}/profiles/${enc(profileId)}/mistakes/drills`);
+
+export async function analyzePronunciationAudio(params: {
+  blob: Blob;
+  filename: string;
+  expected: string;
+  language: string;
+  variant?: string | null;
+}): Promise<PronunciationAnalysis> {
+  const form = new FormData();
+  form.append("file", params.blob, params.filename);
+  form.append("expected", params.expected);
+  form.append("language", params.language);
+  if (params.variant) form.append("variant", params.variant);
+  const res = await fetch(`${BASE}/pronunciation/analyze`, { method: "POST", body: form });
+  if (!res.ok) throw await readError(res);
+  return (await res.json()) as PronunciationAnalysis;
+}
 
 export const fetchDueCards = (profileId: string, limit = 20) =>
   apiJson<LanguageCard[]>(`${BASE}/profiles/${enc(profileId)}/cards/due?limit=${limit}`);

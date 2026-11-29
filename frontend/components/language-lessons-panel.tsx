@@ -1,19 +1,22 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, BookOpen, LoaderCircle, Plus, Sparkles, Trophy } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, LoaderCircle, Plus, RefreshCw, Sparkles, Trophy } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   completeLesson,
   createLesson,
   fetchLesson,
+  fetchLessonAdvancedQuiz,
   fetchLessonQuiz,
   fetchLessons,
   formatLevelRange,
   isLevelInRange,
+  type AdvancedQuizItem,
   type LanguageLesson,
   type QuizItem,
 } from "@/lib/language-api";
 import { useSpeechPlayer } from "@/lib/language-audio";
+import { AdvancedQuizRunner } from "./language-advanced-quiz";
 import { ListenButtons, QuizRunner, RepeatAndCheck, type QuizOutcome } from "./language-quiz";
 import type { LanguageContext } from "./language-studio";
 import styles from "./language-studio.module.css";
@@ -22,6 +25,7 @@ type View =
   | { kind: "list" }
   | { kind: "learn"; lesson: LanguageLesson; index: number }
   | { kind: "quiz"; lesson: LanguageLesson; items: QuizItem[] }
+  | { kind: "adv_quiz"; lesson: LanguageLesson; items: AdvancedQuizItem[] }
   | { kind: "done"; lesson: LanguageLesson; outcome: QuizOutcome; cardsCreated: number; xp: number };
 
 export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
@@ -36,7 +40,7 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
 
   const load = useCallback(async () => {
     try {
-      const list = await fetchLessons(profileId);
+      const list = await fetchLessons(profileId, "vocab");
       setError(null);
       setLessons(list);
     } catch (err) {
@@ -48,7 +52,7 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
     let cancelled = false;
     void (async () => {
       try {
-        const list = await fetchLessons(profileId);
+        const list = await fetchLessons(profileId, "vocab");
         if (!cancelled) setLessons(list);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
@@ -59,12 +63,12 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
     };
   }, [profileId]);
 
-  async function generate(body: { theme_id?: string; theme_label?: string }, busyKey: string) {
+  async function generate(body: { theme_id?: string; theme_label?: string; force_regenerate?: boolean }, busyKey: string) {
     setBusy(busyKey);
     setError(null);
     try {
       const lesson = await createLesson(profileId, { ...body, count: 10 });
-      setLessons((prev) => [lesson, ...(prev ?? [])]);
+      setLessons((prev) => [lesson, ...(prev ?? []).filter((item) => item.id !== lesson.id)]);
       setView({ kind: "learn", lesson, index: 0 });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -91,6 +95,19 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
     try {
       const quiz = await fetchLessonQuiz(lesson.id, 10);
       setView({ kind: "quiz", lesson, items: quiz.items });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function startAdvancedQuiz(lesson: LanguageLesson) {
+    setBusy("adv_quiz");
+    setError(null);
+    try {
+      const quiz = await fetchLessonAdvancedQuiz(lesson.id, 8);
+      setView({ kind: "adv_quiz", lesson, items: quiz.items });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -130,6 +147,25 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
           <span className={styles.tileMeta}>
             {view.lesson.title} · {view.index + 1}/{words.length}
           </span>
+          <button
+            type="button"
+            className={styles.btnGhost}
+            disabled={busy !== null}
+            onClick={() =>
+              void generate(
+                {
+                  theme_id: view.lesson.theme_id || undefined,
+                  theme_label: view.lesson.theme_id ? undefined : view.lesson.theme_label,
+                  force_regenerate: true,
+                },
+                "regen",
+              )
+            }
+            title="Générer une nouvelle version de cette leçon"
+          >
+            {busy === "regen" ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+            Régénérer
+          </button>
         </div>
         {view.index === 0 && view.lesson.content?.intro_fr && <p className={styles.muted}>{view.lesson.content.intro_fr}</p>}
         {errorBox}
@@ -160,9 +196,14 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
                 <ArrowLeft size={15} /> Précédent
               </button>
               {last ? (
-                <button type="button" className={styles.btnPrimary} onClick={() => void startQuiz(view.lesson)} disabled={busy === "quiz"}>
-                  {busy === "quiz" ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />} Passer au quiz
-                </button>
+                <>
+                  <button type="button" className={styles.btn} onClick={() => void startAdvancedQuiz(view.lesson)} disabled={busy !== null}>
+                    {busy === "adv_quiz" ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />} Paires / ordre / trous
+                  </button>
+                  <button type="button" className={styles.btnPrimary} onClick={() => void startQuiz(view.lesson)} disabled={busy !== null}>
+                    {busy === "quiz" ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />} Passer au quiz
+                  </button>
+                </>
               ) : (
                 <button type="button" className={styles.btnPrimary} onClick={() => setView({ ...view, index: view.index + 1 })}>
                   Suivant <ArrowRight size={15} />
@@ -188,6 +229,22 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
           <QuizRunner items={view.items} ctx={ctx} player={player} onFinish={(o) => void finish(view.lesson, o)} />
         ) : (
           <div className={styles.empty}>Pas assez de mots pour un quiz.</div>
+        )}
+      </>
+    );
+  }
+
+  if (view.kind === "adv_quiz") {
+    return (
+      <>
+        <button type="button" className={styles.btnGhost} onClick={() => setView({ kind: "list" })} style={{ alignSelf: "flex-start" }}>
+          <ArrowLeft size={15} /> Abandonner
+        </button>
+        {errorBox}
+        {view.items.length ? (
+          <AdvancedQuizRunner items={view.items} ctx={ctx} player={player} onFinish={(o) => void finish(view.lesson, o)} />
+        ) : (
+          <div className={styles.empty}>Pas assez de phrases d&apos;exemple pour les exercices avancés.</div>
         )}
       </>
     );
@@ -236,22 +293,31 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
           </button>
         </div>
         <div className={styles.grid} style={{ marginTop: 12 }}>
-          {visibleThemes.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={styles.tile}
-              disabled={busy !== null}
-              onClick={() => void generate({ theme_id: t.id }, t.id)}
-            >
-              <span className={styles.tileTitle}>
-                {t.emoji} {t.label}
-              </span>
-              <span className={styles.tileMeta}>
-                {busy === t.id ? "Génération…" : formatLevelRange(t.min_level, t.max_level)}
-              </span>
-            </button>
-          ))}
+          {visibleThemes.map((t) => {
+            const saved = lessons?.find((l) => l.theme_id === t.id && l.level === ctx.profile.level);
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={styles.tile}
+                disabled={busy !== null}
+                onClick={() => (saved ? void open(saved) : void generate({ theme_id: t.id }, t.id))}
+              >
+                <span className={styles.tileTitle}>
+                  {t.emoji} {t.label}
+                </span>
+                <span className={styles.tileMeta}>
+                  {busy === t.id || (saved && busy === saved.id)
+                    ? saved
+                      ? "Ouverture…"
+                      : "Génération…"
+                    : saved
+                      ? `✓ Enregistrée · ${saved.best_score_pct} %`
+                      : formatLevelRange(t.min_level, t.max_level)}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <form
           className={styles.row}

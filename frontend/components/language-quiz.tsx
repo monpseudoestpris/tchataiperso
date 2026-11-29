@@ -1,8 +1,15 @@
 "use client";
 
-import { Check, LoaderCircle, Snail, Volume2, X } from "lucide-react";
+import { AudioWaveform, Check, LoaderCircle, Snail, Volume2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { checkPronunciation, checkTypedAnswer, type PronunciationResult, type QuizItem } from "@/lib/language-api";
+import {
+  analyzePronunciationAudio,
+  checkPronunciation,
+  checkTypedAnswer,
+  type PronunciationAnalysis,
+  type PronunciationResult,
+  type QuizItem,
+} from "@/lib/language-api";
 import type { SpeechPlayer } from "@/lib/language-audio";
 import type { LanguageContext } from "./language-studio";
 import styles from "./language-studio.module.css";
@@ -53,7 +60,7 @@ export function ListenButtons({ text, ctx, player }: { text: string; ctx: Langua
   );
 }
 
-/** Micro → transcription dans la langue cible → diff mot à mot avec la phrase attendue. */
+/** Micro → transcription dans la langue cible → diff mot à mot + analyse fine Gemini Audio optionnelle. */
 export function RepeatAndCheck({
   expected,
   ctx,
@@ -64,11 +71,15 @@ export function RepeatAndCheck({
   onResult?: (result: PronunciationResult) => void;
 }) {
   const [result, setResult] = useState<PronunciationResult | null>(null);
+  const [analysis, setAnalysis] = useState<PronunciationAnalysis | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [lastClip, setLastClip] = useState<{ blob: Blob; filename: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const stt = ctx.language.variants.find((v) => v.id === ctx.profile.variant)?.stt_language ?? ctx.profile.language;
 
   async function handleTranscript(text: string) {
     setError(null);
+    setAnalysis(null);
     try {
       const res = await checkPronunciation({ expected, transcript: text, language: ctx.profile.language });
       setResult(res);
@@ -78,13 +89,34 @@ export function RepeatAndCheck({
     }
   }
 
+  async function runFineAnalysis() {
+    if (!lastClip) return;
+    setAnalyzing(true);
+    setError(null);
+    try {
+      const res = await analyzePronunciationAudio({
+        blob: lastClip.blob,
+        filename: lastClip.filename,
+        expected,
+        language: ctx.profile.language,
+        variant: ctx.profile.variant,
+      });
+      setAnalysis(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: 560, width: "100%" }}>
       <div className={styles.row} style={{ justifyContent: "center" }}>
         <span className={styles.muted}>Répétez :</span>
         <VoiceRecorderButton
           sttEnabled={ctx.sttEnabled}
           language={stt}
+          onRecordedBlob={(blob, filename) => setLastClip({ blob, filename })}
           onTranscribed={(t) => void handleTranscript(t)}
           onError={setError}
         />
@@ -106,7 +138,36 @@ export function RepeatAndCheck({
             ))}
           </div>
           <span className={styles.muted}>Entendu : « {result.transcript || "…"} »</span>
+          {lastClip && !analysis && (
+            <button type="button" className={styles.btnGhost} onClick={() => void runFineAnalysis()} disabled={analyzing}>
+              {analyzing ? <LoaderCircle size={15} className="spin" /> : <AudioWaveform size={15} />}
+              Analyse fine (Gemini Audio)
+            </button>
+          )}
         </>
+      )}
+      {analysis && (
+        <div className={styles.card} style={{ width: "100%", textAlign: "left" }} aria-live="polite">
+          <div className={styles.row} style={{ justifyContent: "space-between" }}>
+            <strong>Analyse phonétique</strong>
+            <span className={styles.tileMeta}>
+              Global {analysis.score_pct} % · Fluidité {analysis.fluency_pct} % · Intonation {analysis.intonation_pct} %
+            </span>
+          </div>
+          <p className={styles.muted} style={{ margin: "6px 0 0" }}>
+            {analysis.advice_fr}
+          </p>
+          {analysis.mispronounced.length > 0 && (
+            <ul className={styles.muted} style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+              {analysis.mispronounced.map((m) => (
+                <li key={m.word}>
+                  <strong>{m.word}</strong> : {m.issue_fr}
+                  {m.tip_fr ? ` — ${m.tip_fr}` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {error && <span className={styles.muted} role="alert">{error}</span>}
     </div>

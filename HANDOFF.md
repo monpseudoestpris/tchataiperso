@@ -11,11 +11,11 @@
 - **Frontend `build`** (`npm --prefix frontend run build`) : **PASS** (incluant `/studio/[tool]`).
 
 ## 3. Plan Actif
-- `plan/2026-11-29/studio-langues.md` (`ADR-0014`, `EN COURS`) : V1 (T1a→T3c) codée et vérifiée, **non commitée** ; reste T3d (recette navigateur), puis V2/V3.
+- `plan/2026-11-29/studio-langues.md` (`ADR-0014`, `EN COURS`) : V1 commitée (`24bd74f`), **V2 (T4→T6) codée et vérifiée (non commitée)** ; reste V3 (T7 gamification, T8 images/placement/outil tchat).
 
 ## 4. Travaux Ponctuels Récents
-- **Commits 2026-11-29** (non poussés, `main` devant de 2) : `e82c2af` fix(settings) blocage de l'enregistrement si clés API non chiffrées ; `254ebee` feat(courses) Studio Cours & Révision (`ADR-0013`), avec correctifs `cli.prepare_schema` (révision `0040`) et **sécurité** : plus aucun détail fournisseur renvoyé sur 401/403 (risque d'écho de clé).
-- **Studio Langues V1 (non commité)** : studio `/studio/language` (15 langues + variantes, CECRL), leçons de vocabulaire prononcées + répétition au micro avec diff mot à mot, quiz (QCM, écoute & choisis/écris, dis-le), flashcards SM-2, conversation vocale en situation (22 scénarios + libre, VAD mains libres, corrections en marge, bilan → cartes), cache disque TTS. Test `test_presentation_studio_engine.py` réaligné sur la bascule Nano Banana 2 (échec hérité du commit Cours).
+- **Commits 2026-11-29** (non poussés, `main` devant de 3) : `e82c2af` fix(settings), `254ebee` feat(courses) Studio Cours & Révision (`ADR-0013`), `24bd74f` feat(language) Studio Langues V1 (`ADR-0014`, avec thèmes/scénarios filtrés par niveau CECRL).
+- **Studio Langues V2 (non commité, zéro migration BDD)** : analyse fine de prononciation multimodale Gemini Audio (`POST /api/language/pronunciation/analyze`), sessions **Shadowing**, **Carnet d'erreurs** + mini-exercices ciblés (`GET/POST /api/language/profiles/{id}/mistakes*`), 3 nouveaux formats d'exercices (`match_pairs`, `word_order`, `fill_blank`), **Petits cours thématiques**, **Fiches grammaire & conjugaison** (tableaux structurés) et **Histoires graduées** avec audio & compréhension. Vérifié : `18 passed` backend Langues, `88 passed` frontend, `tsc` + `eslint --max-warnings 0` + `next build` OK.
 - **Studio Cours & Révision** (`ADR-0013`, `TERMINÉ`), **Fiches Modèles** et **Backtesting VectorBT PRO** : voir `plan/2026-11-28/*` et `plan/2026-11-29/studio-cours-revision-unifie.md`.
 
 ## 5. Risques & Blocages Connus
@@ -25,4 +25,4 @@
 - **Dettes préexistantes (hors plan)** : ESLint anciens sur `chat-app.tsx` (`25`), `finance-modal.tsx` (`19`), `blog-modal.tsx` (`13`), `image-studio-modal.tsx` (`6`), `settings-modal.tsx` (`1`) ; fichier vide parasite `--system-prompt=Règle absolue...` ; `OLDPROJECT.md` conservé volontairement.
 
 ## 6. Prochaine Action Immédiate
-Faire la recette T3d du Studio Langues dans le navigateur (`/studio/language` : micro, TTS multi-locales, mobile, thèmes), puis commiter la V1 sur demande, et attaquer **T4** (analyse fine de prononciation Gemini Audio + shadowing).
+Commiter la V2 du Studio Langues sur demande, puis attaquer **V3 — T7** (gamification : cœurs non bloquants, coffres, quêtes, badges, gel de série) et **T8** (images Nano Banana 2 + test de positionnement + outil tchat).
