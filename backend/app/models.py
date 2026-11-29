@@ -2,7 +2,7 @@ import secrets
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, true
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .base_prompt import BASE_USER_PROMPT
@@ -806,4 +806,152 @@ class JarvisWebhook(Base):
     last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     last_status_code: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CourseDocumentBlob(Base):
+    """Stockage binaire dédupliqué (SHA-256) directement en BDD pour garantie zéro perte."""
+
+    __tablename__ = "course_document_blobs"
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    content_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    mime_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Course(Base):
+    """Cahier de cours unifié (blocs ordonnables, métadonnées, corbeille réversible, ADR-0013)."""
+
+    __tablename__ = "courses"
+    __table_args__ = (
+        UniqueConstraint("user_id", "legacy_learn_report_id", name="uq_courses_user_legacy_learn"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    theme: Mapped[str] = mapped_column(String(80), default="Autre", index=True)
+    subthemes_json: Mapped[list] = mapped_column(JSON, default=list)
+    class_level: Mapped[str] = mapped_column(String(100), default="", index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    blocks_json: Mapped[list] = mapped_column(JSON, default=list)
+    source_kind: Mapped[str] = mapped_column(String(40), default="upload")
+    legacy_learn_report_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    vertex_model_override: Mapped[str] = mapped_column(String(140), default="")
+    auto_model_last: Mapped[str] = mapped_column(String(140), default="")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    documents: Mapped[list["CourseDocument"]] = relationship(
+        back_populates="course",
+        cascade="all, delete-orphan",
+        order_by="CourseDocument.position",
+    )
+    artifacts: Mapped[list["CourseArtifact"]] = relationship(
+        back_populates="course",
+        cascade="all, delete-orphan",
+        order_by="CourseArtifact.updated_at.desc()",
+    )
+    tutor_threads: Mapped[list["CourseTutorThread"]] = relationship(
+        back_populates="course",
+        cascade="all, delete-orphan",
+        order_by="CourseTutorThread.updated_at.desc()",
+    )
+    srs_cards: Mapped[list["CourseSrsCard"]] = relationship(
+        back_populates="course",
+        cascade="all, delete-orphan",
+    )
+
+
+class CourseDocument(Base):
+    """Document intégré dans un cours, relié à son binaire persistant en BDD + OCR & commentaires."""
+
+    __tablename__ = "course_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    blob_sha256: Mapped[str | None] = mapped_column(
+        ForeignKey("course_document_blobs.sha256", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    filename: Mapped[str] = mapped_column(String(255))
+    mime_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    ocr_engine: Mapped[str] = mapped_column(String(60), default="auto")
+    ocr_text: Mapped[str] = mapped_column(Text, default="")
+    ocr_pages_json: Mapped[list] = mapped_column(JSON, default=list)
+    description_markdown: Mapped[str] = mapped_column(Text, default="")
+    comments_json: Mapped[list] = mapped_column(JSON, default=list)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    course: Mapped[Course] = relationship(back_populates="documents")
+
+
+class CourseArtifact(Base):
+    """Activité pédagogique persistée (quiz, flashcards, cloze, qa, mindmap, blank_page, erroneous_text, cheatsheet, mock_exam, podcast, slides)."""
+
+    __tablename__ = "course_artifacts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    title: Mapped[str] = mapped_column(String(240), default="")
+    config_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    score_pct: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    model_used: Mapped[str] = mapped_column(String(140), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    course: Mapped[Course] = relationship(back_populates="artifacts")
+
+
+class CourseTutorThread(Base):
+    """Fil de discussion persistant avec un Prof IA spécialisé (Feynman, Socrate, Élève naïf, Prof, Coach Exos)."""
+
+    __tablename__ = "course_tutor_threads"
+    __table_args__ = (
+        UniqueConstraint("course_id", "user_id", "persona", name="uq_course_tutor_threads_persona"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    persona: Mapped[str] = mapped_column(String(40), index=True)
+    messages_json: Mapped[list] = mapped_column(JSON, default=list)
+    model_used: Mapped[str] = mapped_column(String(140), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    course: Mapped[Course] = relationship(back_populates="tutor_threads")
+
+
+class CourseSrsCard(Base):
+    """Carte de répétition espacée (algorithme SM-2) alimentée par flashcards, erreurs de quiz et oublis Page Blanche."""
+
+    __tablename__ = "course_srs_cards"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    front: Mapped[str] = mapped_column(Text)
+    back: Mapped[str] = mapped_column(Text)
+    source_kind: Mapped[str] = mapped_column(String(40), default="flashcard")
+    ease_factor: Mapped[float] = mapped_column(Float, default=2.5)
+    interval_days: Mapped[int] = mapped_column(Integer, default=0)
+    repetitions: Mapped[int] = mapped_column(Integer, default=0)
+    next_review_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    course: Mapped[Course] = relationship(back_populates="srs_cards")
 

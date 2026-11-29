@@ -46,7 +46,7 @@ services:
       GOOGLE_CLOUD_MODEL_MAP: ${GOOGLE_CLOUD_MODEL_MAP:-}
       SEARXNG_URL: http://clair-searxng:8080
       BRAVE_API_KEY: ${BRAVE_API_KEY:-}
-      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      # MISTRAL_API_KEY est chargée directement depuis env_file (~/.secrets/.env) pour éviter qu'une ancienne variable shell ne l'écrase.
       IDEOGRAM_API_KEY: ${IDEOGRAM_API_KEY:-}
       EOD_HISTORICAL_DATA_KEY: ${EOD_HISTORICAL_DATA_KEY:-}
       ELEVEN_LABS_KEY: ${ELEVEN_LABS_KEY:-}

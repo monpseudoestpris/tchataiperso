@@ -1,0 +1,13 @@
+# ADR-0013 — Studio Unifié « Cours & Révision », Stockage Binaire en BDD et Routage Automatique Google Vertex
+
+- **Statut** : Accepté (2026-11-29)
+- **Contexte** : L'application séparait jusqu'ici la génération de cours (`LearnModal`, `learn_reports`) et la révision interactive (`StudyModal`, `providers_study.py`), sans persistance des documents uploadés, sans édition modulaire, ni suivi de révision. De plus, la perte d'un document de cours uploadé est critique pour l'utilisateur, et chaque discipline (STEM vs Sciences Humaines) bénéficie d'un modèle Google Vertex différent.
+- **Décision** :
+  1. Remplacer `Cours & Formations` et `Mode Réviser` par un unique **Studio « Cours & Révision »** (`CourseStudioModal`, `/studio/learn` + redirection `/studio/study`) adossé aux tables `courses`, `course_document_blobs`, `course_documents`, `course_artifacts`, `course_tutor_threads` et `course_srs_cards` (migration Alembic `0040_add_courses_studio`). Les `learn_reports` existants sont migrés automatiquement sans perte (`legacy_learn_report_id`) tout en préservant les endpoints/tests historiques de `learn_mode.py`.
+  2. Stocker les fichiers binaires originaux directement en base SQL (`course_document_blobs.content_bytes` en `LargeBinary` / `BYTEA`) avec déduplication par empreinte `SHA-256`, corbeille réversible (`is_deleted`, `deleted_at`) et export/backup ZIP complet en 1 clic afin qu'une simple sauvegarde BDD garantisse zéro perte.
+  3. Centraliser le choix du modèle Google Vertex dans `courses_router_ai.py` : `google/gemini-3.5-flash-lite` classe le thème et l'activité pour sélectionner automatiquement le modèle Vertex optimal (raisonnement `google/gemini-4-neon` / `google/gemini-4-argon` pour STEM/exercices complexes, `google/gemini-4-hydrogen` pour sciences humaines/rédaction/profs, `google/gemini-3.8-flash` pour tâches légères), avec affichage explicite et surcharge manuelle possible par cours ou activité.
+  4. Réutiliser le `PresentationStudio` existant (`ADR-0008`) pour le mode Slides des cours (`text_only` vs `visual_images`) et isoler tout export « Super HTML » généré dans un fichier autonome sûr (`ADR-0006`).
+- **Conséquences** :
+  - Tout accès aux cours, documents binaires, activités, fils de profs et cartes SM-2 filtre strictement par `user_id`.
+  - Aucun document uploadé dans un cours ne dépend exclusivement d'un répertoire disque non sauvegardé ; la suppression par défaut passe toujours par la corbeille (`is_deleted = True`).
+  - Les anciens composants `LearnModal` et `StudyModal` ne doivent plus être montés dans l'UI principale une fois la tranche T8 achevée.

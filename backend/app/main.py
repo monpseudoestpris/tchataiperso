@@ -22,6 +22,7 @@ from .routers import (
     blogs,
     components,
     conversations,
+    courses,
     family,
     finance as finance_router,
     finance_game as finance_game_router,
@@ -185,6 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pages.router)
     app.include_router(components.router)
     app.include_router(presentations.router)
+    app.include_router(courses.router)
     app.include_router(hermes.router)
     app.include_router(hermes_mcp.router)
     app.include_router(videos.router)

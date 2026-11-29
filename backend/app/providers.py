@@ -4408,6 +4408,8 @@ async def extract_ocr(settings: Any, content: bytes, mime_type: str,
                     "POST", "https://api.mistral.ai/v1/ocr",
                     headers={"Authorization": f"Bearer {key}"}, json=payload,
                 ) as response:
+                    if not response.is_success:
+                        await response.aread()
                     _check_response(response, "Mistral OCR")
                     chunks = []
                     size = 0

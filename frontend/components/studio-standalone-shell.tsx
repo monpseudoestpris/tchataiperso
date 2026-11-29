@@ -21,11 +21,10 @@ import { useInterfaceTheme } from "@/components/finance-theme-switcher";
 import { HermesAgentModal } from "@/components/hermes-agent-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
-import { LearnModal } from "@/components/learn-modal";
+import { CourseStudioModal } from "@/components/course-studio-modal";
 import { PresentationStudioModal } from "@/components/presentation-studio-modal";
 import { QuickThemeToggle } from "@/components/quick-theme-toggle";
 import { SoundStudioModal } from "@/components/sound-studio-modal";
-import { StudyModal } from "@/components/study-modal";
 import { VideoLibraryModal } from "@/components/video-library-modal";
 import { VisualDocModal } from "@/components/visual-doc-modal";
 import { WebPageModal } from "@/components/web-page-modal";
@@ -38,7 +37,6 @@ import {
   type GeneratedSound,
   type ImageModel,
   type Model,
-  type StageModelsConfig,
 } from "@/lib/api";
 import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import {
@@ -90,7 +88,6 @@ export function StudioStandaloneShell({
   initialTab = null,
   initialId = null,
   initialPrompt = null,
-  initialKind = null,
   initialRatio = null,
   initialPosture = null,
   initialMode = null,
@@ -103,7 +100,6 @@ export function StudioStandaloneShell({
   const [config, setConfig] = useState<Config | null>(null);
   const [loadError, setLoadError] = useState<string>("");
   const [bridgeToast, setBridgeToast] = useState<string | null>(null);
-  const [stageModels, setStageModels] = useState<StageModelsConfig>({});
   const toastTimerRef = useRef<number | null>(null);
 
   const showBridgeToast = useCallback((text: string) => {
@@ -603,25 +599,13 @@ export function StudioStandaloneShell({
           />
         )}
 
-        {spec.slug === "study" && (
-          <StudyModal
+        {(spec.slug === "study" || spec.slug === "learn") && (
+          <CourseStudioModal
             isOpen
-            conversation={null}
-            initialKind={
-              initialKind === "flashcards" || initialKind === "quiz" || initialKind === "cloze"
-                ? initialKind
-                : "all"
-            }
+            standalone
+            initialTopic={initialPrompt ?? ""}
             initialCourseText={initialPrompt ?? ""}
             onClose={noop}
-            onSendToChat={(content) => {
-              void sendToChat({
-                kind: "insert_draft",
-                text: content,
-                append: true,
-                sourceLabel: "Mode Réviser",
-              });
-            }}
           />
         )}
 
@@ -638,31 +622,6 @@ export function StudioStandaloneShell({
               await sendToChat({
                 kind: "launch_deep_search_or_learn",
                 mode: "deep_search",
-                queries: finalQueries,
-                selectedModel,
-                interactionId,
-                planFeedback,
-              });
-            }}
-          />
-        )}
-
-        {spec.slug === "learn" && (
-          <LearnModal
-            isOpen
-            question={initialPrompt ?? ""}
-            initialTab={initialTab === "plan" && initialPrompt ? "plan" : "reports"}
-            initialReportId={initialId}
-            models={models}
-            stageModels={stageModels}
-            onChangeStageModels={setStageModels}
-            onRefreshModels={refreshModels}
-            onClose={noop}
-            onLaunch={async (finalQueries, _detailLevel, nextStageModels, selectedModel, interactionId, planFeedback) => {
-              if (nextStageModels) setStageModels(nextStageModels);
-              await sendToChat({
-                kind: "launch_deep_search_or_learn",
-                mode: "learn",
                 queries: finalQueries,
                 selectedModel,
                 interactionId,

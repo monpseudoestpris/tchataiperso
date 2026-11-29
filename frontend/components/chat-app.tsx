@@ -40,11 +40,10 @@ import { FinanceModal, type FinanceMainTab } from "@/components/finance-modal";
 import { MultiAgentModal } from "@/components/multi-agent-modal";
 import { HermesAgentModal } from "@/components/hermes-agent-modal";
 import { ChatInteractiveBlock, interactiveKindFromClass } from "@/components/chat-interactive-block";
-import { LearnModal } from "@/components/learn-modal";
+import { CourseStudioModal } from "@/components/course-studio-modal";
 import { ModelModal } from "@/components/model-modal";
 import { SettingsModal } from "@/components/settings-modal";
 import { SkillsPanel } from "@/components/skills-panel";
-import { StudyModal } from "@/components/study-modal";
 import { ToolsModal } from "@/components/tools-modal";
 import { StageModelsModal } from "@/components/stage-models-modal";
 import { ThoughtAccordion } from "@/components/thought-accordion";
@@ -3892,7 +3891,7 @@ export function ChatApp() {
             className={`tools-topbar-button ${toolsModalOpen ? "is-selected" : ""}`}
             onClick={() => setToolsModalOpen(true)}
             aria-label="Ouvrir la boîte à outils IA"
-            title="Boîte à outils IA : DeepSearch, Cours, Blogs, Studio Image, Sons & Musique, Canvas Code, Conseil IA, Réviser, Marchés..."
+            title="Boîte à outils IA : DeepSearch, Cours & Formations, Blogs, Studio Image, Sons & Musique, Canvas Code, Conseil IA, Marchés..."
           >
             <LayoutGrid size={15} />
             <span>Outils</span>
@@ -4772,24 +4771,24 @@ export function ChatApp() {
         }}
       />
     )}
-    {learnModalOpen && (
-      <LearnModal
-        isOpen={learnModalOpen}
-        question={learnModalQuestion}
-        conversationId={conversation?.id}
-        initialTab={learnModalTab}
-        initialReportId={learnModalReportId}
-        models={config?.models ?? []}
-        stageModels={learnModeStageModels}
-        onChangeStageModels={(cfg) => setLearnModeStageModels(cfg)}
-        onRefreshModels={refreshModels}
+    {(learnModalOpen || studyModalOpen) && (
+      <CourseStudioModal
+        isOpen={learnModalOpen || studyModalOpen}
+        initialTopic={learnModalQuestion}
+        initialCourseText={studyModalCourseText || draft.trim()}
+        conversationId={conversation?.id ?? null}
+        sttEnabled={Boolean(config?.features?.stt)}
         onClose={() => {
           setLearnModalOpen(false);
           setLearnModalReportId(null);
+          setStudyModalOpen(false);
+          setStudyModalCourseText("");
         }}
-        onLaunch={async (finalQueries, _detailLevel, stageModels, selectedModel, interactionId, planFeedback) => {
-          if (stageModels) setLearnModeStageModels(stageModels);
-          await send(undefined, undefined, finalQueries, undefined, stageModels || learnModeStageModels, selectedModel, interactionId, planFeedback);
+        onOpenPresentation={(presentationId) => {
+          setLearnModalOpen(false);
+          setStudyModalOpen(false);
+          setPresentationInitialId(presentationId);
+          setPresentationStudioOpen(true);
         }}
       />
     )}
@@ -4817,22 +4816,6 @@ export function ChatApp() {
           const tag = `[${label} : ${sound.prompt}](${sound.url})`;
           setDraft(prev => prev ? `${prev}\n\n${tag}` : tag);
           setSoundStudioOpen(false);
-          textareaRef.current?.focus();
-        }}
-      />
-    )}
-    {studyModalOpen && (
-      <StudyModal
-        isOpen={studyModalOpen}
-        conversation={conversation}
-        initialKind={studyModalKind}
-        initialCourseText={studyModalCourseText || draft.trim()}
-        onClose={() => {
-          setStudyModalOpen(false);
-          setStudyModalCourseText("");
-        }}
-        onSendToChat={(content) => {
-          setDraft((prev) => (prev ? `${prev}\n\n${content}` : content));
           textareaRef.current?.focus();
         }}
       />
@@ -4946,7 +4929,6 @@ export function ChatApp() {
       onOpenImageStudio={() => openImageStudio(draft.trim())}
       onOpenSoundStudio={() => openSoundStudio(draft.trim())}
       onOpenMultiAgent={() => setShowMultiAgentModal(true)}
-      onOpenStudy={() => openStudyModal("all")}
       onOpenFinance={() => openFinanceModal()}
       onOpenWebPages={() => openWebPagesModal()}
       onOpenComponents={() => {

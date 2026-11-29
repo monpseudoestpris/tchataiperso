@@ -83,6 +83,10 @@ def _extract_safe_error_detail(response: httpx.Response) -> str:
             msg = err
         if not msg:
             msg = str(data.get("message") or "")
+        if not msg:
+            detail_val = data.get("detail")
+            if isinstance(detail_val, str):
+                msg = detail_val
     elif isinstance(data, list) and data and isinstance(data[0], dict):
         err = data[0].get("error")
         if isinstance(err, dict):
@@ -98,6 +102,7 @@ def check_response(response: httpx.Response, provider: str) -> None:
     if response.is_success:
         return
     if response.status_code in (401, 403):
+        # Jamais de détail fournisseur ici : les erreurs d'authentification recopient souvent la clé reçue.
         message = "clé API refusée ou accès non autorisé"
     elif response.status_code == 402:
         message = "crédit insuffisant"

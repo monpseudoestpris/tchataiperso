@@ -107,13 +107,6 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
     aliases: ["blog"],
   },
   {
-    slug: "study",
-    studio: "study",
-    title: "Mode Réviser",
-    shortTitle: "Réviser",
-    aliases: ["reviser"],
-  },
-  {
     slug: "deepsearch",
     studio: "deep_search",
     title: "DeepSearch",
@@ -125,7 +118,7 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
     studio: "learn",
     title: "Cours & Formations",
     shortTitle: "Cours",
-    aliases: ["cours"],
+    aliases: ["cours", "study", "reviser"],
   },
 ];
 
@@ -138,6 +131,10 @@ for (const spec of STANDALONE_STUDIO_SPECS) {
   for (const alias of spec.aliases) {
     BY_SLUG_OR_ALIAS.set(alias, spec);
   }
+}
+const learnSpec = BY_STUDIO_ID.get("learn");
+if (learnSpec) {
+  BY_STUDIO_ID.set("study", learnSpec);
 }
 
 export function resolveStandaloneStudio(rawSlug: string | null | undefined): StandaloneStudioSpec | null {

@@ -16,7 +16,6 @@ import {
   Play,
   Presentation,
   Puzzle,
-  Sparkles,
   TrendingUp,
   Users,
   Volume2,
@@ -40,7 +39,6 @@ export interface ToolsModalProps {
   onOpenImageStudio: () => void;
   onOpenSoundStudio: () => void;
   onOpenMultiAgent: () => void;
-  onOpenStudy: () => void;
   onOpenFinance: () => void;
   onOpenWebPages?: () => void;
   onOpenComponents?: () => void;
@@ -72,7 +70,6 @@ export function ToolsModal({
   onOpenImageStudio,
   onOpenSoundStudio,
   onOpenMultiAgent,
-  onOpenStudy,
   onOpenFinance,
   onOpenWebPages,
   onOpenComponents,
@@ -466,7 +463,7 @@ export function ToolsModal({
                   </div>
                   <h4 className={styles.toolTitle}>Cours & Formations</h4>
                   <p className={styles.toolDesc}>
-                    Conception de cours didactiques pas-à-pas, fiches de révision et exercices interactifs.
+                    Cours &amp; OCR, récitation guidée, flashcards 3D, quiz, 5 Profs IA, slides et fiches de révision.
                   </p>
                   <div className={styles.toolActionRow}>
                     <span>Accéder aux cours</span>
@@ -474,32 +471,6 @@ export function ToolsModal({
                   </div>
                 </button>
                 {renderNewTabLink("learn", "Cours & Formations")}
-              </div>
-
-              {/* Mode Réviser */}
-              <div className={styles.toolCardWrap}>
-                <button
-                  type="button"
-                  className={`${styles.toolCard} ${styles.hasNewTab}`}
-                  onClick={() => handleSelect(onOpenStudy)}
-                  title="Ouvrir le Mode Réviser"
-                >
-                  <div className={styles.toolCardHeader}>
-                    <div className={`${styles.toolIconWrap} ${styles.toneEmerald}`}>
-                      <Sparkles size={19} />
-                    </div>
-                    <span className={styles.toolTag}>3D & Quiz</span>
-                  </div>
-                  <h4 className={styles.toolTitle}>Mode Réviser</h4>
-                  <p className={styles.toolDesc}>
-                    Flashcards 3D animées, Quizz interactifs et textes à trous extraits de vos échanges.
-                  </p>
-                  <div className={styles.toolActionRow}>
-                    <span>S&apos;entraîner</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </button>
-                {renderNewTabLink("study", "Mode Réviser")}
               </div>
 
               {/* Canvas Code (panneau latéral du tchat) */}

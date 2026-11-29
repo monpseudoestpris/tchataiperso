@@ -507,7 +507,7 @@ class Settings(BaseSettings):
     deep_search_model: str = "perplexity/sonar-deep-research"
     blog_model: str = "google/gemini-3.5-flash-lite"
     page_model: str = "google/gemini-2.5-flash"
-    presentation_model: str = "google/gemini-2.5-flash-lite"
+    presentation_model: str = "google/gemini-4-neon"
     image_prompt_model: str = "google/gemini-4-argon"
     skill_prompt_model: str = "google/gemini-4-argon"
     image_models: str = ""

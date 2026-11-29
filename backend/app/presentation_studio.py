@@ -196,9 +196,15 @@ def resolve_preferred_image_model(settings: Settings, requested: str | None = No
     return settings.effective_default_image_model or PREFERRED_NANO_BANANA_PRO_ID
 
 
+PREFERRED_STORYBOARD_TEXT_MODEL = "google/gemini-4-neon"
+DEFAULT_STORYBOARD_REASONING_EFFORT = "medium"
+
+
 def resolve_preferred_text_model(settings: Settings, requested: str | None = None) -> str:
     if requested and requested.strip():
         return requested.strip()
+    if has_llm_access(settings, PREFERRED_STORYBOARD_TEXT_MODEL):
+        return PREFERRED_STORYBOARD_TEXT_MODEL
     pres_model = (getattr(settings, "presentation_model", "") or "").strip()
     if pres_model and has_llm_access(settings, pres_model):
         return pres_model
@@ -507,6 +513,7 @@ async def generate_presentation_plan(
     custom_style: str = "",
     language: str = "fr",
     text_model: str = "",
+    reasoning_effort: str = DEFAULT_STORYBOARD_REASONING_EFFORT,
 ) -> dict[str, Any]:
     """Génère la Bible Visuelle + le storyboard structuré des diapositives via le LLM Architecte."""
     chosen_model = resolve_preferred_text_model(settings, text_model)
@@ -600,18 +607,24 @@ async def generate_presentation_plan(
         response: httpx.Response | None = None
         async with httpx.AsyncClient(timeout=_PLAN_TIMEOUT, follow_redirects=False) as client:
             for candidate in attempts:
+                req_payload: dict[str, Any] = {
+                    "model": candidate,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_message},
+                    ],
+                    "stream": False,
+                    "temperature": 0.25,
+                    "max_tokens": 12000,
+                }
+                if reasoning_effort and any(
+                    tok in candidate.lower()
+                    for tok in ("gemini-4-", "gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.5-flash")
+                ):
+                    req_payload["reasoning_effort"] = reasoning_effort
                 response = await post_chat_completion(
                     settings,
-                    {
-                        "model": candidate,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_message},
-                        ],
-                        "stream": False,
-                        "temperature": 0.25,
-                        "max_tokens": 8192,
-                    },
+                    req_payload,
                     client=client,
                 )
                 if response.status_code not in (400, 404, 422):
@@ -652,7 +665,7 @@ async def generate_presentation_plan(
 
 
 def build_slide_image_prompt(presentation: Presentation, slide: PresentationSlide) -> str:
-    """Assemble le prompt complet 16:9 garantissant la cohérence stylistique entre toutes les slides."""
+    """Assemble le prompt complet 16:9 garantissant la cohérence stylistique et la fidélité absolue au storyboard."""
     preset = get_style_preset(presentation.style_preset)
     bible = presentation.visual_bible if isinstance(presentation.visual_bible, dict) else {}
     palette = ", ".join(str(c) for c in (bible.get("palette") or preset["colors"].values()))
@@ -664,28 +677,47 @@ def build_slide_image_prompt(presentation: Presentation, slide: PresentationSlid
     for k in (content.get("kpis") or [])[:3]:
         if isinstance(k, dict) and k.get("value"):
             key_labels.append(f'"{k["value"]} — {k.get("label", "")}"')
-    for b in (content.get("bullets") or [])[:4]:
+    for b in (content.get("bullets") or [])[:5]:
         if isinstance(b, dict):
             line = ": ".join(p for p in (b.get("bold"), b.get("text")) if p)
             if line:
-                key_labels.append(f'"{line[:90]}"')
-    for c in (content.get("cards") or [])[:3]:
+                key_labels.append(f'"{line[:110]}"')
+        elif isinstance(b, str) and b.strip():
+            key_labels.append(f'"{b.strip()[:110]}"')
+    for c in (content.get("cards") or [])[:4]:
         if isinstance(c, dict) and c.get("title"):
-            key_labels.append(f'"{c["title"]}: {str(c.get("text") or "")[:70]}"')
-    for t in (content.get("takeaways") or [])[:3]:
+            key_labels.append(f'"{c["title"]}: {str(c.get("text") or "")[:80]}"')
+    for t in (content.get("takeaways") or [])[:4]:
         if t:
-            key_labels.append(f'"{str(t)[:85]}"')
+            key_labels.append(f'"{str(t)[:95]}"')
+    if not key_labels and (slide.speaker_notes or "").strip():
+        note_lines = [ln.strip("-*# ").strip() for ln in slide.speaker_notes.splitlines() if ln.strip()]
+        for ln in note_lines[:4]:
+            key_labels.append(f'"{ln[:110]}"')
+
+    deck_topic = (presentation.title or "").strip()
+    deck_sub = (presentation.subtitle or "").strip()
+    topic_anchor = f"Deck topic: {deck_topic}" + (f" ({deck_sub})" if deck_sub else "") + (
+        f" — Section: {slide.category}" if slide.category else ""
+    )
 
     style_header = (
-        f"16:9 widescreen presentation design. Style preset: {preset['art_direction']} "
+        f"16:9 widescreen presentation design. {topic_anchor}. "
+        f"Style preset: {preset['art_direction']} "
         f"Consistent deck palette: {palette}. Visual motif: {motif}."
     )
     if custom:
         style_header += f" Additional art direction: {custom}."
 
+    fidelity_guard = (
+        f"STRICT FIDELITY RULE: Every visual element, diagram, formula and label MUST strictly illustrate "
+        f'the exact deck topic "{deck_topic}" and the exact slide points listed above. '
+        "NEVER invent unrelated examples, psychology metaphors or off-topic concepts."
+    )
+
     if presentation.render_mode == "visual_deck":
         labels_clause = (
-            f" Key callout labels to render legibly in {presentation.language}: " + " ; ".join(key_labels[:4]) + "."
+            f" Exact key points to render legibly in {presentation.language}: " + " ; ".join(key_labels[:5]) + "."
             if key_labels
             else ""
         )
@@ -696,13 +728,16 @@ def build_slide_image_prompt(presentation: Presentation, slide: PresentationSlid
             + (f' Subtitle: "{slide.subtitle}".' if slide.subtitle else "")
             + labels_clause
             + f"\nVisual composition & diagram details: {slide.image_prompt}\n"
+            f"{fidelity_guard}\n"
             "Ensure crisp legible typography, zero misspelled words, balanced margins, and zero watermarks."
         )[:3900]
 
     return (
         f"{style_header}\n"
-        f"Create a clean 16:9 editorial illustration or visual metaphor for slide topic: {slide.title}.\n"
-        f"Scene details: {slide.image_prompt}\n"
+        f"Create a clean 16:9 editorial illustration or visual diagram for slide topic: {slide.title} (in the context of {deck_topic}).\n"
+        + (f"Slide concepts to depict visually: {' ; '.join(key_labels[:4])}.\n" if key_labels else "")
+        + f"Scene details: {slide.image_prompt}\n"
+        f"{fidelity_guard}\n"
         "IMPORTANT: Pure visual illustration/diagram WITHOUT any embedded text, titles, letters, numbers, or watermarks."
     )[:3900]
 
@@ -774,6 +809,8 @@ async def generate_and_store_slide_image(
         else:
             max_retries = len(_RATE_LIMIT_DELAYS)
             attempt = 0
+            current_model = active_model
+            used_fallback = False
             while True:
                 try:
                     content, mime = await providers.generate_image(
@@ -781,12 +818,37 @@ async def generate_and_store_slide_image(
                         full_prompt,
                         "16:9",
                         None,
-                        model=active_model,
+                        model=current_model,
                     )
+                    active_model = current_model
                     break
                 except ProviderError as gen_exc:
                     retry_kind = _classify_retryable_image_error(str(gen_exc))
-                    if retry_kind is None or attempt >= max_retries:
+                    if retry_kind is None:
+                        raise
+                    # Si Nano Banana Pro (gemini-3-pro-image) atteint son quota RPM Vertex, bascule auto vers Nano Banana 2 (gemini-3.1-flash-image)
+                    if (
+                        retry_kind == "rate_limit"
+                        and not used_fallback
+                        and current_model == PREFERRED_NANO_BANANA_PRO_ID
+                        and settings.google_cloud_enabled
+                    ):
+                        used_fallback = True
+                        current_model = FALLBACK_NANO_BANANA_2_ID
+                        _logger.info(
+                            "Quota 429 sur %s (slide %s) — bascule automatique vers %s",
+                            PREFERRED_NANO_BANANA_PRO_ID,
+                            slide_pos + 1,
+                            current_model,
+                        )
+                        if callable(on_retry_notice):
+                            await on_retry_notice(
+                                f"Quota temporaire sur Nano Banana Pro (slide {slide_pos + 1}) — "
+                                "bascule automatique vers Nano Banana 2 (Gemini 3.1 Flash Image)…"
+                            )
+                        await asyncio.sleep(1.5 * max(0.0, float(_RETRY_BACKOFF_SCALE)))
+                        continue
+                    if attempt >= max_retries:
                         raise
                     schedule = _RATE_LIMIT_DELAYS if retry_kind == "rate_limit" else _TRANSIENT_DELAYS
                     wait_s = schedule[min(attempt, len(schedule) - 1)] * max(0.0, float(_RETRY_BACKOFF_SCALE))
@@ -798,7 +860,7 @@ async def generate_and_store_slide_image(
                         retry_kind,
                         wait_s,
                         slide_pos + 1,
-                        active_model,
+                        current_model,
                     )
                     if callable(on_retry_notice):
                         reason_label = (
@@ -932,11 +994,23 @@ async def stream_render_presentation_images(
         return
 
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-    # Sur Google Cloud (Nano Banana Pro / Gemini Image), séquencer 1 par 1 évite d'épuiser le quota burst RPM Vertex AI
-    concurrency = 1 if is_google_model(active_img_model) else 2
+    # Sur Google Cloud (Nano Banana Pro / Gemini Image), séquencer 1 par 1 + pause inter-slides évite les 429 RPM Vertex AI
+    is_google_img = is_google_model(active_img_model)
+    concurrency = 1 if is_google_img else 2
+    inter_slide_delay_s = (
+        0.0
+        if settings.demo_mode
+        else (
+            (4.0 if active_img_model == PREFERRED_NANO_BANANA_PRO_ID else 2.0)
+            * max(0.0, float(_RETRY_BACKOFF_SCALE))
+            if is_google_img
+            else 0.0
+        )
+    )
     sem = asyncio.Semaphore(concurrency)
     completed_count = 0
     error_count = 0
+    processed_count = 0
 
     failed_retryable: list[tuple[str, int, str]] = []
 
@@ -944,7 +1018,7 @@ async def stream_render_presentation_images(
         await queue.put({"type": "status", "stage": "retrying", "message": msg})
 
     async def _worker(s_id: str, pos: int, s_title: str) -> None:
-        nonlocal completed_count, error_count
+        nonlocal completed_count, error_count, processed_count
         async with sem:
             await queue.put(
                 {
@@ -989,6 +1063,10 @@ async def stream_render_presentation_images(
                         "error": detail,
                     }
                 )
+            finally:
+                processed_count += 1
+                if inter_slide_delay_s > 0 and processed_count < len(target_slides):
+                    await asyncio.sleep(inter_slide_delay_s)
 
     tasks = [asyncio.create_task(_worker(sid, pos, stitle)) for sid, pos, stitle in target_slides]
 
