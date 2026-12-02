@@ -10,16 +10,54 @@
 }
 
 .ribbon {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 40px;
-  padding: 4px 12px;
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border-subtle);
+  min-height: 44px;
+  padding: 5px 14px;
+  background: color-mix(in srgb, var(--bg-sidebar) 86%, var(--bg-surface));
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  box-shadow: inset 0 2.5px 0 0 var(--studio-accent-from, var(--accent-primary));
   flex-shrink: 0;
   z-index: 20;
+}
+
+.ribbon::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2.5px;
+  background: linear-gradient(
+    90deg,
+    var(--studio-accent-from, var(--chroma-indigo)) 0%,
+    var(--studio-accent-to, var(--chroma-violet)) 100%
+  );
+  pointer-events: none;
+}
+
+.brandBadge {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--prism-gradient);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--chroma-indigo) 40%, transparent);
+  flex-shrink: 0;
+}
+
+.studioDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(
+    135deg,
+    var(--studio-accent-from, var(--chroma-indigo)),
+    var(--studio-accent-to, var(--chroma-violet))
+  );
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-accent-from, var(--chroma-indigo)) 16%, transparent);
+  flex-shrink: 0;
 }
 
 .ribbonLeft {

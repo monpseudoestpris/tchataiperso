@@ -14,7 +14,9 @@ export type StandaloneStudioSlug =
   | "study"
   | "deepsearch"
   | "learn"
-  | "language";
+  | "language"
+  | "code"
+  | "notes";
 
 export interface StandaloneStudioSpec {
   slug: StandaloneStudioSlug;
@@ -127,6 +129,20 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
     title: "Studio Langues",
     shortTitle: "Langues",
     aliases: ["langues", "langue", "languages"],
+  },
+  {
+    slug: "code",
+    studio: "code",
+    title: "Studio Code",
+    shortTitle: "Code",
+    aliases: ["coder", "dev", "programmation"],
+  },
+  {
+    slug: "notes",
+    studio: "brain",
+    title: "Deuxième Cerveau",
+    shortTitle: "Notes",
+    aliases: ["cerveau", "brain", "second-brain", "inbox"],
   },
 ];
 

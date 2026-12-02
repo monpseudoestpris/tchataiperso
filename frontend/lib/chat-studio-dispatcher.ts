@@ -10,6 +10,8 @@ export type StudioToolId =
   | "deep_search"
   | "learn"
   | "language"
+  | "code"
+  | "brain"
   | "study"
   | "canvas"
   | "blogs"
@@ -201,6 +203,24 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     directOpenWhenEmpty: true,
   },
   {
+    command: "langue",
+    studio: "language",
+    label: "Studio Langues",
+    description: "Apprendre 15 langues : conversation vocale, vocabulaire, quiz SM-2, shadowing",
+    placeholderHint: "Langue ou thème à pratiquer (ex. espagnol, café)",
+    keywords: ["langues", "anglais", "espagnol", "allemand", "japonais", "vocal"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "notes",
+    studio: "brain",
+    label: "Deuxième Cerveau",
+    description: "Notes Markdown souveraines, liens typés [[Note::relation]], graphe et capture Inbox",
+    placeholderHint: "Recherche ou sujet de note (ou Entrée pour ouvrir le Deuxième Cerveau)",
+    keywords: ["cerveau", "brain", "notes", "obsidian", "joplin", "inbox", "graphe"],
+    directOpenWhenEmpty: true,
+  },
+  {
     command: "reviser",
     studio: "study",
     label: "Mode Réviser",
@@ -329,6 +349,8 @@ const VALID_STUDIOS = new Set<StudioToolId>([
   "visual_docs",
   "deep_search",
   "learn",
+  "language",
+  "code",
   "study",
   "canvas",
   "blogs",
@@ -384,6 +406,10 @@ export function studioLabel(studio: StudioToolId): string {
       return "DeepSearch";
     case "learn":
       return "Cours & Formations";
+    case "language":
+      return "Studio Langues";
+    case "code":
+      return "Studio Code";
     case "study":
       return "Mode Réviser";
     case "canvas":

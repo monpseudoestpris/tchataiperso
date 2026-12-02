@@ -20,6 +20,8 @@ from .routers import (
     attachments,
     auth,
     blogs,
+    brain,
+    code_studio,
     components,
     conversations,
     courses,
@@ -113,9 +115,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             sync_task = asyncio.create_task(run_daily_exchange_catalog_sync_loop(settings))
             _app.state.sync_task = sync_task
+        from .brain_jobs import run_brain_jobs_worker_loop
+
+        brain_worker_task: asyncio.Task[None] = asyncio.create_task(run_brain_jobs_worker_loop(settings))
+        _app.state.brain_worker_task = brain_worker_task
         try:
             yield
         finally:
+            brain_worker_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await brain_worker_task
             if sync_task is not None:
                 sync_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -189,6 +198,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(presentations.router)
     app.include_router(courses.router)
     app.include_router(language.router)
+    app.include_router(code_studio.router)
+    app.include_router(brain.router)
     app.include_router(hermes.router)
     app.include_router(hermes_mcp.router)
     app.include_router(videos.router)

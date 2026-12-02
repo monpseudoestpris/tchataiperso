@@ -52,6 +52,15 @@
   --status-info-border: #bfdbfe;
   --status-info-ink: #1d4ed8;
 
+  /* Accents prismatiques harmonisés (clair) */
+  --chroma-indigo: #4f46e5;
+  --chroma-violet: #7c3aed;
+  --chroma-rose: #e11d48;
+  --chroma-amber: #d97706;
+  --chroma-emerald: #059669;
+  --chroma-cyan: #0891b2;
+  --prism-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 52%, #e11d48 100%);
+
   /* Typographie */
   --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
@@ -160,6 +169,15 @@
   --status-info-bg: rgba(59, 130, 246, 0.14);
   --status-info-border: rgba(96, 165, 250, 0.32);
   --status-info-ink: #93c5fd;
+
+  /* Accents prismatiques harmonisés (sombre) */
+  --chroma-indigo: #818cf8;
+  --chroma-violet: #a78bfa;
+  --chroma-rose: #fb7185;
+  --chroma-amber: #fbbf24;
+  --chroma-emerald: #34d399;
+  --chroma-cyan: #22d3ee;
+  --prism-gradient: linear-gradient(135deg, #818cf8 0%, #a78bfa 52%, #fb7185 100%);
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.32);

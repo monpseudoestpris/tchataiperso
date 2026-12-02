@@ -188,6 +188,13 @@ Ce glossaire fige les termes métier canoniques du projet **cLAIr** (`tchataiper
 - **Frontend** : `LanguageStudio` (`components/language-studio.tsx`) + panneaux `language-lessons-panel`, `language-review-panel`, `language-conversation-panel`, `language-quiz` ; client `lib/language-api.ts`, lecteur `lib/language-audio.ts`.
 - **Règle d'alignement** : les identifiants du catalogue (`code`, `variant`, `theme.id`, `scenario.id`) sont persistés : ne jamais les renommer. Le texte dicté est une donnée non fiable dans les prompts (`ADR-0014`).
 
+### 14 sexies. Deuxième Cerveau (`Coffre Markdown` / `/studio/notes`, `ADR-0016`)
+- **Définition métier** : Espace de prise de notes personnel, souverain et local-first combinant fichiers `.md` + YAML frontmatter + JSON Canvas 1.0 (`*.canvas`) versionnés sous **Git**, liens typés (`[[Note::relation]]`), **Thèmes multi-appartenance** (une même note pouvant appartenir à plusieurs thèmes dans la barre de gauche), pile multi-documents façon OneNote (PDF via Mistral OCR + Google Vision, DOCX, HTML, vidéos YouTube transcrites, notes manuscrites), vues polymorphiques (*Page*, *Tableau auto*, *Kanban*, *Graphe*, *Page Web HTML éditorial avec KaTeX*) et **Cristallisation** de réponses du tchat avec provenance explicite.
+- **Stockage & Index** : Fichiers souverains sur disque dans `BRAIN_DATA_DIR/<user_id>/` (volume Docker `brain_data:/app/brain_data`), index reconstructible SQLite WAL + FTS5 (`brain_index.db`) et historique Git par utilisateur.
+- **Backend** : `brain_vault.py`, `brain_git.py`, `brain_index.py`, `brain_query.py`, `brain_calc.py`, `brain_canvas.py`, `brain_io.py`, `brain_triage.py`, `brain_folder_db.py`, `brain_semantic.py`, `brain_html_export.py`, `brain_crystallize.py`, `brain_chat_tools.py` (`studio_notes`), routes `/api/brain/*` (`routers/brain.py`). Modèle IA principal : `google/gemini-4-hydrogen` (`reasoning_effort="low"`).
+- **Frontend** : `BrainStudio`, `BrainEditor`, `BrainDocStack`, `BrainAnalyzeModal`, `BrainCaptureModal`, `BrainCommandPalette`, `BrainHandwritingModal`, `BrainHtmlModal`, `BrainCrystallizeModal` (dans `chat-app.tsx`), client `lib/brain-api.ts`, route `/studio/notes` et commandes `/notes`, `/cerveau`.
+- **Règle d'alignement** : Séparation totale entre `Memory` (`/api/memories`, faits courts injectés dans le tchat) et le **Deuxième Cerveau** (`/api/brain/*`, base de connaissances souveraine). Aucun écrasement silencieux d'une note par l'IA ; seuil minimum de pertinence `>= 10 %` pour les liens proposés ; iframes HTML éditoriales strictement confinées sous `sandbox="allow-scripts"` (`ADR-0006`).
+
 ---
 
 ## 4. Sécurité, Administration & Configuration

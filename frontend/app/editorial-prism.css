@@ -1,0 +1,137 @@
+/* ==========================================================================
+   cLAIr — Couche Visuelle « Éditorial Prismatique » (Ultra Classe & Coloré)
+   Compatible avec les 12 palettes clair/sombre, WCAG AA, zéro transition: all
+   ========================================================================== */
+
+/* 1. Atmosphère lumineuse subtile sur la zone principale du Tchat */
+.chat-main,
+.main-stage {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(760px 280px at 18% -6%, color-mix(in srgb, var(--chroma-indigo, #4f46e5) 6.5%, transparent), transparent 72%),
+    radial-gradient(640px 260px at 84% -4%, color-mix(in srgb, var(--chroma-rose, #e11d48) 5%, transparent), transparent 72%);
+}
+
+/* 2. Topbar du Tchat en verre dépoli raffiné */
+.topbar {
+  background: color-mix(in srgb, var(--bg-surface) 84%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
+}
+
+/* 3. Bouton « Nouveau tchat » prismatique & élégant */
+.new-chat {
+  background: linear-gradient(
+    135deg,
+    var(--chroma-indigo, #4f46e5) 0%,
+    var(--chroma-violet, #7c3aed) 100%
+  );
+  color: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--chroma-indigo, #4f46e5) 80%, #000000);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 6px rgba(15, 23, 42, 0.14),
+    0 6px 18px color-mix(in srgb, var(--chroma-indigo, #4f46e5) 26%, transparent);
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out, opacity 150ms ease-out;
+}
+
+.new-chat:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 4px 10px rgba(15, 23, 42, 0.18),
+    0 10px 24px color-mix(in srgb, var(--chroma-indigo, #4f46e5) 34%, transparent);
+}
+
+/* 4. Écran d'accueil éditorial + cartes suggestions colorées par intention */
+.welcome h1 {
+  font-family: var(--font-display, Georgia, serif);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.welcome h1 > span {
+  background: var(--prism-gradient, linear-gradient(135deg, #4f46e5, #7c3aed, #e11d48));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.welcome-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chroma-indigo, #4f46e5) 10%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--chroma-indigo, #4f46e5) 24%, var(--border-subtle));
+  color: var(--chroma-indigo, var(--accent-primary));
+  font-weight: 650;
+}
+
+.suggestion {
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 88%, transparent);
+  border-top-width: 3px;
+  border-top-color: var(--chroma-indigo, #4f46e5);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 18px rgba(15, 23, 42, 0.04);
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms ease-out;
+}
+
+.suggestion:nth-child(2) {
+  border-top-color: var(--chroma-emerald, #059669);
+}
+
+.suggestion:nth-child(3) {
+  border-top-color: var(--chroma-amber, #d97706);
+}
+
+.suggestion:nth-child(4) {
+  border-top-color: var(--chroma-rose, #e11d48);
+}
+
+.suggestion:nth-child(5) {
+  border-top-color: var(--chroma-cyan, #0891b2);
+}
+
+.suggestion:nth-child(6) {
+  border-top-color: var(--chroma-violet, #7c3aed);
+}
+
+.suggestion:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 14px 30px rgba(15, 23, 42, 0.08);
+}
+
+/* 5. Compositeur de message classe avec halo focus */
+.composer {
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 78%, transparent);
+  background: var(--bg-surface);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    0 12px 32px rgba(15, 23, 42, 0.06);
+  transition: border-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--chroma-indigo, var(--accent-primary)) 65%, var(--border-subtle));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--chroma-indigo, var(--accent-primary)) 14%, transparent),
+    0 12px 34px rgba(15, 23, 42, 0.08);
+}
+
+/* 6. Respect strict de prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .new-chat,
+  .suggestion,
+  .composer {
+    transition: none;
+  }
+  .new-chat:hover,
+  .suggestion:hover {
+    transform: none;
+  }
+}

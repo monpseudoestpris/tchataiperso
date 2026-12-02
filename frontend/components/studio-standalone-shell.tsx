@@ -22,6 +22,8 @@ import { HermesAgentModal } from "@/components/hermes-agent-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { CourseStudioModal } from "@/components/course-studio-modal";
+import { BrainStudio } from "@/components/brain-studio";
+import { CodeStudio } from "@/components/code-studio";
 import { LanguageStudio } from "@/components/language-studio";
 import { PresentationStudioModal } from "@/components/presentation-studio-modal";
 import { QuickThemeToggle } from "@/components/quick-theme-toggle";
@@ -76,6 +78,18 @@ const VALID_FINANCE_TABS: readonly FinanceMainTab[] = [
   "data_sync",
   "trading_game",
   "backtest",
+];
+
+const STUDIO_CATEGORIES: ReadonlyArray<{
+  label: string;
+  accentFrom: string;
+  accentTo: string;
+  slugs: readonly StandaloneStudioSlug[];
+}> = [
+  { label: "Savoir & Notes", accentFrom: "var(--chroma-indigo, #4f46e5)", accentTo: "var(--chroma-violet, #7c3aed)", slugs: ["notes", "learn", "study", "visual-docs"] },
+  { label: "Création", accentFrom: "var(--chroma-rose, #e11d48)", accentTo: "var(--chroma-amber, #d97706)", slugs: ["images", "presentations", "pages", "sounds", "blogs"] },
+  { label: "Analyse & Marchés", accentFrom: "var(--chroma-emerald, #059669)", accentTo: "var(--chroma-cyan, #0891b2)", slugs: ["finance", "deepsearch", "videos"] },
+  { label: "Apprentissage & Dev", accentFrom: "var(--chroma-amber, #d97706)", accentTo: "var(--chroma-indigo, #4f46e5)", slugs: ["code", "language", "components", "hermes"] },
 ];
 
 function noop(): void {
@@ -340,17 +354,30 @@ export function StudioStandaloneShell({
           ? "design"
           : "library";
 
+  const activeCategory =
+    STUDIO_CATEGORIES.find((c) => c.slugs.includes(spec.slug)) ?? STUDIO_CATEGORIES[0];
+
   return (
-    <div className={styles.shell}>
+    <div
+      className={styles.shell}
+      style={
+        {
+          "--studio-accent-from": activeCategory.accentFrom,
+          "--studio-accent-to": activeCategory.accentTo,
+        } as React.CSSProperties
+      }
+    >
       <header className={styles.ribbon} aria-label="Barre de navigation Studio autonome">
         <div className={styles.ribbonLeft}>
           <Link href="/" target="_blank" rel="noopener noreferrer" className={styles.brandLink} title="Ouvrir l'accueil cLAIr dans un onglet">
+            <span className={styles.brandBadge} aria-hidden="true" />
             <span>
               cLAIr<span className={styles.brandDot}>.</span>
             </span>
           </Link>
           <span className={styles.divider} aria-hidden="true" />
           <div className={styles.studioSelectWrap}>
+            <span className={styles.studioDot} aria-hidden="true" />
             <select
               aria-label="Basculer d'outil dans cet onglet"
               className={styles.studioSelect}
@@ -362,7 +389,24 @@ export function StudioStandaloneShell({
                 }
               }}
             >
-              {STANDALONE_STUDIO_SPECS.map((item) => (
+              {STUDIO_CATEGORIES.map((cat) => {
+                const items = cat.slugs
+                  .map((s) => STANDALONE_STUDIO_SPECS.find((it) => it.slug === s))
+                  .filter((it): it is NonNullable<typeof it> => Boolean(it));
+                if (items.length === 0) return null;
+                return (
+                  <optgroup key={cat.label} label={cat.label}>
+                    {items.map((item) => (
+                      <option key={item.slug} value={item.slug}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
+              {STANDALONE_STUDIO_SPECS.filter(
+                (it) => !STUDIO_CATEGORIES.some((c) => c.slugs.includes(it.slug)),
+              ).map((item) => (
                 <option key={item.slug} value={item.slug}>
                   {item.title}
                 </option>
@@ -411,6 +455,7 @@ export function StudioStandaloneShell({
           <FinanceModal
             isOpen
             standalone
+            isAdmin={Boolean(user?.is_admin)}
             onClose={noop}
             initialQuery={initialSymbol || initialQuery}
             initialMainTab={financeTab}
@@ -611,6 +656,12 @@ export function StudioStandaloneShell({
         )}
 
         {spec.slug === "language" && <LanguageStudio initialTab={initialTab} />}
+
+        {spec.slug === "code" && <CodeStudio initialTab={initialTab} />}
+
+        {spec.slug === "notes" && (
+          <BrainStudio initialTab={initialTab} initialNoteId={initialId} initialQuery={initialQuery} />
+        )}
 
         {spec.slug === "deepsearch" && (
           <DeepSearchModal

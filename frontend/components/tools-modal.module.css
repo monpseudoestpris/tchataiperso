@@ -241,7 +241,86 @@
   background: var(--action-bg-hover);
 }
 
-/* Section Grille des Outils */
+/* Section Grille des Outils & Regroupement par Thèmes */
+.themeTabsBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.themeTabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+}
+
+.themeTabBtn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.themeTabBtnActive {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.themeTabDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.themeGroupsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.themeGroupSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.themeGroupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 72%, transparent);
+}
+
+.themeGroupBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.themeGroupCount {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .sectionTitle {
   margin: 0 0 12px;
   font-size: 11px;

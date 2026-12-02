@@ -11,6 +11,7 @@ import ReactMarkdown from "react-markdown";
 import { AdminPanel } from "@/components/admin-panel";
 import { AuthPanel } from "@/components/auth-panel";
 import { BlogModal } from "@/components/blog-modal";
+import { BrainCrystallizeModal, type CrystallizeSource } from "@/components/brain-crystallize-modal";
 import {
   AttachmentAnalysis,
   AttachmentView,
@@ -50,6 +51,13 @@ import { ThoughtAccordion } from "@/components/thought-accordion";
 import { TopicModal } from "@/components/topic-modal";
 import { ChatAttachedSites } from "@/components/chat-attached-sites";
 import { CreativityControl, formatCreativityBadge } from "@/components/creativity-control";
+import {
+  applyReasoningEffort,
+  getReasoningCapabilities,
+  readReasoningEffort,
+  TopbarReasoningControl,
+  type ReasoningEffortLevel,
+} from "@/components/reasoning-effort-control";
 import { QuickThemeToggle } from "@/components/quick-theme-toggle";
 import { SidebarCreativityPotentiometer } from "@/components/sidebar-creativity-potentiometer";
 import { WebPageModal } from "@/components/web-page-modal";
@@ -450,6 +458,7 @@ const MessageView = memo(function MessageView({
   isLoadingTts,
   onToggleSpeak,
   onStopSpeak,
+  onCrystallize,
 }: {
   message: Message;
   streaming?: boolean;
@@ -471,6 +480,7 @@ const MessageView = memo(function MessageView({
   isLoadingTts?: boolean;
   onToggleSpeak?: (message: Message) => void;
   onStopSpeak?: () => void;
+  onCrystallize?: (message: Message) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [zipDownloaded, setZipDownloaded] = useState(false);
@@ -1131,6 +1141,20 @@ const MessageView = memo(function MessageView({
           </>
         )}
         <span className="message-action-separator" />
+        {onCrystallize && (
+          <>
+            <button
+              type="button"
+              onClick={() => onCrystallize(message)}
+              aria-label="Cristalliser cette réponse en note dans le Deuxième Cerveau"
+              title="Enregistrer cette réponse comme note dans le Deuxième Cerveau (avec provenance)"
+            >
+              <Brain size={13} />
+              <span>Cristalliser</span>
+            </button>
+            <span className="message-action-separator" />
+          </>
+        )}
         <div className="message-export-wrapper" ref={exportRef}>
           <button
             type="button"
@@ -1405,6 +1429,7 @@ export function ChatApp() {
   const [topicModalId, setTopicModalId] = useState<string | null>(null);
   const [activeTopicSpaceId, setActiveTopicSpaceId] = useState<string | null>(null);
   const [linkTopicDialogOpen, setLinkTopicDialogOpen] = useState(false);
+  const [crystallizeSource, setCrystallizeSource] = useState<CrystallizeSource | null>(null);
   const [busy, setBusy] = useState<string | null>("init");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -2388,6 +2413,11 @@ export function ChatApp() {
         setLearnModalReportId(action.resource_id ?? null);
         setLearnModalTab(action.tab === "reports" || Boolean(action.resource_id) ? "reports" : "plan");
         setLearnModalOpen(true);
+        break;
+      }
+      case "language": {
+        const tabParam = action.tab ? `?tab=${encodeURIComponent(action.tab)}` : "";
+        window.open(`/studio/language${tabParam}`, "_blank", "noopener,noreferrer");
         break;
       }
       case "study": {
@@ -3470,6 +3500,16 @@ export function ChatApp() {
 
   const effectiveCreativity = conversation ? (conversation.creativity ?? null) : pendingCreativity;
   const effectiveSampling = conversation ? (conversation.sampling_params ?? null) : pendingSamplingParams;
+  const reasoningCaps = getReasoningCapabilities(model, currentModelInfo);
+  const effectiveReasoningEffort = readReasoningEffort(effectiveSampling);
+  const inheritedReasoningEffort =
+    (conversation?.skills ?? [])
+      .map(s => readReasoningEffort(s.sampling_params))
+      .find(effort => effort !== null) ?? null;
+  const commitReasoningEffort = (nextEffort: ReasoningEffortLevel | null) => {
+    const nextParams = applyReasoningEffort(effectiveSampling, nextEffort, reasoningCaps.paramField);
+    void updateConversationCreativity(effectiveCreativity, nextParams);
+  };
   const chatBadge = formatCreativityBadge(effectiveCreativity, effectiveSampling);
   const skillWithCreativity = (conversation?.skills ?? []).find(
     s => s.creativity !== null && s.creativity !== undefined || (s.sampling_params && Object.values(s.sampling_params).some(v => v !== null && v !== undefined))
@@ -3796,6 +3836,10 @@ export function ChatApp() {
               inheritedCreativity={skillCreat?.creativity ?? null}
               inheritedSkillName={skillCreat?.name ?? null}
               hasSamplingOverrides={hasOverrides}
+              supportsReasoning={reasoningCaps.supported}
+              reasoningEffort={effectiveReasoningEffort}
+              inheritedReasoningEffort={inheritedReasoningEffort}
+              isMandatoryReasoning={reasoningCaps.isMandatory}
               disabled={working}
               onCommitCreativity={nextVal => {
                 if (nextVal === null) {
@@ -3804,6 +3848,7 @@ export function ChatApp() {
                   void updateConversationCreativity(nextVal, sidebarSampling);
                 }
               }}
+              onCommitReasoningEffort={commitReasoningEffort}
               onOpenDetails={() => {
                 setContextOpen(false);
                 setSkillsOpen(false);
@@ -3884,6 +3929,16 @@ export function ChatApp() {
             <Sliders size={15} />
             <span>{chatBadge || (inheritedSkillBadge ? `Créativité · ${inheritedSkillBadge}` : "Créativité")}</span>
           </button>
+
+          {reasoningCaps.supported && (
+            <TopbarReasoningControl
+              effort={effectiveReasoningEffort}
+              inheritedEffort={inheritedReasoningEffort}
+              isMandatory={reasoningCaps.isMandatory}
+              disabled={working}
+              onChange={commitReasoningEffort}
+            />
+          )}
 
           {/* Boîte à outils & Studios IA */}
           <button
@@ -4310,7 +4365,7 @@ export function ChatApp() {
               })() : (
                 <div className="welcome"><div className="welcome-eyebrow"><span /> UN PEU DE CLARTÉ, BEAUCOUP DE POSSIBILITÉS</div><BrandMark /><h1>Qu’avez-vous en tête<span> aujourd’hui ?</span></h1><p>Un espace pour vos questions, vos idées et vos projets.<br />Commencez quelque part. On avance ensemble.</p><div className="suggestions">{suggestions.map((item, index) => <button type="button" className="suggestion" key={item.title} disabled={working} onClick={() => { if (index === 3) { openImageStudio(item.prompt); } else if (index === 1) { openBlogModal(item.prompt); } else { setDraft(item.prompt); expandComposer(true); } }}><span className={`suggestion-icon suggestion-icon-${index}`}><item.icon size={19} strokeWidth={1.6} /></span><strong>{item.title}</strong><span>{item.description}</span><ChevronRight size={15} className="suggestion-arrow" /></button>)}</div><div className="welcome-note"><Brain size={14} /><span>Les souvenirs que vous choisissez gardent le fil d’une conversation à l’autre.</span></div></div>
               )
-            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal("all")} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onTriggerToolAction={executeChatToolAction} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} />)}<div ref={bottomRef} /></div>}
+            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal("all")} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onTriggerToolAction={executeChatToolAction} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} onCrystallize={msg => { const idx = messages.findIndex(m => m.id === msg.id); const prevUser = idx > 0 ? [...messages.slice(0, idx)].reverse().find(m => m.role === "user") : undefined; setCrystallizeSource({ content: msg.content, question: prevUser?.content, conversationId: conversation?.id, conversationTitle: conversation?.title, messageId: msg.id, modelName: conversation?.model }); }} />)}<div ref={bottomRef} /></div>}
           </div>
           {!atBottom && !!messages.length && <IconButton className="scroll-bottom" label="Aller aux derniers messages" onClick={() => { atBottomRef.current = true; setAtBottom(true); messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "smooth" }); }}><ArrowDown size={18} /></IconButton>}
 
@@ -4869,6 +4924,7 @@ export function ChatApp() {
     <FinanceModal
       isOpen={financeModalOpen}
       onClose={() => setFinanceModalOpen(false)}
+      isAdmin={Boolean(user?.is_admin)}
       initialQuery={financeModalQuery}
       initialData={financeModalData}
       initialMainTab={financeModalTab}
@@ -5408,6 +5464,11 @@ export function ChatApp() {
         </section>
       </div>
     )}
+
+    <BrainCrystallizeModal
+      source={crystallizeSource}
+      onClose={() => setCrystallizeSource(null)}
+    />
 
   </div>;
 }

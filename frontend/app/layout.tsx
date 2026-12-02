@@ -7,6 +7,7 @@ import "./interface-themes.css";
 import "./editorial-shell.css";
 import "./editorial-modals.css";
 import "./editorial-finance.css";
+import "./editorial-prism.css";
 import { InterfaceThemeSync } from "@/components/interface-theme-sync";
 import { interfaceThemeBootstrap } from "@/lib/interface-themes";
 

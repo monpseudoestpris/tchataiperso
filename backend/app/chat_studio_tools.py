@@ -32,6 +32,7 @@ from sqlalchemy.orm import selectinload, sessionmaker
 from . import providers
 from .blog import generate_blog_edition
 from .blog_themes import normalize_blog_theme_category
+from .brain_chat_tools import StudioNotesInput, exec_studio_notes
 from .config import Settings
 from .finance_commodities import resolve_commodity_alias
 from .finance_warehouse import resolve_canonical_symbol, warehouse_db_path
@@ -83,6 +84,7 @@ StudioId = Literal[
     "visual_docs",
     "deep_search",
     "learn",
+    "language",
     "study",
     "canvas",
     "blogs",
@@ -91,6 +93,7 @@ StudioId = Literal[
     "topics",
     "memories",
     "skills",
+    "notes",
     "voice_fullscreen",
     "toolbox",
 ]
@@ -306,6 +309,7 @@ class StudioWorkspaceInput(BaseModel):
     target: Literal[
         "deep_search",
         "learn",
+        "language",
         "study",
         "canvas",
         "blogs",
@@ -1292,6 +1296,22 @@ async def _exec_workspace(args: StudioWorkspaceInput, ctx: StudioToolContext) ->
         )
         return {"courses": items, "ui_action": act}
 
+    if target == "language":
+        tab = args.sub_mode if args.sub_mode in {"home", "lessons", "courses", "review", "conversation", "mistakes"} else "home"
+        act = ctx.record_action(
+            ChatToolAction(
+                studio="language",
+                action="open",
+                title=f"Studio Langues{f' · {clean_prompt[:70]}' if clean_prompt else ''}",
+                subtitle="15 langues : conversation vocale, vocabulaire prononcé, quiz SM-2, shadowing et grammaire",
+                cta_label="Ouvrir le Studio Langues",
+                tab=tab,
+                prompt=clean_prompt or None,
+                auto_open=args.auto_open,
+            )
+        )
+        return {"ui_action": act}
+
     if target == "study":
         kind = args.sub_mode if args.sub_mode in ("flashcards", "quiz", "cloze", "all") else "all"
         act = ctx.record_action(
@@ -1680,6 +1700,16 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
             StudioVisualDocsInput,
         ),
     ),
+    "studio_notes": (
+        "notes",
+        StudioNotesInput,
+        exec_studio_notes,
+        _tool_spec(
+            "studio_notes",
+            "Recherche, liste, lit ou crée une note dans le Deuxième Cerveau Markdown souverain (`/studio/notes`) de l'utilisateur connecté.",
+            StudioNotesInput,
+        ),
+    ),
     "studio_workspace": (
         "workspace",
         StudioWorkspaceInput,
@@ -1716,6 +1746,7 @@ def format_studio_tool_status(fn_name: str, args: dict[str, Any]) -> str:
         "studio_sound": "Sons & Musique · Préparation du studio audio…",
         "studio_images": "Studio Image · Préparation de l'atelier visuel…",
         "studio_visual_docs": "Documents Illustrés · Consultation de la bibliothèque…",
+        "studio_notes": "Deuxième Cerveau · Consultation de vos notes souveraines…",
         "studio_workspace": f"Ouverture de l'outil {args.get('target', 'cLAIr')}…",
     }
     return labels.get(fn_name, f"Exécution de l'outil `{fn_name}`…")

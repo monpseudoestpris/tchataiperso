@@ -110,6 +110,9 @@ _SLASH_COMMAND_MAP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "skills": ("workspace", "studio_workspace", {"target": "skills", "operation": "open"}),
     "vocal": ("workspace", "studio_workspace", {"target": "voice_fullscreen", "operation": "open"}),
     "jarvis": ("workspace", "studio_workspace", {"target": "voice_fullscreen", "operation": "open"}),
+    "notes": ("notes", "studio_notes", {"operation": "open_studio"}),
+    "note": ("notes", "studio_notes", {"operation": "search"}),
+    "cerveau": ("notes", "studio_notes", {"operation": "open_studio"}),
     "outils": ("workspace", "studio_workspace", {"target": "toolbox", "operation": "open"}),
 }
 
@@ -178,6 +181,12 @@ _VISUAL_DOCS_RE = re.compile(
     r"(?:documents?\s+illustres?|liseuse\s+3d|mes\s+livrets|"
     r"(?:ouvre(?:-moi)?|ouvrir|attache|attacher|charge|importe|ingere|ingerer|cherche|liste|montre)\b"
     r"[^\n.!?]{0,65}\b(?:documents?\s+illustres?|livret(?:\s+de\s+regles)?|regles?\s+du\s+jeu|manuel\s+illustre|liseuse))",
+    re.IGNORECASE,
+)
+
+_NOTES_RE = re.compile(
+    r"(?:deuxieme\s+cerveau|second\s+brain|coffre\s+markdown|mes\s+notes\b|"
+    r"(?:cherche|recherche|retrouve|lis|ouvre|cree|ajoute|note|enregistre)\b[^\n.!?]{0,55}\b(?:dans\s+(?:mes\s+notes|mon\s+deuxieme\s+cerveau)|une?\s+note\b))",
     re.IGNORECASE,
 )
 
@@ -352,6 +361,8 @@ def detect_studio_tool_domains(content: str) -> set[str]:
         domains.add("images")
     if _VISUAL_DOCS_RE.search(folded):
         domains.add("visual_docs")
+    if _NOTES_RE.search(folded):
+        domains.add("notes")
     for _sub, pat in _WORKSPACE_PATTERNS:
         if pat.search(folded):
             domains.add("workspace")
