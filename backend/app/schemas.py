@@ -1324,7 +1324,21 @@ class UpdateWebPage(BaseModel):
     prompt_used: str | None = Field(default=None, max_length=500)
 
 
-HermesToolName = Literal["web_search", "memory", "skills", "code_execution", "create_page"]
+HermesToolName = Literal[
+    "web_search",
+    "memory",
+    "skills",
+    "code_execution",
+    "create_page",
+    "finance",
+    "notes",
+    "presentations",
+    "videos",
+    "media",
+    "visual_docs",
+    "components",
+    "workspace",
+]
 HermesEnginePreference = Literal["auto", "local_autonomous", "gateway"]
 
 
@@ -1336,8 +1350,8 @@ class HermesRunRequest(BaseModel):
     conversation_id: str | None = Field(default=None, max_length=64)
     soul_prompt: str | None = Field(default=None, max_length=4000)
     enabled_tools: list[HermesToolName] = Field(
-        default_factory=lambda: ["web_search", "memory", "skills", "code_execution"],
-        max_length=8,
+        default_factory=lambda: ["web_search", "memory", "skills", "code_execution", "finance"],
+        max_length=20,
     )
     auto_learn_skill: bool = True
 

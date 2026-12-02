@@ -2381,10 +2381,21 @@ export function ChatApp() {
           "trading_game",
           "backtest",
         ];
-        const fTab = validTabs.includes(action.tab as FinanceMainTab)
-          ? (action.tab as FinanceMainTab)
+        const mappedTab =
+          action.tab === "chart"
+            ? "chart_tech"
+            : action.tab === "watchlist"
+              ? "search_indices"
+              : action.tab;
+        const fTab = validTabs.includes(mappedTab as FinanceMainTab)
+          ? (mappedTab as FinanceMainTab)
           : null;
         openFinanceModal(action.query ?? undefined, null, fTab);
+        break;
+      }
+      case "brain": {
+        const noteParam = action.resource_id ? `?id=${encodeURIComponent(action.resource_id)}` : "";
+        window.open(`/studio/notes${noteParam}`, "_blank", "noopener,noreferrer");
         break;
       }
       case "videos": {
@@ -5174,6 +5185,10 @@ export function ChatApp() {
         currentModel={model}
         initialPrompt={hermesSeedPrompt || draft.trim()}
         onRefreshModels={refreshModels}
+        onOpenStudioAction={(action) => {
+          setHermesModalOpen(false);
+          executeChatToolAction(action);
+        }}
         onInsertIntoChat={(text) => {
           setDraft((prev) => (prev ? `${prev}\n\n${text}` : text));
           textareaRef.current?.focus();

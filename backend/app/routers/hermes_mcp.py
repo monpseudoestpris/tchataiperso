@@ -27,7 +27,10 @@ from ..hermes_leases import (
     resolve_gateway_mission_lease,
     unregister_gateway_mission_lease,
 )
+from ..hermes_studio_bridge import ensure_hermes_studio_tools_registered
 from ..tool_registry import CLAIR_TOOL_REGISTRY, ToolExecutionContext
+
+ensure_hermes_studio_tools_registered()
 
 router = APIRouter(prefix="/api/hermes", tags=["hermes-mcp"])
 
@@ -172,6 +175,7 @@ async def hermes_mcp_endpoint(
             allowed_permissions=lease.allowed_permissions,
             model=lease.model,
             created_pages=lease.created_pages,
+            studio_actions=lease.studio_actions,
         )
         result = await CLAIR_TOOL_REGISTRY.execute(tool_name, raw_args, ctx)
         result_dict = result.model_dump()

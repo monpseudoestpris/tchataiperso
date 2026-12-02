@@ -24,6 +24,7 @@ class GatewayMissionLease:
     model: str | None = None
     mission_token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     created_pages: list[dict[str, Any]] = field(default_factory=list)
+    studio_actions: list[dict[str, Any]] = field(default_factory=list)
     created_at: float = field(default_factory=time.monotonic)
 
 
@@ -60,6 +61,13 @@ def register_gateway_mission_lease(
 def unregister_gateway_mission_lease(session_id: str) -> list[dict[str, Any]]:
     lease = _ACTIVE_LEASES.pop(session_id, None)
     return list(lease.created_pages) if lease else []
+
+
+def pop_gateway_mission_artifacts(session_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    lease = _ACTIVE_LEASES.pop(session_id, None)
+    if lease is None:
+        return [], []
+    return list(lease.created_pages), list(lease.studio_actions)
 
 
 def resolve_gateway_mission_lease(

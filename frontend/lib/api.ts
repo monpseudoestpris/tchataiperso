@@ -3432,13 +3432,27 @@ export async function deleteTopicResource(topicId: string, resourceId: string): 
   return api<void>(`/topics/${topicId}/resources/${resourceId}`, { method: "DELETE" });
 }
 
-export type HermesToolName = "web_search" | "memory" | "skills" | "code_execution" | "create_page";
+export type HermesToolName =
+  | "web_search"
+  | "memory"
+  | "skills"
+  | "code_execution"
+  | "create_page"
+  | "finance"
+  | "notes"
+  | "presentations"
+  | "videos"
+  | "media"
+  | "visual_docs"
+  | "components"
+  | "workspace";
 
 export type HermesToolSpec = {
   id: HermesToolName;
   name: string;
   description: string;
   hermes_ref: string;
+  category?: "core" | "studio";
 };
 
 export type HermesPreset = {
@@ -3456,6 +3470,8 @@ export type HermesStatusResponse = {
   enabled: boolean;
   mode: HermesExecutionMode;
   provider?: string;
+  google_cloud_enabled?: boolean;
+  google_cloud_mode?: string | null;
   gateway_reachable: boolean;
   gateway_url: string;
   gateway_models: string[];
@@ -3504,6 +3520,7 @@ export type HermesArtifactsEvent = {
   type: "artifacts";
   sources: Source[];
   created_pages?: HermesCreatedPage[];
+  studio_actions?: ChatToolAction[];
   suggested_skill: HermesSuggestedSkill | null;
   suggested_memory: string | null;
   metrics?: HermesRunMetrics;
@@ -3515,7 +3532,7 @@ export type HermesStreamEvent =
   | { type: "thought"; data: { text: string } }
   | { type: "delta"; data: { text: string } }
   | { type: "artifacts"; data: HermesArtifactsEvent }
-  | { type: "done"; data: { content: string; metrics?: HermesRunMetrics } };
+  | { type: "done"; data: { content: string; metrics?: HermesRunMetrics; created_pages?: HermesCreatedPage[]; studio_actions?: ChatToolAction[] } };
 
 export async function fetchHermesStatus(): Promise<HermesStatusResponse> {
   return api<HermesStatusResponse>("/hermes/status");

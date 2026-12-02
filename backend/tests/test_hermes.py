@@ -65,7 +65,9 @@ def test_hermes_status_demo_and_fallback(tmp_path):
         assert body["enabled"] is True
         assert body["mode"] == "demo"
         assert body["gateway_reachable"] is False
-        assert len(body["tools"]) == 5
+        assert len(body["tools"]) == 13
+        tool_ids = {t["id"] for t in body["tools"]}
+        assert {"web_search", "memory", "skills", "code_execution", "create_page", "finance", "notes", "presentations", "videos", "media", "visual_docs", "components", "workspace"}.issubset(tool_ids)
         assert len(body["presets"]) >= 3
 
     s_local = Settings(
@@ -890,7 +892,8 @@ def test_hermes_mcp_adapter_gateway_draft_and_permissions(tmp_path, monkeypatch)
             headers=auth_headers,
             json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         )
-        assert [t["name"] for t in list_discovery.json()["result"]["tools"]] == ["clair_create_page"]
+        discovery_names = {t["name"] for t in list_discovery.json()["result"]["tools"]}
+        assert {"clair_create_page", "finance_save_screener", "studio_notes"}.issubset(discovery_names)
 
         with client.app.state.sessions() as db:
             user = db.scalar(select(User).where(User.username == "hermes-tester"))
@@ -1054,7 +1057,8 @@ def test_hermes_mcp_isolation_multi_users_and_origin_boundary(tmp_path, monkeypa
             headers=auth_headers,
             json={"jsonrpc": "2.0", "id": 10, "method": "tools/list"},
         )
-        assert [t["name"] for t in no_sid_list.json()["result"]["tools"]] == ["clair_create_page"]
+        no_sid_names = {t["name"] for t in no_sid_list.json()["result"]["tools"]}
+        assert {"clair_create_page", "finance_save_screener", "studio_notes"}.issubset(no_sid_names)
 
         no_sid_call = client.post(
             "/api/hermes/mcp",
@@ -1199,7 +1203,8 @@ def test_hermes_mcp_tools_list_authorization_and_prefix_normalization(tmp_path, 
         # 1. tools/list avec Bearer sans session -> expose les schémas pour découverte (sans droit d'exécution)
         r_anon = client.post("/api/hermes/mcp", headers=auth_headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert r_anon.status_code == 200
-        assert [t["name"] for t in r_anon.json()["result"]["tools"]] == ["clair_create_page"]
+        discovered_names = {t["name"] for t in r_anon.json()["result"]["tools"]}
+        assert {"clair_create_page", "finance_save_screener", "finance_compute_buy_levels", "studio_notes", "studio_presentations", "studio_workspace"}.issubset(discovered_names)
 
         # 1bis. tools/list avec session inconnue -> vide
         r_unknown = client.post(
@@ -1418,3 +1423,452 @@ def test_hermes_gateway_integration_creates_unpublished_draft(tmp_path, monkeypa
             assert page.title == "Guide Architecture Hermes"
             assert page.is_published is False
             assert page.user_id is not None
+
+
+def test_tool_registry_studio_and_finance_packs_mcp_isolation(tmp_path):
+    """Vérifie le filtrage granulaire des packs Finance/Studios, l'appel MCP et l'isolation user_id."""
+    from app.models import FinanceSavedScreener
+    from app.routers.hermes_mcp import (
+        register_gateway_mission_lease,
+        resolve_gateway_mission_lease,
+        unregister_gateway_mission_lease,
+    )
+    from app.tool_registry import (
+        CLAIR_TOOL_REGISTRY,
+        PERMISSION_FINANCE,
+        PERMISSION_NOTES,
+        permissions_from_enabled_tools,
+    )
+
+    all_packs = [
+        "create_page",
+        "finance",
+        "notes",
+        "presentations",
+        "videos",
+        "media",
+        "visual_docs",
+        "components",
+        "workspace",
+    ]
+    perms_all = permissions_from_enabled_tools(all_packs)
+    names_all = {t["function"]["name"] for t in CLAIR_TOOL_REGISTRY.to_openai_tools(perms_all)}
+    assert {
+        "clair_create_page",
+        "finance_screener_query",
+        "finance_save_screener",
+        "finance_compute_buy_levels",
+        "finance_create_custom_indicator",
+        "finance_manage_watchlist",
+        "studio_finance",
+        "studio_notes",
+        "studio_presentations",
+        "studio_videos",
+        "studio_images",
+        "studio_sound",
+        "studio_visual_docs",
+        "studio_components",
+        "studio_pages",
+        "studio_workspace",
+    }.issubset(names_all)
+
+    # Le pack notes seul n'expose pas les outils Finance
+    perms_notes = permissions_from_enabled_tools(["notes"])
+    assert perms_notes == {PERMISSION_NOTES}
+    assert [t["name"] for t in CLAIR_TOOL_REGISTRY.to_mcp_tools(perms_notes)] == ["studio_notes"]
+
+    s = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path / "mcp_packs",
+        finance_data_dir=tmp_path / "mcp_packs_fin",
+        demo_mode=False,
+        llm_api_key=SecretStr("sk-or-test"),
+        hermes_api_key=SecretStr("gw-secret-packs"),
+    )
+    with authenticated_client(s) as client:
+        with client.app.state.sessions() as db:
+            user_a = db.scalar(select(User).where(User.username == "hermes-tester"))
+            user_a_id = user_a.id
+            user_b = User(id="user-b-mcp", username="bob-mcp", password_hash="x", is_admin=False)
+            db.add(user_b)
+            db.commit()
+
+        lease_a = register_gateway_mission_lease(
+            "sess-fin-a",
+            user_a_id,
+            {PERMISSION_FINANCE, PERMISSION_NOTES},
+            model="openrouter/test",
+        )
+        lease_b = register_gateway_mission_lease(
+            "sess-notes-b",
+            "user-b-mcp",
+            {PERMISSION_NOTES},
+            model="openrouter/test",
+        )
+        headers_gw = {"Authorization": "Bearer gw-secret-packs"}
+
+        # Appel MCP finance_save_screener par user_a -> persisté pour user_a et studio_actions rempli
+        r_save = client.post(
+            "/api/hermes/mcp",
+            headers={**headers_gw, "X-Hermes-Session-Id": "sess-fin-a", "X-Clair-Mission-Token": lease_a.mission_token},
+            json={
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "finance_save_screener",
+                    "arguments": {
+                        "name": "Screener MCP Tech",
+                        "rules": [{"kind": "metric", "field": "rsi_14", "op": "lt", "value": 40}],
+                        "run_immediately": False,
+                    },
+                },
+            },
+        )
+        assert r_save.status_code == 200
+        save_res = r_save.json()["result"]
+        assert save_res["isError"] is False
+        assert save_res["structuredContent"]["data"]["saved_screener"]["name"] == "Screener MCP Tech"
+        resolved_a = resolve_gateway_mission_lease("sess-fin-a", lease_a.mission_token, require_token=True)
+        assert resolved_a is not None
+        assert len(resolved_a.studio_actions) == 1
+        assert resolved_a.studio_actions[0]["studio"] == "finance"
+
+        # user_b ne dispose pas de PERMISSION_FINANCE -> refusé via MCP
+        r_denied_b = client.post(
+            "/api/hermes/mcp",
+            headers={**headers_gw, "X-Hermes-Session-Id": "sess-notes-b", "X-Clair-Mission-Token": lease_b.mission_token},
+            json={
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {"name": "finance_list_saved_screeners", "arguments": {}},
+            },
+        )
+        assert r_denied_b.json()["result"]["isError"] is True
+        assert "Permission refusée" in r_denied_b.json()["result"]["content"][0]["text"]
+
+        with client.app.state.sessions() as db:
+            rows_a = list(
+                db.scalars(
+                    select(FinanceSavedScreener).where(
+                        FinanceSavedScreener.user_id == user_a_id,
+                        FinanceSavedScreener.seed_key.is_(None),
+                    )
+                )
+            )
+            rows_b = list(
+                db.scalars(
+                    select(FinanceSavedScreener).where(
+                        FinanceSavedScreener.user_id == "user-b-mcp",
+                        FinanceSavedScreener.seed_key.is_(None),
+                    )
+                )
+            )
+            assert len(rows_a) == 1
+            assert len(rows_b) == 0
+
+        unregister_gateway_mission_lease("sess-fin-a")
+        unregister_gateway_mission_lease("sess-notes-b")
+
+
+def test_hermes_local_autonomous_full_finance_screener_and_buy_levels_flow(tmp_path, monkeypatch):
+    """Vérifie le workflow complet Hermes Finance : save_screener -> compute_buy_levels -> studio_actions SSE."""
+    import datetime
+    import math
+    from app.finance_warehouse import upsert_eod_bars, upsert_screener_snapshots, warehouse_db_path
+    from app.models import FinanceSavedScreener
+
+    s = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path / "hermes_fin_e2e",
+        finance_data_dir=tmp_path / "hermes_fin_e2e_wh",
+        demo_mode=False,
+        llm_api_key=SecretStr("sk-or-test"),
+        hermes_api_url="",
+    )
+
+    db_path = warehouse_db_path(s)
+    start = datetime.date(2025, 1, 2)
+    bars = []
+    for i in range(260):
+        c = 120.0 + i * 0.12 + 5.0 * math.sin(i * 0.25)
+        if i >= 254:
+            c -= (i - 253) * 3.0
+        bars.append(
+            {
+                "date": (start + datetime.timedelta(days=i)).isoformat(),
+                "open": round(c - 0.3, 2),
+                "high": round(c + 1.5, 2),
+                "low": round(max(1.0, c - 1.5), 2),
+                "close": round(c, 2),
+                "adjusted_close": round(c, 2),
+                "volume": 300_000,
+            }
+        )
+    upsert_eod_bars(db_path, "AI.PA", bars, source="eodhd")
+    upsert_screener_snapshots(
+        db_path,
+        [
+            {
+                "symbol": "AI.PA",
+                "eod_ticker": "AI.PA",
+                "yahoo_symbol": "AI.PA",
+                "asset_type": "stock",
+                "name": "Air Liquide",
+                "exchange": "PA",
+                "country": "France",
+                "market_zone": "eurozone",
+                "currency": "EUR",
+                "sector": "Materials",
+                "cap_category": "Large-Cap",
+                "indices_csv": "CAC40",
+                "market_cap": 95_000_000_000.0,
+                "price": bars[-1]["close"],
+                "piotroski_f": 7,
+                "mos_intrinsic_pct": 16.0,
+                "has_fundamentals": 1,
+                "bars_count": len(bars),
+                "bars_date": bars[-1]["date"],
+                "computed_at": "2026-12-02T10:00:00Z",
+            }
+        ],
+    )
+
+    turn = {"n": 0}
+    captured_tools_per_turn: list[list[str]] = []
+
+    def make_sse(delta_payload: dict) -> bytes:
+        return (
+            f"data: {json.dumps({'choices': [{'delta': delta_payload}]})}\n\n"
+            "data: [DONE]\n\n"
+        ).encode("utf-8")
+
+    def openrouter_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "openrouter.ai" and request.url.path.endswith("/chat/completions"):
+            body = json.loads(request.content.decode("utf-8"))
+            captured_tools_per_turn.append([t["function"]["name"] for t in (body.get("tools") or [])])
+            turn["n"] += 1
+            if turn["n"] == 1:
+                tc = [
+                    {
+                        "index": 0,
+                        "id": "tc_scr",
+                        "type": "function",
+                        "function": {
+                            "name": "finance_save_screener",
+                            "arguments": json.dumps(
+                                {
+                                    "name": "Repli Technique France",
+                                    "countries": ["France"],
+                                    "rules": [
+                                        {"kind": "metric", "field": "rsi_14", "op": "lt", "value": 50},
+                                        {"kind": "metric", "field": "piotroski_f", "op": "gte", "value": 6},
+                                    ],
+                                    "run_immediately": True,
+                                }
+                            ),
+                        },
+                    }
+                ]
+                return httpx.Response(200, content=make_sse({"tool_calls": tc}), headers={"content-type": "text/event-stream"})
+            if turn["n"] == 2:
+                tc = [
+                    {
+                        "index": 0,
+                        "id": "tc_bl",
+                        "type": "function",
+                        "function": {
+                            "name": "finance_compute_buy_levels",
+                            "arguments": json.dumps({"symbols": ["AI.PA"], "timeframe": "day"}),
+                        },
+                    }
+                ]
+                return httpx.Response(200, content=make_sse({"tool_calls": tc}), headers={"content-type": "text/event-stream"})
+            return httpx.Response(
+                200,
+                content=make_sse({"content": "Screener créé (AI.PA identifiée) avec zones d'achat et stop-loss ATR calculés."}),
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(404)
+
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        hermes_agent.httpx,
+        "AsyncClient",
+        lambda *a, **kw: real_async_client(*a, transport=httpx.MockTransport(openrouter_handler), **kw),
+    )
+
+    with authenticated_client(s) as client:
+        res = client.post(
+            "/api/hermes/run",
+            json={
+                "prompt": "Crée un screener France repli RSI + Piotroski et calcule les niveaux d'achat",
+                "enabled_tools": ["finance", "memory", "skills"],
+                "auto_learn_skill": False,
+            },
+        )
+        assert res.status_code == 200
+        events = parse_sse_events(res.text)
+        assert "finance_save_screener" in captured_tools_per_turn[0]
+        assert "finance_compute_buy_levels" in captured_tools_per_turn[0]
+
+        artifacts = next(d for ev, d in events if ev == "artifacts")
+        done = next(d for ev, d in events if ev == "done")
+        assert len(artifacts["studio_actions"]) == 1
+        assert artifacts["studio_actions"][0]["studio"] == "finance"
+        assert artifacts["studio_actions"][0]["tab"] == "screener"
+        assert done["studio_actions"] == artifacts["studio_actions"]
+        assert done["metrics"]["tool_calls"] == 2
+
+        with client.app.state.sessions() as db:
+            saved = list(
+                db.scalars(
+                    select(FinanceSavedScreener).where(FinanceSavedScreener.seed_key.is_(None))
+                )
+            )
+            assert len(saved) == 1
+            assert saved[0].name == "Repli Technique France"
+
+
+def test_hermes_all_tools_vertex_gemini_schema_sanitization():
+    """Vérifie que tous les outils Hermes (Finance + Studios) sont sanitisés pour Vertex AI / Gemini."""
+    from app.google_cloud import openai_to_gemini_native_request
+    from app.hermes_tools import build_openai_tools
+
+    all_tools = [
+        "web_search",
+        "memory",
+        "skills",
+        "code_execution",
+        "create_page",
+        "finance",
+        "notes",
+        "presentations",
+        "videos",
+        "media",
+        "visual_docs",
+        "components",
+        "workspace",
+    ]
+    oa_tools = build_openai_tools(all_tools, web_search_enabled=True)
+    assert len(oa_tools) >= 25
+
+    native = openai_to_gemini_native_request(
+        {
+            "model": "google/gemini-2.5-pro",
+            "messages": [{"role": "user", "content": "Crée un screener"}],
+            "tools": oa_tools,
+            "tool_choice": "auto",
+        },
+        bare_model="gemini-2.5-pro",
+    )
+    decls = native["tools"][0]["functionDeclarations"]
+    assert len(decls) == len(oa_tools)
+    forbidden_schema_keys = {"$defs", "$ref", "anyOf", "additionalProperties", "default", "title"}
+
+    def _walk_schema(node):
+        if isinstance(node, list):
+            for it in node:
+                _walk_schema(it)
+            return
+        if not isinstance(node, dict):
+            return
+        for k, v in node.items():
+            assert k not in forbidden_schema_keys, f"Mot-clé interdit Vertex trouvé : {k}"
+            if k == "properties" and isinstance(v, dict):
+                for prop_schema in v.values():
+                    _walk_schema(prop_schema)
+            else:
+                _walk_schema(v)
+
+    for decl in decls:
+        _walk_schema(decl.get("parameters") or {})
+    # Vérifie que la propriété métier `title` de clair_create_page a bien été préservée
+    page_decl = next(d for d in decls if d["name"] == "clair_create_page")
+    assert "title" in page_decl["parameters"]["properties"]
+
+
+def test_hermes_status_vertex_only_online_and_google_model_routes_to_vertex(tmp_path, monkeypatch):
+    """Vérifie qu'avec Vertex AI seul (sans OpenRouter), Hermes est en ligne et route les modèles Google sur Vertex."""
+    from app import google_cloud
+
+    s = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path / "hermes_vertex",
+        demo_mode=False,
+        llm_api_key=SecretStr(""),
+        google_cloud_mode="vertex_api_key",
+        vertex_api_key=SecretStr("test-vertex-key"),
+        google_cloud_fallback_openrouter=True,
+        hermes_api_url="http://127.0.0.1:8642",
+    )
+
+    called_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        called_urls.append(url)
+        if request.url.host == "127.0.0.1" and request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.host == "127.0.0.1" and request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "hermes-agent"}]})
+        if "aiplatform.googleapis.com" in request.url.host:
+            gemini_chunk = {
+                "candidates": [
+                    {
+                        "content": {"role": "model", "parts": [{"text": "Réponse Vertex AI vérifiée."}]},
+                        "finishReason": "STOP",
+                    }
+                ],
+                "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 8, "totalTokenCount": 20},
+            }
+            sse_body = f"data: {json.dumps(gemini_chunk)}\n\n"
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=sse_body)
+        return httpx.Response(404)
+
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        hermes_agent.httpx,
+        "AsyncClient",
+        lambda *a, **kw: real_async_client(*a, transport=httpx.MockTransport(handler), **kw),
+    )
+
+    # 1. Sans Gateway joignable mais avec Vertex AI -> mode local_autonomous (jamais offline)
+    s_no_gw = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path / "hermes_vertex_nogw",
+        demo_mode=False,
+        llm_api_key=SecretStr(""),
+        google_cloud_mode="vertex_api_key",
+        vertex_api_key=SecretStr("test-vertex-key"),
+        hermes_api_url="",
+    )
+    with authenticated_client(s_no_gw) as client:
+        st = client.get("/api/hermes/status")
+        assert st.status_code == 200
+        body = st.json()
+        assert body["mode"] == "local_autonomous"
+        assert body["provider"] == "google_cloud"
+        assert body["google_cloud_enabled"] is True
+        assert body["google_cloud_mode"] == "vertex_api_key"
+
+    # 2. Même avec Gateway joignable + fallback OpenRouter=True, un modèle Google passe sur Vertex AI
+    with authenticated_client(s) as client:
+        res = client.post(
+            "/api/hermes/run",
+            json={
+                "prompt": "Dis bonjour depuis Vertex",
+                "model": "google/gemini-2.5-pro",
+                "enabled_tools": ["finance"],
+                "auto_learn_skill": False,
+            },
+        )
+        assert res.status_code == 200
+        events = parse_sse_events(res.text)
+        meta = next(d for ev, d in events if ev == "meta")
+        done = next(d for ev, d in events if ev == "done")
+        assert meta["mode"] == "local_autonomous"
+        assert "Vertex AI vérifiée" in done["content"]
+        assert any("aiplatform.googleapis.com" in u for u in called_urls)
+        assert not any("/v1/chat/completions" in u and "127.0.0.1:8642" in u for u in called_urls)

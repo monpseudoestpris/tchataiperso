@@ -1,7 +1,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 110;
+  z-index: var(--z-backdrop, 80);
   background: rgba(15, 23, 42, 0.68);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -500,6 +500,51 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.toolQuickBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.toolQuickBtn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.toolQuickBtn:hover:not(:disabled) {
+  border-color: #6366f1;
+  color: #4338ca;
+  background: #eef2ff;
+}
+
+.toolQuickBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.toolGroupTitle {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+  margin: 8px 0 4px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.studioActionsBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .toolToggle {

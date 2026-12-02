@@ -19,7 +19,10 @@ from fastapi import HTTPException
 
 from . import providers, web
 from .config import Settings
+from .hermes_studio_bridge import ensure_hermes_studio_tools_registered
 from .tool_registry import CLAIR_TOOL_REGISTRY, ToolExecutionContext, permissions_from_enabled_tools
+
+ensure_hermes_studio_tools_registered()
 
 _GITHUB_TIMEOUT = httpx.Timeout(12.0, connect=5.0, pool=5.0)
 _GITHUB_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
@@ -255,11 +258,13 @@ async def execute_hermes_tool(
             sources_acc=sources_acc,
         )
         result = await CLAIR_TOOL_REGISTRY.execute(name, raw_arguments, ctx)
-        detail = (
-            f"Brouillon créé : {result.title or result.draft_id}"
-            if result.success
-            else (result.error or "Échec d'exécution d'outil")[:90]
-        )
+        if result.success:
+            if name == "clair_create_page" or name.endswith("clair_create_page"):
+                detail = f"Brouillon créé : {result.title or result.draft_id}"
+            else:
+                detail = result.title or f"Outil {name} exécuté"
+        else:
+            detail = (result.error or "Échec d'exécution d'outil")[:90]
         return result.model_dump_json(), detail, result.success
 
     try:

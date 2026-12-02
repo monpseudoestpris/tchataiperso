@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
+  Blocks,
+  BookOpen,
   Bot,
   Brain,
   Check,
@@ -12,18 +14,24 @@ import {
   Cpu,
   ExternalLink,
   Eye,
+  FileScan,
   FileText,
+  Film,
   Globe2,
   History,
+  ImagePlus,
+  Layers,
   LoaderCircle,
   MessageSquarePlus,
   Play,
   Plus,
+  Presentation,
   RefreshCw,
   Sparkles,
   Square,
   Star,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -33,6 +41,7 @@ import {
   errorMessage,
   fetchHermesStatus,
   streamHermesRun,
+  type ChatToolAction,
   type HermesCreatedPage,
   type HermesEnginePreference,
   type HermesPreset,
@@ -46,6 +55,8 @@ import {
   type Skill,
   type Source,
 } from "@/lib/api";
+import { ChatToolActionCards } from "@/components/chat-tool-action-card";
+import { buildStandaloneHrefFromToolAction } from "@/lib/studio-standalone-registry";
 import { ModelModal } from "@/components/model-modal";
 import { ThoughtAccordion } from "@/components/thought-accordion";
 import { useModelFavorites } from "@/lib/model-favorites";
@@ -58,6 +69,7 @@ export interface HermesAgentModalProps {
   currentModel: string;
   initialPrompt?: string;
   onInsertIntoChat: (text: string) => void;
+  onOpenStudioAction?: (action: ChatToolAction) => void;
   onSkillCreated?: (skill: Skill) => void;
   onMemoryCreated?: (memory: Memory) => void;
   onRefreshModels?: () => Promise<void>;
@@ -91,7 +103,9 @@ function formatModelPriceTag(model?: Model): string | null {
   return null;
 }
 
-const DEFAULT_TOOLS: HermesToolName[] = ["web_search", "memory", "skills", "code_execution"];
+const DEFAULT_TOOLS: HermesToolName[] = ["web_search", "memory", "skills", "code_execution", "finance"];
+const CORE_TOOLS_PRESET: HermesToolName[] = ["web_search", "memory", "skills", "code_execution"];
+const FINANCE_TOOLS_PRESET: HermesToolName[] = ["finance", "web_search", "memory", "skills", "notes"];
 const HERMES_HISTORY_STORAGE_KEY = "clair_hermes_prompt_history_v1";
 const MAX_HERMES_HISTORY = 10;
 
@@ -168,6 +182,14 @@ function toolIcon(tool: string) {
   if (tool === "skills") return <Sparkles size={14} color="#d97706" />;
   if (tool === "code_execution") return <Code2 size={14} color="#059669" />;
   if (tool === "create_page") return <FileText size={14} color="#2563eb" />;
+  if (tool === "finance") return <TrendingUp size={14} color="#047857" />;
+  if (tool === "notes") return <BookOpen size={14} color="#0f766e" />;
+  if (tool === "presentations") return <Presentation size={14} color="#c2410c" />;
+  if (tool === "videos") return <Film size={14} color="#be123c" />;
+  if (tool === "media") return <ImagePlus size={14} color="#9333ea" />;
+  if (tool === "visual_docs") return <FileScan size={14} color="#0369a1" />;
+  if (tool === "components") return <Blocks size={14} color="#4338ca" />;
+  if (tool === "workspace") return <Layers size={14} color="#334155" />;
   return <Bot size={14} color="#4f46e5" />;
 }
 
@@ -178,6 +200,7 @@ export function HermesAgentModal({
   currentModel,
   initialPrompt = "",
   onInsertIntoChat,
+  onOpenStudioAction,
   onSkillCreated,
   onMemoryCreated,
   onRefreshModels,
@@ -201,6 +224,7 @@ export function HermesAgentModal({
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
   const [createdPages, setCreatedPages] = useState<HermesCreatedPage[]>([]);
+  const [studioActions, setStudioActions] = useState<ChatToolAction[]>([]);
   const [suggestedSkill, setSuggestedSkill] = useState<HermesSuggestedSkill | null>(null);
   const [suggestedMemory, setSuggestedMemory] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<HermesRunMetrics | null>(null);
@@ -294,7 +318,20 @@ export function HermesAgentModal({
       ? enginePreference
       : detectedMode;
   const modeInfo = MODE_LABELS[effectiveMode] || MODE_LABELS.local_autonomous;
-  const providerLabel = statusData?.provider === "openai_compatible" ? "LLM Compatible" : "OpenRouter";
+  const isGoogleModelSelected = /^(google\/|gemini-|imagen-|gemma-|publishers\/google\/models\/)/i.test(
+    (selectedModel || "").trim(),
+  );
+  const routesViaVertex = Boolean(
+    statusData?.provider === "google_cloud" ||
+      (isGoogleModelSelected && statusData?.google_cloud_enabled),
+  );
+  const providerLabel = routesViaVertex
+    ? statusData?.google_cloud_mode === "gemini_api"
+      ? "Google Gemini API"
+      : "Vertex AI (Google Cloud)"
+    : statusData?.provider === "openai_compatible"
+      ? "LLM Compatible"
+      : "OpenRouter";
   const selectedPriceTag = formatModelPriceTag(selectedModelInfo);
   const selectedContextTag = formatContextTokens(selectedModelInfo?.context_length);
 
@@ -372,6 +409,7 @@ export function HermesAgentModal({
     setAnswer("");
     setSources([]);
     setCreatedPages([]);
+    setStudioActions([]);
     setSuggestedSkill(null);
     setSuggestedMemory(null);
     setMetrics(null);
@@ -410,11 +448,14 @@ export function HermesAgentModal({
           } else if (ev.type === "artifacts") {
             setSources(ev.data.sources || []);
             setCreatedPages(ev.data.created_pages || []);
+            setStudioActions(ev.data.studio_actions || []);
             setSuggestedSkill(ev.data.suggested_skill || null);
             setSuggestedMemory(ev.data.suggested_memory || null);
             if (ev.data.metrics) setMetrics(ev.data.metrics);
           } else if (ev.type === "done") {
             if (ev.data.content) setAnswer((prev) => prev || ev.data.content);
+            if (ev.data.created_pages?.length) setCreatedPages(ev.data.created_pages);
+            if (ev.data.studio_actions?.length) setStudioActions(ev.data.studio_actions);
             if (ev.data.metrics) setMetrics(ev.data.metrics);
           }
         },
@@ -563,13 +604,13 @@ export function HermesAgentModal({
                 aria-label="Moteur Hermes"
               >
                 <option value="auto">
-                  Auto ({statusData?.gateway_reachable ? "Gateway Hermes" : "Local Autonomous"})
+                  Auto ({statusData?.gateway_reachable ? "Gateway Hermes" : "Boucle Autonome cLAIr"})
                 </option>
                 <option value="local_autonomous">
-                  Local Autonomous (rapide &amp; économique · OpenRouter)
+                  Boucle Autonome cLAIr ({providerLabel})
                 </option>
                 <option value="gateway" disabled={!statusData?.gateway_reachable && statusData?.mode !== "demo"}>
-                  Gateway Hermes (mémoire native, skills &amp; terminal{statusData?.gateway_reachable ? "" : " — hors-ligne"})
+                  Gateway Docker Hermes (optionnel{statusData?.gateway_reachable ? " · actif" : " · non démarré"})
                 </option>
               </select>
             </div>
@@ -716,10 +757,41 @@ export function HermesAgentModal({
 
             <div>
               <div className={styles.sectionLabel}>
-                <span>Outils Hermes actifs</span>
+                <span>Outils &amp; Studios cLAIr ({enabledTools.length})</span>
               </div>
-              <div className={styles.toolGrid}>
-                {(statusData?.tools ?? []).map((tool) => {
+              <div className={styles.toolQuickBar}>
+                <button
+                  type="button"
+                  className={styles.toolQuickBtn}
+                  disabled={running}
+                  onClick={() => setEnabledTools(FINANCE_TOOLS_PRESET)}
+                >
+                  Mode Finance
+                </button>
+                <button
+                  type="button"
+                  className={styles.toolQuickBtn}
+                  disabled={running}
+                  onClick={() =>
+                    setEnabledTools((statusData?.tools ?? []).map((t) => t.id))
+                  }
+                >
+                  Tout activer
+                </button>
+                <button
+                  type="button"
+                  className={styles.toolQuickBtn}
+                  disabled={running}
+                  onClick={() => setEnabledTools(CORE_TOOLS_PRESET)}
+                >
+                  Essentiel
+                </button>
+              </div>
+              {(() => {
+                const allTools = statusData?.tools ?? [];
+                const coreTools = allTools.filter((t) => t.category !== "studio");
+                const studioTools = allTools.filter((t) => t.category === "studio");
+                const renderToolBtn = (tool: (typeof allTools)[number]) => {
                   const active = enabledTools.includes(tool.id);
                   return (
                     <button
@@ -739,8 +811,20 @@ export function HermesAgentModal({
                       </span>
                     </button>
                   );
-                })}
-              </div>
+                };
+                return (
+                  <>
+                    <div className={styles.toolGroupTitle}>Cœur Agent</div>
+                    <div className={styles.toolGrid}>{coreTools.map(renderToolBtn)}</div>
+                    {studioTools.length > 0 && (
+                      <>
+                        <div className={styles.toolGroupTitle}>Studios &amp; Composants</div>
+                        <div className={styles.toolGrid}>{studioTools.map(renderToolBtn)}</div>
+                      </>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             <details className={styles.soulBox}>
@@ -900,6 +984,24 @@ export function HermesAgentModal({
                       </span>
                     </a>
                   ))}
+                </div>
+              )}
+
+              {studioActions.length > 0 && (
+                <div className={styles.studioActionsBox}>
+                  <ChatToolActionCards
+                    actions={studioActions}
+                    onTriggerAction={(act) => {
+                      if (onOpenStudioAction) {
+                        onOpenStudioAction(act);
+                      } else {
+                        const href = buildStandaloneHrefFromToolAction(act);
+                        if (href) {
+                          window.open(href, "_blank", "noopener,noreferrer");
+                        }
+                      }
+                    }}
+                  />
                 </div>
               )}
 

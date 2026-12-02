@@ -29,6 +29,14 @@ from .page_service import create_draft_web_page
 _logger = logging.getLogger("uvicorn.error")
 
 PERMISSION_CREATE_PAGE_DRAFT = "pages:create_draft"
+PERMISSION_FINANCE = "finance:full"
+PERMISSION_NOTES = "studio:notes"
+PERMISSION_PRESENTATIONS = "studio:presentations"
+PERMISSION_VIDEOS = "studio:videos"
+PERMISSION_MEDIA = "studio:media"
+PERMISSION_VISUAL_DOCS = "studio:visual_docs"
+PERMISSION_COMPONENTS = "studio:components"
+PERMISSION_WORKSPACE = "studio:workspace"
 
 
 class ToolResult(BaseModel):
@@ -115,19 +123,28 @@ class ToolExecutionContext:
     model: str | None = None
     sources_acc: list[dict[str, str]] = field(default_factory=list)
     created_pages: list[dict[str, Any]] = field(default_factory=list)
+    studio_actions: list[dict[str, Any]] = field(default_factory=list)
 
 
-ToolHandler = Callable[[BaseModel, ToolExecutionContext], Awaitable[ToolResult]]
+ToolHandler = Callable[[Any, ToolExecutionContext], Awaitable[ToolResult]]
 
 
 @dataclass(frozen=True)
 class RegisteredTool:
     name: str
     description: str
-    input_schema: type[BaseModel]
+    input_schema: type[BaseModel] | None
     required_permission: str
     timeout_seconds: float
     handler: ToolHandler
+    raw_parameters_schema: dict[str, Any] | None = None
+
+    def json_schema(self) -> dict[str, Any]:
+        if self.raw_parameters_schema is not None:
+            return self.raw_parameters_schema
+        if self.input_schema is not None:
+            return self.input_schema.model_json_schema()
+        return {"type": "object", "properties": {}}
 
 
 class ToolRegistry:
@@ -167,7 +184,7 @@ class ToolRegistry:
                 "function": {
                     "name": tool.name,
                     "description": tool.description,
-                    "parameters": tool.input_schema.model_json_schema(),
+                    "parameters": tool.json_schema(),
                 },
             }
             for tool in self.list_authorized(allowed_permissions)
@@ -179,7 +196,7 @@ class ToolRegistry:
             {
                 "name": tool.name,
                 "description": tool.description,
-                "inputSchema": tool.input_schema.model_json_schema(),
+                "inputSchema": tool.json_schema(),
             }
             for tool in self.list_authorized(allowed_permissions)
         ]
@@ -213,7 +230,11 @@ class ToolRegistry:
                 parsed = {}
             if not isinstance(parsed, dict):
                 raise ValueError("Les arguments doivent former un objet JSON.")
-            validated = tool.input_schema.model_validate(parsed)
+            validated: Any = (
+                tool.input_schema.model_validate(parsed)
+                if tool.input_schema is not None
+                else parsed
+            )
         except (ValueError, ValidationError) as exc:
             return ToolResult(
                 success=False,
@@ -337,9 +358,24 @@ CLAIR_TOOL_REGISTRY.register(
 )
 
 
+_TOOL_PERMISSION_MAP: dict[str, str] = {
+    "create_page": PERMISSION_CREATE_PAGE_DRAFT,
+    "finance": PERMISSION_FINANCE,
+    "notes": PERMISSION_NOTES,
+    "presentations": PERMISSION_PRESENTATIONS,
+    "videos": PERMISSION_VIDEOS,
+    "media": PERMISSION_MEDIA,
+    "visual_docs": PERMISSION_VISUAL_DOCS,
+    "components": PERMISSION_COMPONENTS,
+    "workspace": PERMISSION_WORKSPACE,
+}
+
+
 def permissions_from_enabled_tools(enabled_tools: list[str]) -> set[str]:
     """Convertit les options cochées par l'utilisateur en permissions explicites du registre."""
     perms: set[str] = set()
-    if "create_page" in enabled_tools:
-        perms.add(PERMISSION_CREATE_PAGE_DRAFT)
+    for tool_id in enabled_tools:
+        perm = _TOOL_PERMISSION_MAP.get(tool_id)
+        if perm:
+            perms.add(perm)
     return perms

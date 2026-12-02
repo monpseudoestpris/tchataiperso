@@ -1988,6 +1988,11 @@ def format_tool_status_label(name: str, args: dict[str, Any]) -> str:
     if name == "finance_run_backtest":
         target = args.get("saved_filter") or args.get("preset_id") or args.get("symbol") or args.get("index_code") or "stratégie"
         return f"🧪 Backtest VectorBT PRO : {target}…"
+    from .finance_write_tools import format_finance_write_tool_status
+
+    write_label = format_finance_write_tool_status(name, args)
+    if write_label:
+        return write_label
     return f"📊 Consultation Finance ({name})…"
 
 
@@ -2036,7 +2041,12 @@ async def execute_finance_tool(
 
             res = await asyncio.to_thread(execute_chat_backtest_tool, args, ctx)
         else:
-            res = {"error": f"Outil Finance inconnu : {name}"}
+            from .finance_write_tools import FINANCE_WRITE_TOOL_NAMES, execute_finance_write_tool
+
+            if name in FINANCE_WRITE_TOOL_NAMES:
+                res = await execute_finance_write_tool(name, args, ctx)
+            else:
+                res = {"error": f"Outil Finance inconnu : {name}"}
     except Exception as exc:
         _logger.exception("Erreur outil Finance %s: %s", name, exc)
         res = {"error": f"Échec lors de l'exécution de `{name}` : {exc}"}

@@ -43,6 +43,8 @@ async def hermes_status(
         "enabled": probe["enabled"],
         "mode": probe["mode"],
         "provider": probe.get("provider", "openrouter"),
+        "google_cloud_enabled": bool(probe.get("google_cloud_enabled", False)),
+        "google_cloud_mode": probe.get("google_cloud_mode"),
         "gateway_reachable": probe["reachable"],
         "gateway_url": probe["gateway_url"],
         "gateway_models": probe["gateway_models"],

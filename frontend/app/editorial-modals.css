@@ -676,7 +676,7 @@
    ========================================================================== */
 
 .model-modal-overlay {
-  z-index: var(--z-backdrop);
+  z-index: calc(var(--z-toast, 110) + 20);
   background: var(--backdrop-scrim);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);

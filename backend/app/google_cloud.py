@@ -524,16 +524,71 @@ def adapt_openai_payload_for_google(
     return adapted
 
 
-def _sanitize_gemini_schema(schema: Any) -> Any:
+_GEMINI_UNSUPPORTED_SCHEMA_KEYS = frozenset(
+    {
+        "$schema",
+        "$id",
+        "$defs",
+        "additionalProperties",
+        "default",
+        "title",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "examples",
+    }
+)
+
+
+def _sanitize_gemini_schema(schema: Any, defs: dict[str, Any] | None = None) -> Any:
     if isinstance(schema, list):
-        return [_sanitize_gemini_schema(item) for item in schema]
+        return [_sanitize_gemini_schema(item, defs) for item in schema]
     if not isinstance(schema, dict):
         return schema
+
+    local_defs = defs
+    if isinstance(schema.get("$defs"), dict):
+        merged = dict(defs or {})
+        merged.update(schema["$defs"])
+        local_defs = merged
+
+    if "$ref" in schema and isinstance(schema["$ref"], str) and local_defs:
+        ref_name = schema["$ref"].rsplit("/", 1)[-1]
+        if ref_name in local_defs:
+            resolved = dict(local_defs[ref_name])
+            for k, v in schema.items():
+                if k != "$ref" and k not in resolved:
+                    resolved[k] = v
+            return _sanitize_gemini_schema(resolved, local_defs)
+
+    if "anyOf" in schema and isinstance(schema["anyOf"], list):
+        variants = [v for v in schema["anyOf"] if isinstance(v, dict)]
+        has_null = any(v.get("type") == "null" for v in variants)
+        non_null = [v for v in variants if v.get("type") != "null"]
+        if non_null:
+            chosen = dict(non_null[0])
+            for k, v in schema.items():
+                if k != "anyOf" and k not in chosen:
+                    chosen[k] = v
+            sanitized = _sanitize_gemini_schema(chosen, local_defs)
+            if isinstance(sanitized, dict) and has_null:
+                sanitized["nullable"] = True
+            return sanitized
+
     cleaned: dict[str, Any] = {}
     for key, val in schema.items():
-        if key in ("$schema", "additionalProperties", "$id"):
+        if key in _GEMINI_UNSUPPORTED_SCHEMA_KEYS:
             continue
-        cleaned[key] = _sanitize_gemini_schema(val)
+        if key == "properties" and isinstance(val, dict):
+            cleaned["properties"] = {
+                prop_name: _sanitize_gemini_schema(prop_schema, local_defs)
+                for prop_name, prop_schema in val.items()
+            }
+        else:
+            cleaned[key] = _sanitize_gemini_schema(val, local_defs)
     return cleaned
 
 

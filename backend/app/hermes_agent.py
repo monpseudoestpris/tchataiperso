@@ -29,14 +29,19 @@ from .google_cloud import (
     is_google_model,
     open_chat_stream,
     post_chat_completion,
+    resolve_google_cloud_mode,
     should_route_to_google_cloud,
 )
 from .hermes_leases import (
+    pop_gateway_mission_artifacts,
     register_gateway_mission_lease,
     resolve_gateway_mission_lease,
     unregister_gateway_mission_lease,
 )
+from .hermes_studio_bridge import ensure_hermes_studio_tools_registered
 from .tool_registry import CLAIR_TOOL_REGISTRY, ToolExecutionContext, permissions_from_enabled_tools
+
+ensure_hermes_studio_tools_registered()
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -46,7 +51,12 @@ _LEARNING_TIMEOUT = httpx.Timeout(30.0, connect=5.0, pool=5.0)
 _GENERATION_COST_TIMEOUT = httpx.Timeout(3.0, connect=1.5, pool=1.5)
 _MAX_LLM_CALLS = 15
 _MAX_TOOL_CALLS = 10
+_MAX_STUDIO_LLM_CALLS = 24
+_MAX_STUDIO_TOOL_CALLS = 20
 _MAX_MISSION_SECONDS = 300.0
+_STUDIO_PACK_IDS = frozenset(
+    {"create_page", "finance", "notes", "presentations", "videos", "media", "visual_docs", "components", "workspace"}
+)
 
 DEFAULT_HERMES_SOUL = (
     "Tu es Hermes Agent (inspiré de NousResearch/hermes-agent), un agent autonome méthodique "
@@ -64,34 +74,128 @@ HERMES_TOOLS_CATALOG: list[dict[str, str]] = [
         "name": "Recherche Web & Veille",
         "description": "Interroge SearXNG / Brave pour collecter des sources vérifiables en temps réel.",
         "hermes_ref": "search_web / web_extract",
+        "category": "core",
     },
     {
         "id": "memory",
         "name": "Mémoire Persistante",
         "description": "Consulte et enrichit les préférences et faits durables (USER.md / MEMORY.md).",
         "hermes_ref": "memory",
+        "category": "core",
     },
     {
         "id": "skills",
         "name": "Auto-Amélioration (Skills)",
         "description": "Formalise automatiquement la méthode apprise en compétence @skill réutilisable.",
         "hermes_ref": "skills_list / skill_manage",
+        "category": "core",
     },
     {
         "id": "code_execution",
         "name": "Analyse & Sandbox",
         "description": "Structure l'architecture, vérifie le code et prépare les commandes via le Gateway isolé.",
         "hermes_ref": "terminal / execute_code",
+        "category": "core",
     },
     {
         "id": "create_page",
         "name": "Création de Page (Brouillon)",
         "description": "Crée un brouillon cLAIr Page (non publié) à partir d'un titre, contenu structuré et sources.",
         "hermes_ref": "clair_create_page (MCP)",
+        "category": "studio",
+    },
+    {
+        "id": "finance",
+        "name": "Mode Finance Complet",
+        "description": "Screener multi-unités, création & sauvegarde de filtres techniques/fondamentaux, niveaux d'achat (supports, Fibonacci, ATR), backtest VectorBT PRO, dossiers, indicateurs et watchlists.",
+        "hermes_ref": "finance_* (15 outils) + studio_finance",
+        "category": "studio",
+    },
+    {
+        "id": "notes",
+        "name": "Deuxième Cerveau (Notes)",
+        "description": "Recherche, lit, crée et relie vos notes Markdown souveraines dans /studio/notes.",
+        "hermes_ref": "studio_notes",
+        "category": "studio",
+    },
+    {
+        "id": "presentations",
+        "name": "Studio Présentations",
+        "description": "Conçoit des présentations 16:9 structurées (storyboard & diapositives).",
+        "hermes_ref": "studio_presentations",
+        "category": "studio",
+    },
+    {
+        "id": "videos",
+        "name": "Mes Vidéos YouTube",
+        "description": "Interroge la vidéothèque, importe des vidéos YouTube et suit des chaînes.",
+        "hermes_ref": "studio_videos",
+        "category": "studio",
+    },
+    {
+        "id": "media",
+        "name": "Studios Image & Son",
+        "description": "Génère des illustrations, SVG, bruitages et musiques dans les studios médias.",
+        "hermes_ref": "studio_images / studio_sound",
+        "category": "studio",
+    },
+    {
+        "id": "visual_docs",
+        "name": "Documents Illustrés",
+        "description": "Recherche et consulte vos livrets et manuels OCR/WebP dans la Liseuse 3D.",
+        "hermes_ref": "studio_visual_docs",
+        "category": "studio",
+    },
+    {
+        "id": "components",
+        "name": "Mes Composants Dynamiques",
+        "description": "Recherche, lance ou conçoit des mini-apps et briques interactives.",
+        "hermes_ref": "studio_components",
+        "category": "studio",
+    },
+    {
+        "id": "workspace",
+        "name": "Autres Studios & Espace",
+        "description": "Accès complet aux studios Cours, Langues, Code, Révision, Blog, Espaces, Souvenirs et Mini-Apps.",
+        "hermes_ref": "studio_workspace / studio_pages",
+        "category": "studio",
     },
 ]
 
 HERMES_MISSION_PRESETS: list[dict[str, Any]] = [
+    {
+        "id": "finance_screener_buy_levels",
+        "title": "Screener Technique + Niveaux d'Achat",
+        "description": "Crée un filtre technique/fondamental persistant, trouve les actions et calcule zones d'achat, Stop ATR et R/R.",
+        "prompt": (
+            "Crée et enregistre un screener technique + qualité pour trouver des actions européennes en tendance "
+            "haussière de fond (Supertrend haussier ou cours > SMA200) avec un repli sain (RSI 14 < 48) et de solides "
+            "fondamentaux (Piotroski F >= 6). Retourne la liste complète des actions trouvées, puis calcule leurs "
+            "niveaux d'achat (zones d'entrée, supports/résistances, Fibonacci, Stop-Loss ATR, objectifs et R/R)."
+        ),
+        "tools": ["finance", "memory", "skills"],
+    },
+    {
+        "id": "finance_backtest_strategy",
+        "title": "Backtest & Validation de Stratégie",
+        "description": "Teste une stratégie multifactorielle sous VectorBT PRO puis affine les niveaux ou le screener.",
+        "prompt": (
+            "Inventorie les presets et filtres disponibles dans l'entrepôt Finance, lance un backtest VectorBT PRO "
+            "comparant une stratégie technique/hybride sur le CAC40 ou la France, puis synthétise les performances "
+            "(CAGR, Sharpe, Max Drawdown) et les pistes d'amélioration."
+        ),
+        "tools": ["finance", "memory", "skills"],
+    },
+    {
+        "id": "research_to_brain_page",
+        "title": "Veille → Note 2ᵉ Cerveau + Page",
+        "description": "Recherche multi-sources, sauvegarde dans le Deuxième Cerveau et génération d'une fiche cLAIr Page.",
+        "prompt": (
+            "Réalise une veille sourcée sur un sujet clé, synthétise les enseignements principaux dans une note "
+            "du Deuxième Cerveau et crée un brouillon cLAIr Page structuré avec les sources vérifiées."
+        ),
+        "tools": ["web_search", "notes", "create_page", "memory", "skills"],
+    },
     {
         "id": "tech_watch",
         "title": "Veille technique & Synthèse",
@@ -121,16 +225,6 @@ HERMES_MISSION_PRESETS: list[dict[str, Any]] = [
             "tests de régression) et synthétise-la en compétence réutilisable."
         ),
         "tools": ["memory", "skills", "code_execution"],
-    },
-    {
-        "id": "research_brief",
-        "title": "Note de Décision Rapide",
-        "description": "Collecte factuelle, comparaison d'options et recommandation tranchée.",
-        "prompt": (
-            "Compare les approches de persistance de mémoire d'agent (fichiers Markdown vs base relationnelle "
-            "vs index vectoriel) avec leurs compromis opérationnels."
-        ),
-        "tools": ["web_search", "memory", "skills"],
     },
 ]
 
@@ -166,8 +260,10 @@ async def probe_hermes_gateway(settings: Settings) -> dict[str, Any]:
     hermes_enabled = bool(getattr(settings, "hermes_enabled", True))
     has_llm = has_llm_access(settings)
     has_openrouter = settings.enabled(settings.llm_api_key)
+    gc_mode = resolve_google_cloud_mode(settings)
+    gc_enabled = gc_mode is not None
     llm_base_url = (getattr(settings, "llm_base_url", "") or "").strip()
-    if getattr(settings, "google_cloud_enabled", False) and not has_openrouter:
+    if gc_enabled and not has_openrouter:
         provider = "google_cloud"
     else:
         provider = "openrouter" if "openrouter.ai" in llm_base_url.lower() else "openai_compatible"
@@ -178,6 +274,8 @@ async def probe_hermes_gateway(settings: Settings) -> dict[str, Any]:
             "reachable": False,
             "mode": "demo",
             "provider": provider,
+            "google_cloud_enabled": False,
+            "google_cloud_mode": None,
             "llm_base_url": llm_base_url,
             "gateway_url": gateway_url,
             "gateway_models": [],
@@ -189,6 +287,8 @@ async def probe_hermes_gateway(settings: Settings) -> dict[str, Any]:
             "reachable": False,
             "mode": "disabled",
             "provider": provider,
+            "google_cloud_enabled": gc_enabled,
+            "google_cloud_mode": gc_mode,
             "llm_base_url": llm_base_url,
             "gateway_url": gateway_url,
             "gateway_models": [],
@@ -212,6 +312,8 @@ async def probe_hermes_gateway(settings: Settings) -> dict[str, Any]:
                         "reachable": True,
                         "mode": "gateway",
                         "provider": provider,
+                        "google_cloud_enabled": gc_enabled,
+                        "google_cloud_mode": gc_mode,
                         "llm_base_url": llm_base_url,
                         "gateway_url": gateway_url,
                         "gateway_models": models,
@@ -224,6 +326,8 @@ async def probe_hermes_gateway(settings: Settings) -> dict[str, Any]:
         "reachable": False,
         "mode": "local_autonomous" if has_llm else "offline",
         "provider": provider,
+        "google_cloud_enabled": gc_enabled,
+        "google_cloud_mode": gc_mode,
         "llm_base_url": llm_base_url,
         "gateway_url": gateway_url,
         "gateway_models": [],
@@ -274,6 +378,38 @@ def _build_hermes_system_prompt(
             "appelle l'outil `clair_create_page` (ou `mcp__clair__clair_create_page`). Si tu as déjà rédigé le code HTML "
             "complet ou généré une fiche A4, transmets-le directement dans l'argument `html_content` avec `layout_style` "
             "(ex: 'a4_1p') en plus de `title` et `content` pour un enregistrement immédiat sans attente de régénération."
+        )
+    if "finance" in enabled_tools:
+        instructions.extend(
+            [
+                "",
+                "# Mode Finance Complet — Workflow Recommandé",
+                "- Tu as accès à l'entrepôt boursier local cLAIr (0 crédit réseau) et aux outils d'écriture Finance :",
+                "  1. Si tu dois vérifier les pays, indices, champs techniques/fondamentaux ou listes disponibles, appelle `finance_get_warehouse_overview` ou `finance_list_saved_screeners`.",
+                "  2. Pour créer un screener sur mesure (critères fondamentaux et/ou filtres techniques multi-unités : `rsi_14`, `sma20`, `sma50`, `sma200`, `ema20`, `ema50`, `dist_sma50_pct`, `dist_sma200_pct`, `macd_hist`, `macd_cross`, `sma_golden_cross`, `supertrend_dir`, `boll_pct_b`, `adx_14`, `stoch_k`, `atr_pct`, `isopressure_p20`, `isopressure_p50`, `isopressure_20_50_dir`, `isopressure_20_50_cross`, `piotroski_f`, `ih_score`, `roic_pct`, `pe_ttm`, `mos_intrinsic_pct`...), appelle `finance_save_screener` avec `run_immediately=true` pour sauvegarder le filtre dans « Filtres persos » ET obtenir immédiatement la liste des actions correspondantes.",
+                "  3. Sur la shortlist d'actions trouvées (jusqu'à 10 tickers par appel), appelle `finance_compute_buy_levels` pour calculer de façon déterministe supports/résistances, retracements Fibonacci, moyennes mobiles, 3 zones d'achat hiérarchisées, Stop-Loss ATR(14), objectifs et ratio R/R, et `finance_get_stock_dossier` si une analyse fondamentale approfondie est utile.",
+                "  4. Tu peux aussi créer un indicateur graphique personnalisé (`finance_create_custom_indicator`), tester une stratégie (`finance_run_backtest`) ou enregistrer les titres et leurs niveaux d'achat en watchlist (`finance_manage_watchlist`).",
+                "  5. Restitue toujours un tableau structuré avec Ticker, Nom, Cours, Signaux clés, Zones d'achat, Stop-Loss ATR, Objectifs & R/R et Marge de sécurité.",
+            ]
+        )
+    studio_hints: list[str] = []
+    if "notes" in enabled_tools:
+        studio_hints.append("`studio_notes` (Deuxième Cerveau Markdown)")
+    if "presentations" in enabled_tools:
+        studio_hints.append("`studio_presentations` (Présentations 16:9)")
+    if "videos" in enabled_tools:
+        studio_hints.append("`studio_videos` (Vidéothèque YouTube)")
+    if "media" in enabled_tools:
+        studio_hints.append("`studio_images` / `studio_sound` (Studios Image & Audio)")
+    if "visual_docs" in enabled_tools:
+        studio_hints.append("`studio_visual_docs` (Documents Illustrés OCR/WebP)")
+    if "components" in enabled_tools:
+        studio_hints.append("`studio_components` (Composants Dynamiques)")
+    if "workspace" in enabled_tools:
+        studio_hints.append("`studio_workspace` / `studio_pages` (Cours, Langues, Code, Révision, Blog, Espaces, Souvenirs, Mini-Apps)")
+    if studio_hints:
+        instructions.append(
+            "- Studios cLAIr connectés : tu peux orchestrer directement " + ", ".join(studio_hints) + "."
         )
     instructions.extend(
         [
@@ -454,6 +590,7 @@ async def _stream_gateway_mission(
     current_event = "message"
     data_lines: list[str] = []
     created_pages: list[dict[str, Any]] = []
+    studio_actions: list[dict[str, Any]] = []
     lease_registered = False
     if user_id:
         lease = register_gateway_mission_lease(
@@ -612,6 +749,7 @@ async def _stream_gateway_mission(
         if user_id and sessions:
             lease = resolve_gateway_mission_lease(session_id)
             current_pages = lease.created_pages if lease else []
+            current_actions = lease.studio_actions if lease else []
             ctx = ToolExecutionContext(
                 settings=settings,
                 sessions=sessions,
@@ -619,6 +757,7 @@ async def _stream_gateway_mission(
                 allowed_permissions=allowed_permissions or set(),
                 model=model,
                 created_pages=current_pages,
+                studio_actions=current_actions,
             )
             if pending_tool_calls:
                 for entry in pending_tool_calls.values():
@@ -626,17 +765,20 @@ async def _stream_gateway_mission(
                     fn_args = (entry.get("function") or {}).get("arguments") or ""
                     tool_def = CLAIR_TOOL_REGISTRY.get(fn_name)
                     if tool_def is not None:
-                        already_executed = any(p.get("title") for p in current_pages)
+                        already_executed = (
+                            tool_def.name == "clair_create_page"
+                            and any(p.get("title") for p in current_pages)
+                        )
                         if not already_executed:
                             res = await CLAIR_TOOL_REGISTRY.execute(fn_name, fn_args, ctx)
                             yield {
                                 "type": "step",
                                 "id": f"gw_{entry['id']}",
-                                "tool": fn_name,
-                                "title": f"Brouillon cLAIr Page · {res.title or fn_name}",
+                                "tool": _tool_step_category(tool_def.name),
+                                "title": f"{tool_def.name} · {res.title or tool_def.name}",
                                 "status": "done" if res.success else "error",
                                 "detail": (
-                                    f"Brouillon créé ({res.slug})"
+                                    (f"Brouillon créé ({res.slug})" if tool_def.name == "clair_create_page" else (res.title or "Exécuté"))
                                     if res.success
                                     else (res.error or "Échec de l'outil")
                                 ),
@@ -675,7 +817,7 @@ async def _stream_gateway_mission(
         raise providers.ProviderError("Impossible de joindre le Gateway Hermes.") from None
     finally:
         if lease_registered:
-            created_pages = unregister_gateway_mission_lease(session_id)
+            created_pages, studio_actions = pop_gateway_mission_artifacts(session_id)
 
     for r_id, (r_name, r_msg) in list(running_tools.items()):
         yield {
@@ -732,11 +874,18 @@ async def _stream_gateway_mission(
         "type": "artifacts",
         "sources": [],
         "created_pages": created_pages,
+        "studio_actions": studio_actions,
         "suggested_skill": suggested_skill,
         "suggested_memory": suggested_memory,
         "metrics": metrics,
     }
-    yield {"type": "done", "content": accumulated, "metrics": metrics, "created_pages": created_pages}
+    yield {
+        "type": "done",
+        "content": accumulated,
+        "metrics": metrics,
+        "created_pages": created_pages,
+        "studio_actions": studio_actions,
+    }
 
 
 def _merge_tool_call_delta(acc: dict[int, dict[str, Any]], tc: dict[str, Any]) -> None:
@@ -762,10 +911,27 @@ def _merge_tool_call_delta(acc: dict[int, dict[str, Any]], tc: dict[str, Any]) -
 
 
 def _tool_step_category(fn_name: str) -> str:
-    if fn_name in {"web_search", "fetch_url", "github_inspect"}:
+    clean = CLAIR_TOOL_REGISTRY.normalize_tool_name(fn_name)
+    if clean in {"web_search", "fetch_url", "github_inspect"}:
         return "web_search"
-    if fn_name == "clair_create_page" or fn_name.endswith("__clair_create_page"):
+    if clean == "clair_create_page":
         return "create_page"
+    if clean.startswith("finance_") or clean == "studio_finance":
+        return "finance"
+    if clean == "studio_notes":
+        return "notes"
+    if clean == "studio_presentations":
+        return "presentations"
+    if clean == "studio_videos":
+        return "videos"
+    if clean in {"studio_images", "studio_sound"}:
+        return "media"
+    if clean == "studio_visual_docs":
+        return "visual_docs"
+    if clean == "studio_components":
+        return "components"
+    if clean in {"studio_workspace", "studio_pages"}:
+        return "workspace"
     return "code_execution"
 
 
@@ -981,9 +1147,9 @@ async def stream_hermes_mission(
             "Le Gateway Docker Hermes (8642) n'est pas joignable. Lancez clair-hermes ou choisissez local_autonomous."
         )
 
-    if mode == "gateway" and should_route_to_google_cloud(settings, selected_model) and not getattr(settings, "google_cloud_fallback_openrouter", False):
+    if mode == "gateway" and should_route_to_google_cloud(settings, selected_model):
         _logger.info(
-            "Hermes bypass du Gateway externe pour le modèle Google '%s' afin de router via Google Cloud.",
+            "Hermes bypass du Gateway externe pour le modèle Google '%s' afin de router via Google Cloud / Vertex AI.",
             selected_model,
         )
         mode = "local_autonomous"
@@ -1136,6 +1302,7 @@ async def stream_hermes_mission(
     if (
         selected_model in valid_ids
         or (is_openrouter and "/" in selected_model)
+        or should_route_to_google_cloud(settings, selected_model)
         or (is_google_model(selected_model) and getattr(settings, "google_cloud_enabled", False))
     ):
         llm_model = selected_model
@@ -1159,6 +1326,9 @@ async def stream_hermes_mission(
 
     llm_calls = 0
     total_tool_calls = 0
+    has_studio_pack = any(t in _STUDIO_PACK_IDS for t in active_tools)
+    max_llm_calls = _MAX_STUDIO_LLM_CALLS if has_studio_pack else _MAX_LLM_CALLS
+    max_tool_calls = _MAX_STUDIO_TOOL_CALLS if has_studio_pack else _MAX_TOOL_CALLS
     prompt_tokens = 0
     completion_tokens = 0
     total_tokens = 0
@@ -1179,7 +1349,7 @@ async def stream_hermes_mission(
         if max_cost_usd > 0.0 and cost_usd >= max_cost_usd:
             stop_reason = "budget_exceeded"
             break
-        if llm_calls >= _MAX_LLM_CALLS:
+        if llm_calls >= max_llm_calls:
             stop_reason = "max_llm_calls"
             break
 
@@ -1187,7 +1357,7 @@ async def stream_hermes_mission(
         llm_calls += 1
         step_id = f"step_llm_{turn}"
         route_display = (
-            "Google Cloud"
+            "Google Cloud · Vertex AI"
             if should_route_to_google_cloud(settings, llm_model)
             else ("OpenRouter" if is_openrouter else "LLM")
         )
@@ -1201,7 +1371,7 @@ async def stream_hermes_mission(
         }
 
         turn_tools = openai_tools if use_native_tools else []
-        turn_tool_choice = "auto" if (use_native_tools and total_tool_calls < _MAX_TOOL_CALLS) else "none"
+        turn_tool_choice = "auto" if (use_native_tools and total_tool_calls < max_tool_calls) else "none"
         turn_content = ""
         turn_thought = ""
         turn_finish_reason = "unknown"
@@ -1366,7 +1536,7 @@ async def stream_hermes_mission(
             if (time.monotonic() - started_at) >= _MAX_MISSION_SECONDS:
                 stop_reason = "timeout_120s"
                 break
-            if total_tool_calls >= _MAX_TOOL_CALLS:
+            if total_tool_calls >= max_tool_calls:
                 stop_reason = "max_tool_calls"
                 break
 
@@ -1509,8 +1679,15 @@ async def stream_hermes_mission(
         "type": "artifacts",
         "sources": sources,
         "created_pages": registry_ctx.created_pages,
+        "studio_actions": registry_ctx.studio_actions,
         "suggested_skill": suggested_skill,
         "suggested_memory": suggested_memory,
         "metrics": metrics,
     }
-    yield {"type": "done", "content": accumulated, "metrics": metrics}
+    yield {
+        "type": "done",
+        "content": accumulated,
+        "metrics": metrics,
+        "created_pages": registry_ctx.created_pages,
+        "studio_actions": registry_ctx.studio_actions,
+    }
