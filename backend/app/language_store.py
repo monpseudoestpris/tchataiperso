@@ -13,6 +13,12 @@ from sqlalchemy.orm import Session
 
 from .language_catalog import get_language, resolve_variant
 from .language_content import normalize_term
+from .language_gamification import (
+    apply_streak_with_freeze,
+    ensure_gamification_state,
+    record_activity,
+    serialize_gamification,
+)
 from .language_models import LanguageCard, LanguageConversation, LanguageLesson, LanguageProfile
 from .srs import apply_sm2
 
@@ -58,24 +64,26 @@ def upsert_profile(db: Session, user_id: str, *, language: str, variant: str | N
     return profile
 
 
-def _rollover_day(profile: LanguageProfile, today: str) -> None:
-    """Remet `xp_today` à zéro au changement de jour et casse la série si un jour a été sauté."""
+def _rollover_day(profile: LanguageProfile, today: str, *, now: datetime | None = None) -> None:
+    """Remet `xp_today` à zéro au changement de jour et applique le gel de série éventuel."""
     if profile.last_active_on == today:
         return
     profile.xp_today = 0
-    if profile.last_active_on:
-        try:
-            gap = (date.fromisoformat(today) - date.fromisoformat(profile.last_active_on)).days
-        except ValueError:
-            gap = 2
-        if gap > 1:
-            profile.streak_days = 0
+    state = ensure_gamification_state(profile.gamification_json, daily_goal_xp=profile.daily_goal_xp, now=now)
+    new_streak, _used_freeze = apply_streak_with_freeze(
+        last_active_on=profile.last_active_on,
+        streak_days=profile.streak_days,
+        state=state,
+        today=today,
+    )
+    profile.streak_days = new_streak
+    profile.gamification_json = dict(state)
 
 
 def award_xp(profile: LanguageProfile, amount: int, *, now: datetime | None = None) -> dict[str, Any]:
     """Ajoute de l'XP (borné) et met à jour la série quotidienne ; renvoie l'état de progression."""
     today = today_iso(now)
-    _rollover_day(profile, today)
+    _rollover_day(profile, today, now=now)
     gained = max(0, min(MAX_XP_PER_EVENT, int(amount)))
     if gained and profile.last_active_on != today:
         profile.streak_days += 1
@@ -85,6 +93,36 @@ def award_xp(profile: LanguageProfile, amount: int, *, now: datetime | None = No
     return {"gained": gained, "xp_total": profile.xp_total, "xp_today": profile.xp_today, "streak_days": profile.streak_days}
 
 
+def record_profile_activity(
+    db: Session,
+    profile: LanguageProfile,
+    *,
+    event: str,
+    score_pct: int = 0,
+    lesson_kind: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Met à jour les quêtes quotidiennes, badges et recharge de cœur dans `gamification_json`."""
+    total_cards = db.scalar(
+        select(func.count(LanguageCard.id)).where(
+            LanguageCard.profile_id == profile.id, LanguageCard.user_id == profile.user_id
+        )
+    ) or 0
+    state = ensure_gamification_state(profile.gamification_json, daily_goal_xp=profile.daily_goal_xp, now=now)
+    updated = record_activity(
+        state,
+        xp_today=profile.xp_today,
+        xp_total=profile.xp_total,
+        streak_days=profile.streak_days,
+        cards_total=int(total_cards),
+        event=event,
+        score_pct=score_pct,
+        lesson_kind=lesson_kind,
+    )
+    profile.gamification_json = dict(updated)
+    return updated
+
+
 def serialize_profile(db: Session, profile: LanguageProfile, *, now: datetime | None = None) -> dict[str, Any]:
     ts = now or datetime.now(timezone.utc)
     today = today_iso(ts)
@@ -92,7 +130,8 @@ def serialize_profile(db: Session, profile: LanguageProfile, *, now: datetime | 
     xp_today = profile.xp_today if profile.last_active_on == today else 0
     if profile.last_active_on and profile.last_active_on != today:
         try:
-            if (date.fromisoformat(today) - date.fromisoformat(profile.last_active_on)).days > 1:
+            gap = (date.fromisoformat(today) - date.fromisoformat(profile.last_active_on)).days
+            if gap > 2 or (gap == 2 and int((profile.gamification_json or {}).get("streak_freezes", 0)) <= 0):
                 streak = 0
         except ValueError:
             streak = 0
@@ -126,6 +165,9 @@ def serialize_profile(db: Session, profile: LanguageProfile, *, now: datetime | 
         "cards_due": int(due),
         "cards_total": int(total_cards),
         "cards_mastered": int(mastered),
+        "gamification": serialize_gamification(
+            profile.gamification_json, xp_total=profile.xp_total, daily_goal_xp=profile.daily_goal_xp, now=ts
+        ),
         "created_at": _iso(profile.created_at),
     }
 
@@ -283,6 +325,7 @@ __all__ = [
     "get_owned_conversation",
     "get_owned_lesson",
     "get_owned_profile",
+    "record_profile_activity",
     "review_card",
     "serialize_card",
     "serialize_conversation",

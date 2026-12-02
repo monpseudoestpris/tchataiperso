@@ -79,7 +79,6 @@ export function RepeatAndCheck({
 
   async function handleTranscript(text: string) {
     setError(null);
-    setAnalysis(null);
     try {
       const res = await checkPronunciation({ expected, transcript: text, language: ctx.profile.language });
       setResult(res);
@@ -89,14 +88,13 @@ export function RepeatAndCheck({
     }
   }
 
-  async function runFineAnalysis() {
-    if (!lastClip) return;
+  async function runFineAnalysis(clip: { blob: Blob; filename: string }) {
     setAnalyzing(true);
     setError(null);
     try {
       const res = await analyzePronunciationAudio({
-        blob: lastClip.blob,
-        filename: lastClip.filename,
+        blob: clip.blob,
+        filename: clip.filename,
         expected,
         language: ctx.profile.language,
         variant: ctx.profile.variant,
@@ -109,6 +107,15 @@ export function RepeatAndCheck({
     }
   }
 
+  function handleRecordedBlob(blob: Blob, filename: string) {
+    const clip = { blob, filename };
+    setLastClip(clip);
+    setAnalysis(null);
+    if (ctx.geminiAudioEnabled) {
+      void runFineAnalysis(clip);
+    }
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: 560, width: "100%" }}>
       <div className={styles.row} style={{ justifyContent: "center" }}>
@@ -116,7 +123,7 @@ export function RepeatAndCheck({
         <VoiceRecorderButton
           sttEnabled={ctx.sttEnabled}
           language={stt}
-          onRecordedBlob={(blob, filename) => setLastClip({ blob, filename })}
+          onRecordedBlob={handleRecordedBlob}
           onTranscribed={(t) => void handleTranscript(t)}
           onError={setError}
         />
@@ -138,15 +145,21 @@ export function RepeatAndCheck({
             ))}
           </div>
           <span className={styles.muted}>Entendu : « {result.transcript || "…"} »</span>
-          {lastClip && !analysis && (
-            <button type="button" className={styles.btnGhost} onClick={() => void runFineAnalysis()} disabled={analyzing}>
-              {analyzing ? <LoaderCircle size={15} className="spin" /> : <AudioWaveform size={15} />}
-              Analyse fine (Gemini Audio)
-            </button>
-          )}
         </>
       )}
-      {analysis && (
+      {ctx.geminiAudioEnabled && analyzing && (
+        <span className={styles.muted}>
+          <LoaderCircle size={14} className="spin" style={{ verticalAlign: "middle", marginRight: 6 }} />
+          Analyse phonétique Gemini Audio…
+        </span>
+      )}
+      {ctx.geminiAudioEnabled && lastClip && !analysis && !analyzing && (
+        <button type="button" className={styles.btnGhost} onClick={() => void runFineAnalysis(lastClip)}>
+          <AudioWaveform size={15} />
+          Relancer l&apos;analyse Gemini Audio
+        </button>
+      )}
+      {ctx.geminiAudioEnabled && analysis && (
         <div className={styles.card} style={{ width: "100%", textAlign: "left" }} aria-live="polite">
           <div className={styles.row} style={{ justifyContent: "space-between" }}>
             <strong>Analyse phonétique</strong>

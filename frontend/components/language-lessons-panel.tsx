@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, BookOpen, LoaderCircle, Plus, RefreshCw, Sparkles, Trophy } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Image as ImageIcon, LoaderCircle, Plus, RefreshCw, Sparkles, Trophy } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   completeLesson,
@@ -10,6 +10,7 @@ import {
   fetchLessonQuiz,
   fetchLessons,
   formatLevelRange,
+  illustrateLesson,
   isLevelInRange,
   type AdvancedQuizItem,
   type LanguageLesson,
@@ -36,6 +37,7 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [freeTheme, setFreeTheme] = useState("");
   const [showAllLevels, setShowAllLevels] = useState(false);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const profileId = ctx.profile.id;
 
   const load = useCallback(async () => {
@@ -63,6 +65,14 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
     };
   }, [profileId]);
 
+  function maybeAutoIllustrate(lesson: LanguageLesson) {
+    if (!ctx.illustrateEnabled) return;
+    const words = lesson.content?.words ?? [];
+    if (words.some((w) => !w.thumbnail_url && !w.image_url)) {
+      void handleIllustrate(lesson);
+    }
+  }
+
   async function generate(body: { theme_id?: string; theme_label?: string; force_regenerate?: boolean }, busyKey: string) {
     setBusy(busyKey);
     setError(null);
@@ -70,6 +80,7 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
       const lesson = await createLesson(profileId, { ...body, count: 10 });
       setLessons((prev) => [lesson, ...(prev ?? []).filter((item) => item.id !== lesson.id)]);
       setView({ kind: "learn", lesson, index: 0 });
+      maybeAutoIllustrate(lesson);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -81,7 +92,9 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
     setBusy(summary.id);
     setError(null);
     try {
-      setView({ kind: "learn", lesson: await fetchLesson(summary.id), index: 0 });
+      const detail = await fetchLesson(summary.id);
+      setView({ kind: "learn", lesson: detail, index: 0 });
+      maybeAutoIllustrate(detail);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -108,6 +121,20 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
     try {
       const quiz = await fetchLessonAdvancedQuiz(lesson.id, 8);
       setView({ kind: "adv_quiz", lesson, items: quiz.items });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleIllustrate(lesson: LanguageLesson, force = false) {
+    setBusy("illustrate");
+    setError(null);
+    if (force) setBrokenImages({});
+    try {
+      const res = await illustrateLesson(lesson.id, force);
+      setView((curr) => (curr.kind === "learn" ? { ...curr, lesson: res.lesson } : curr));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -147,31 +174,62 @@ export function LanguageLessonsPanel({ ctx }: { ctx: LanguageContext }) {
           <span className={styles.tileMeta}>
             {view.lesson.title} · {view.index + 1}/{words.length}
           </span>
-          <button
-            type="button"
-            className={styles.btnGhost}
-            disabled={busy !== null}
-            onClick={() =>
-              void generate(
-                {
-                  theme_id: view.lesson.theme_id || undefined,
-                  theme_label: view.lesson.theme_id ? undefined : view.lesson.theme_label,
-                  force_regenerate: true,
-                },
-                "regen",
-              )
-            }
-            title="Générer une nouvelle version de cette leçon"
-          >
-            {busy === "regen" ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
-            Régénérer
-          </button>
+          <div className={styles.row}>
+            {ctx.illustrateEnabled && (
+              <button
+                type="button"
+                className={styles.btnGhost}
+                disabled={busy !== null}
+                onClick={() => void handleIllustrate(view.lesson, true)}
+                title="Chercher des illustrations gratuites via SearXNG"
+              >
+                {busy === "illustrate" ? <LoaderCircle size={14} className="spin" /> : <ImageIcon size={14} />}
+                Illustrer
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.btnGhost}
+              disabled={busy !== null}
+              onClick={() =>
+                void generate(
+                  {
+                    theme_id: view.lesson.theme_id || undefined,
+                    theme_label: view.lesson.theme_id ? undefined : view.lesson.theme_label,
+                    force_regenerate: true,
+                  },
+                  "regen",
+                )
+              }
+              title="Générer une nouvelle version de cette leçon"
+            >
+              {busy === "regen" ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+              Régénérer
+            </button>
+          </div>
         </div>
         {view.index === 0 && view.lesson.content?.intro_fr && <p className={styles.muted}>{view.lesson.content.intro_fr}</p>}
         {errorBox}
         {word ? (
           <section className={`${styles.card} ${styles.wordCard}`}>
-            {word.emoji && <span className={styles.wordEmoji} aria-hidden="true">{word.emoji}</span>}
+            {ctx.illustrateEnabled && (word.image_url || word.thumbnail_url) && !brokenImages[word.term] ? (
+              <img
+                src={word.image_url || word.thumbnail_url}
+                alt={word.translation}
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                onError={() => setBrokenImages((prev) => ({ ...prev, [word.term]: true }))}
+                style={{
+                  width: "min(340px, 100%)",
+                  height: 220,
+                  objectFit: "cover",
+                  borderRadius: 12,
+                  border: "1px solid var(--line)",
+                }}
+              />
+            ) : (
+              word.emoji && <span className={styles.wordEmoji} aria-hidden="true">{word.emoji}</span>
+            )}
             <span className={styles.wordTerm} lang={ctx.profile.variant}>{word.term}</span>
             {word.transliteration && <span className={styles.wordTranslit}>{word.transliteration}</span>}
             <span className={styles.wordTranslation}>{word.translation}</span>

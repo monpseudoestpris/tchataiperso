@@ -45,7 +45,10 @@ from ..language_conversation import (
 )
 from ..language_courses import generate_graded_story, generate_grammar_sheet, generate_mini_course
 from ..language_exercises import build_advanced_quiz, collect_mistake_notebook, generate_mistake_drills
+from ..language_gamification import claim_quest, ensure_gamification_state, open_chest, spend_heart
+from ..language_images import illustrate_lesson_content
 from ..language_models import LanguageConversation, LanguageLesson, LanguageProfile
+from ..language_placement import evaluate_placement, generate_placement_test
 from ..language_pronunciation import analyze_pronunciation_audio, generate_shadowing_session
 from ..language_store import (
     award_xp,
@@ -55,6 +58,7 @@ from ..language_store import (
     get_owned_conversation,
     get_owned_lesson,
     get_owned_profile,
+    record_profile_activity,
     review_card,
     serialize_card,
     serialize_conversation,
@@ -309,8 +313,33 @@ def complete_lesson(
     )
     lesson.best_score_pct = max(lesson.best_score_pct, body.score_pct)
     progress = award_xp(profile, XP_LESSON_COMPLETE + body.score_pct // 10)
+    record_profile_activity(db, profile, event="lesson", score_pct=body.score_pct, lesson_kind=lesson.kind)
     db.commit()
     return {"cards_created": created, "progress": progress, "profile": serialize_profile(db, profile)}
+
+
+@router.post("/lessons/{lesson_id}/illustrate")
+async def illustrate_lesson(
+    lesson_id: str,
+    force: bool = Query(default=False),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    lesson = get_owned_lesson(db, user.id, lesson_id)
+    if lesson is None:
+        raise HTTPException(404, "Leçon introuvable.")
+    cache_path = Path(settings.app_data_dir) / "language_image_cache.json"
+    updated_content, added = await illustrate_lesson_content(
+        settings,
+        dict(lesson.content_json or {}),
+        fallback_query=lesson.theme_label or lesson.title,
+        cache_path=cache_path,
+        force=force,
+    )
+    lesson.content_json = updated_content
+    db.commit()
+    return {"lesson": serialize_lesson(lesson), "images_added": added}
 
 
 # ------------------------------------------------------------------ cartes SM-2
@@ -355,6 +384,7 @@ def post_card_review(card_id: str, body: CardReview, user: User = Depends(curren
     profile = _profile_or_404(db, user, card.profile_id)
     review_card(card, body.quality)
     progress = award_xp(profile, XP_CARD_REVIEW)
+    record_profile_activity(db, profile, event="card")
     db.commit()
     return {"card": serialize_card(card), "progress": progress}
 
@@ -651,5 +681,90 @@ async def finish_conversation(
     conv.status = "finished"
     user_turns = sum(1 for m in (conv.messages_json or []) if m.get("role") == "user")
     progress = award_xp(profile, XP_CONVERSATION_FINISH if user_turns >= 3 else user_turns * 5)
+    record_profile_activity(db, profile, event="conversation")
     db.commit()
     return {"conversation": serialize_conversation(conv), "cards_created": created, "progress": progress}
+
+
+# ------------------------------------------------------------------ gamification & placement (V3)
+
+
+@router.post("/profiles/{profile_id}/quests/{quest_id}/claim")
+def claim_profile_quest(
+    profile_id: str, quest_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    state = ensure_gamification_state(profile.gamification_json, daily_goal_xp=profile.daily_goal_xp)
+    try:
+        updated, reward_xp = claim_quest(state, quest_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    profile.gamification_json = dict(updated)
+    progress = award_xp(profile, reward_xp)
+    db.commit()
+    return {"reward_xp": reward_xp, "progress": progress, "profile": serialize_profile(db, profile)}
+
+
+@router.post("/profiles/{profile_id}/chests/open")
+def open_profile_chest(profile_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    state = ensure_gamification_state(profile.gamification_json, daily_goal_xp=profile.daily_goal_xp)
+    try:
+        updated, reward = open_chest(state)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    profile.gamification_json = dict(updated)
+    if reward["kind"] == "xp":
+        award_xp(profile, int(reward["amount"]))
+    db.commit()
+    return {"reward": reward, "profile": serialize_profile(db, profile)}
+
+
+@router.post("/profiles/{profile_id}/hearts/spend")
+def spend_profile_heart(profile_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    state = ensure_gamification_state(profile.gamification_json, daily_goal_xp=profile.daily_goal_xp)
+    profile.gamification_json = dict(spend_heart(state))
+    db.commit()
+    return {"profile": serialize_profile(db, profile)}
+
+
+class PlacementAnswer(BaseModel):
+    level: str = Field(..., min_length=2, max_length=4)
+    correct: bool
+
+
+class PlacementSubmit(BaseModel):
+    answers: list[PlacementAnswer] = Field(..., min_length=1, max_length=12)
+    apply_level: bool = Field(default=True)
+
+
+@router.post("/profiles/{profile_id}/placement/start")
+async def start_placement(
+    profile_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    language, variant = _lang_variant(profile)
+    try:
+        questions = await generate_placement_test(settings, language=language, variant=variant)
+    except (LanguageLLMUnavailable, ProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+    return {"profile_id": profile.id, "questions": questions}
+
+
+@router.post("/profiles/{profile_id}/placement/submit")
+def submit_placement(
+    profile_id: str,
+    body: PlacementSubmit,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    result = evaluate_placement([a.model_dump() for a in body.answers])
+    if body.apply_level:
+        profile.level = result["recommended_level"]
+        db.commit()
+    return {"result": result, "profile": serialize_profile(db, profile)}

@@ -5,6 +5,7 @@ import {
   BookOpen,
   Flame,
   GraduationCap,
+  Heart,
   Home,
   Languages,
   Layers,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/language-api";
 import { LanguageConversationPanel } from "./language-conversation-panel";
 import { LanguageCoursesPanel } from "./language-courses-panel";
+import { LanguageGamificationPanel } from "./language-gamification-panel";
 import { LanguageLessonsPanel } from "./language-lessons-panel";
 import { LanguageMistakesPanel } from "./language-mistakes-panel";
 import { LanguageReviewPanel } from "./language-review-panel";
@@ -43,14 +45,34 @@ export interface LanguageContext {
   language: LanguageInfo;
   catalog: LanguageCatalog;
   sttEnabled: boolean;
+  geminiAudioEnabled: boolean;
+  illustrateEnabled: boolean;
   onProgress: () => void;
 }
 
 const ACTIVE_PROFILE_STORAGE = "clair.language.activeProfile";
+const GEMINI_AUDIO_STORAGE = "clair.language.geminiAudio";
+const ILLUSTRATE_STORAGE = "clair.language.illustrate";
+
+function readStoredFlag(key: string): boolean {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function storeFlag(key: string, enabled: boolean): void {
+  try {
+    window.localStorage.setItem(key, enabled ? "1" : "0");
+  } catch {
+    // stockage indisponible
+  }
+}
 
 function readStoredProfileId(): string {
   try {
-    return window.localStorage.getItem(ACTIVE_PROFILE_STORAGE) ?? "";
+    return typeof window !== "undefined" ? (window.localStorage.getItem(ACTIVE_PROFILE_STORAGE) ?? "") : "";
   } catch {
     return "";
   }
@@ -82,6 +104,18 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
   const [tab, setTab] = useState<TabId>(isTab(initialTab) ? initialTab : "home");
   const [error, setError] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState(false);
+  const [geminiAudioEnabled, setGeminiAudioEnabled] = useState<boolean>(() => readStoredFlag(GEMINI_AUDIO_STORAGE));
+  const [illustrateEnabled, setIllustrateEnabled] = useState<boolean>(() => readStoredFlag(ILLUSTRATE_STORAGE));
+
+  function toggleGeminiAudio(next: boolean) {
+    setGeminiAudioEnabled(next);
+    storeFlag(GEMINI_AUDIO_STORAGE, next);
+  }
+
+  function toggleIllustrate(next: boolean) {
+    setIllustrateEnabled(next);
+    storeFlag(ILLUSTRATE_STORAGE, next);
+  }
 
   const applyLoaded = useCallback((cat: LanguageCatalog, profs: LanguageProfile[]) => {
     setError(null);
@@ -148,7 +182,15 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
   const needsSetup = !loading && (profiles.length === 0 || showSetup);
   const ctx: LanguageContext | null =
     profile && language && catalog
-      ? { profile, language, catalog, sttEnabled: true, onProgress: () => void refreshProfiles() }
+      ? {
+          profile,
+          language,
+          catalog,
+          sttEnabled: true,
+          geminiAudioEnabled,
+          illustrateEnabled,
+          onProgress: () => void refreshProfiles(),
+        }
       : null;
 
   return (
@@ -187,8 +229,54 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
               <Target size={15} aria-hidden="true" />
               <span className={styles.statStrong}>{profile.xp_today}</span>/{profile.daily_goal_xp} XP
             </span>
+            {profile.gamification && (
+              <span className={styles.stat} title="Cœurs (mode Défi uniquement, jamais bloquants)">
+                <Heart size={15} aria-hidden="true" />
+                <span className={styles.statStrong}>{profile.gamification.hearts}</span>/{profile.gamification.max_hearts}
+              </span>
+            )}
           </div>
         )}
+        <label
+          className={styles.stat}
+          style={{
+            cursor: "pointer",
+            userSelect: "none",
+            padding: "5px 10px",
+            borderRadius: 8,
+            border: "1px solid var(--line)",
+            background: "var(--bg)",
+            fontSize: 13,
+          }}
+          title="Coché : analyse phonétique Gemini Audio automatique sur chaque répétition (vocabulaire, flashcards, quiz, shadowing). Décoché : comparaison texte rapide uniquement."
+        >
+          <input
+            type="checkbox"
+            checked={geminiAudioEnabled}
+            onChange={(e) => toggleGeminiAudio(e.target.checked)}
+          />
+          <span>Gemini Audio</span>
+        </label>
+        <label
+          className={styles.stat}
+          style={{
+            cursor: "pointer",
+            userSelect: "none",
+            padding: "5px 10px",
+            borderRadius: 8,
+            border: "1px solid var(--line)",
+            background: "var(--bg)",
+            fontSize: 13,
+          }}
+          title="Coché : illustre automatiquement les mots, cours et histoires via SearXNG (gratuit). Décoché : emojis uniquement."
+        >
+          <input
+            type="checkbox"
+            checked={illustrateEnabled}
+            onChange={(e) => toggleIllustrate(e.target.checked)}
+          />
+          <span>Illustrer</span>
+        </label>
         <button type="button" className={styles.iconBtn} onClick={() => void loadAll()} aria-label="Actualiser">
           <RefreshCw size={16} />
         </button>
@@ -469,6 +557,7 @@ function HomePanel({ ctx, onGoto, onSaved }: { ctx: LanguageContext; onGoto: (t:
           <span className={styles.tileMeta}>Fautes corrigées → exercices ciblés</span>
         </button>
       </section>
+      <LanguageGamificationPanel ctx={ctx} />
     </>
   );
 }

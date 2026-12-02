@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
+  Image as ImageIcon,
   LoaderCircle,
   Plus,
   RefreshCw,
@@ -23,6 +24,7 @@ import {
   fetchLesson,
   fetchLessons,
   formatLevelRange,
+  illustrateLesson,
   isLevelInRange,
   type ComprehensionQuestion,
   type LanguageLesson,
@@ -82,6 +84,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [completedInfo, setCompletedInfo] = useState<{ xp: number; cards: number } | null>(null);
+  const [bannerBroken, setBannerBroken] = useState(false);
   const profileId = ctx.profile.id;
 
   const loadList = useCallback(
@@ -112,6 +115,13 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
     };
   }, [profileId, mode]);
 
+  function maybeAutoIllustrate(lesson: LanguageLesson) {
+    if (!ctx.illustrateEnabled) return;
+    if (!lesson.content?.banner_image_url) {
+      void handleIllustrate(lesson.id);
+    }
+  }
+
   async function generate(body: { theme_id?: string; theme_label?: string; force_regenerate?: boolean }, busyKey: string) {
     setBusy(busyKey);
     setError(null);
@@ -121,6 +131,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
       setItems((prev) => [created, ...(prev ?? []).filter((item) => item.id !== created.id)]);
       setActive(created);
       setShadowIdx(0);
+      maybeAutoIllustrate(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -133,8 +144,24 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
     setError(null);
     setCompletedInfo(null);
     try {
-      setActive(await fetchLesson(summary.id));
+      const detail = await fetchLesson(summary.id);
+      setActive(detail);
       setShadowIdx(0);
+      maybeAutoIllustrate(detail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleIllustrate(lessonId: string, force = false) {
+    setBusy("illustrate");
+    setError(null);
+    setBannerBroken(false);
+    try {
+      const res = await illustrateLesson(lessonId, force);
+      setActive(res.lesson);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -168,26 +195,50 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
           <span className={styles.tileMeta}>
             {active.title} · {active.level}
           </span>
-          <button
-            type="button"
-            className={styles.btnGhost}
-            disabled={busy !== null}
-            onClick={() =>
-              void generate(
-                {
-                  theme_id: active.theme_id || undefined,
-                  theme_label: active.theme_id ? undefined : active.theme_label,
-                  force_regenerate: true,
-                },
-                "regen",
-              )
-            }
-            title="Générer une nouvelle version de ce contenu"
-          >
-            {busy === "regen" ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
-            Régénérer
-          </button>
+          <div className={styles.row}>
+            {ctx.illustrateEnabled && (
+              <button
+                type="button"
+                className={styles.btnGhost}
+                disabled={busy !== null}
+                onClick={() => void handleIllustrate(active.id, true)}
+                title="Chercher une illustration gratuite via SearXNG"
+              >
+                {busy === "illustrate" ? <LoaderCircle size={14} className="spin" /> : <ImageIcon size={14} />}
+                Illustrer
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.btnGhost}
+              disabled={busy !== null}
+              onClick={() =>
+                void generate(
+                  {
+                    theme_id: active.theme_id || undefined,
+                    theme_label: active.theme_id ? undefined : active.theme_label,
+                    force_regenerate: true,
+                  },
+                  "regen",
+                )
+              }
+              title="Générer une nouvelle version de ce contenu"
+            >
+              {busy === "regen" ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+              Régénérer
+            </button>
+          </div>
         </div>
+        {ctx.illustrateEnabled && content.banner_image_url && !bannerBroken && (
+          <img
+            src={content.banner_image_url}
+            alt={active.title}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            onError={() => setBannerBroken(true)}
+            style={{ width: "100%", maxHeight: 260, objectFit: "cover", borderRadius: 12, border: "1px solid var(--line)" }}
+          />
+        )}
         {error && (
           <div className={styles.error} role="alert">
             {error}

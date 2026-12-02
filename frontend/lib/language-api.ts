@@ -68,6 +68,53 @@ export interface LanguageCatalog {
   scenarios: LanguageScenario[];
 }
 
+export interface QuestItem {
+  id: string;
+  label: string;
+  target: number;
+  progress: number;
+  reward_xp: number;
+  claimed: boolean;
+}
+
+export interface BadgeItem {
+  id: string;
+  label: string;
+  desc: string;
+  unlocked: boolean;
+}
+
+export interface GamificationState {
+  xp_level: number;
+  xp_in_level: number;
+  xp_next_level: number;
+  hearts: number;
+  max_hearts: number;
+  next_heart_seconds: number;
+  streak_freezes: number;
+  max_freezes: number;
+  unopened_chests: number;
+  quests: QuestItem[];
+  badges: BadgeItem[];
+}
+
+export interface PlacementQuestion {
+  id: string;
+  level: string;
+  prompt_fr: string;
+  excerpt: string;
+  options: string[];
+  answer: string;
+}
+
+export interface PlacementResult {
+  recommended_level: string;
+  correct_count: number;
+  total_count: number;
+  score_pct: number;
+  summary_fr: string;
+}
+
 export interface LanguageProfile {
   id: string;
   language: string;
@@ -81,6 +128,7 @@ export interface LanguageProfile {
   cards_due: number;
   cards_total: number;
   cards_mastered: number;
+  gamification?: GamificationState;
   created_at: string | null;
 }
 
@@ -92,6 +140,8 @@ export interface VocabWord {
   example: string;
   example_translation: string;
   tip_fr: string;
+  image_url?: string;
+  thumbnail_url?: string;
 }
 
 export type LessonKind = "vocab" | "shadowing" | "course" | "grammar" | "story";
@@ -153,6 +203,7 @@ export interface LanguageLesson {
     exceptions_fr?: string[];
     paragraphs?: LessonExample[];
     questions?: ComprehensionQuestion[];
+    banner_image_url?: string;
     model_used?: string;
   };
 }
@@ -367,6 +418,34 @@ export const fetchMistakes = (profileId: string, limit = 50) =>
   apiJson<{ items: MistakeEntry[] }>(`${BASE}/profiles/${enc(profileId)}/mistakes?limit=${limit}`);
 export const generateMistakeDrills = (profileId: string) =>
   postJson<{ drills: MistakeDrill[] }>(`${BASE}/profiles/${enc(profileId)}/mistakes/drills`);
+
+export const illustrateLesson = (lessonId: string, force = false) =>
+  postJson<{ lesson: LanguageLesson; images_added: number }>(
+    `${BASE}/lessons/${enc(lessonId)}/illustrate${force ? "?force=true" : ""}`,
+  );
+
+export const claimQuest = (profileId: string, questId: string) =>
+  postJson<{ reward_xp: number; progress: ProgressDelta; profile: LanguageProfile }>(
+    `${BASE}/profiles/${enc(profileId)}/quests/${enc(questId)}/claim`,
+  );
+export const openChest = (profileId: string) =>
+  postJson<{ reward: { kind: string; amount: number; label: string }; profile: LanguageProfile }>(
+    `${BASE}/profiles/${enc(profileId)}/chests/open`,
+  );
+export const spendHeart = (profileId: string) =>
+  postJson<{ profile: LanguageProfile }>(`${BASE}/profiles/${enc(profileId)}/hearts/spend`);
+
+export const startPlacement = (profileId: string) =>
+  postJson<{ profile_id: string; questions: PlacementQuestion[] }>(`${BASE}/profiles/${enc(profileId)}/placement/start`);
+export const submitPlacement = (
+  profileId: string,
+  answers: Array<{ level: string; correct: boolean }>,
+  applyLevel = true,
+) =>
+  postJson<{ result: PlacementResult; profile: LanguageProfile }>(`${BASE}/profiles/${enc(profileId)}/placement/submit`, {
+    answers,
+    apply_level: applyLevel,
+  });
 
 export async function analyzePronunciationAudio(params: {
   blob: Blob;

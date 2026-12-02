@@ -1,7 +1,7 @@
 # Plan — Studio Langues (`/studio/language`)
 
 - **Créé le** : 2026-11-29
-- **Statut** : EN COURS
+- **Statut** : TERMINÉ
 
 ## 1. Demande & Objectif Vérifiable
 Ajouter un studio autonome « Apprendre une langue » permettant d'apprendre ~15 langues :
@@ -52,8 +52,10 @@ Ajouter un studio autonome « Apprendre une langue » permettant d'apprendre ~15
 - [x] **T6 — Petits cours thématiques, fiches grammaire/conjugaison, histoires graduées**
   `[Two-Way] · [Runtime] · [~500 lines / 3 files] · [Seams checked: Yes]`
 ### V3 — Engagement
-- [ ] **T7** — Gamification (XP, cœurs, coffres, quêtes, badges, série + gel)
-- [ ] **T8** — Images thème (Nano Banana 2 + cache concept), translittération, test de positionnement, outil tchat
+- [x] **T7 — Gamification (niveaux XP, cœurs non bloquants, coffres, quêtes quotidiennes, 10 badges, gel de série hebdo)**
+  `[Two-Way] · [Runtime] · [~450 lines / 4 files] · [Seams checked: Yes]`
+- [x] **T8 — Images SearXNG gratuites (+ cache concept partagé), test de positionnement CECRL, outil tchat `/langue`**
+  `[Two-Way] · [Runtime] · [~420 lines / 6 files] · [Seams checked: Yes]`
 
 ## 4. Journal de Preuves
 - **T1a→T3c (2026-11-29)** — Fichiers : backend `srs.py`, `language_catalog.py`, `language_models.py`, `language_content.py`, `language_conversation.py`, `language_store.py`, `tts_cache.py`, `routers/language.py`, migration `0041_add_language_studio.py` ; modifiés `voice.py` (`language_code`), `courses_store.py` (façade SM-2), `cli.py`, `db_bootstrap.py`, `migrations/env.py`, `main.py` ; tests `test_language_foundations.py`, `test_language_tts_locale.py`, `test_language_api.py` (isolation `user_id` incluse). Frontend `language-studio.tsx`, `language-lessons-panel.tsx`, `language-review-panel.tsx`, `language-conversation-panel.tsx`, `language-quiz.tsx`, `language-studio.module.css`, `lib/language-api.ts`, `lib/language-audio.ts` ; modifiés `voice-recorder-button.tsx` (prop `language`, défaut `fr`), `studio-standalone-shell.tsx`, `studio-standalone-registry.ts`, `chat-studio-dispatcher.ts`, `tools-modal.tsx`, `tests/cross-tab-bridge.test.mjs`.
@@ -62,5 +64,7 @@ Ajouter un studio autonome « Apprendre une langue » permettant d'apprendre ~15
 
 - **T4→T6 V2 (2026-11-29)** — Backend : `language_pronunciation.py` (Gemini Audio multimodal + shadowing), `language_exercises.py` (`match_pairs`, `word_order`, `fill_blank`, carnet d'erreurs + drills), `language_courses.py` (`course`, `grammar`, `story` persistés dans `language_lessons` sans migration), `routers/language.py`, `test_language_v2.py`. Frontend : `language-advanced-quiz.tsx`, `language-courses-panel.tsx`, `language-mistakes-panel.tsx`, `language-quiz.tsx` (bouton Analyse fine Gemini Audio), `voice-recorder-button.tsx` (`onRecordedBlob`), `language-lessons-panel.tsx`, `language-studio.tsx`, `lib/language-api.ts`. Vérifié : `18 passed` (pytest Langues), `tsc --noEmit` 0 erreur, `eslint --max-warnings 0` 0 erreur/warning sur 10 fichiers, `npm test` `88 passed`, `next build` OK.
 
+- **T7→T8 V3 (2026-11-29)** — Backend : `language_gamification.py` (niveaux XP, cœurs non bloquants 30 min / révision, quêtes quotidiennes, coffres, 10 badges, gel de série hebdo), `language_images.py` (SearXNG Images gratuit + cache disque concept partagé entre langues), `language_placement.py` (test CECRL A1→C2), `chat_studio_tools.py` (`target="language"`), `routers/language.py`, `test_language_v3.py`. Frontend : `language-gamification-panel.tsx`, `language-studio.tsx`, `language-lessons-panel.tsx` & `language-courses-panel.tsx` (bouton `Illustrer` SearXNG + repli emoji), `chat-studio-dispatcher.ts` (`/langue`), `chat-app.tsx`. Vérifié : `21 passed` backend Langues, `88 passed` frontend, `tsc` + `eslint --max-warnings 0` + `next build` OK.
+
 ## 5. Prochaine Tranche
-**V3 — T7** (gamification : XP, cœurs non bloquants, coffres, quêtes, badges, série + gel) puis **T8** (images Nano Banana 2 + cache concept, test de positionnement, outil tchat).
+Terminé — toutes les tranches V1/V2/V3 sont livrées et vérifiées.

@@ -136,6 +136,7 @@ def sanitize_vocab_words(raw_words: Any, *, limit: int = MAX_LESSON_WORDS) -> li
                 "example": _clean_str(item.get("example"), 300),
                 "example_translation": _clean_str(item.get("example_translation"), 300),
                 "tip_fr": _clean_str(item.get("tip_fr"), 300),
+                "image_query": _clean_str(item.get("image_query"), 120),
             }
         )
         if len(words) >= limit:
@@ -159,7 +160,8 @@ def _vocab_system_prompt(language: Language, variant: LanguageVariant, level: st
         '{"title": "titre court en français", "intro_fr": "1-2 phrases d\'introduction en français", '
         '"words": [{"term": "mot dans la langue cible (avec article si pertinent)", "translation": "traduction française", '
         '"transliteration": "", "emoji": "un emoji représentatif ou vide", "example": "phrase d\'exemple courte dans la langue cible", '
-        '"example_translation": "traduction française de l\'exemple", "tip_fr": "astuce de prononciation ou d\'usage en français, courte"}]}'
+        '"example_translation": "traduction française de l\'exemple", "tip_fr": "astuce de prononciation ou d\'usage en français, courte", '
+        '"image_query": "courte description visuelle concrète en anglais (3-6 mots) d\'une vraie photo illustrant le sens dans ce thème, sans texte ni mot écrit (ex: two people shaking hands greeting photo)"}]}'
     )
 
 
