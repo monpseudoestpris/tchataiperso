@@ -209,6 +209,14 @@ def _pct_dec(val: Any) -> float | None:
     return v / 100.0 if abs(v) > 2.5 else v
 
 
+def _pct_already_to_dec(val: Any) -> float | None:
+    """Convertit un champ déjà exprimé en pourcentage (ex. 0.8 pour 0,8 %) en décimal (0.008)."""
+    v = _num(val)
+    if v is None:
+        return None
+    return v / 100.0
+
+
 def _pad_series(ann_series: dict[str, dict[str, float | None]], dates: list[str], *keys: str) -> list[float | None]:
     out: list[float | None] = []
     for d in dates:
@@ -1393,27 +1401,29 @@ def _compute_technical_and_market(
     if avg_vol is not None and shares_eff and shares_eff > 0:
         out["Share Turnover"] = ((avg_vol * 252.0) / shares_eff, "ratio", "Volume annualisé / Actions")
 
-    float_pct = _pct_dec(cv.get("float_pct"))
+    float_pct = _pct_already_to_dec(cv.get("float_pct"))
+    short_flt_val = _pct_already_to_dec(cv.get("short_pct_float"))
     if float_pct is not None and shares_eff and shares_eff > 0:
         flt_sh = float_pct * shares_eff
         out["Float %"] = (float_pct, "pct", None)
         out["Floating Stock"] = (flt_sh, "int", None)
-        short_flt = _pct_dec(cv.get("short_pct_float"))
-        if short_flt is not None:
-            out["Short percentage of Float"] = (short_flt, "pct", None)
+        if short_flt_val is not None:
+            out["Short percentage of Float"] = (short_flt_val, "pct", None)
             if avg_vol and avg_vol > 0:
-                out["Short-Interest ratio"] = ((short_flt * flt_sh) / avg_vol, "days", "Jours pour couvrir")
-    elif _pct_dec(cv.get("short_pct_float")) is not None:
-        out["Short percentage of Float"] = (_pct_dec(cv.get("short_pct_float")), "pct", None)
+                out["Short-Interest ratio"] = ((short_flt_val * flt_sh) / avg_vol, "days", "Jours pour couvrir")
+    elif short_flt_val is not None:
+        out["Short percentage of Float"] = (short_flt_val, "pct", None)
 
     st_rep = _last(cf["Common stock issued (repurchased)"])
     if st_rep is not None and mcap and mcap > 0:
         out["Buyback ratio"] = (-st_rep / mcap, "pct", None)
 
-    if _pct_dec(cv.get("institutions_pct")) is not None:
-        out["% held by institutions"] = (_pct_dec(cv.get("institutions_pct")), "pct", None)
-    if _pct_dec(cv.get("insiders_pct")) is not None:
-        out["% held by insiders"] = (_pct_dec(cv.get("insiders_pct")), "pct", None)
+    inst_dec = _pct_already_to_dec(cv.get("institutions_pct"))
+    ins_dec = _pct_already_to_dec(cv.get("insiders_pct"))
+    if inst_dec is not None:
+        out["% held by institutions"] = (inst_dec, "pct", None)
+    if ins_dec is not None:
+        out["% held by insiders"] = (ins_dec, "pct", None)
     n_analysts = _num((stakeholders or {}).get("analysts", {}).get("total"))
     if n_analysts is not None and n_analysts > 0:
         out["Number of analysts"] = (n_analysts, "int", None)

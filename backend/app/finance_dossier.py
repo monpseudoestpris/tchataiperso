@@ -510,15 +510,32 @@ def _build_dividends_matrix(dividends: list[dict[str, Any]]) -> dict[str, Any]:
     return {"years": [r["year"] for r in rows], "rows": rows}
 
 
-def _year_close_price_map(bars: list[dict[str, Any]]) -> dict[str, float]:
-    """Renvoie le dernier cours de clôture non ajusté disponible par année (YYYY)."""
-    by_year: dict[str, float] = {}
+def _year_q2_price_and_date_map(bars: list[dict[str, Any]]) -> tuple[dict[str, float], dict[str, str]]:
+    """Renvoie le cours de clôture de référence Calendar Q2 (1re séance >= YYYY-04-01) et sa date par année (YYYY).
+
+    Repli sur la dernière séance disponible de l'année si aucune barre >= 1er avril n'existe encore.
+    """
+    per_year: dict[str, list[tuple[str, float]]] = {}
     for b in bars:
         d_str = str(b.get("date") or "")[:10]
-        c_val = _num(b.get("close")) or _num(b.get("adjusted_close"))
-        if len(d_str) >= 4 and c_val is not None:
-            by_year[d_str[:4]] = c_val
-    return by_year
+        c_val = _num(b.get("adjusted_close")) or _num(b.get("close"))
+        if len(d_str) >= 10 and c_val is not None:
+            per_year.setdefault(d_str[:4], []).append((d_str, c_val))
+    prices: dict[str, float] = {}
+    ref_dates: dict[str, str] = {}
+    for yr, entries in per_year.items():
+        entries.sort(key=lambda item: item[0])
+        q2_start = f"{yr}-04-01"
+        chosen = next((item for item in entries if item[0] >= q2_start), entries[-1])
+        ref_dates[yr] = chosen[0]
+        prices[yr] = chosen[1]
+    return prices, ref_dates
+
+
+def _year_close_price_map(bars: list[dict[str, Any]]) -> dict[str, float]:
+    """Renvoie le cours de clôture annuel de référence Calendar Q2 (début avril) par année (YYYY)."""
+    prices, _ = _year_q2_price_and_date_map(bars)
+    return prices
 
 
 def _dedupe_annual_series_by_year(
@@ -571,7 +588,7 @@ def _compute_annual_dossier_tables(
         }
 
     years = [d[:4] for d in dates]
-    year_prices = _year_close_price_map(bars)
+    year_prices, year_price_dates = _year_q2_price_and_date_map(bars)
 
     def at(key: str, i: int) -> float | None:
         return (ann_series.get(key) or {}).get(dates[i])
@@ -727,7 +744,7 @@ def _compute_annual_dossier_tables(
         mk_row("ebitda_ps", "EBITDA par action", "num", ebitda_ps_l),
         mk_row("eps", "Bénéfice par action", "num", eps_l),
         mk_row("fcf_ps", "Free Cash Flow par action", "num", fcf_ps_l),
-        mk_row("per", "PER (fin d'exercice)", "x", per_l),
+        mk_row("per", "PER (réf. Q2)", "x", per_l),
         mk_row("pb", "P/B (cours / capitaux propres)", "x", pb_l),
         mk_row("mcap", "Capitalisation boursière", "amount", mcap_l),
         mk_row("eq", "Capitaux propres", "amount", eq_l),
@@ -862,6 +879,8 @@ def _compute_annual_dossier_tables(
     return {
         "years": years,
         "dates": dates,
+        "price_ref_dates": {y: year_price_dates[y] for y in years if y in year_price_dates},
+        "price_ref_values": {y: year_prices[y] for y in years if y in year_prices},
         "summary": summary_rows,
         "profitability": profitability_rows,
         "solvency": solvency_rows,
@@ -1250,7 +1269,7 @@ def _compute_price_dynamics(
 
 
 def _simple_ma(bars: list[dict[str, Any]], window: int) -> float | None:
-    closes = [(_num(b.get("close")) or _num(b.get("adjusted_close"))) for b in bars[-window:]]
+    closes = [(_num(b.get("adjusted_close")) or _num(b.get("close"))) for b in bars[-window:]]
     valid = [c for c in closes if c is not None]
     if len(valid) < max(5, window // 2):
         return None
@@ -1877,6 +1896,18 @@ async def get_financial_dossier(
         sync_screener_snapshot_from_dossier(db_path, dossier_payload, stored_bars)
     except Exception as exc:
         _logger.debug("Mise à jour snapshot screener ignorée (%s): %s", canonical, exc)
+    try:
+        from .finance_annual_store import (
+            ANNUAL_COMPUTED_SCHEMA_VERSION,
+            compute_and_store_annual_for_symbol,
+            get_annual_computed_rows,
+        )
+
+        existing_ann = [] if refresh else get_annual_computed_rows(db_path, canonical)
+        if refresh or not existing_ann or max(int(r.get("schema_version") or 0) for r in existing_ann) < ANNUAL_COMPUTED_SCHEMA_VERSION:
+            compute_and_store_annual_for_symbol(db_path, canonical, dossier=dossier_payload, bars=stored_bars)
+    except Exception as exc:
+        _logger.debug("Mise à jour historique annuel BDD ignorée (%s): %s", canonical, exc)
     return dossier_payload
 
 

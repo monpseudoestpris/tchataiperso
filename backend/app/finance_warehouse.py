@@ -500,6 +500,23 @@ CREATE TABLE IF NOT EXISTS finance_game_rounds (
 );
 
 CREATE INDEX IF NOT EXISTS idx_fin_game_rounds_user_date ON finance_game_rounds (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS finance_annual_computed (
+    symbol TEXT NOT NULL,
+    fiscal_year TEXT NOT NULL,
+    period_date TEXT NOT NULL DEFAULT '',
+    currency TEXT NOT NULL DEFAULT '',
+    ref_price_date TEXT NOT NULL DEFAULT '',
+    ref_price REAL,
+    ratios_json TEXT NOT NULL DEFAULT '{}',
+    scores_json TEXT NOT NULL DEFAULT '{}',
+    intrinsic_json TEXT NOT NULL DEFAULT '{}',
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    computed_at TEXT NOT NULL,
+    PRIMARY KEY (symbol, fiscal_year)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_fin_ann_comp_sym_ver ON finance_annual_computed (symbol, schema_version);
 """
 
 

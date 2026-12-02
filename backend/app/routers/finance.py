@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings, get_upload_dir
 from ..finance import get_financial_dashboard_data
+from ..finance_debug_metrics import build_finance_debug_fundamentals
 from ..finance_dividends import get_stock_dividends
 from ..finance_dossier import generate_dossier_ai_analysis, get_financial_dossier
 from ..finance_experts import generate_finance_expert_opinion, list_finance_experts_and_cached
@@ -178,6 +179,20 @@ async def get_finance_dossier(
     if not is_valid_symbol(clean):
         raise HTTPException(400, "Ticker invalide.")
     return await get_financial_dossier(settings, clean, refresh=refresh)
+
+
+@router.get("/debug/fundamentals")
+async def get_finance_debug_fundamentals(
+    symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AAPL.US', 'AI.PA')"),
+    refresh: bool = Query(False, description="Forcer le rafraîchissement des données avant l'audit"),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Audit complet de toutes les métriques fondamentales, formules, substitutions et écarts Screener."""
+    clean = symbol.strip()
+    if not is_valid_symbol(clean):
+        raise HTTPException(400, "Ticker invalide.")
+    return await build_finance_debug_fundamentals(settings, clean, refresh=refresh)
 
 
 @router.post("/dossier/analyze")

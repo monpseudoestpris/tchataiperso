@@ -586,15 +586,14 @@ def compute_extended_screener_metrics(
     else:
         out["net_cash_to_mcap_pct"] = None
 
-    # Rachats & Shareholder Yield
+    # Rachats & Shareholder Yield (salePurchaseOfStock / netIssuanceOfCommonStock : négatif = rachat, positif = émission)
     cur_rep = _last_valid(repurch_l)
     cur_iss = _last_valid(stock_iss_l)
     buyback_cash: float | None = None
-    if cur_iss is not None and cur_rep is not None:
-        # netIssuanceOfCommonStock négatif = rachat net ; sinon émission - rachat
-        buyback_cash = abs(cur_rep) - max(0.0, cur_iss) if cur_iss >= 0 else -cur_iss
+    if cur_iss is not None:
+        buyback_cash = -cur_iss
     elif cur_rep is not None:
-        buyback_cash = abs(cur_rep) if cur_rep < 0 else cur_rep
+        buyback_cash = -cur_rep
     buyback_y_pct = _round_opt((buyback_cash / market_cap) * 100.0, 2) if (buyback_cash is not None and market_cap and market_cap > 0) else None
     out["buyback_yield_pct"] = buyback_y_pct
     if dividend_yield_pct is not None or buyback_y_pct is not None:
@@ -699,8 +698,8 @@ def compute_extended_screener_metrics(
         or _pct_norm(y_stat.get("heldPercentInstitutions"))
         or _pct_norm(y_hold.get("institutionsPercentHeld"))
     )
-    out["insiders_pct"] = _round_opt(ins_raw * 100.0 if (ins_raw is not None and 0 < abs(ins_raw) <= 1.0) else ins_raw, 2)
-    out["institutions_pct"] = _round_opt(inst_raw * 100.0 if (inst_raw is not None and 0 < abs(inst_raw) <= 1.0) else inst_raw, 2)
+    out["insiders_pct"] = _round_opt(ins_raw, 2)
+    out["institutions_pct"] = _round_opt(inst_raw, 2)
 
     # Dividendes : Payout, Chowder, 0 baisse 10 ans, 5 hausses consécutives
     cur_div_paid = _last_valid(div_paid_l)

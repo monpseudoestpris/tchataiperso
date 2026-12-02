@@ -289,7 +289,7 @@ _EOD_INCOME_MAP: list[tuple[str, tuple[str, ...]]] = [
     ("InterestExpense", ("interestExpense",)),
     ("PretaxIncome", ("incomeBeforeTax",)),
     ("TaxProvision", ("incomeTaxExpense",)),
-    ("NetIncome", ("netIncome", "netIncomeApplicableToCommonShares")),
+    ("NetIncome", ("netIncome", "netIncomeApplicableToCommonShares", "netIncomeFromContinuingOps")),
     ("DilutedEPS", ("dilutedEPS", "epsDiluted")),
     ("BasicEPS", ("basicEPS", "eps")),
     ("DilutedAverageShares", ("weightedAverageShsOutDil", "weightedAverageShsOut", "dilutedAverageShares", "basicAverageShares")),
@@ -321,7 +321,7 @@ _EOD_CASHFLOW_MAP: list[tuple[str, tuple[str, ...]]] = [
     ("OperatingCashFlow", ("totalCashFromOperatingActivities",)),
     ("CapitalExpenditure", ("capitalExpenditures",)),
     ("FreeCashFlow", ("freeCashFlow",)),
-    ("DepreciationAndAmortization", ("depreciation",)),
+    ("DepreciationAndAmortization", ("depreciation", "depreciationAndAmortization", "reconciledDepreciation")),
     ("StockBasedCompensation", ("stockBasedCompensation",)),
     ("ChangeInWorkingCapital", ("changeInWorkingCapital",)),
     ("InvestingCashFlow", ("totalCashflowsFromInvestingActivities",)),
@@ -425,7 +425,11 @@ def parse_eodhd_fundamentals_to_series(
             rev = series.get("TotalRevenue", {}).get(d_str)
             cost = series.get("CostOfRevenue", {}).get(d_str)
             if rev is not None and cost is not None:
-                series.setdefault("GrossProfit", {})[d_str] = rev - cost
+                series.setdefault("GrossProfit", {})[d_str] = rev - abs(cost)
+        if series.get("DepreciationAndAmortization", {}).get(d_str) is None:
+            da_is = _num(row.get("depreciationAndAmortization")) or _num(row.get("reconciledDepreciation"))
+            if da_is is not None:
+                series.setdefault("DepreciationAndAmortization", {})[d_str] = abs(da_is)
         if series.get("EBITDA", {}).get(d_str) is None:
             ebit = series.get("EBIT", {}).get(d_str) or series.get("OperatingIncome", {}).get(d_str)
             da = _num(row.get("depreciationAndAmortization")) or series.get("DepreciationAndAmortization", {}).get(d_str)

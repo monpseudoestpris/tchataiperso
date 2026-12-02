@@ -626,13 +626,14 @@ def _extract_sbc(ann: dict[str, Any], dates: list[str], eod_fund: dict[str, Any]
         v = _last_valid(_clean_vec(ann.get(key), dates))
         if v is not None:
             return abs(v)
-    cf_yearly = (((eod_fund or {}).get("Cash_Flow") or {}).get("yearly"))
+    fin_cf = ((eod_fund or {}).get("Financials") or {}).get("Cash_Flow") or (eod_fund or {}).get("Cash_Flow") or {}
+    cf_yearly = fin_cf.get("yearly") if isinstance(fin_cf, dict) else None
     if isinstance(cf_yearly, dict) and cf_yearly:
         for dt in sorted(cf_yearly.keys(), reverse=True):
             row = cf_yearly.get(dt)
             if isinstance(row, dict):
-                v = _num(row.get("stockBasedCompensation") or row.get("salePurchaseOfStock"))
-                if v is not None and "stockBasedCompensation" in row:
+                v = _num(row.get("stockBasedCompensation"))
+                if v is not None:
                     return abs(v)
     return None
 

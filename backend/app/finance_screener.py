@@ -489,9 +489,12 @@ def build_screener_snapshot_from_dossier(
         else None
     )
 
-    mos_pct = _num((intr.get("summary") or {}).get("margin_of_safety_corrected_pct"))
+    intr_sum = intr.get("summary") or {}
+    mos_pct = _num((intr_sum.get("corrected") or {}).get("margin_of_safety_pct"))
     if mos_pct is None:
-        mos_pct = _num((intr.get("summary") or {}).get("margin_of_safety_pct"))
+        mos_pct = _num(intr_sum.get("margin_of_safety_corrected_pct"))
+    if mos_pct is None:
+        mos_pct = _num(intr_sum.get("margin_of_safety_pct"))
 
     roic_val = _find_table_latest(ann.get("profitability"), "roic")
     roe_val = _num(cap.get("roe_ttm"))
@@ -868,9 +871,12 @@ def build_screener_snapshot_from_warehouse(
                     piotroski_score=int(piotroski_f) if piotroski_f is not None else None,
                     bars=bars,
                 )
-                mos_pct = _num((intr_val.get("summary") or {}).get("margin_of_safety_corrected_pct"))
+                intr_sum_v = intr_val.get("summary") or {}
+                mos_pct = _num((intr_sum_v.get("corrected") or {}).get("margin_of_safety_pct"))
                 if mos_pct is None:
-                    mos_pct = _num((intr_val.get("summary") or {}).get("margin_of_safety_pct"))
+                    mos_pct = _num(intr_sum_v.get("margin_of_safety_corrected_pct"))
+                if mos_pct is None:
+                    mos_pct = _num(intr_sum_v.get("margin_of_safety_pct"))
             except Exception as exc:
                 _logger.debug("Calcul intrinsèque screener ignoré pour %s: %s", canonical, exc)
 
@@ -1110,6 +1116,12 @@ def rebuild_screener_snapshots_from_warehouse(
         upsert_screener_technicals(db_path, tech_rows, batch_size=80)
     if symbols is None:
         seed_screener_from_exchange_catalogs(db_path)
+    try:
+        from .finance_annual_store import ensure_annual_computed_backfill_async
+
+        ensure_annual_computed_backfill_async(db_path)
+    except Exception:
+        pass
     return {"indexed_count": indexed, "coverage": get_screener_coverage(db_path)}
 
 
@@ -1360,8 +1372,14 @@ def _ensure_mtf_backfilled_if_needed(db_path: Path) -> None:
 
 
 def _ensure_extended_metrics_backfilled_if_needed(db_path: Path) -> bool:
-    """Planifie en tâche de fond non-bloquante l'indexation locale de `metrics_json` (ne bloque jamais l'API)."""
+    """Planifie en tâche de fond non-bloquante l'indexation locale de `metrics_json` et `finance_annual_computed`."""
     ensure_extended_metrics_backfill_async(db_path)
+    try:
+        from .finance_annual_store import ensure_annual_computed_backfill_async
+
+        ensure_annual_computed_backfill_async(db_path)
+    except Exception:
+        pass
     return False
 
 

@@ -8,7 +8,14 @@ export type IndicatorKey =
   | "ema20"
   | "ema50"
   | "boll"
+  | "keltner"
+  | "donchian"
+  | "std_dev_channel"
+  | "log_reg_channel"
   | "supertrend"
+  | "supertrend_plus"
+  | "sr_channels"
+  | "turtle_revelio"
   | "weinstein"
   | "minervini"
   | "pivots"
@@ -16,10 +23,13 @@ export type IndicatorKey =
   | "sar"
   | "volume"
   | "rsi"
+  | "laguerre_rsi"
   | "macd"
+  | "wae"
   | "rex"
   | "isopressure"
   | "ttm_squeeze"
+  | "sqzmom_lb"
   | "mansfield"
   | "atr_ratio"
   | "frog_id"
@@ -69,17 +79,108 @@ export type IndicatorParamsMap = {
   ema20: { period: number; fill: IndicatorFillConfig };
   ema50: { period: number; fill: IndicatorFillConfig };
   boll: { period: number; mult: number; fill: IndicatorFillConfig };
+  keltner: {
+    period: number;
+    atrPeriod: number;
+    mult: number;
+    useEma: boolean;
+    fill: IndicatorFillConfig;
+  };
+  donchian: {
+    period: number;
+    showMid: boolean;
+    showBreakouts: boolean;
+    fill: IndicatorFillConfig;
+  };
+  std_dev_channel: {
+    length: number;
+    upperMult: number;
+    lowerMult: number;
+    showInner: boolean;
+    useFullRange: boolean;
+    fill: IndicatorFillConfig;
+  };
+  log_reg_channel: {
+    length: number;
+    upperMult: number;
+    lowerMult: number;
+    showInner: boolean;
+    useFullRange: boolean;
+    fill: IndicatorFillConfig;
+  };
   supertrend: { period: number; multiplier: number; fill: IndicatorFillConfig };
+  supertrend_plus: {
+    atrPeriod: number;
+    multiplier: number;
+    emaPeriod: number;
+    volMaPeriod: number;
+    useEmaFilter: boolean;
+    useVolFilter: boolean;
+    tp1Mult: number;
+    tp2Mult: number;
+    showMarkers: boolean;
+    showTpSl: boolean;
+    fill: IndicatorFillConfig;
+  };
+  sr_channels: {
+    prd: number;
+    ppsrc: "High/Low" | "Close/Open";
+    channelW: number;
+    minStrength: number;
+    maxNumSr: number;
+    loopback: number;
+    showBreakouts: boolean;
+    fill: IndicatorFillConfig;
+  };
+  turtle_revelio: {
+    nEntry: number;
+    mExit: number;
+    atrLen: number;
+    atrMult: number;
+    dayTrading: boolean;
+    closeH: number;
+    closeMin: number;
+    openH: number;
+    openMin: number;
+    showMarkers: boolean;
+    fill: IndicatorFillConfig;
+  };
   weinstein: { weeksPeriod: number; slopePct: number; showMarkers: boolean; fill: IndicatorFillConfig };
   minervini: { period: number; fill: IndicatorFillConfig };
   pivots: { showPP: boolean; showEP: boolean; showVCP: boolean; showNR7: boolean; fill: IndicatorFillConfig };
   vwap: { fill: IndicatorFillConfig };
   sar: { step: number; max: number; fill: IndicatorFillConfig };
   rsi: { period: number; overbought: number; oversold: number; fill: IndicatorFillConfig };
+  laguerre_rsi: {
+    alpha: number;
+    overbought: number;
+    oversold: number;
+    showSignals: boolean;
+    fill: IndicatorFillConfig;
+  };
   macd: { fast: number; slow: number; signal: number; fill: IndicatorFillConfig };
+  wae: {
+    sensitivity: number;
+    fastLength: number;
+    slowLength: number;
+    channelLength: number;
+    mult: number;
+    deadzoneAtrLen: number;
+    deadzoneMult: number;
+    fill: IndicatorFillConfig;
+  };
   rex: { period: number; signal: number; fill: IndicatorFillConfig };
   isopressure: IsoPressureParams & { fill: IndicatorFillConfig };
   ttm_squeeze: { period: number; bbMult: number; kcMult: number; fill: IndicatorFillConfig };
+  sqzmom_lb: {
+    bbLength: number;
+    bbMult: number;
+    kcLength: number;
+    kcMult: number;
+    useTrueRange: boolean;
+    strictLazybear: boolean;
+    fill: IndicatorFillConfig;
+  };
   mansfield: { weeksPeriod: number; driftPct: number; fill: IndicatorFillConfig };
   atr_ratio: { fast: number; slow: number; threshold: number; fill: IndicatorFillConfig };
   frog_id: { windowBars: number; fill: IndicatorFillConfig };
@@ -102,10 +203,75 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
   ema20: { period: 20, fill: baseFill("#10b981", "#f43f5e", "close", { opacity: 0.14 }) },
   ema50: { period: 50, fill: baseFill("#10b981", "#f43f5e", "close", { opacity: 0.14 }) },
   boll: { period: 20, mult: 2, fill: baseFill("#64748b", "#64748b", "auto", { opacity: 0.12 }) },
+  keltner: {
+    period: 20,
+    atrPeriod: 10,
+    mult: 2.0,
+    useEma: true,
+    fill: baseFill("#0ea5e9", "#0ea5e9", "auto", { enabled: true, opacity: 0.1 }),
+  },
+  donchian: {
+    period: 20,
+    showMid: true,
+    showBreakouts: true,
+    fill: baseFill("#14b8a6", "#14b8a6", "auto", { enabled: true, opacity: 0.1 }),
+  },
+  std_dev_channel: {
+    length: 100,
+    upperMult: 2.0,
+    lowerMult: 2.0,
+    showInner: true,
+    useFullRange: false,
+    fill: baseFill("#6366f1", "#6366f1", "auto", { enabled: true, opacity: 0.1 }),
+  },
+  log_reg_channel: {
+    length: 252,
+    upperMult: 2.0,
+    lowerMult: 2.0,
+    showInner: true,
+    useFullRange: true,
+    fill: baseFill("#a855f7", "#a855f7", "auto", { enabled: true, opacity: 0.1 }),
+  },
   supertrend: {
     period: 10,
     multiplier: 3,
     fill: baseFill("#10b981", "#f43f5e", "close", { enabled: true, opacity: 0.16 }),
+  },
+  supertrend_plus: {
+    atrPeriod: 10,
+    multiplier: 3.0,
+    emaPeriod: 200,
+    volMaPeriod: 20,
+    useEmaFilter: true,
+    useVolFilter: false,
+    tp1Mult: 1.5,
+    tp2Mult: 3.0,
+    showMarkers: true,
+    showTpSl: true,
+    fill: baseFill("#10b981", "#f43f5e", "close", { enabled: true, opacity: 0.16 }),
+  },
+  sr_channels: {
+    prd: 10,
+    ppsrc: "High/Low",
+    channelW: 5,
+    minStrength: 1,
+    maxNumSr: 6,
+    loopback: 290,
+    showBreakouts: true,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { enabled: true, opacity: 0.16 }),
+  },
+  turtle_revelio: {
+    nEntry: 20,
+    mExit: 10,
+    atrLen: 20,
+    atrMult: 2.0,
+    dayTrading: true,
+    closeH: 16,
+    closeMin: 30,
+    openH: 18,
+    openMin: 0,
+    showMarkers: true,
+    fill: baseFill("#10b981", "#f43f5e", "close", { enabled: true, opacity: 0.14 }),
   },
   weinstein: {
     weeksPeriod: 30,
@@ -132,11 +298,28 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     oversold: 30,
     fill: baseFill("#f43f5e", "#10b981", "auto", { opacity: 0.18, upperThreshold: 70, lowerThreshold: 30 }),
   },
+  laguerre_rsi: {
+    alpha: 0.2,
+    overbought: 80,
+    oversold: 20,
+    showSignals: true,
+    fill: baseFill("#f43f5e", "#10b981", "auto", { opacity: 0.18, upperThreshold: 80, lowerThreshold: 20 }),
+  },
   macd: {
     fast: 12,
     slow: 26,
     signal: 9,
     fill: baseFill("#10b981", "#f43f5e", "auto", { opacity: 0.16, upperThreshold: 0, lowerThreshold: 0 }),
+  },
+  wae: {
+    sensitivity: 150,
+    fastLength: 20,
+    slowLength: 40,
+    channelLength: 20,
+    mult: 2.0,
+    deadzoneAtrLen: 100,
+    deadzoneMult: 3.7,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { opacity: 0.14, upperThreshold: 0, lowerThreshold: 0 }),
   },
   rex: {
     period: 14,
@@ -163,6 +346,15 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     period: 20,
     bbMult: 2.0,
     kcMult: 1.5,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { opacity: 0.14, upperThreshold: 0, lowerThreshold: 0 }),
+  },
+  sqzmom_lb: {
+    bbLength: 20,
+    bbMult: 2.0,
+    kcLength: 20,
+    kcMult: 1.5,
+    useTrueRange: true,
+    strictLazybear: true,
     fill: baseFill("#10b981", "#f43f5e", "auto", { opacity: 0.14, upperThreshold: 0, lowerThreshold: 0 }),
   },
   mansfield: {
@@ -251,11 +443,90 @@ export const INDICATOR_PARAM_DEFS: Record<
       { field: "mult", label: "Écart-type (σ)", min: 0.5, max: 6, step: 0.1 },
     ],
   },
+  keltner: {
+    title: "Canaux de Keltner (EMA/SMA + ATR)",
+    fields: [
+      { field: "period", label: "Période MM", min: 2, max: 200, step: 1 },
+      { field: "atrPeriod", label: "Période ATR", min: 2, max: 100, step: 1 },
+      { field: "mult", label: "Multiplicateur (×ATR)", min: 0.5, max: 6, step: 0.1 },
+      { type: "boolean", field: "useEma", label: "Utiliser EMA (sinon SMA)" },
+    ],
+  },
+  donchian: {
+    title: "Canal de Donchian (Plus Haut / Plus Bas)",
+    fields: [
+      { field: "period", label: "Période (N)", min: 2, max: 400, step: 1 },
+      { type: "boolean", field: "showMid", label: "Ligne médiane" },
+      { type: "boolean", field: "showBreakouts", label: "Signaux cassures" },
+    ],
+  },
+  std_dev_channel: {
+    title: "Standard Deviation Channel (Régression Linéaire)",
+    fields: [
+      { field: "length", label: "Fenêtre (barres)", min: 10, max: 2000, step: 5 },
+      { field: "upperMult", label: "Bande haute (+σ)", min: 0.5, max: 5, step: 0.1 },
+      { field: "lowerMult", label: "Bande basse (−σ)", min: 0.5, max: 5, step: 0.1 },
+      { type: "boolean", field: "showInner", label: "Bandes internes (±1σ)" },
+      { type: "boolean", field: "useFullRange", label: "Toute la plage" },
+    ],
+  },
+  log_reg_channel: {
+    title: "Log Regression Channel (Régression Logarithmique)",
+    fields: [
+      { field: "length", label: "Fenêtre (barres)", min: 10, max: 2000, step: 5 },
+      { field: "upperMult", label: "Bande haute (+σ)", min: 0.5, max: 5, step: 0.1 },
+      { field: "lowerMult", label: "Bande basse (−σ)", min: 0.5, max: 5, step: 0.1 },
+      { type: "boolean", field: "showInner", label: "Bandes internes (±1σ)" },
+      { type: "boolean", field: "useFullRange", label: "Toute la plage" },
+    ],
+  },
   supertrend: {
     title: "Supertrend",
     fields: [
       { field: "period", label: "Période ATR", min: 2, max: 100, step: 1 },
       { field: "multiplier", label: "Multiplicateur", min: 0.5, max: 10, step: 0.1 },
+    ],
+  },
+  supertrend_plus: {
+    title: "SuperTrend+ (ATR + Filtres EMA/Vol + TP/SL)",
+    fields: [
+      { field: "atrPeriod", label: "Période ATR", min: 2, max: 100, step: 1 },
+      { field: "multiplier", label: "Multiplicateur", min: 0.5, max: 10, step: 0.1 },
+      { field: "emaPeriod", label: "Période EMA", min: 10, max: 500, step: 5 },
+      { field: "volMaPeriod", label: "MM Volume", min: 2, max: 200, step: 1 },
+      { type: "boolean", field: "useEmaFilter", label: "Filtre EMA" },
+      { type: "boolean", field: "useVolFilter", label: "Filtre Volume" },
+      { field: "tp1Mult", label: "TP1 (×ATR)", min: 0.5, max: 10, step: 0.1 },
+      { field: "tp2Mult", label: "TP2 (×ATR)", min: 0.5, max: 15, step: 0.1 },
+      { type: "boolean", field: "showMarkers", label: "Signaux A/V" },
+      { type: "boolean", field: "showTpSl", label: "Niveaux SL/TP" },
+    ],
+  },
+  sr_channels: {
+    title: "Support Resistance Channels (LonesomeTheBlue)",
+    fields: [
+      { field: "prd", label: "Période pivots (prd)", min: 4, max: 30, step: 1 },
+      { type: "select", field: "ppsrc", label: "Source pivots", options: ["High/Low", "Close/Open"] },
+      { field: "channelW", label: "Largeur max (%)", min: 1, max: 8, step: 0.5 },
+      { field: "minStrength", label: "Force min.", min: 1, max: 10, step: 1 },
+      { field: "maxNumSr", label: "Max canaux S/R", min: 1, max: 10, step: 1 },
+      { field: "loopback", label: "Fenêtre loopback", min: 100, max: 400, step: 10 },
+      { type: "boolean", field: "showBreakouts", label: "Signaux cassures" },
+    ],
+  },
+  turtle_revelio: {
+    title: "Turtle Breakout — Revelio (Donchian + Stop ATR)",
+    fields: [
+      { field: "nEntry", label: "Entrée (N jours)", min: 2, max: 400, step: 1 },
+      { field: "mExit", label: "Sortie (M jours)", min: 2, max: 400, step: 1 },
+      { field: "atrLen", label: "Période ATR", min: 2, max: 400, step: 1 },
+      { field: "atrMult", label: "Stop ATR (×)", min: 0.5, max: 10, step: 0.1 },
+      { type: "boolean", field: "dayTrading", label: "Day-Trading NY" },
+      { field: "closeH", label: "Clôture NY (h)", min: 0, max: 23, step: 1 },
+      { field: "closeMin", label: "Clôture NY (min)", min: 0, max: 55, step: 5 },
+      { field: "openH", label: "Ré-entrée NY (h)", min: 0, max: 23, step: 1 },
+      { field: "openMin", label: "Ré-entrée NY (min)", min: 0, max: 55, step: 5 },
+      { type: "boolean", field: "showMarkers", label: "Marqueurs A/V" },
     ],
   },
   weinstein: {
@@ -298,12 +569,33 @@ export const INDICATOR_PARAM_DEFS: Record<
       { field: "oversold", label: "Survente", min: 5, max: 50, step: 1 },
     ],
   },
+  laguerre_rsi: {
+    title: "Laguerre RSI (John Ehlers / Kıvanç Özbilgiç)",
+    fields: [
+      { field: "alpha", label: "Alpha (réactivité)", min: 0.05, max: 1.0, step: 0.05 },
+      { field: "overbought", label: "Surachat", min: 55, max: 95, step: 1 },
+      { field: "oversold", label: "Survente", min: 5, max: 45, step: 1 },
+      { type: "boolean", field: "showSignals", label: "Signaux A/V" },
+    ],
+  },
   macd: {
     title: "MACD",
     fields: [
       { field: "fast", label: "Rapide", min: 2, max: 100, step: 1 },
       { field: "slow", label: "Lente", min: 3, max: 200, step: 1 },
       { field: "signal", label: "Signal", min: 2, max: 50, step: 1 },
+    ],
+  },
+  wae: {
+    title: "Waddah Attar Explosion (WAE v2)",
+    fields: [
+      { field: "sensitivity", label: "Sensibilité", min: 10, max: 500, step: 10 },
+      { field: "fastLength", label: "EMA rapide", min: 2, max: 100, step: 1 },
+      { field: "slowLength", label: "EMA lente", min: 5, max: 200, step: 1 },
+      { field: "channelLength", label: "Période BB", min: 5, max: 100, step: 1 },
+      { field: "mult", label: "Multiplicateur BB", min: 0.5, max: 5.0, step: 0.1 },
+      { field: "deadzoneAtrLen", label: "ATR DeadZone", min: 10, max: 300, step: 5 },
+      { field: "deadzoneMult", label: "Mult. DeadZone", min: 0.5, max: 10, step: 0.1 },
     ],
   },
   rex: {
@@ -337,6 +629,17 @@ export const INDICATOR_PARAM_DEFS: Record<
       { field: "period", label: "Période", min: 5, max: 60, step: 1 },
       { field: "bbMult", label: "Bollinger (σ)", min: 1.0, max: 4.0, step: 0.1 },
       { field: "kcMult", label: "Keltner (×ATR)", min: 0.8, max: 3.0, step: 0.1 },
+    ],
+  },
+  sqzmom_lb: {
+    title: "Squeeze Momentum Indicator (LazyBear / SQZMOM_LB)",
+    fields: [
+      { field: "bbLength", label: "Période BB", min: 5, max: 100, step: 1 },
+      { field: "bbMult", label: "Multiplicateur BB", min: 0.5, max: 5.0, step: 0.1 },
+      { field: "kcLength", label: "Période KC", min: 5, max: 100, step: 1 },
+      { field: "kcMult", label: "Multiplicateur KC", min: 0.5, max: 5.0, step: 0.1 },
+      { type: "boolean", field: "useTrueRange", label: "True Range (KC)" },
+      { type: "boolean", field: "strictLazybear", label: "Mode LazyBear strict" },
     ],
   },
   mansfield: {
@@ -395,8 +698,22 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `EMA ${params.ema50.period}`;
     case "boll":
       return `Bollinger (${params.boll.period}, ${params.boll.mult})`;
+    case "keltner":
+      return `Keltner (${params.keltner.period}, ${params.keltner.mult})`;
+    case "donchian":
+      return `Donchian (${params.donchian.period})`;
+    case "std_dev_channel":
+      return `StdDev Ch. (${params.std_dev_channel.useFullRange ? "Tout" : params.std_dev_channel.length}, ${params.std_dev_channel.upperMult}σ)`;
+    case "log_reg_channel":
+      return `LogReg Ch. (${params.log_reg_channel.useFullRange ? "Tout" : params.log_reg_channel.length}, ${params.log_reg_channel.upperMult}σ)`;
     case "supertrend":
       return `Supertrend (${params.supertrend.period}, ${params.supertrend.multiplier})`;
+    case "supertrend_plus":
+      return `SuperTrend+ (${params.supertrend_plus.atrPeriod}, ${params.supertrend_plus.multiplier})`;
+    case "sr_channels":
+      return `S/R Channels (${params.sr_channels.prd}, ${params.sr_channels.maxNumSr})`;
+    case "turtle_revelio":
+      return `Turtle (${params.turtle_revelio.nEntry}/${params.turtle_revelio.mExit})`;
     case "weinstein":
       return `Weinstein (${params.weinstein.weeksPeriod}S)`;
     case "minervini":
@@ -411,14 +728,20 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return "Volume";
     case "rsi":
       return `RSI ${params.rsi.period}`;
+    case "laguerre_rsi":
+      return `Laguerre RSI (${params.laguerre_rsi.alpha})`;
     case "macd":
       return `MACD (${params.macd.fast},${params.macd.slow},${params.macd.signal})`;
+    case "wae":
+      return `WAE (${params.wae.sensitivity})`;
     case "rex":
       return `REX (${params.rex.period},${params.rex.signal})`;
     case "isopressure":
       return `IsoPressure (${params.isopressure.length})`;
     case "ttm_squeeze":
       return `TTM Squeeze (${params.ttm_squeeze.period})`;
+    case "sqzmom_lb":
+      return `Squeeze Mom. LB (${params.sqzmom_lb.kcLength})`;
     case "mansfield":
       return `Mansfield RS (${params.mansfield.weeksPeriod}S)`;
     case "atr_ratio":

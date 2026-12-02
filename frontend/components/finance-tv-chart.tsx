@@ -7,6 +7,7 @@ import {
   createSeriesMarkers,
   HistogramSeries,
   LineSeries,
+  TickMarkType,
   type IChartApi,
   type ISeriesApi,
   type Logical,
@@ -15,9 +16,10 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { ChevronDown, ChevronUp, Eraser, Minus, MousePointer, Pencil, Plus, RotateCcw, Settings2, Square, Trash2, TrendingUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Eraser, Minus, MousePointer, RotateCcw, Square, Trash2, TrendingUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { FinanceIndicatorPicker } from "@/components/finance-indicator-picker";
 import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
 import { buildCustomIndicatorHelpDefinition } from "@/lib/finance-technical-indicators-help";
 import type { CustomIndicator, EodBar } from "@/lib/api";
@@ -58,9 +60,7 @@ import {
 } from "@/lib/chart-zone-fills";
 import {
   DEFAULT_INDICATOR_PARAMS,
-  formatIndicatorLabel,
   INDICATOR_PARAM_DEFS,
-  isConfigurableIndicator,
   loadCustomIndicatorFills,
   loadIndicatorParams,
   saveCustomIndicatorFills,
@@ -74,6 +74,12 @@ import {
   renderQuantOscillatorPane,
   renderQuantOverlays,
 } from "@/lib/finance-tv-quant-series";
+import {
+  isProOscillatorKey,
+  renderProOscillatorPane,
+  renderProOverlays,
+} from "@/lib/finance-tv-pro-series";
+import { renderChannelOverlays } from "@/lib/finance-tv-channel-series";
 import {
   adx,
   atr,
@@ -102,7 +108,14 @@ const OVERLAY_KEYS: IndicatorKey[] = [
   "ema20",
   "ema50",
   "boll",
+  "keltner",
+  "donchian",
+  "std_dev_channel",
+  "log_reg_channel",
   "supertrend",
+  "supertrend_plus",
+  "sr_channels",
+  "turtle_revelio",
   "weinstein",
   "minervini",
   "pivots",
@@ -113,10 +126,13 @@ const OVERLAY_KEYS: IndicatorKey[] = [
 
 const OSCILLATOR_KEYS: IndicatorKey[] = [
   "rsi",
+  "laguerre_rsi",
   "macd",
+  "wae",
   "rex",
   "isopressure",
   "ttm_squeeze",
+  "sqzmom_lb",
   "mansfield",
   "atr_ratio",
   "frog_id",
@@ -134,6 +150,31 @@ const OSCILLATOR_KEYS: IndicatorKey[] = [
 function toTime(date: string): Time {
   if (date.length <= 10) return date;
   return (Date.parse(date.replace(" ", "T") + ":00Z") / 1000) as UTCTimestamp;
+}
+
+const MONTHS_SHORT_FR = [
+  "janv.", "févr.", "mars", "avr.", "mai", "juin",
+  "juil.", "août", "sept.", "oct.", "nov.", "déc.",
+];
+
+function formatFrenchTickWithYear(time: Time, tickMarkType: TickMarkType): string | null {
+  const iso = timeToIsoKey(time);
+  if (iso.length < 10) return null;
+  const yyyy = iso.slice(0, 4);
+  const yy = iso.slice(2, 4);
+  const mmIdx = Number(iso.slice(5, 7)) - 1;
+  const mm = iso.slice(5, 7);
+  const dd = iso.slice(8, 10);
+  if (tickMarkType === TickMarkType.Year) {
+    return yyyy;
+  }
+  if (tickMarkType === TickMarkType.Month && mmIdx >= 0 && mmIdx < 12) {
+    return `${MONTHS_SHORT_FR[mmIdx]} ${yy}`;
+  }
+  if (tickMarkType === TickMarkType.DayOfMonth) {
+    return `${dd}/${mm}/${yy}`;
+  }
+  return null;
 }
 
 function timeToIsoKey(time: Time): string {
@@ -397,15 +438,16 @@ export function FinanceTvChart({
         horzLines: { color: dark ? "#1e293b" : "#f1f5f9" },
       },
       timeScale: {
+        visible: true,
+        borderVisible: true,
         timeVisible: rows.length > 0 && rows[0].date.length > 10,
-        ...(blindCutoffIndex != null
-          ? {
-              tickMarkFormatter: (time: Time) => {
+        tickMarkFormatter:
+          blindCutoffIndex != null
+            ? (time: Time) => {
                 const idx = dateIndexMap.get(timeToIsoKey(time));
                 return idx == null ? "" : formatRelativeSessionLabel(idx, blindCutoffIndex, blindTimeframe);
-              },
-            }
-          : {}),
+              }
+            : (time: Time, tickMarkType: TickMarkType) => formatFrenchTickWithYear(time, tickMarkType),
       },
       ...(blindCutoffIndex != null
         ? {
@@ -636,8 +678,30 @@ export function FinanceTvChart({
       closes,
       volumes,
     });
+    const proMarkers = renderProOverlays({
+      chart,
+      active,
+      params,
+      times,
+      dates: datesStr,
+      opens,
+      highs,
+      lows,
+      closes,
+      volumes,
+    });
+    const channelMarkers = renderChannelOverlays({
+      chart,
+      active,
+      params,
+      times,
+      dates: datesStr,
+      highs,
+      lows,
+      closes,
+    });
 
-    const combinedRawMarkers = [...(markers ?? []), ...quantMarkers];
+    const combinedRawMarkers = [...(markers ?? []), ...quantMarkers, ...proMarkers, ...channelMarkers];
     if (combinedRawMarkers.length > 0) {
       const validDates = new Set(rows.map(b => b.date.slice(0, 10)));
       const seriesMarkers: SeriesMarker<Time>[] = combinedRawMarkers
@@ -837,6 +901,19 @@ export function FinanceTvChart({
           volumes,
         });
         bindings.push({ target: key, paneIndex: pane, series: qSeries });
+      } else if (isProOscillatorKey(key)) {
+        const pSeries = renderProOscillatorPane({
+          key,
+          chart,
+          pane,
+          params,
+          times,
+          highs,
+          lows,
+          closes,
+          dark,
+        });
+        bindings.push({ target: key, paneIndex: pane, series: pSeries });
       }
       pane++;
     }
@@ -1235,7 +1312,21 @@ export function FinanceTvChart({
     }
   }
 
-  const customOverlays = customIndicators.filter(ind => ind.pane === "overlay");
+  function clearAllIndicators() {
+    if (onChangeActiveNativeKeys) {
+      onChangeActiveNativeKeys([]);
+    } else {
+      setInternalActive(new Set());
+    }
+    if (onChangeActiveCustomIds) {
+      onChangeActiveCustomIds([]);
+    } else {
+      setInternalActiveCustom(new Set());
+    }
+    setEditingParamKey(null);
+    setEditingCustomId(null);
+  }
+
   const customOscillators = customIndicators.filter(ind => ind.pane === "oscillator");
   const activeCustomOscCount = customOscillators.filter(
     ind => activeCustom.has(ind.id) && customResults[ind.id]?.values,
@@ -1246,122 +1337,6 @@ export function FinanceTvChart({
     .map(ind => `${ind.name} : ${customResults[ind.id]?.error}`);
 
   const showToolbars = !fullscreen || !toolbarsCollapsed;
-
-  function renderNativePill(key: IndicatorKey) {
-    const isActive = active.has(key);
-    const label = formatIndicatorLabel(key, params);
-    const configurable = isConfigurableIndicator(key);
-    if (!configurable) {
-      return (
-        <span key={key} className={`finance-native-ind-pill ${isActive ? "active" : ""}`}>
-          <button type="button" className="finance-native-ind-toggle" onClick={() => toggle(key)}>
-            <span>{label}</span>
-          </button>
-          <FinanceIndicatorHelpButton termKey={key} compact />
-        </span>
-      );
-    }
-    const isEditing = editingParamKey === key;
-    const fillEnabled = params[key].fill.enabled;
-    return (
-      <span
-        key={key}
-        className={`finance-native-ind-pill ${isActive ? "active" : ""} ${isEditing ? "is-editing" : ""}`}
-      >
-        <button type="button" className="finance-native-ind-toggle" onClick={() => toggle(key)}>
-          <span>{label}</span>
-          {fillEnabled && (
-            <span
-              className="finance-ind-fill-dot"
-              style={{
-                background: `linear-gradient(135deg, ${params[key].fill.upColor} 50%, ${params[key].fill.downColor} 50%)`,
-              }}
-              title="Zone remplie active"
-            />
-          )}
-        </button>
-        <FinanceIndicatorHelpButton termKey={key} compact />
-        <button
-          type="button"
-          className="finance-native-ind-gear"
-          onClick={() => {
-            setEditingCustomId(null);
-            setEditingParamKey(prev => (prev === key ? null : key));
-          }}
-          title={`Paramétrer ${INDICATOR_PARAM_DEFS[key].title}`}
-          aria-label={`Paramétrer ${label}`}
-        >
-          <Settings2 size={10} />
-        </button>
-      </span>
-    );
-  }
-
-  function renderCustomPill(ind: CustomIndicator) {
-    const isActive = activeCustom.has(ind.id);
-    const isEditing = editingCustomId === ind.id;
-    const customFill = customFills[ind.id];
-    const customHelpDef = buildCustomIndicatorHelpDefinition(ind);
-    return (
-      <span
-        key={ind.id}
-        className={`finance-custom-ind-pill ${isActive ? "active" : ""} ${isEditing ? "is-editing" : ""}`}
-      >
-        <button
-          type="button"
-          className="finance-custom-ind-toggle"
-          onClick={() => toggleCustom(ind.id)}
-        >
-          <span className="finance-custom-dot" style={{ background: ind.color }} />
-          <span>{ind.name}</span>
-          {customFill?.enabled && (
-            <span
-              className="finance-ind-fill-dot"
-              style={{
-                background: `linear-gradient(135deg, ${customFill.upColor} 50%, ${customFill.downColor} 50%)`,
-              }}
-              title="Zone remplie active"
-            />
-          )}
-        </button>
-        <FinanceIndicatorHelpButton definition={customHelpDef} compact />
-        <button
-          type="button"
-          className="finance-custom-ind-action"
-          onClick={() => {
-            setEditingParamKey(null);
-            setEditingCustomId(prev => (prev === ind.id ? null : ind.id));
-          }}
-          title="Paramétrer la zone remplie"
-          aria-label={`Zone remplie ${ind.name}`}
-        >
-          <Settings2 size={10} />
-        </button>
-        {onOpenIndicatorEditor && (
-          <button
-            type="button"
-            className="finance-custom-ind-action"
-            onClick={() => onOpenIndicatorEditor(ind)}
-            title="Modifier cet indicateur"
-            aria-label={`Modifier ${ind.name}`}
-          >
-            <Pencil size={10} />
-          </button>
-        )}
-        {onDeleteCustomIndicator && (
-          <button
-            type="button"
-            className="finance-custom-ind-action is-del"
-            onClick={() => onDeleteCustomIndicator(ind.id)}
-            title="Supprimer cet indicateur"
-            aria-label={`Supprimer ${ind.name}`}
-          >
-            <Trash2 size={10} />
-          </button>
-        )}
-      </span>
-    );
-  }
 
   const editingMeta = editingParamKey ? INDICATOR_PARAM_DEFS[editingParamKey] : null;
   const editingValues = editingParamKey
@@ -1437,28 +1412,24 @@ export function FinanceTvChart({
 
       {showToolbars && (
         <>
-      <div className="finance-tv-toolbar">
-        <small>Tendance & prix</small>
-        {OVERLAY_KEYS.map(renderNativePill)}
-        {customOverlays.map(renderCustomPill)}
-        {onOpenIndicatorEditor && (
-          <button
-            type="button"
-            className="finance-custom-add-btn"
-            onClick={() => onOpenIndicatorEditor(null)}
-            title="Créer un indicateur personnalisé façon TradingView"
-          >
-            <Plus size={12} />
-            <span>Indicateur perso</span>
-          </button>
-        )}
-      </div>
-
-      <div className="finance-tv-toolbar">
-        <small>Oscillateurs</small>
-        {OSCILLATOR_KEYS.map(renderNativePill)}
-        {customOscillators.map(renderCustomPill)}
-          </div>
+          <FinanceIndicatorPicker
+            overlayKeys={OVERLAY_KEYS}
+            oscillatorKeys={OSCILLATOR_KEYS}
+            activeNative={active}
+            params={params}
+            editingParamKey={editingParamKey}
+            onToggleNative={toggle}
+            onEditNative={setEditingParamKey}
+            customIndicators={customIndicators}
+            activeCustom={activeCustom}
+            customFills={customFills}
+            editingCustomId={editingCustomId}
+            onToggleCustom={toggleCustom}
+            onEditCustomFill={setEditingCustomId}
+            onOpenIndicatorEditor={onOpenIndicatorEditor}
+            onDeleteCustomIndicator={onDeleteCustomIndicator}
+            onClearAll={clearAllIndicators}
+          />
 
           {((editingParamKey && editingMeta && editingValues) || editingCustomInd) && editingFill && (
             <div className="finance-ind-params-panel">
@@ -1590,8 +1561,15 @@ export function FinanceTvChart({
                         </select>
                       </label>
 
-                      <label className="finance-ind-param-field is-color" title="Couleur haussière / haute">
-                        <span>Haussier</span>
+                      <label
+                        className="finance-ind-param-field is-color"
+                        title={
+                          editingParamKey === "sr_channels"
+                            ? "Couleur des supports en dessous du prix (sup_col)"
+                            : "Couleur haussière / haute"
+                        }
+                      >
+                        <span>{editingParamKey === "sr_channels" ? "Support" : "Haussier"}</span>
                         <input
                           type="color"
                           value={editingFill.upColor}
@@ -1599,8 +1577,15 @@ export function FinanceTvChart({
                         />
                       </label>
 
-                      <label className="finance-ind-param-field is-color" title="Couleur baissière / basse">
-                        <span>Baissier</span>
+                      <label
+                        className="finance-ind-param-field is-color"
+                        title={
+                          editingParamKey === "sr_channels"
+                            ? "Couleur des résistances au-dessus du prix (res_col)"
+                            : "Couleur baissière / basse"
+                        }
+                      >
+                        <span>{editingParamKey === "sr_channels" ? "Résistance" : "Baissier"}</span>
                         <input
                           type="color"
                           value={editingFill.downColor}
@@ -1805,7 +1790,7 @@ export function FinanceTvChart({
           className="finance-tv-canvas-stage"
           style={
             fullscreen
-              ? { flex: 1, minHeight: Math.max(420, 320 + (panes - 1) * 150) }
+              ? { flex: 1, minHeight: 0, height: "100%" }
               : { height: 300 + (panes - 1) * 140 }
           }
         >

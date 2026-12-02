@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FinanceAiHistoryPanel } from "@/components/finance-ai-history-panel";
 import { FinanceCustomIndicatorModal } from "@/components/finance-custom-indicator-modal";
+import { FinanceDebugPanel } from "@/components/finance-debug-panel";
 import { FinanceDossierPanel } from "@/components/finance-dossier-panel";
 import { FinanceEufundBrowser } from "@/components/finance-eufund-browser";
 import { FinanceExpertsPanel } from "@/components/finance-experts-panel";
@@ -59,6 +60,7 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  Bug,
   Building2,
   Calendar,
   Check,
@@ -154,6 +156,7 @@ type FinanceModalProps = {
   isOpen: boolean;
   onClose: () => void;
   standalone?: boolean;
+  isAdmin?: boolean;
   initialQuery?: string | null;
   initialData?: FinancialDashboardData | null;
   initialMainTab?: FinanceMainTab | null;
@@ -178,7 +181,8 @@ type ActiveTab =
   | "experts"
   | "ai_history"
   | "news"
-  | "reports";
+  | "reports"
+  | "debug";
 
 const WATCHLIST_SEED_STORAGE_KEY = "clair_watchlist_seeded_v1";
 const WATCHLIST_ACTIVE_LIST_KEY = "clair_active_watchlist_id_v1";
@@ -385,6 +389,7 @@ export function FinanceModal({
   isOpen,
   onClose,
   standalone = false,
+  isAdmin = false,
   initialQuery,
   initialData,
   initialMainTab,
@@ -430,6 +435,7 @@ export function FinanceModal({
   const [renamingChartTabValue, setRenamingChartTabValue] = useState<string>("");
   const [rangeLoading, setRangeLoading] = useState(false);
   const [chartFullscreen, setChartFullscreen] = useState(false);
+  const [adjustPrices, setAdjustPrices] = useState(true);
   const [fullscreenTickerOpen, setFullscreenTickerOpen] = useState(false);
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
   const [dividendsBySymbol, setDividendsBySymbol] = useState<
@@ -1399,8 +1405,25 @@ export function FinanceModal({
 
   const filteredBars = useMemo(() => {
     if (rawTabBars.length === 0) return [];
-    return aggregateBars(rawTabBars, activeChartTab.barInterval);
-  }, [rawTabBars, activeChartTab.barInterval]);
+    const prepared = adjustPrices
+      ? rawTabBars.map(b => {
+          const c = b.close;
+          const adj = b.adjusted_close;
+          if (c == null || adj == null || c <= 0 || adj <= 0) return b;
+          const factor = adj / c;
+          if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 1e-6) return b;
+          const scale = (v: number | null) => (v != null ? Number((v * factor).toFixed(4)) : null);
+          return {
+            ...b,
+            open: scale(b.open),
+            high: scale(b.high),
+            low: scale(b.low),
+            close: Number(adj.toFixed(4)),
+          };
+        })
+      : rawTabBars;
+    return aggregateBars(prepared, activeChartTab.barInterval);
+  }, [rawTabBars, activeChartTab.barInterval, adjustPrices]);
 
   const dividendSymbolTarget = data ? (data.eod_ticker || data.yahoo_symbol || data.symbol || "").trim() : "";
   const dividendSymbolKey = dividendSymbolTarget.toUpperCase();
@@ -2560,6 +2583,20 @@ export function FinanceModal({
 
                     <button
                       type="button"
+                      className={`finance-dividend-toggle-btn${adjustPrices ? " active" : ""}`}
+                      aria-pressed={adjustPrices}
+                      onClick={() => setAdjustPrices(prev => !prev)}
+                      title={
+                        adjustPrices
+                          ? "Cours ajustés des splits et dividendes (mode ADJ TradingView) — cliquer pour voir les cours bruts"
+                          : "Cours bruts non ajustés — cliquer pour activer l'ajustement splits et dividendes (ADJ)"
+                      }
+                    >
+                      <span>ADJ</span>
+                    </button>
+
+                    <button
+                      type="button"
                       className={`finance-chart-fullscreen-btn${chartFullscreen ? " active" : ""}`}
                       onClick={() => {
                         setChartFullscreen(prev => {
@@ -2818,6 +2855,15 @@ export function FinanceModal({
                     >
                       <FileText size={15} />
                       <span>Rapports trimestriels</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`finance-tab-btn ${activeTab === "debug" ? "active" : ""}`}
+                      onClick={() => setActiveTab("debug")}
+                      title="Audit complet : toutes les métriques fondamentales, formules et détails de calcul"
+                    >
+                      <Bug size={15} />
+                      <span>Debug</span>
                     </button>
                   </div>
 
@@ -3206,6 +3252,16 @@ export function FinanceModal({
                     />
                   </div>
                 )}
+
+                {/* Tab 9: Debug Fondamentaux (toutes les valeurs & formules) */}
+                {(activeTab === "debug" || mountedSubTabs.debug) && (
+                  <div className="finance-tab-content" hidden={activeTab !== "debug"}>
+                    <FinanceDebugPanel
+                      symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
+                      isActive={isOpen && mainTab === "fundamentals" && activeTab === "debug"}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -3403,9 +3459,10 @@ function InteractivePriceChart({
   dividendsByBarIndex?: ReadonlyMap<number, ProjectedBarDividend>;
 }) {
   const width = 800;
-  const height = 220;
+  const height = 240;
   const paddingX = 40;
-  const paddingY = 24;
+  const paddingTop = 20;
+  const paddingBottom = 38;
 
   const validPoints = useMemo(() => {
     return bars
@@ -3427,7 +3484,8 @@ function InteractivePriceChart({
   const priceRange = maxPrice - minPrice || 1;
 
   const chartW = width - paddingX * 2;
-  const chartH = height - paddingY * 2;
+  const chartH = height - paddingTop - paddingBottom;
+  const baselineY = height - paddingBottom;
 
   const isUp = validPoints[validPoints.length - 1].price >= validPoints[0].price;
   const strokeColor = isUp ? "#10b981" : "#f43f5e";
@@ -3436,7 +3494,7 @@ function InteractivePriceChart({
   // Coordinates mapping
   const points = validPoints.map((p, i) => {
     const x = paddingX + (i / (validPoints.length - 1)) * chartW;
-    const y = height - paddingY - ((p.price - minPrice) / priceRange) * chartH;
+    const y = baselineY - ((p.price - minPrice) / priceRange) * chartH;
     return { ...p, x, y };
   });
 
@@ -3444,14 +3502,44 @@ function InteractivePriceChart({
     return i === 0 ? `M ${pt.x} ${pt.y}` : `${acc} L ${pt.x} ${pt.y}`;
   }, "");
 
-  const areaD = `${pathD} L ${points[points.length - 1].x} ${height - paddingY} L ${points[0].x} ${height - paddingY} Z`;
+  const areaD = `${pathD} L ${points[points.length - 1].x} ${baselineY} L ${points[0].x} ${baselineY} Z`;
 
   // Grid levels (3 horizontal lines)
   const gridLevels = [
-    { label: maxPrice.toFixed(2), y: paddingY },
-    { label: ((maxPrice + minPrice) / 2).toFixed(2), y: height / 2 },
-    { label: minPrice.toFixed(2), y: height - paddingY },
+    { label: maxPrice.toFixed(2), y: paddingTop },
+    { label: ((maxPrice + minPrice) / 2).toFixed(2), y: paddingTop + chartH / 2 },
+    { label: minPrice.toFixed(2), y: baselineY },
   ];
+
+  // X-axis date/year ticks
+  const xTicks: Array<{ x: number; label: string }> = [];
+  const seenYears = new Set<string>();
+  const yearTransitions: Array<{ x: number; year: string }> = [];
+  for (const pt of points) {
+    const yr = pt.date.slice(0, 4);
+    if (yr && !seenYears.has(yr)) {
+      seenYears.add(yr);
+      yearTransitions.push({ x: pt.x, year: yr });
+    }
+  }
+  if (yearTransitions.length >= 2) {
+    const step = Math.max(1, Math.ceil(yearTransitions.length / 10));
+    for (let i = 0; i < yearTransitions.length; i += step) {
+      xTicks.push({ x: yearTransitions[i].x, label: yearTransitions[i].year });
+    }
+    const lastYr = yearTransitions[yearTransitions.length - 1];
+    if (xTicks[xTicks.length - 1]?.label !== lastYr.year && lastYr.x - xTicks[xTicks.length - 1].x > 36) {
+      xTicks.push({ x: lastYr.x, label: lastYr.year });
+    }
+  } else {
+    const count = Math.min(5, points.length);
+    for (let k = 0; k < count; k += 1) {
+      const idx = Math.round((k / Math.max(1, count - 1)) * (points.length - 1));
+      const d = points[idx].date;
+      const label = d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : d;
+      xTicks.push({ x: points[idx].x, label });
+    }
+  }
 
   return (
     <div className="finance-svg-wrapper">
@@ -3490,6 +3578,31 @@ function InteractivePriceChart({
               fontFamily="sans-serif"
             >
               {g.label}
+            </text>
+          </g>
+        ))}
+
+        {/* X-Axis Year / Date Ticks */}
+        {xTicks.map((t, i) => (
+          <g key={`xt-${i}-${t.label}`}>
+            <line
+              x1={t.x}
+              y1={paddingTop}
+              x2={t.x}
+              y2={baselineY}
+              stroke="var(--line, rgba(148, 163, 184, 0.14))"
+              strokeDasharray="3 4"
+            />
+            <text
+              x={t.x}
+              y={height - 8}
+              textAnchor="middle"
+              fontSize="10.5"
+              fontWeight="600"
+              fill="var(--muted, #64748b)"
+              fontFamily="sans-serif"
+            >
+              {t.label}
             </text>
           </g>
         ))}
@@ -3533,7 +3646,7 @@ function InteractivePriceChart({
                     x1={pt.x}
                     y1={pt.y + 4}
                     x2={pt.x}
-                    y2={height - paddingY}
+                    y2={baselineY}
                     stroke="#d97706"
                     strokeWidth="1"
                     strokeDasharray="2 3"
@@ -3541,17 +3654,17 @@ function InteractivePriceChart({
                   />
                   <circle
                     cx={pt.x}
-                    cy={height - paddingY + 10}
-                    r="7"
+                    cy={baselineY + 9}
+                    r="6.5"
                     fill="#d97706"
                     stroke="#ffffff"
                     strokeWidth="1.2"
                   />
                   <text
                     x={pt.x}
-                    y={height - paddingY + 13}
+                    y={baselineY + 12}
                     textAnchor="middle"
-                    fontSize="8.5"
+                    fontSize="8"
                     fontWeight="700"
                     fill="#ffffff"
                     fontFamily="sans-serif"
@@ -3566,9 +3679,9 @@ function InteractivePriceChart({
                 <>
                   <line
                     x1={pt.x}
-                    y1={paddingY}
+                    y1={paddingTop}
                     x2={pt.x}
-                    y2={height - paddingY}
+                    y2={baselineY}
                     stroke="var(--text, #334155)"
                     strokeWidth="1.5"
                     strokeDasharray="3 3"

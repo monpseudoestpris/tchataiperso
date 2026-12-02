@@ -119,6 +119,66 @@ export const TECHNICAL_INDICATORS_GLOSSARY: Record<string, FinanceTermDefinition
       "Toucher la bande supérieure N'EST PAS un signal de vente automatique : dans une vraie tendance haussière, le cours longe la bande haute pendant des semaines.",
   },
 
+  keltner: {
+    title: "Canaux de Keltner (EMA/SMA + ATR de Wilder)",
+    summary:
+      "Enveloppe de volatilité directionnelle encadrant une moyenne mobile exponentielle (EMA 20) par un multiple de l'ATR de Wilder, très efficace pour repérer les breakouts et valider la force d'une tendance.",
+    why:
+      "Contrairement aux Bandes de Bollinger qui s'élargissent brutalement lors d'un pic isolé (écart-type), l'ATR lisse la volatilité réelle (gaps inclus) et offre un canal plus stable et directionnel.",
+    how:
+      "Calcule une ligne centrale (EMA 20 par défaut, ou SMA 20) puis ajoute et retranche `mult × ATR(atrPeriod)` (par défaut `2,0 × ATR(10)` en moyenne de Wilder). Combiné aux Bandes de Bollinger, il permet d'identifier visuellement les compressions (Bollinger à l'intérieur de Keltner = Squeeze).",
+    formula: "Centrale = EMA(20) · Haute = EMA(20) + 2×ATR(10) · Basse = EMA(20) − 2×ATR(10)",
+    interpretation:
+      "• Clôture franche au-dessus de la borne supérieure : début de breakout ou accélération haussière confirmée.\n• Repli vers la ligne centrale (EMA 20) dans un canal ascendant : zone d'appui dynamique pour accompagner la tendance.\n• Bandes de Bollinger rentrant dans Keltner : phase de compression avant expansion de volatilité.",
+    pitfalls:
+      "En marché plat sans tendance, les sorties de canal peuvent générer de faux signaux ; ajustez le multiplicateur (1,5× à 2,5×) ou filtrez avec la pente de l'EMA.",
+  },
+
+  donchian: {
+    title: "Canal de Donchian (Plus Haut / Plus Bas sur N périodes)",
+    summary:
+      "Enveloppe de suivi de tendance pure (base de la Turtle Trading Strategy) traçant le plus haut et le plus bas des N dernières séances ainsi que leur ligne médiane.",
+    why:
+      "Objectiver les cassures de range sans aucun lissage retardateur : si le cours franchit le plus haut des 20 ou 50 derniers jours, une cassure structurelle est actée.",
+    how:
+      "Sur chaque barre, la borne supérieure vaut le maximum des `High` sur les `N` dernières barres (20 par défaut, 50 pour un suivi plus lent), la borne inférieure vaut le minimum des `Low`, et la médiane vaut `(Haute + Basse) / 2`. Les marqueurs `DC↑` / `DC↓` signalent les franchissements nets en clôture par rapport aux bornes de la barre précédente (sans look-ahead).",
+    formula: "Haute = Max_N(Haut) · Basse = Min_N(Bas) · Médiane = (Haute + Basse) / 2",
+    interpretation:
+      "• Cassure `DC↑` au-dessus de la borne haute : signal de reprise ou de poursuite haussière (méthode des Tortues).\n• Cassure `DC↓` sous la borne basse : rupture de support / passage en régime baissier.\n• Canal horizontal étroit : range de consolidation accumulant de l'énergie avant cassure.",
+    pitfalls:
+      "Indicateur réactif mais sensible aux faux breakouts dans les marchés latéraux ; couplez-le avec une gestion stricte du risque ou un filtre de tendance de fond (ex. SMA 200 / SuperTrend+).",
+  },
+
+  std_dev_channel: {
+    title: "Standard Deviation Channel (Canal de Régression Linéaire)",
+    summary:
+      "Trace la droite de régression linéaire par moindres carrés (OLS) sur la fenêtre choisie, encadrée par des bornes parallèles à ±k écarts-types des résidus (et ±1σ en pointillés).",
+    why:
+      "Mesurer objectivement la pente réelle d'une tendance et quantifier l'éloignement statistique du cours par rapport à son axe d'équilibre (retour à la moyenne vs excès).",
+    how:
+      "Ajuste une droite `ŷ(x) = a + b·x` sur les `N` dernières barres (100 par défaut, ou toute la plage si l'option est cochée), calcule l'écart-type population `σ` des résidus `y − ŷ` ainsi que le coefficient de corrélation `R` de Pearson (affiché dans la légende), puis trace les bornes `ŷ ± k·σ` et les repères internes `ŷ ± 1·σ`.",
+    formula: "ŷ(x) = a + b·x (OLS) · Bornes = ŷ(x) ± k·σ_résidus · R = Corr(x, y)",
+    interpretation:
+      "• `|R|` proche de 1 (ex. > 0,80) : canal très propre où les bornes ±2σ servent de zones d'excès fiables.\n• Contact borne basse (`−2σ`) dans un canal haussier : zone statistiquement favorable au retour vers la médiane.\n• Cassure durable hors `±2σ` : changement possible de régime ou d'accélération de tendance.",
+    pitfalls:
+      "Le canal se recalcule sur la fenêtre courante et suppose une croissance linéaire ; sur des actifs à forte croissance exponentielle sur plusieurs années, préférez le Canal de Régression Logarithmique.",
+  },
+
+  log_reg_channel: {
+    title: "Log Regression Channel (Canal de Régression Logarithmique)",
+    summary:
+      "Version logarithmique du canal de régression : ajuste une tendance exponentielle lisse `exp(a + b·x)` et des bornes proportionnelles `±k·σ_ln`, idéale pour les actifs à forte croissance ou historiques longs.",
+    why:
+      "Sur une action de croissance (tech) ou une crypto sur plusieurs années, une hausse de 10 % à 10 $ et à 1 000 $ n'a pas la même hauteur en échelle linéaire. Travailler sur `ln(prix)` redonne le même poids aux variations relatives et révèle les bulles et planchers long terme.",
+    how:
+      "Transforme les clôtures strictement positives par `z = ln(close)`, calcule la régression linéaire OLS `ẑ(x) = a + b·x` et l'écart-type des résidus `σ_ln` (par défaut sur tout l'historique chargé, ou sur `length` barres), puis reprojette les courbes en prix via `exp(ẑ ± k·σ_ln)`.",
+    formula: "Médiane = exp(a + b·x) · Bornes = exp(a + b·x ± k·σ_ln) sur z = ln(Clôture)",
+    interpretation:
+      "• Cours proche ou au-dessus de `+2σ` : zone de surchauffe / bulle historique relative à la croissance tendancielle.\n• Cours proche de la médiane : valorisation alignée sur la trajectoire exponentielle de long terme.\n• Cours proche de `−2σ` : zone de décote / plancher statistique de long terme (si les fondamentaux restent intacts).",
+    pitfalls:
+      "Une entreprise mature dont la croissance ralentit structurellement peut casser durablement sa trajectoire exponentielle passée ; validez toujours avec l'analyse fondamentale et le coefficient `R`.",
+  },
+
   supertrend: {
     title: "Supertrend (ATR 10, Multiplicateur ×3)",
     summary:
@@ -934,6 +994,99 @@ export const TECHNICAL_INDICATORS_GLOSSARY: Record<string, FinanceTermDefinition
     pitfalls:
       "Vérifiez que le BPA battu ne provient pas d'un élément exceptionnel non récurrent (cession d'actif ou effet fiscal ponctuel).",
   },
+
+  // =========================================================================
+  // 5. INDICATEURS PRO PINE SCRIPT v5 (LAGUERRE RSI, SUPERTREND+, WAE, SQZMOM LB)
+  // =========================================================================
+  supertrend_plus: {
+    title: "SuperTrend+ — SuperTrend ATR + Filtres EMA / Volume & SL/TP",
+    summary:
+      "Version enrichie du SuperTrend combinant un moteur ATR (RMA de Wilder) à effet cliquet, un filtre de tendance de fond (EMA 200), un filtre optionnel de volume et des niveaux dynamiques SL / TP1 / TP2.",
+    why:
+      "Éliminer les faux signaux contre-tendance du SuperTrend classique tout en projetant immédiatement des repères objectifs de gestion du risque (Stop-Loss et objectifs TP1 / TP2 en multiples d'ATR).",
+    how:
+      "Calcule les bandes supérieures/inférieures autour de `(Haut + Bas) / 2 ± Mult × ATR(RMA)` avec effet cliquet. Un retournement n'est validé que si le cours est du bon côté de l'EMA de tendance (et au-dessus de la moyenne mobile de volume si le filtre volume est activé). Au dernier signal valide, trace les lignes horizontales SL, TP1 et TP2.",
+    formula: "Bande = (H+L)/2 ± Mult × RMA(TR, N) · TP1/TP2 = Clôture ± k × ATR · Filtre : Clôture >/< EMA(200)",
+    interpretation:
+      "• Ligne verte + marqueur `ST+` au-dessus de l'EMA : tendance haussière validée, SL initial sur la ligne SuperTrend+.\n• Ligne rouge + marqueur `ST-` sous l'EMA : retournement baissier validé.\n• Les lignes pointillées `SL`, `TP1` et `TP2` indiquent le plan de gestion du dernier signal.",
+    pitfalls:
+      "Sur un historique court (< 200 barres) ou en marché sans direction autour de l'EMA 200, certains retournements sont filtrés volontairement ; ajustez la période EMA ou désactivez le filtre selon l'unité de temps.",
+  },
+
+  sr_channels: {
+    title: "Support Resistance Channels (SRchannel — LonesomeTheBlue)",
+    summary:
+      "Détecte automatiquement les zones horizontales de supports et résistances les plus testées du marché en regroupant les pivots symétriques dans des canaux de largeur bornée, et signale les cassures franches.",
+    why:
+      "Remplacer le tracé subjectif des lignes horizontales par des zones objectives classées par force (nombre de pivots + nombre de touches High/Low) afin d'identifier les niveaux institutionnels où le prix réagit.",
+    how:
+      "1) Détecte les Pivot Highs / Pivot Lows sur fenêtre symétrique `prd` (confirmés sans look-ahead bias). 2) Conserve les pivots de la fenêtre `loopback`. 3) Regroupe les pivots proches dans la largeur maximale `channelW %` de l'amplitude sur 300 bougies. 4) Attribue +20 par pivot inclus et +1 par bougie touchant le canal, puis sélectionne gloutonnement les `maxNumSr` canaux non chevauchants les plus forts. 5) Signale une cassure (`R↑` / `S↓`) uniquement lorsque la clôture sort de tout canal actif.",
+    formula: "Force = 20 × NbPivots + NbTouches(loopback) · Largeur max = (Max300 − Min300) × channelW %",
+    interpretation:
+      "• Zone rouge au-dessus du cours (`R1..Rn`) : résistance active ; plus la force est élevée, plus la zone est difficile à franchir.\n• Zone verte sous le cours (`S1..Sn`) : support actif servant de point d'appui ou de repère de Stop-Loss.\n• Zone neutre (`SR`) : le cours évolue à l'intérieur du canal.\n• Marqueurs `R↑` (cassure haussière) et `S↓` (cassure baissière) : sortie franche d'un niveau majeur.",
+    pitfalls:
+      "Une largeur maximale trop élevée fusionne des zones distinctes en larges bandes imprécises ; une période `prd` trop courte multiplie les pivots mineurs. Combinez les cassures `R↑` avec le volume ou un filtre de tendance (SuperTrend+).",
+  },
+
+  turtle_revelio: {
+    title: "Turtle Breakout — Revelio (Canaux Donchian + Stop ATR & Day-Trading NY)",
+    summary:
+      "Système de suivi de tendance Long-only inspiré des Tortues : entrée sur cassure du plus haut des N journées complètes (défaut 20), Stop Loss fixe à `atrMult × ATR` et sortie suiveuse sur le plus bas des M journées complètes (défaut 10).",
+    why:
+      "Capturer les grandes tendances directionnelles avec une discipline mécanique d'entrée, de risque initial (ATR de Wilder) et de sortie suiveuse, tout en gérant automatiquement le rollover 17:00 New York et les coupures day-trading sur bougies intraday.",
+    how:
+      "1) Sur bougies intraday, agrège des journées complètes 17:00 → 17:00 heure de New York (avec DST automatique) et ignore la première journée incomplète ; sur bougies journalières/hebdo, chaque bougie constitue une session complète. 2) Trace le plus haut des N sessions (`Turtle H`, bleu pointillé) et le plus bas des M sessions (`Turtle L`, ambre pointillé). 3) À la cassure haussière (`TB+`), fixe le stop initial à `max(entrée, open) − atrMult × ATR` puis suit `max(stop, Turtle L)` (`Turtle Stop`, rouge). 4) En mode Day-Trading intraday, clôture à 16:30 NY, ré-entre dès 18:00 NY (`TB↻`) si le signal reste actif et reste flat le week-end.",
+    formula: "Entrée : High > Max_N(High) · Stop actif = max(max(Entrée, Open) − k × ATR(Wilder), Min_M(Low))",
+    interpretation:
+      "• `TB+` (flèche verte) : cassure haussière confirmée, début de position longue avec zone ombrée jusqu'au stop actif.\n• Ligne rouge `Turtle Stop` : niveau de sortie actif (Stop Loss fixe au départ, puis relevé automatiquement par le plus bas M jours).\n• `TB✕` (flèche rouge) : sortie définitive du signal ; `16:30` / `TB↻` : coupure et ré-entrée programmées en mode Day-Trading NY.",
+    pitfalls:
+      "Système Long-only à faible taux de réussite sur marchés sans tendance (faux breakouts) : sa rentabilité repose sur la capture de quelques mouvements amples où la sortie suiveuse laisse courir les gains.",
+  },
+
+  laguerre_rsi: {
+    title: "Laguerre RSI — Oscillateur réactif (John Ehlers / Kıvanç Özbilgiç)",
+    summary:
+      "Oscillateur borné entre 0 et 100 utilisant un filtre de Laguerre à 4 étages pour réduire fortement le retard (lag) par rapport au RSI classique tout en lissant le bruit.",
+    why:
+      "Identifier très tôt les sorties de survente (20) et de surachat (80) afin de synchroniser les entrées sur repli dans une tendance déjà établie.",
+    how:
+      "Applique 4 filtres récursifs de Laguerre (`L0` à `L3`) gouvernés par `γ = 1 − α` (`α = 0,2` par défaut). Somme les écarts positifs (`CU`) et négatifs (`CD`) entre étages consécutifs puis normalise `100 × CU / (CU + CD)`. Un signal d'achat (`A`) se déclenche au croisement haussier de 20, un signal de vente (`V`) au croisement baissier de 80.",
+    formula: "LaRSI = 100 × CU / (CU + CD), avec L0..L3 filtres récursifs de paramètre γ = 1 − α",
+    interpretation:
+      "• Croisement à la hausse au-dessus de 20 (`A`) : sortie de survente / reprise haussière rapide.\n• Croisement à la baisse sous 80 (`V`) : sortie de surachat / essoufflement.\n• En tendance forte, la courbe peut rester collée près de 100 (ou 0) : attendez un croisement confirmé par la tendance de fond (ex. SuperTrend+).",
+    pitfalls:
+      "Un `α` trop élevé rend l'oscillateur nerveux et multiplie les allers-retours ; un `α` trop bas introduit davantage de latence.",
+  },
+
+  wae: {
+    title: "Waddah Attar Explosion (WAE v2 avec DeadZone ATR)",
+    summary:
+      "Détecteur d'explosions de volatilité et de momentum comparant l'accélération du MACD à la largeur des Bandes de Bollinger et à une zone morte ATR.",
+    why:
+      "Filtrer les phases de marché plat où les indicateurs de tendance échouent et ne valider une impulsion que lorsqu'elle franchit simultanément la ligne d'explosion (Bollinger) et le bruit de fond (DeadZone ATR).",
+    how:
+      "Calcule la dérivée première du MACD amplifiée (`t1 = (MACD_t − MACD_{t−1}) × Sensibilité`), scindée en barres haussières (vertes) et baissières (rouges). Trace la ligne d'explosion `2 × Mult × σ_pop(Clôture, N)` (ambre) et la DeadZone `RMA(TR, 100) × 3,7` (bleu pointillé). Les barres deviennent vives lorsqu'elles dépassent les deux seuils en accélérant.",
+    formula: "t1 = (MACD_t − MACD_{t−1}) × S · Explosion = 2 × Mult × σ_pop(N) · DeadZone = 3,7 × RMA(TR, 100)",
+    interpretation:
+      "• Barre verte vive au-dessus de l'Explosion ET de la DeadZone : poussée haussière explosive validée.\n• Barre rouge vive au-dessus des deux lignes : accélération baissière validée.\n• Barres sous la DeadZone : marché en sommeil / bruit statistique, éviter d'initier des breakouts.",
+    pitfalls:
+      "La DeadZone par défaut utilise un ATR sur 100 barres : assurez-vous d'afficher un horizon comportant plus de 100 bougies pour voir la ligne DeadZone apparaître.",
+  },
+
+  sqzmom_lb: {
+    title: "Squeeze Momentum Indicator (LazyBear / SQZMOM_LB)",
+    summary:
+      "Version fidèle au script Pine Script de LazyBear combinant détection de compression Bollinger/Keltner (points sur la ligne zéro) et histogramme de momentum par régression linéaire à 4 couleurs.",
+    why:
+      "Repérer les phases de compression de volatilité ('Squeeze ON') puis la libération directionnelle ('Squeeze OFF') avec lecture immédiate de l'accélération ou décélération du momentum.",
+    how:
+      "Compare les Bandes de Bollinger (`σ` population `ddof=0`) aux Canaux de Keltner (True Range ou Haut−Bas). En mode LazyBear strict (par défaut), reproduit exactement la formule TradingView (`dev = multKC × stdev`). Calcule le momentum via `linreg(Clôture − moy(DonchianMid, SMA), N, 0)`.",
+    formula: "Val = linreg(Clôture − ((HH + LL)/2 + SMA)/2, N, 0) · Squeeze ON si BB ⊂ KC",
+    interpretation:
+      "• Points noirs (blancs en thème sombre) sur zéro : compression active (`Squeeze ON`).\n• Points gris : libération (`Squeeze OFF`) — recherchez un histogramme vert clair (`lime`, hausse qui accélère) ou rouge vif (`red`, baisse qui accélère).\n• Vert foncé / bordeaux : le momentum ralentit (prise de profits / prudence).",
+    pitfalls:
+      "Ne confondez pas le mode LazyBear strict (`dev = multKC × stdev`) avec le TTM Squeeze classique (`2σ`) : vous pouvez basculer l'option dans l'engrenage pour comparer les deux.",
+  },
 };
 
 /**
@@ -1031,6 +1184,39 @@ export const TECHNICAL_INDICATORS_ALIASES: Record<string, string> = {
   "illiquidité d'amihud": "amihud",
   earnings_surprise_pct: "eps_surprise",
   "surprise bpa trim.": "eps_surprise",
+
+  // Indicateurs Pro Pine Script v5
+  "supertrend+": "supertrend_plus",
+  "supertrend plus": "supertrend_plus",
+  larsi: "laguerre_rsi",
+  "laguerre rsi": "laguerre_rsi",
+  "waddah attar explosion": "wae",
+  "wae v2": "wae",
+  "squeeze momentum": "sqzmom_lb",
+  "squeeze momentum lb": "sqzmom_lb",
+  "sqzmom lb": "sqzmom_lb",
+  srchannel: "sr_channels",
+  "sr channels": "sr_channels",
+  "s/r channels": "sr_channels",
+  "support resistance channels": "sr_channels",
+  "turtle breakout": "turtle_revelio",
+  "turtle breakout revelio": "turtle_revelio",
+  revelio: "turtle_revelio",
+
+  // Canaux de volatilité & régression
+  "keltner channels": "keltner",
+  "canaux de keltner": "keltner",
+  "canal de keltner": "keltner",
+  "donchian channels": "donchian",
+  "canal de donchian": "donchian",
+  "canaux de donchian": "donchian",
+  "standard deviation channel": "std_dev_channel",
+  "stddev channel": "std_dev_channel",
+  "linear regression channel": "std_dev_channel",
+  "canal de régression linéaire": "std_dev_channel",
+  "log regression channel": "log_reg_channel",
+  "logarithmic regression channel": "log_reg_channel",
+  "canal de régression logarithmique": "log_reg_channel",
 };
 
 /**

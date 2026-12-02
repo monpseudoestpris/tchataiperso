@@ -172,6 +172,14 @@ def _pct_to_dec(raw: Any) -> float | None:
     return (v / 100.0) if abs(v) > 2.5 else v
 
 
+def _pct_already_to_dec(raw: Any) -> float | None:
+    """Convertit une valeur déjà exprimée en pourcentage (ex. 1.8 pour 1,8 %) en décimal (0.018)."""
+    v = _num(raw)
+    if v is None:
+        return None
+    return v / 100.0
+
+
 def _pct_already(raw: Any) -> float | None:
     v = _num(raw)
     if v is None:
@@ -574,7 +582,9 @@ def _extract_fundamental_bundle(
     peg = _num(cv.get("peg"))
     book_to_market = (1.0 / pb) if (pb and pb > 0) else (_div(cur_eq, mcap) if (mcap and mcap > 0 and cur_eq is not None) else None)
 
-    div_yield = _pct_to_dec(cv.get("dividend_yield_pct")) or _pct_to_dec(hl.get("DividendYield"))
+    div_yield = _pct_already_to_dec(cv.get("dividend_yield_pct"))
+    if div_yield is None:
+        div_yield = _pct_to_dec(hl.get("DividendYield"))
     if div_yield is None and cur_div is not None and mcap and mcap > 0:
         div_yield = cur_div / mcap
     buyback_yield = _div(buyback_pos, mcap) if (buyback_pos is not None and mcap and mcap > 0) else None
@@ -606,7 +616,7 @@ def _extract_fundamental_bundle(
     # Estimations analystes / révisions
     rec_val = _num(((eod_fund or {}).get("AnalystRatings") or {}).get("Rating"))
     fwd_rev_g = _pct_to_dec(hl.get("QuarterlyRevenueGrowthYOY"))
-    fwd_eps_g = _pct_to_dec(cv.get("eps_growth_q_yoy"))
+    fwd_eps_g = _pct_already_to_dec(cv.get("eps_growth_q_yoy"))
     eps_rev_ratio: float | None = None
     if isinstance(est, dict):
         # Tente d'extraire la révision 30j et la croissance estimée EODHD
@@ -799,7 +809,7 @@ def _extract_fundamental_bundle(
         "rev_growths": [((rev[i] / rev[i - 1]) - 1.0) for i in range(1, n) if rev[i] is not None and rev[i - 1] and rev[i - 1] > 0],
         "debt_or_stock_issued": bool((_latest(debt_iss) or 0.0) > 0 or (cur_repurch is not None and cur_repurch > 0)),
         # Consensus & Initiés
-        "insiders_pct": _pct_to_dec(cv.get("insiders_pct")) or _pct_to_dec(sh_st.get("PercentInsiders")),
+        "insiders_pct": _pct_already_to_dec(cv.get("insiders_pct")) if cv.get("insiders_pct") is not None else _pct_already_to_dec(sh_st.get("PercentInsiders")),
         "analyst_rec": rec_val,
         "expected_price_growth": expected_price_growth,
         "piotroski_int": piotroski_latest,

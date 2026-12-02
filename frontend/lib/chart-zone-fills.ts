@@ -88,6 +88,10 @@ const BOLL_REF_OPTIONS: FillReferenceOption[] = [
   { value: "threshold", label: "Médiane ↔ Seuil fixe" },
 ];
 
+const SR_CHANNELS_REF_OPTIONS: FillReferenceOption[] = [
+  { value: "auto", label: "Canal S/R (Rés. rouge / Sup. vert / Gris)" },
+];
+
 const OSCILLATOR_SIGNAL_REF_OPTIONS: FillReferenceOption[] = [
   { value: "auto", label: "Signal / Bandes auto" },
   { value: "threshold", label: "Seuils fixes (Haut / Bas)" },
@@ -99,7 +103,16 @@ const OSCILLATOR_THRESHOLD_REF_OPTIONS: FillReferenceOption[] = [
 ];
 
 export function getFillReferenceOptions(key: string): FillReferenceOption[] {
-  if (key === "boll") return BOLL_REF_OPTIONS;
+  if (
+    key === "boll" ||
+    key === "keltner" ||
+    key === "donchian" ||
+    key === "std_dev_channel" ||
+    key === "log_reg_channel"
+  ) {
+    return BOLL_REF_OPTIONS;
+  }
+  if (key === "sr_channels") return SR_CHANNELS_REF_OPTIONS;
   if (
     key === "sma20" ||
     key === "sma50" ||
@@ -107,6 +120,8 @@ export function getFillReferenceOptions(key: string): FillReferenceOption[] {
     key === "ema20" ||
     key === "ema50" ||
     key === "supertrend" ||
+    key === "supertrend_plus" ||
+    key === "turtle_revelio" ||
     key === "weinstein" ||
     key === "minervini" ||
     key === "vwap" ||
