@@ -16,6 +16,7 @@ from .brain_vault import (
     resolve_vault_file,
     serialize_markdown,
     split_frontmatter,
+    sync_frontmatter_tags,
     utc_now_iso,
     write_text_atomic,
 )
@@ -23,6 +24,7 @@ from .brain_vault import (
 _HIDDEN_FM_FIELDS = {
     "id",
     "title",
+    "excluded_tags",
     "created_at",
     "updated_at",
     "source_conversation_id",
@@ -176,7 +178,15 @@ def update_note_property(
     raw = target.read_text(encoding="utf-8")
     fm, body = split_frontmatter(raw)
     fm["id"] = note_id
-    fm[clean_key] = value
+    if clean_key == "tags":
+        raw_tags = (
+            [str(x) for x in value]
+            if isinstance(value, list)
+            else [x for x in re.split(r"[,\s]+", str(value or "")) if x]
+        )
+        value = sync_frontmatter_tags(fm, body, raw_tags)
+    else:
+        fm[clean_key] = value
     fm["updated_at"] = utc_now_iso()
     new_raw = serialize_markdown(fm, body)
     write_text_atomic(target, new_raw)

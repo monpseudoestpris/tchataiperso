@@ -108,6 +108,7 @@ from ..brain_vault import (
     resolve_vault_file,
     serialize_markdown,
     split_frontmatter,
+    sync_frontmatter_tags,
     toggle_task_in_markdown,
     utc_now_iso,
     write_text_atomic,
@@ -525,8 +526,9 @@ def brain_update_note(
         fm["title"] = (payload.title.strip() if payload.title is not None and payload.title.strip() else old_parsed.title)
         fm["status"] = normalize_status(payload.status) if payload.status is not None else old_parsed.status
         fm["type"] = normalize_note_type(payload.note_type) if payload.note_type is not None else old_parsed.note_type
+        new_body = payload.body if payload.body is not None else old_parsed.body
         if payload.tags is not None:
-            fm["tags"] = sorted({t.strip().lstrip("#").lower() for t in payload.tags if t.strip()})
+            sync_frontmatter_tags(fm, new_body, payload.tags)
         if payload.project is not None:
             fm["project"] = payload.project.strip()
         if payload.date is not None:
@@ -537,7 +539,6 @@ def brain_update_note(
             fm["kanban_column"] = payload.kanban_column.strip()
         fm.setdefault("created_at", old_parsed.created_at or utc_now_iso())
         fm["updated_at"] = utc_now_iso()
-        new_body = payload.body if payload.body is not None else old_parsed.body
         new_raw = serialize_markdown(fm, new_body)
 
     new_rel = old_rel
@@ -865,6 +866,7 @@ async def brain_attach_file(
         filename=file.filename or "document.pdf",
         content=content,
         append_ocr=append_ocr,
+        content_type=file.content_type,
     )
     _, _, _, updated_raw = _load_owned_note_file(bdir, user.id, note_id)
     detail = _serialize_note_detail(bdir, user.id, norm_rel, updated_raw, fallback_id=note_id)
@@ -909,6 +911,7 @@ async def brain_import_file(
         filename=file.filename or "document.txt",
         content=content,
         folder=folder,
+        content_type=file.content_type,
     )
 
 

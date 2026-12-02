@@ -224,6 +224,7 @@ def serialize_markdown(frontmatter: dict[str, Any], body: str) -> str:
         "status",
         "type",
         "tags",
+        "excluded_tags",
         "project",
         "date",
         "order",
@@ -313,6 +314,32 @@ def extract_links(body: str, frontmatter: dict[str, Any]) -> list[ParsedLink]:
     return links
 
 
+def extract_inline_tags(body: str) -> list[str]:
+    """Extrait les #tags inline du corps Markdown (hors blocs de code)."""
+    tags: list[str] = []
+    seen: set[str] = set()
+    no_code = _INLINE_CODE_RE.sub("", _CODE_FENCE_RE.sub("", body or ""))
+    for match in _INLINE_TAG_RE.finditer(no_code):
+        t = match.group(1).strip().lstrip("#").lower()
+        if t and t not in seen:
+            seen.add(t)
+            tags.append(t)
+    return tags
+
+
+def sync_frontmatter_tags(frontmatter: dict[str, Any], body: str, desired_tags: list[str]) -> list[str]:
+    """Enregistre les tags voulus dans le frontmatter et exclut les #hashtags du corps retirés par l'utilisateur."""
+    cleaned = sorted({str(t).strip().lstrip("#").lower() for t in desired_tags if str(t).strip().lstrip("#")})
+    frontmatter["tags"] = cleaned
+    inline_set = set(extract_inline_tags(body))
+    excluded = sorted(inline_set - set(cleaned))
+    if excluded:
+        frontmatter["excluded_tags"] = excluded
+    else:
+        frontmatter.pop("excluded_tags", None)
+    return cleaned
+
+
 def extract_tags(body: str, frontmatter: dict[str, Any]) -> list[str]:
     tags: list[str] = []
     seen: set[str] = set()
@@ -323,6 +350,20 @@ def extract_tags(body: str, frontmatter: dict[str, Any]) -> list[str]:
             seen.add(t)
             tags.append(t)
 
+    excluded: set[str] = set()
+    raw_excluded = frontmatter.get("excluded_tags")
+    if isinstance(raw_excluded, list):
+        for item in raw_excluded:
+            if item is not None:
+                norm = str(item).strip().lstrip("#").lower()
+                if norm:
+                    excluded.add(norm)
+    elif isinstance(raw_excluded, str):
+        for item in re.split(r"[,\s]+", raw_excluded):
+            norm = item.strip().lstrip("#").lower()
+            if norm:
+                excluded.add(norm)
+
     fm_tags = frontmatter.get("tags")
     if isinstance(fm_tags, list):
         for item in fm_tags:
@@ -332,9 +373,9 @@ def extract_tags(body: str, frontmatter: dict[str, Any]) -> list[str]:
         for item in re.split(r"[,\s]+", fm_tags):
             _add(item)
 
-    no_code = _INLINE_CODE_RE.sub("", _CODE_FENCE_RE.sub("", body))
-    for match in _INLINE_TAG_RE.finditer(no_code):
-        _add(match.group(1))
+    for inline_tag in extract_inline_tags(body):
+        if inline_tag not in excluded:
+            _add(inline_tag)
     return tags
 
 

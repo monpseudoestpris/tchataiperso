@@ -172,3 +172,56 @@ def test_knowledge_base_extract_filter_pin_delete_and_user_isolation(tmp_path: P
     deleted = client.delete(f"/api/brain/knowledge/{first_item['id']}", headers=ORIGIN)
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
+
+
+def test_import_and_attach_multimedia_video_and_audio_on_same_note(tmp_path: Path) -> None:
+    _, client, _ = _make_app_and_client(tmp_path)
+    _login(client, "alice")
+
+    fake_mp4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
+    imp_res = client.post(
+        "/api/brain/import-file",
+        files={"file": ("extrait-empire-mongol.mp4", fake_mp4, "video/mp4")},
+        data={"folder": "Histoire"},
+        headers=ORIGIN,
+    )
+    assert imp_res.status_code in (200, 201), imp_res.text
+    note_id = imp_res.json()["note_id"]
+
+    # Joindre un clip vidéo WebM, un fichier son WAV et un mémo vocal WebM sans OCR
+    vid_webm = client.post(
+        f"/api/brain/notes/{note_id}/attach",
+        files={"file": ("carte-steppes.webm", b"\x1a\x45\xdf\xa3webmvideo", "video/webm")},
+        data={"append_ocr": "false"},
+        headers=ORIGIN,
+    )
+    assert vid_webm.status_code == 201, vid_webm.text
+    assert vid_webm.json()["attachment"]["mime"] == "video/webm"
+
+    wav_bytes = _make_tiny_wav_bytes()
+    aud_wav = client.post(
+        f"/api/brain/notes/{note_id}/attach",
+        files={"file": ("podcast-mongols.wav", wav_bytes, "audio/wav")},
+        data={"append_ocr": "true"},
+        headers=ORIGIN,
+    )
+    assert aud_wav.status_code == 201, aud_wav.text
+    assert aud_wav.json()["attachment"]["mime"] == "audio/wav"
+
+    aud_webm = client.post(
+        f"/api/brain/notes/{note_id}/attach",
+        files={"file": ("dictee-micro.webm", b"\x1a\x45\xdf\xa3webmaudio", "audio/webm")},
+        data={"append_ocr": "false"},
+        headers=ORIGIN,
+    )
+    assert aud_webm.status_code == 201, aud_webm.text
+    assert aud_webm.json()["attachment"]["mime"] == "audio/webm"
+
+    detail = client.get(f"/api/brain/notes/{note_id}").json()
+    atts = detail["frontmatter"]["attachments"]
+    assert len(atts) == 4
+    assert [a["mime"] for a in atts] == ["video/mp4", "video/webm", "audio/wav", "audio/webm"]
+
+    asset_res = client.get(atts[0]["asset_url"])
+    assert asset_res.status_code == 200
+    assert asset_res.headers["content-type"].startswith("video/mp4")

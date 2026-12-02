@@ -134,7 +134,6 @@ def _heuristic_triage(raw_text: str, existing_folders: list[str], source_url: st
     date_str = m_date.group(1) if m_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if source_url:
         properties["source_url"] = source_url
-        tags.append("web")
 
     return {
         "title": title,
@@ -440,7 +439,7 @@ async def analyze_express_capture(
             "Tu es un assistant de classement discret pour un bloc-notes personnel. "
             "À partir de cet extrait d'une page web ou d'une transcription vidéo, déduis uniquement : "
             "un titre clair et précis, le meilleur dossier parmi les dossiers existants (ou un nouveau dossier simple en 1-2 mots), "
-            "une catégorie (note, projet, facture, recette, lecture, cours, reunion), 2 à 5 tags/thèmes courts en français, "
+            "une catégorie (note, projet, facture, recette, lecture, cours, reunion), 1 à 3 tags/thèmes pertinents et généraux en français (jamais de mots vides, d'adverbes, de hashtags SEO ni de tags techniques comme 'web' ou 'video'), "
             "et d'éventuelles propriétés structurées utiles (ex: auteur, chaîne, sujet). "
             "Ne résume PAS le corps du texte (il est conservé intégralement). "
             'Réponds UNIQUEMENT en JSON strict : {"title":"...","folder":"...","category":"...","tags":["..."],"properties":{}}.'
@@ -451,7 +450,7 @@ async def analyze_express_capture(
             "Nettoie légèrement le texte (corrige ponctuation/fautes évidentes sans résumer : "
             "conserve au moins 80 % du texte initial et tous les détails, chiffres, citations et formules), "
             "déduis un titre court, le meilleur dossier parmi les dossiers existants (ou un nouveau dossier simple en 1-2 mots), "
-            "une catégorie (note, projet, facture, recette, lecture, cours, reunion), 2 à 5 tags courts, "
+            "une catégorie (note, projet, facture, recette, lecture, cours, reunion), 1 à 3 tags/thèmes pertinents et généraux (jamais de mots vides ni d'adverbes), "
             "et d'éventuelles propriétés structurées utiles (ex: auteur, montant, statut). "
             'Réponds UNIQUEMENT en JSON strict : {"title":"...","folder":"...","category":"...","tags":["..."],"properties":{},"cleaned_body":"..."}.'
         )
@@ -470,9 +469,12 @@ async def analyze_express_capture(
             if parsed.get("category"):
                 proposal["category"] = str(parsed["category"]).strip().lower()[:32]
             if isinstance(parsed.get("tags"), list):
-                proposal["tags"] = sorted(
-                    {str(t).strip().lstrip("#").lower() for t in parsed["tags"] if str(t).strip()}
-                )[:6]
+                cleaned_capture_tags = sanitize_suggested_tags(
+                    [str(t) for t in parsed["tags"]],
+                    limit=MAX_AUTO_TAGS,
+                )
+                if cleaned_capture_tags:
+                    proposal["tags"] = cleaned_capture_tags
             if isinstance(parsed.get("properties"), dict):
                 merged_props = dict(proposal["properties"])
                 for k, v in parsed["properties"].items():
@@ -537,50 +539,152 @@ def save_triaged_capture(
     }
 
 
+MAX_AUTO_TAGS = 3
+_TECHNICAL_TAGS = frozenset(
+    {
+        "web", "import", "inbox", "journal", "note", "notes", "lien", "liens", "url",
+        "video", "vidéo", "videos", "vidéos", "youtube", "vocal", "audio", "pdf", "html", "docx",
+    }
+)
 _STOPWORDS = frozenset(
     {
-        "les", "des", "une", "pour", "dans", "avec", "sur", "par", "plus", "tout", "tous", "cette", "cet",
-        "sont", "être", "avoir", "mais", "comme", "aussi", "sans", "entre", "vers", "chez", "dont", "leurs",
-        "notre", "votre", "nous", "vous", "elles", "ils", "elle", "lui", "leur", "fait", "faire", "peut",
-        "page", "note", "notes", "texte", "lien", "liens", "source", "http", "https", "www", "com", "org",
-        "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "have", "has", "not",
-        "but", "you", "your", "can", "all", "one", "two", "more", "about", "into", "than", "then", "also",
-        "pdf", "html", "docx", "png", "jpg", "jpeg", "sans", "titre", "nouvelle", "connexions", "references",
+        # Français : déterminants, pronoms, prépositions, conjonctions, adverbes & mots génériques
+        "les", "des", "une", "pour", "dans", "avec", "sur", "par", "plus", "tout", "tous", "toute", "toutes",
+        "cette", "cet", "ces", "sont", "être", "etre", "avoir", "mais", "comme", "aussi", "sans", "entre",
+        "vers", "chez", "dont", "leurs", "notre", "votre", "nous", "vous", "elles", "ils", "elle", "lui",
+        "leur", "fait", "faire", "fais", "faut", "peut", "peuvent", "pouvoir", "doit", "doivent", "devoir",
+        "veux", "veut", "vouloir", "sais", "sait", "savoir", "vois", "voit", "voir", "dire", "dit", "aller",
+        "vais", "passe", "passer", "prendre", "prend", "donne", "donner", "mettre", "venir", "vient", "reste",
+        "rester", "partir", "très", "tres", "donc", "bien", "vraiment", "juste", "beaucoup", "encore",
+        "toujours", "jamais", "déjà", "deja", "moins", "trop", "assez", "puis", "après", "apres", "avant",
+        "quand", "alors", "comment", "parce", "quelque", "quelques", "chaque", "plusieurs", "certain",
+        "certaine", "certains", "autres", "autre", "même", "meme", "mêmes", "memes", "seul", "seule",
+        "premier", "première", "premiere", "dernier", "dernière", "derniere", "petit", "petite", "petits",
+        "grand", "grande", "grands", "gros", "grosse", "bon", "bonne", "bons", "bonnes", "meilleur",
+        "meilleure", "meilleurs", "pire", "vrai", "vraie", "faux", "nouveau", "nouvelle", "nouveaux",
+        "ancien", "rien", "personne", "celui", "celle", "ceux", "celles", "voici", "voilà", "voila",
+        "ainsi", "cependant", "pourtant", "ensuite", "enfin", "sinon", "soit", "pendant", "depuis",
+        "contre", "sous", "selon", "malgré", "malgre", "grâce", "grace", "hors", "près", "pres", "loin",
+        "haut", "vide", "plein", "long", "court", "vite", "lent", "fort", "forte", "faible", "simplement",
+        "seulement", "évidemment", "evidemment", "exactement", "franchement", "clairement", "généralement",
+        "generalement", "notamment", "surtout", "plutôt", "plutot", "souvent", "parfois", "bref", "super",
+        "niveau", "niveaux", "chose", "choses", "truc", "trucs", "partie", "parties", "temps", "fois",
+        "moment", "point", "points", "côté", "cote", "genre", "type", "sorte", "façon", "facon", "manière",
+        "maniere", "exemple", "exemples", "effet", "cause", "raison", "base", "coup", "mode", "sujet",
+        "page", "note", "notes", "texte", "lien", "liens", "source", "sources", "titre", "sans", "connexions",
+        "references", "références", "synthèse", "synthese", "résumé", "resume", "contenu", "intégral",
+        "integral", "transcript", "description", "section", "sections", "chapitre", "chapitres",
+        "introduction", "conclusion", "étape", "etape", "étapes", "etapes", "liste", "tableau", "vidéo",
+        "video", "vidéos", "videos", "chaîne", "chaine", "épisode", "episode", "bonjour", "salut", "merci",
+        "commentaire", "commentaires", "abonnez", "attention", "maison", "explications", "utile",
+        # Anglais : stopwords & bruit YouTube/web
+        "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "have", "has", "had",
+        "not", "but", "you", "your", "can", "all", "one", "two", "three", "more", "most", "about", "into",
+        "than", "then", "also", "very", "just", "really", "like", "some", "what", "when", "where", "which",
+        "while", "there", "their", "they", "them", "these", "those", "would", "could", "should", "will",
+        "been", "being", "does", "did", "doing", "done", "make", "made", "take", "took", "give", "gave",
+        "get", "got", "going", "goes", "went", "come", "came", "know", "knew", "think", "thought", "look",
+        "want", "need", "feel", "seem", "good", "great", "best", "better", "worst", "well", "much", "many",
+        "only", "even", "still", "back", "here", "over", "such", "each", "other", "another", "same", "every",
+        "both", "few", "through", "after", "before", "under", "again", "once", "because", "until", "during",
+        "without", "between", "against", "around", "down", "away", "right", "left", "high", "little",
+        "small", "large", "next", "last", "first", "second", "third", "part", "thing", "things", "time",
+        "times", "year", "years", "people", "person", "way", "ways", "work", "level", "levels", "stuff",
+        "actually", "basically", "literally", "pretty", "quite", "kind", "sort", "guys", "everyone",
+        "welcome", "today", "channel", "subscribe", "watch", "watching", "click", "link", "below",
+        "ranking", "tier", "top", "http", "https", "www", "com", "org", "pdf", "html", "docx", "png",
+        "jpg", "jpeg",
     }
 )
 _TAG_TOKEN_RE = re.compile(r"[a-zA-ZÀ-ÿ][a-zA-Z0-9À-ÿ_-]{2,24}")
+_BOILERPLATE_HEADING_RE = re.compile(
+    r"(?:^|\n)#{1,4}\s+(?:Synth[èe]se\s+d[ée]taill[ée]e|Transcript\s*/\s*Contenu\s+int[ée]gral|Connexions|Actions\s*&\s*T[âa]ches|Notes\s+structur[ée]es|Transcription\s+vocale\s+brute)[^\n]*",
+    re.IGNORECASE,
+)
 
 
 def _normalize_title_key(value: str) -> str:
     return re.sub(r"[^a-z0-9à-ÿ]+", " ", (value or "").strip().lower()).strip()
 
 
-def _extract_local_tags(title: str, body: str, existing_vault_tags: list[str], limit: int = 5) -> list[str]:
-    """Extrait 3 à 5 thèmes/tags pertinents localement (priorité aux thèmes déjà présents dans le coffre)."""
-    combined = f"{title}\n{title}\n{(body or '')[:8000]}"
-    lower = combined.lower()
+def sanitize_suggested_tags(raw_tags: list[str], *, limit: int = MAX_AUTO_TAGS) -> list[str]:
+    """Nettoie, déduplique et borne une liste de tags proposés (sans mots vides ni tags techniques)."""
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_tags:
+        tag = re.sub(r"\s+", "-", str(raw or "").strip().lstrip("#").lower()).strip("_-")
+        if (
+            not tag
+            or len(tag) < 2
+            or len(tag) > 32
+            or tag.isdigit()
+            or tag in _STOPWORDS
+            or tag in _TECHNICAL_TAGS
+            or tag in seen
+        ):
+            continue
+        seen.add(tag)
+        cleaned.append(tag)
+        if len(cleaned) >= limit:
+            break
+    return cleaned
+
+
+def _extract_local_tags(
+    title: str,
+    body: str,
+    existing_vault_tags: list[str],
+    limit: int = MAX_AUTO_TAGS,
+) -> list[str]:
+    """Extrait jusqu'à `limit` (défaut 3) thèmes/tags pertinents localement, sans mots vides ni faux positifs."""
+    clean_title = (title or "").strip()
+    clean_body = _ANY_URL_RE.sub(" ", (body or "")[:8000])
+    clean_body = _CODE_SPAN_RE.sub(" ", clean_body)
+    clean_body = _BOILERPLATE_HEADING_RE.sub(" ", clean_body)
+    combined_lower = f"{clean_title}\n{clean_body}".lower()
+    title_lower = clean_title.lower()
+
     chosen: list[str] = []
     seen: set[str] = set()
 
-    # 1. Réutiliser en priorité les thèmes existants du coffre mentionnés dans la note
+    # 1. Réutiliser en priorité les thèmes existants du coffre mentionnés en mot entier
     for vt in existing_vault_tags:
         clean_vt = vt.strip().lstrip("#").lower()
-        if not clean_vt or clean_vt in {"import", "inbox", "journal"} or clean_vt in seen:
+        if (
+            not clean_vt
+            or clean_vt in _TECHNICAL_TAGS
+            or clean_vt in _STOPWORDS
+            or clean_vt in seen
+        ):
             continue
-        if len(clean_vt) >= 3 and re.search(rf"\b{re.escape(clean_vt)}", lower):
+        pattern = rf"(?<![a-zA-Z0-9À-ÿ]){re.escape(clean_vt)}(?![a-zA-Z0-9À-ÿ])"
+        # Pour les tags très courts (2 caractères ex: "ia", "ai"), exiger une occurrence dans le titre ou >= 2 dans le corps
+        if len(clean_vt) < 3:
+            matched = bool(re.search(pattern, title_lower)) or len(re.findall(pattern, combined_lower)) >= 2
+        else:
+            matched = bool(re.search(pattern, combined_lower))
+        if matched:
             chosen.append(clean_vt)
             seen.add(clean_vt)
             if len(chosen) >= limit:
                 return chosen
 
-    # 2. Compléter avec les mots significatifs les plus fréquents (titre pondéré 2x)
-    counts: dict[str, int] = {}
-    for tok in _TAG_TOKEN_RE.findall(combined):
+    # 2. Compléter avec les mots significatifs (titre pondéré 4x, corps 1x, score >= 2)
+    scores: dict[str, int] = {}
+    for tok in _TAG_TOKEN_RE.findall(clean_title):
         w = tok.lower().strip("_-")
-        if len(w) < 4 or w in _STOPWORDS or w.isdigit():
+        if len(w) < 4 or w in _STOPWORDS or w in _TECHNICAL_TAGS or w.isdigit():
             continue
-        counts[w] = counts.get(w, 0) + 1
-    for word, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        scores[w] = scores.get(w, 0) + 4
+    for tok in _TAG_TOKEN_RE.findall(clean_body):
+        w = tok.lower().strip("_-")
+        if len(w) < 4 or w in _STOPWORDS or w in _TECHNICAL_TAGS or w.isdigit():
+            continue
+        scores[w] = scores.get(w, 0) + 1
+
+    for word, score in sorted(scores.items(), key=lambda kv: (-kv[1], kv[0])):
+        if score < 2:
+            continue
         if word not in seen:
             chosen.append(word)
             seen.add(word)
@@ -630,8 +734,8 @@ async def analyze_note_suggestions(
         else heur["title"]
     )
     suggested_folder = folder.strip() or heur["folder"]
-    local_tags = _extract_local_tags(title, body, existing_vault_tags, limit=5)
-    suggested_tags = list(dict.fromkeys([*existing_tags, *heur["tags"], *local_tags]))[:6]
+    local_tags = _extract_local_tags(title, body, existing_vault_tags, limit=MAX_AUTO_TAGS)
+    suggested_tags = sanitize_suggested_tags([*existing_tags, *heur["tags"], *local_tags], limit=MAX_AUTO_TAGS)
 
     local_sim_pct_by_id: dict[str, int] = {
         str(s["note_id"]): int(round(float(s.get("similarity") or 0) * 100))
@@ -684,7 +788,7 @@ async def analyze_note_suggestions(
         "Analyse la note fournie et propose systématiquement :\n"
         "1. un titre clair et précis,\n"
         + folder_instruction
-        + "3. 3 à 5 tags/thèmes courts en français (en minuscules, sans #) — réutilise en priorité les thèmes existants du coffre s'ils conviennent pour regrouper les notes liées,\n"
+        + "3. 2 à 3 tags/thèmes pertinents et généraux en français (en minuscules, sans #, jamais de mots vides/adverbes ni de tags techniques comme 'web' ou 'import') — réutilise en priorité les thèmes existants du coffre s'ils conviennent pour regrouper les notes liées,\n"
         "4. des métadonnées de fiche `metadata` (`author`, `source_date` YYYY-MM-DD si identifiable, `source_type` parmi note/cours/video/article/projet),\n"
         "5. uniquement les liens réellement pertinents (pertinence >= 10 %) vers les autres notes du catalogue, avec leur id exact, leur titre, le type de relation parmi "
         "references, depends_on, contradicts, precedes, causes, improves, un pourcentage de pertinence entier `similarity_pct` entre 10 et 100, et une raison concise en 1 phrase. "
@@ -724,15 +828,12 @@ async def analyze_note_suggestions(
                     if isinstance(meta_in.get(mk), str) and meta_in[mk].strip():
                         suggested_metadata[mk] = meta_in[mk].strip()[:120]
             if isinstance(parsed.get("tags"), list):
-                cleaned_tags = list(
-                    dict.fromkeys(
-                        str(t).strip().lstrip("#").lower()
-                        for t in parsed["tags"]
-                        if str(t).strip()
-                    )
+                cleaned_tags = sanitize_suggested_tags(
+                    [str(t) for t in parsed["tags"]],
+                    limit=MAX_AUTO_TAGS,
                 )
                 if cleaned_tags:
-                    suggested_tags = cleaned_tags[:6]
+                    suggested_tags = cleaned_tags
             if isinstance(parsed.get("links"), list):
                 resolved_links: list[dict[str, Any]] = []
                 seen_ids: set[str] = set()

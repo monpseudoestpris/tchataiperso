@@ -5,7 +5,6 @@ import {
   BookOpen,
   Clock,
   Columns2,
-  FileText,
   FileUp,
   Globe,
   Kanban,
@@ -15,7 +14,6 @@ import {
   PanelLeft,
   Plus,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -63,7 +61,7 @@ import { BrainAnalyzeModal } from "./brain-analyze-modal";
 import { BrainCanvasView } from "./brain-canvas-view";
 import { BrainCaptureModal } from "./brain-capture-modal";
 import { BrainCommandPalette } from "./brain-command-palette";
-import { BrainDocStack } from "./brain-doc-stack";
+import { BrainDocInlineStrip, BrainDocStack } from "./brain-doc-stack";
 import { BrainEditor } from "./brain-editor";
 import { BrainFolderTableView } from "./brain-folder-table-view";
 import {
@@ -76,7 +74,7 @@ import { BrainGraphView } from "./brain-graph-view";
 import { BrainHandwritingModal } from "./brain-handwriting-modal";
 import { BrainHtmlModal } from "./brain-html-modal";
 import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
-import { BrainInsertMenu } from "./brain-insert-menu";
+import { BrainInsertMenu, type BrainResourceAddActions } from "./brain-insert-menu";
 import { BrainInspectorDrawer } from "./brain-inspector-drawer";
 import { BrainKanbanView } from "./brain-kanban-view";
 import { BrainKnowledgeView } from "./brain-knowledge-view";
@@ -139,6 +137,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   const [toast, setToast] = useState<string | null>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [docViewMode, setDocViewMode] = useState<"ocr" | "doc" | "split" | "web">("ocr");
+  const [focusedDocIdx, setFocusedDocIdx] = useState<number>(0);
   const [zoomLevel, setZoomLevel] = useState<BrainZoomLevel>(1);
   const [genFlashcardsBusy, setGenFlashcardsBusy] = useState(false);
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
@@ -147,7 +146,9 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   const [attaching, setAttaching] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const videoAttachInputRef = useRef<HTMLInputElement | null>(null);
   const audioAttachInputRef = useRef<HTMLInputElement | null>(null);
+  const imageAttachInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeNoteId, setActiveNoteId] = useState<string | null>(initialNoteId ?? null);
   const [activeNote, setActiveNote] = useState<BrainNoteDetail | null>(null);
@@ -157,6 +158,9 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   const [draftStatus, setDraftStatus] = useState<EpistemicStatus>("seed");
   const [draftTagsText, setDraftTagsText] = useState("");
   const [saving, setSaving] = useState(false);
+  const draftStateRef = useRef({ version: 0, noteId: initialNoteId ?? null as string | null });
+  useEffect(() => { draftStateRef.current.noteId = activeNoteId; }, [activeNoteId]);
+  useEffect(() => { draftStateRef.current.version += 1; }, [draftTitle, draftBody, draftFolder, draftStatus, draftTagsText]);
 
   const [connections, setConnections] = useState<BrainConnections | null>(null);
   const [connectionsBusy, setConnectionsBusy] = useState(false);
@@ -251,9 +255,15 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
       .then(([detail, conn, hist, webRes]) => {
         if (controller.signal.aborted) return;
         hydrateNote(detail);
+        setFocusedDocIdx(0);
         const docsOfNote = extractBrainNoteDocs(detail);
         const hasStudyMedia = docsOfNote.some(
-          (d) => Boolean(d.video_id) || d.mime === "application/pdf" || d.filename.toLowerCase().endsWith(".pdf"),
+          (d) =>
+            Boolean(d.video_id) ||
+            d.mime.startsWith("video/") ||
+            d.mime.startsWith("audio/") ||
+            d.mime === "application/pdf" ||
+            d.filename.toLowerCase().endsWith(".pdf"),
         );
         setDocViewMode((prev) => (hasStudyMedia ? "split" : prev === "split" || prev === "doc" ? "ocr" : prev));
         setConnections(conn);
@@ -315,20 +325,22 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
 
   const saveCurrentNote = useCallback(async () => {
     if (!activeNote || !isDirty || saving) return;
+    const { version: saveVersion } = draftStateRef.current;
+    const targetNoteId = activeNote.note_id;
     setSaving(true);
     try {
-      const tags = draftTagsText
-        .split(",")
-        .map((t) => t.trim().replace(/^#/, "").toLowerCase())
-        .filter(Boolean);
-      const updated = await updateBrainNote(activeNote.note_id, {
+      const tags = draftTagsText.split(",").map((t) => t.trim().replace(/^#/, "").toLowerCase()).filter(Boolean);
+      const updated = await updateBrainNote(targetNoteId, {
         title: draftTitle.trim() || "Sans titre",
         body: draftBody,
         folder: draftFolder.trim(),
         status: draftStatus,
         tags,
       });
-      hydrateNote(updated);
+      if (draftStateRef.current.noteId === targetNoteId) {
+        if (draftStateRef.current.version === saveVersion) hydrateNote(updated);
+        else setActiveNote(updated);
+      }
       await refreshAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Échec de l'enregistrement.");
@@ -561,15 +573,18 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
     [activeNote, attaching, hydrateNote, refreshAll],
   );
 
-  const handleAttachUrl = () => {
+  const handleAttachUrl = (urlKind: "youtube" | "web" = "youtube") => {
     if (!activeNote || attaching) return;
     const targetId = activeNote.note_id;
+    const isYtPrompt = urlKind === "youtube";
     setDialogSpec({
       mode: "prompt",
-      title: "Joindre un lien web ou une vidéo YouTube",
-      description: "Extrait automatiquement le contenu ou le transcript horodaté + synthèse.",
-      placeholder: "https://www.youtube.com/watch?v=… ou https://…",
-      confirmLabel: "Extraire et joindre",
+      title: isYtPrompt ? "Ajouter une vidéo YouTube" : "Ajouter un lien web ou article",
+      description: isYtPrompt
+        ? "Collez un lien YouTube pour intégrer le lecteur vidéo, le transcript horodaté et la synthèse."
+        : "Extrait automatiquement le contenu de la page web avec sauvegarde locale anti-link-rot.",
+      placeholder: isYtPrompt ? "https://www.youtube.com/watch?v=… ou https://youtu.be/…" : "https://…",
+      confirmLabel: isYtPrompt ? "Ajouter la vidéo" : "Extraire et joindre",
       onConfirm: async (raw) => {
         const url = raw.trim();
         if (!url) return;
@@ -578,7 +593,9 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
         try {
           const res = await attachBrainUrlToNote(targetId, url);
           hydrateNote(res.note);
-          setDocViewMode("split");
+          const nextDocs = extractBrainNoteDocs(res.note);
+          if (nextDocs.length > 0) setFocusedDocIdx(nextDocs.length - 1);
+          setDocViewMode((prev) => (prev === "doc" ? "doc" : "split"));
           setAnalyzeNoteId(res.note.note_id);
           await refreshAll();
           setToast(res.attachment.video_id ? "Vidéo YouTube intégrée et transcrite." : "Lien web extrait et ajouté.");
@@ -602,26 +619,39 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
         latest = res.note;
       }
       hydrateNote(latest);
-      setDocViewMode("split");
+      const nextDocs = extractBrainNoteDocs(latest);
+      if (nextDocs.length > 0) setFocusedDocIdx(nextDocs.length - 1);
+      setDocViewMode((prev) => (prev === "doc" ? "doc" : "split"));
       setAnalyzeNoteId(latest.note_id);
       await refreshAll();
-      setToast("Document joint à la note (OCR + original disponibles).");
+      setToast("Ressource ajoutée à la note.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Impossible de joindre ce document.");
+      setError(err instanceof Error ? err.message : "Impossible de joindre ce fichier.");
     } finally {
       setAttaching(false);
       if (attachInputRef.current) attachInputRef.current.value = "";
+      if (videoAttachInputRef.current) videoAttachInputRef.current.value = "";
+      if (audioAttachInputRef.current) audioAttachInputRef.current.value = "";
+      if (imageAttachInputRef.current) imageAttachInputRef.current.value = "";
     }
   };
 
   const noteDocs = useMemo<BrainAttachedDoc[]>(() => extractBrainNoteDocs(activeNote), [activeNote]);
   const hasDocs = noteDocs.length > 0;
-  const hasVideoDoc = useMemo(() => noteDocs.some((d) => Boolean(d.video_id)), [noteDocs]);
+  const hasVideoDoc = useMemo(
+    () => noteDocs.some((d) => Boolean(d.video_id) || d.mime.startsWith("video/")),
+    [noteDocs],
+  );
 
-  const handleSeekTimestamp = useCallback((seconds: number) => {
-    setActiveAnchor(`t=${Math.max(0, Math.floor(seconds))}`);
-    setDocViewMode("split");
-  }, []);
+  const handleSeekTimestamp = useCallback(
+    (seconds: number) => {
+      const vidIdx = noteDocs.findIndex((d) => Boolean(d.video_id) || d.mime.startsWith("video/"));
+      if (vidIdx >= 0) setFocusedDocIdx(vidIdx);
+      setActiveAnchor(`t=${Math.max(0, Math.floor(seconds))}`);
+      setDocViewMode((prev) => (prev === "doc" ? "doc" : "split"));
+    },
+    [noteDocs],
+  );
 
   const handleChangeDocStatus = useCallback(
     async (assetUrl: string, nextStatus: "à voir" | "en cours" | "terminé") => {
@@ -636,6 +666,37 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
     },
     [activeNote, hydrateNote, refreshAll],
   );
+
+  const docAddActions: BrainResourceAddActions = {
+    onAddYoutubeVideo: () => handleAttachUrl("youtube"),
+    onAddVideoFile: () => videoAttachInputRef.current?.click(),
+    onOpenLiveAudio: () => setAudioModalOpen(true),
+    onAddAudioFile: () => audioAttachInputRef.current?.click(),
+    onAddDocument: () => attachInputRef.current?.click(),
+    onAddImage: () => imageAttachInputRef.current?.click(),
+    onAddWebUrl: () => handleAttachUrl("web"),
+    onOpenHandwriting: () => setHandwritingOpen(true),
+  };
+
+  const toolbarInsertActions: BrainResourceAddActions = {
+    ...docAddActions,
+    onPasteText: () => void handlePasteTextButton(),
+    onInsertTimestamp: hasVideoDoc
+      ? () =>
+          setDialogSpec({
+            mode: "prompt",
+            title: "Insérer un horodatage vidéo",
+            placeholder: "MM:SS (ex. 02:30)",
+            defaultValue: "02:30",
+            confirmLabel: "Insérer le repère",
+            onConfirm: (rawTs) => {
+              if (!rawTs.trim()) return;
+              setDraftBody((prev) => `${prev.trimEnd()}${prev.trim() ? "\n\n" : ""}[t:${rawTs.trim()}] `);
+              setDocViewMode("split");
+            },
+          })
+      : undefined,
+  };
 
   const contextNotes = useMemo(() => filterNotesByContextMode(notes, contextMode), [notes, contextMode]);
   const favorites = useMemo(() => contextNotes.filter((n) => n.pinned), [contextNotes]);
@@ -703,9 +764,11 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
           }
         }}
       >
-        <input ref={fileInputRef} type="file" multiple accept=".pdf,.docx,.doc,.html,.htm,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.zip,.mp3,.wav,.m4a,.ogg,.webm,.flac" style={{ display: "none" }} onChange={(e) => void handleImportFiles(e.target.files)} />
-        <input ref={attachInputRef} type="file" multiple accept=".pdf,.docx,.doc,.html,.htm,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.ogg,.webm,.flac" style={{ display: "none" }} onChange={(e) => void handleAttachFiles(e.target.files)} />
+        <input ref={fileInputRef} type="file" multiple accept=".pdf,.docx,.doc,.html,.htm,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.gif,.zip,.mp3,.wav,.m4a,.ogg,.webm,.flac,.mp4,.mov,.m4v,.ogv" style={{ display: "none" }} onChange={(e) => void handleImportFiles(e.target.files)} />
+        <input ref={attachInputRef} type="file" multiple accept=".pdf,.docx,.doc,.html,.htm,.txt,.md,.csv,.json,.yaml,.yml" style={{ display: "none" }} onChange={(e) => void handleAttachFiles(e.target.files)} />
+        <input ref={videoAttachInputRef} type="file" multiple accept=".mp4,.webm,.mov,.m4v,.ogv,video/*" style={{ display: "none" }} onChange={(e) => void handleAttachFiles(e.target.files)} />
         <input ref={audioAttachInputRef} type="file" multiple accept=".mp3,.wav,.m4a,.ogg,.webm,.flac,audio/*" style={{ display: "none" }} onChange={(e) => void handleAttachFiles(e.target.files)} />
+        <input ref={imageAttachInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,image/*" style={{ display: "none" }} onChange={(e) => void handleAttachFiles(e.target.files)} />
 
         {draggingFiles && (
           <div className={styles.dropOverlay}>
@@ -1001,32 +1064,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
                         <span>{propsOpen ? "Masquer propriétés" : "Propriétés"}</span>
                       </button>
 
-                      <BrainInsertMenu
-                        attaching={attaching}
-                        onAttachDoc={() => attachInputRef.current?.click()}
-                        onAttachAudioFile={() => audioAttachInputRef.current?.click()}
-                        onOpenLiveAudio={() => setAudioModalOpen(true)}
-                        onAttachUrl={() => void handleAttachUrl()}
-                        onPasteText={() => void handlePasteTextButton()}
-                        onOpenHandwriting={() => setHandwritingOpen(true)}
-                        onInsertTimestamp={
-                          hasVideoDoc
-                            ? () =>
-                                setDialogSpec({
-                                  mode: "prompt",
-                                  title: "Insérer un horodatage vidéo",
-                                  placeholder: "MM:SS (ex. 02:30)",
-                                  defaultValue: "02:30",
-                                  confirmLabel: "Insérer le repère",
-                                  onConfirm: (rawTs) => {
-                                    if (!rawTs.trim()) return;
-                                    setDraftBody((prev) => `${prev.trimEnd()}${prev.trim() ? "\n\n" : ""}[t:${rawTs.trim()}] `);
-                                    setDocViewMode("split");
-                                  },
-                                })
-                            : undefined
-                        }
-                      />
+                      <BrainInsertMenu attaching={attaching} label="Insérer" actions={toolbarInsertActions} />
 
                       <button
                         type="button"
@@ -1187,7 +1225,9 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
                     <BrainDocStack
                       docs={noteDocs}
                       activeAnchor={activeAnchor}
-                      onAttachMore={() => attachInputRef.current?.click()}
+                      focusIdx={focusedDocIdx}
+                      onChangeFocusIdx={setFocusedDocIdx}
+                      addActions={docAddActions}
                       onChangeDocStatus={(url, st) => void handleChangeDocStatus(url, st)}
                       attaching={attaching}
                     />
@@ -1197,7 +1237,9 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
                         <BrainDocStack
                           docs={noteDocs}
                           activeAnchor={activeAnchor}
-                          onAttachMore={() => attachInputRef.current?.click()}
+                          focusIdx={focusedDocIdx}
+                          onChangeFocusIdx={setFocusedDocIdx}
+                          addActions={docAddActions}
                           onChangeDocStatus={(url, st) => void handleChangeDocStatus(url, st)}
                           attaching={attaching}
                         />
@@ -1229,52 +1271,15 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
                   ) : (
                     <>
                       {hasDocs && (
-                        <div className={styles.docInlineStrip} aria-label="Documents intégrés à cette note">
-                          {noteDocs.map((doc) => {
-                            const archName = doc.asset_path?.startsWith("assets/")
-                              ? doc.asset_path.split("/").pop() ?? ""
-                              : "";
-                            const archHref =
-                              doc.archived_at && archName
-                                ? `/api/brain/assets/${encodeURIComponent(archName)}`
-                                : null;
-                            return (
-                              <span key={doc.asset_url} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                <button
-                                  type="button"
-                                  className={styles.docChip}
-                                  onClick={() => setDocViewMode("split")}
-                                  title={`Ouvrir ${doc.filename} côte à côte avec la note`}
-                                >
-                                  <FileText size={12} aria-hidden="true" />
-                                  <span className={styles.docChipLabel}>{doc.filename}</span>
-                                </button>
-                                {archHref && (
-                                  <a
-                                    href={archHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={styles.docChip}
-                                    style={{ color: "#16a34a", textDecoration: "none" }}
-                                    title={`Ouvrir la sauvegarde locale anti-link-rot (${doc.archived_at?.slice(0, 10)})`}
-                                  >
-                                    <ShieldCheck size={12} aria-hidden="true" />
-                                    <span>Archive locale</span>
-                                  </a>
-                                )}
-                              </span>
-                            );
-                          })}
-                          <button
-                            type="button"
-                            className={styles.docChipAdd}
-                            onClick={() => attachInputRef.current?.click()}
-                            disabled={attaching}
-                          >
-                            <Plus size={12} aria-hidden="true" />
-                            <span>Ajouter un doc</span>
-                          </button>
-                        </div>
+                        <BrainDocInlineStrip
+                          docs={noteDocs}
+                          attaching={attaching}
+                          onOpenDocAt={(idx) => {
+                            setFocusedDocIdx(idx);
+                            setDocViewMode("split");
+                          }}
+                          addActions={docAddActions}
+                        />
                       )}
                       <BrainEditor
                         value={draftBody}
@@ -1383,7 +1388,9 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
           onClose={() => setHandwritingOpen(false)}
           onSaved={async (updated, withOcr) => {
             hydrateNote(updated);
-            setDocViewMode("split");
+            const nextDocs = extractBrainNoteDocs(updated);
+            if (nextDocs.length > 0) setFocusedDocIdx(nextDocs.length - 1);
+            setDocViewMode((prev) => (prev === "doc" ? "doc" : "split"));
             await refreshAll();
             setToast(withOcr ? "Note manuscrite intégrée et transcrite (OCR)." : "Croquis manuscrit intégré à la note.");
           }}
@@ -1407,9 +1414,11 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
             if (noteRefreshed && activeNote) {
               const fresh = await fetchBrainNote(activeNote.note_id);
               hydrateNote(fresh);
+              const nextDocs = extractBrainNoteDocs(fresh);
+              if (nextDocs.length > 0) setFocusedDocIdx(nextDocs.length - 1);
             }
             if (tr) setDraftBody((prev) => `${prev.trimEnd()}${prev.trim() ? "\n\n" : ""}${tr}\n`);
-            if (audioAttached) setDocViewMode("split");
+            if (audioAttached) setDocViewMode((prev) => (prev === "doc" ? "doc" : "split"));
             await refreshAll();
             setToast(audioAttached ? "Audio joint et transcription ajoutée à la note." : "Transcription ajoutée à la note.");
           }}

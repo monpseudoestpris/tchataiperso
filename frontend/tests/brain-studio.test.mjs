@@ -17,6 +17,7 @@ function loadTsLibModule(relPath) {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
+      jsx: relPath.endsWith(".tsx") ? ts.JsxEmit.ReactJSX : undefined,
       esModuleInterop: true,
     },
   });
@@ -25,9 +26,13 @@ function loadTsLibModule(relPath) {
   fn(
     mod.exports,
     (id) => {
+      if (id.endsWith(".css")) {
+        return new Proxy({}, { get: (_t, prop) => String(prop) });
+      }
       if (id.startsWith("./")) {
-        const resolved = path.join(path.dirname(relPath), `${id.slice(2)}.ts`);
-        return loadTsLibModule(resolved);
+        const base = path.join(path.dirname(relPath), id.slice(2));
+        const candidateTsx = fs.existsSync(path.join(frontendRoot, `${base}.tsx`)) ? `${base}.tsx` : `${base}.ts`;
+        return loadTsLibModule(candidateTsx);
       }
       return nodeRequire(id);
     },
@@ -193,4 +198,75 @@ test("Ergonomic invariants: zero native prompt/confirm, mobile drawers, Dossiers
 
   const shellSrc = fs.readFileSync(path.join(frontendRoot, "components/studio-standalone-shell.tsx"), "utf8");
   assert.match(shellSrc, /<optgroup/);
+});
+
+test("BrainDocStack universal left/right swipe helpers & + Ajouter multimedia menu cover video, sound, PDF, image and web", () => {
+  const {
+    extractYoutubeVideoId,
+    classifyBrainDocMediaKind,
+    computeSwipeStep,
+    stepCarouselIndex,
+  } = loadTsLibModule("components/brain-doc-stack.tsx");
+
+  assert.equal(extractYoutubeVideoId("dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYoutubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s"), "dQw4w9WgXcQ");
+  assert.equal(extractYoutubeVideoId("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYoutubeVideoId("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYoutubeVideoId("https://example.com/article"), null);
+
+  assert.equal(
+    classifyBrainDocMediaKind({ filename: "Empire Mongol", asset_path: "", asset_url: "https://youtu.be/dQw4w9WgXcQ", mime: "video/youtube", video_id: "dQw4w9WgXcQ" }),
+    "youtube",
+  );
+  assert.equal(
+    classifyBrainDocMediaKind({ filename: "cours.mp4", asset_path: "assets/cours.mp4", asset_url: "/api/brain/assets/cours.mp4", mime: "video/mp4" }),
+    "video",
+  );
+  assert.equal(
+    classifyBrainDocMediaKind({ filename: "memo.mp3", asset_path: "assets/memo.mp3", asset_url: "/api/brain/assets/memo.mp3", mime: "audio/mpeg" }),
+    "audio",
+  );
+  assert.equal(
+    classifyBrainDocMediaKind({ filename: "rapport.pdf", asset_path: "assets/rapport.pdf", asset_url: "/api/brain/assets/rapport.pdf", mime: "application/pdf" }),
+    "pdf",
+  );
+  assert.equal(
+    classifyBrainDocMediaKind({ filename: "schema.png", asset_path: "assets/schema.png", asset_url: "/api/brain/assets/schema.png", mime: "image/png" }),
+    "image",
+  );
+  assert.equal(
+    classifyBrainDocMediaKind({ filename: "Article", asset_path: "", asset_url: "https://example.org/doc", mime: "text/html" }),
+    "web",
+  );
+
+  // Swipe gauche (dx < 0) -> ressource suivante (+1) ; Swipe droite (dx > 0) -> ressource précédente (-1)
+  assert.equal(computeSwipeStep(-90, 12), 1);
+  assert.equal(computeSwipeStep(95, -10), -1);
+  // Ignorer les petits mouvements ou un défilement vertical dominant
+  assert.equal(computeSwipeStep(-20, 4), 0);
+  assert.equal(computeSwipeStep(-60, 80), 0);
+
+  // Boucle circulaire sur 3 documents (0 -> 1 -> 2 -> 0 et 0 -> 2) + sortie du mode empilé (-1)
+  assert.equal(stepCarouselIndex(0, 3, 1), 1);
+  assert.equal(stepCarouselIndex(2, 3, 1), 0);
+  assert.equal(stepCarouselIndex(0, 3, -1), 2);
+  assert.equal(stepCarouselIndex(-1, 3, 1), 0);
+  assert.equal(stepCarouselIndex(-1, 3, -1), 2);
+
+  const insertSrc = fs.readFileSync(path.join(frontendRoot, "components/brain-insert-menu.tsx"), "utf8");
+  assert.match(insertSrc, /createPortal/);
+  assert.match(insertSrc, /Vidéo YouTube/);
+  assert.match(insertSrc, /Fichier vidéo/);
+  assert.match(insertSrc, /Son — Micro en direct/);
+  assert.match(insertSrc, /Son — Fichier audio/);
+  assert.match(insertSrc, /Document \(PDF, Word, Texte\)/);
+  assert.match(insertSrc, /Image ou Photo/);
+  assert.match(insertSrc, /Lien Web \/ Article/);
+  assert.match(insertSrc, /Croquis \/ Note manuscrite/);
+
+  const docStackSrc = fs.readFileSync(path.join(frontendRoot, "components/brain-doc-stack.tsx"), "utf8");
+  assert.match(docStackSrc, /<video\b/);
+  assert.match(docStackSrc, /docYoutubeStage/);
+  assert.match(docStackSrc, /onWheel=\{handleStageWheel\}/);
+  assert.match(docStackSrc, /variant="chip"/);
 });

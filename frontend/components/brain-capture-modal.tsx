@@ -245,7 +245,7 @@ export function BrainCaptureModal({ open, onClose, onCaptured }: BrainCaptureMod
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".pdf,.docx,.doc,.html,.htm,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.zip,.mp3,.wav,.m4a,.ogg,.webm,.flac"
+              accept=".pdf,.docx,.doc,.html,.htm,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.gif,.zip,.mp3,.wav,.m4a,.ogg,.webm,.flac,.mp4,.mov,.m4v,.ogv"
               style={{ display: "none" }}
               onChange={(e) => void handleFiles(e.target.files)}
             />
@@ -256,7 +256,7 @@ export function BrainCaptureModal({ open, onClose, onCaptured }: BrainCaptureMod
               disabled={busy}
             >
               <Upload size={14} aria-hidden="true" />
-              <span>PDF / Doc / Image / Audio</span>
+              <span>PDF / Doc / Image / Audio / Vidéo</span>
             </button>
           </div>
 

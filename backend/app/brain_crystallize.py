@@ -10,9 +10,11 @@ from .brain_git import commit_vault_changes
 from .brain_index import get_tree_summary, upsert_indexed_note
 from .brain_triage import (
     BRAIN_PRIMARY_MODEL,
+    MAX_AUTO_TAGS,
     _extract_local_tags,
     _heuristic_triage,
     call_brain_fast_llm,
+    sanitize_suggested_tags,
 )
 from .brain_vault import (
     build_new_note_content,
@@ -116,8 +118,8 @@ async def crystallize_chat_message(
         or heur["title"]
     )
     fallback_folder = (folder or "").strip() or heur["folder"]
-    local_tags = _extract_local_tags(fallback_title, raw_content, existing_vault_tags, limit=4)
-    fallback_tags = list(dict.fromkeys([*(tags or []), *heur["tags"], *local_tags]))[:6]
+    local_tags = _extract_local_tags(fallback_title, raw_content, existing_vault_tags, limit=MAX_AUTO_TAGS)
+    fallback_tags = sanitize_suggested_tags([*(tags or []), *heur["tags"], *local_tags], limit=MAX_AUTO_TAGS)
     fallback_body = raw_content
     if question.strip():
         fallback_body = f"> **Question d'origine** : {question.strip()[:400]}\n\n{raw_content}"
@@ -128,7 +130,7 @@ async def crystallize_chat_message(
         "Retire les formules de politesse conversationnelles ('Bien sûr !', 'Voici...'), "
         "conserve intégralement les faits, tableaux, blocs de code et formules LaTeX ($...$, $$...$$), "
         "structure clairement avec des sous-titres Markdown, propose un titre précis, le meilleur dossier "
-        "et 3 à 5 tags/thèmes courts en français (réutilise en priorité les thèmes existants du coffre). "
+        "et 1 à 3 tags/thèmes pertinents et généraux en français (réutilise en priorité les thèmes existants du coffre, sans mots vides ni tags techniques). "
         'Réponds UNIQUEMENT en JSON strict : '
         '{"title":"...","folder":"...","tags":["..."],"body":"..."}.'
     )
@@ -156,15 +158,9 @@ async def crystallize_chat_message(
             if isinstance(parsed_llm.get("folder"), str) and parsed_llm["folder"].strip():
                 suggested_folder = parsed_llm["folder"].strip().strip("/")[:80]
             if isinstance(parsed_llm.get("tags"), list):
-                cleaned = list(
-                    dict.fromkeys(
-                        str(t).strip().lstrip("#").lower()
-                        for t in parsed_llm["tags"]
-                        if str(t).strip()
-                    )
-                )
+                cleaned = sanitize_suggested_tags([str(t) for t in parsed_llm["tags"]], limit=MAX_AUTO_TAGS)
                 if cleaned:
-                    suggested_tags = cleaned[:6]
+                    suggested_tags = cleaned
             if isinstance(parsed_llm.get("body"), str) and parsed_llm["body"].strip():
                 suggested_body = parsed_llm["body"].strip()
 

@@ -11,6 +11,17 @@ export interface BrainTagsEditorProps {
   existingThemes: string[];
 }
 
+const IGNORED_SUGGESTION_TAGS = new Set([
+  "web",
+  "import",
+  "inbox",
+  "journal",
+  "vocal",
+  "video",
+  "vidéo",
+  "youtube",
+]);
+
 function parseTags(raw: string): string[] {
   return Array.from(
     new Set(
@@ -51,10 +62,16 @@ export function BrainTagsEditor({
 
   const suggestions = useMemo(() => {
     const q = inputVal.trim().toLowerCase();
+    const maxItems = q ? 6 : 5;
     return existingThemes
       .map((t) => t.trim().toLowerCase())
-      .filter((t) => t && !tags.includes(t) && (!q || t.includes(q)))
-      .slice(0, 10);
+      .filter(
+        (t) =>
+          t &&
+          !tags.includes(t) &&
+          (q ? t.includes(q) : !IGNORED_SUGGESTION_TAGS.has(t)),
+      )
+      .slice(0, maxItems);
   }, [existingThemes, tags, inputVal]);
 
   return (

@@ -35,9 +35,9 @@ from .brain_triage import sanitize_brain_text
 from .config import Settings
 from .voice import normalize_audio_mime, transcribe_audio
 
-MAX_IMPORT_FILE_BYTES = 25 * 1024 * 1024
+MAX_IMPORT_FILE_BYTES = 40 * 1024 * 1024
 MAX_ZIP_FILES = 500
-MAX_ZIP_UNCOMPRESSED_BYTES = 60 * 1024 * 1024
+MAX_ZIP_UNCOMPRESSED_BYTES = 80 * 1024 * 1024
 
 _TEXT_EXTENSIONS = {
     ".txt",
@@ -65,7 +65,31 @@ _HTML_EXTENSIONS = {".html", ".htm"}
 _DOC_EXTENSIONS = {".pdf", ".docx", ".doc"}
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".webm", ".flac"}
+_VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".ogv"}
+_MEDIA_FALLBACK_MIMES: dict[str, str] = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".ogv": "video/ogg",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+}
 _SAFE_ASSET_NAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+
+
+def _resolve_video_mime(safe_filename: str, content_type: str | None) -> str | None:
+    ext = Path(safe_filename).suffix.lower()
+    raw_ct = (content_type or "").split(";", 1)[0].strip().lower()
+    if ext in _VIDEO_EXTENSIONS:
+        if raw_ct.startswith("video/"):
+            return raw_ct
+        return _MEDIA_FALLBACK_MIMES.get(ext, "video/mp4")
+    if ext == ".webm" and raw_ct.startswith("video/"):
+        return "video/webm"
+    return None
 
 
 class _HtmlToMarkdownParser(HTMLParser):
@@ -265,7 +289,8 @@ def resolve_user_asset(brain_data_dir: Path, user_id: str, asset_name: str) -> t
     _, target = resolve_vault_file(vault_root, f"assets/{clean_name}", require_ext=None)
     if not target.is_file():
         raise FileNotFoundError("Ressource introuvable.")
-    mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    ext = target.suffix.lower()
+    mime = _MEDIA_FALLBACK_MIMES.get(ext) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     return target, mime
 
 
@@ -277,12 +302,13 @@ async def ingest_uploaded_file(
     filename: str,
     content: bytes,
     folder: str = "Sources",
+    content_type: str | None = None,
 ) -> dict[str, Any]:
-    """Ingère un fichier (PDF, DOCX, DOC, HTML, TXT, MD, CSV, JSON, image) dans le coffre."""
+    """Ingère un fichier (PDF, DOCX, DOC, HTML, TXT, MD, CSV, JSON, image, audio, vidéo) dans le coffre."""
     if not content:
         raise HTTPException(422, "Fichier vide.")
     if len(content) > MAX_IMPORT_FILE_BYTES:
-        raise HTTPException(413, "Le fichier dépasse la limite de 25 Mo.")
+        raise HTTPException(413, "Le fichier dépasse la limite de 40 Mo.")
 
     safe_filename = Path(filename or "document.txt").name
     ext = Path(safe_filename).suffix.lower()
@@ -315,12 +341,13 @@ async def ingest_uploaded_file(
     # Conserver l'original dans assets/
     asset_rel = _save_asset_bytes(vault_root, safe_filename, content)
     asset_url = f"/api/brain/assets/{Path(asset_rel).name}"
-    mime = mimetypes.guess_type(safe_filename)[0] or "application/octet-stream"
+    mime = _MEDIA_FALLBACK_MIMES.get(ext) or mimetypes.guess_type(safe_filename)[0] or "application/octet-stream"
+    video_mime = _resolve_video_mime(safe_filename, content_type)
     extracted_md = ""
     extra_meta: dict[str, Any] = {
         "source_file": asset_rel,
         "source_filename": safe_filename,
-        "source_mime": mime,
+        "source_mime": video_mime or mime,
     }
 
     if ext in _HTML_EXTENSIONS:
@@ -431,8 +458,28 @@ async def ingest_uploaded_file(
             except Exception:
                 pass
         extra_meta["extraction_method"] = extraction_method
+    elif video_mime is not None:
+        mime = video_mime
+        extra_meta["source_mime"] = video_mime
+        extra_meta["source_type"] = "video"
+        extra_meta["extraction_method"] = "video_file"
+        extra_meta["attachments"] = [
+            {
+                "filename": safe_filename,
+                "asset_path": asset_rel,
+                "asset_url": asset_url,
+                "mime": video_mime,
+                "extraction_method": "video_file",
+                "status": "à voir",
+                "summary_1l": "Fichier vidéo enregistré dans le coffre",
+            }
+        ]
+        extracted_md = (
+            "> [!TIP] Fichier vidéo enregistré dans le coffre. "
+            "Visionnez-le dans l'onglet **Document** ou **Côte à côte**."
+        )
     elif ext in _AUDIO_EXTENSIONS:
-        audio_mime = normalize_audio_mime(mime, safe_filename) or "audio/mpeg"
+        audio_mime = normalize_audio_mime(content_type or mime, safe_filename) or "audio/mpeg"
         mime = audio_mime
         extra_meta["source_mime"] = audio_mime
         extra_meta["source_type"] = "audio"
@@ -446,6 +493,7 @@ async def ingest_uploaded_file(
         except Exception:
             transcript_text = ""
         extra_meta["extraction_method"] = extraction_method
+        summary_line = _summarize_one_line(transcript_text) if transcript_text else "Enregistrement audio"
         extra_meta["attachments"] = [
             {
                 "filename": safe_filename,
@@ -454,7 +502,8 @@ async def ingest_uploaded_file(
                 "mime": audio_mime,
                 "extraction_method": extraction_method,
                 "status": "à voir",
-                "summary": _summarize_one_line(transcript_text) if transcript_text else "Enregistrement audio",
+                "summary": summary_line,
+                "summary_1l": summary_line,
             }
         ]
         if transcript_text:
@@ -467,7 +516,7 @@ async def ingest_uploaded_file(
     else:
         raise HTTPException(
             422,
-            f"Format {ext or 'inconnu'} non pris en charge. Formats acceptés : PDF, DOCX, DOC, HTML, TXT, MD, CSV, JSON, YAML, images, audio (MP3, WAV, M4A, OGG, WebM, FLAC).",
+            f"Format {ext or 'inconnu'} non pris en charge. Formats acceptés : PDF, DOCX, DOC, HTML, TXT, MD, CSV, JSON, YAML, images, audio (MP3, WAV, M4A, OGG, WebM, FLAC), vidéo (MP4, MOV, M4V, WebM, OGV).",
         )
 
     header_block = f"> [!NOTE] Document source : [{safe_filename}]({asset_url})\n\n"
@@ -513,12 +562,13 @@ async def attach_file_to_note(
     filename: str,
     content: bytes,
     append_ocr: bool = True,
+    content_type: str | None = None,
 ) -> dict[str, Any]:
-    """Attache un PDF/DOCX/HTML/image à une note existante (stocké dans assets/) + OCR optionnel."""
+    """Attache un PDF/DOCX/HTML/image/audio/vidéo à une note existante (stocké dans assets/) + OCR optionnel."""
     if not content:
         raise HTTPException(422, "Fichier vide.")
     if len(content) > MAX_IMPORT_FILE_BYTES:
-        raise HTTPException(413, "Le fichier dépasse la limite de 25 Mo.")
+        raise HTTPException(413, "Le fichier dépasse la limite de 40 Mo.")
 
     safe_filename = Path(filename or "document.pdf").name
     ext = Path(safe_filename).suffix.lower()
@@ -529,9 +579,17 @@ async def attach_file_to_note(
 
     asset_rel = _save_asset_bytes(vault_root, safe_filename, content)
     asset_url = f"/api/brain/assets/{Path(asset_rel).name}"
-    mime = mimetypes.guess_type(safe_filename)[0] or "application/octet-stream"
+    mime = _MEDIA_FALLBACK_MIMES.get(ext) or mimetypes.guess_type(safe_filename)[0] or "application/octet-stream"
+    video_mime = _resolve_video_mime(safe_filename, content_type)
     extracted_md = ""
     extraction_method = "attachment"
+
+    if video_mime is not None:
+        mime = video_mime
+        extraction_method = "video_file"
+    elif ext in _AUDIO_EXTENSIONS:
+        mime = normalize_audio_mime(content_type or mime, safe_filename) or "audio/mpeg"
+        extraction_method = "audio_only"
 
     if append_ocr:
         if ext in _HTML_EXTENSIONS:
@@ -582,12 +640,9 @@ async def attach_file_to_note(
                         extraction_method = "mistral_ocr_vision"
                 except Exception:
                     pass
-        elif ext in _AUDIO_EXTENSIONS:
-            audio_mime = normalize_audio_mime(mime, safe_filename) or "audio/mpeg"
-            mime = audio_mime
-            extraction_method = "audio_only"
+        elif video_mime is None and ext in _AUDIO_EXTENSIONS:
             try:
-                stt = await transcribe_audio(settings, content, filename=safe_filename, content_type=audio_mime)
+                stt = await transcribe_audio(settings, content, filename=safe_filename, content_type=mime)
                 tr = sanitize_brain_text(str(stt.get("text") or "")).strip()
                 if tr:
                     extracted_md = f"### Transcription audio — {safe_filename}\n\n{tr[:80_000]}"
@@ -782,7 +837,7 @@ def import_zip_vault(
                             write_text_atomic(srs_dest, json.dumps(parsed_json, ensure_ascii=False, indent=2) + "\n")
                     except (ValueError, VaultPathError):
                         continue
-                elif ext in (_IMAGE_EXTENSIONS | _DOC_EXTENSIONS | _HTML_EXTENSIONS):
+                elif ext in (_IMAGE_EXTENSIONS | _DOC_EXTENSIONS | _HTML_EXTENSIONS | _AUDIO_EXTENSIONS | _VIDEO_EXTENSIONS):
                     _save_asset_bytes(vault_root, Path(raw_name).name, data)
                     imported_assets += 1
     except zipfile.BadZipFile as exc:

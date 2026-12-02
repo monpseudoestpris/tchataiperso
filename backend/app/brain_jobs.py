@@ -31,10 +31,12 @@ from .brain_semantic import get_note_connections
 from .brain_triage import (
     _ANY_URL_RE,
     _URL_ONLY_RE,
+    MAX_AUTO_TAGS,
     _extract_local_tags,
     _heuristic_triage,
     build_url_rich_markdown,
     call_brain_fast_llm,
+    sanitize_suggested_tags,
 )
 from .brain_vault import (
     build_new_note_content,
@@ -44,6 +46,7 @@ from .brain_vault import (
     resolve_vault_file,
     serialize_markdown,
     split_frontmatter,
+    sync_frontmatter_tags,
     utc_now_iso,
     write_text_atomic,
 )
@@ -329,14 +332,14 @@ async def _structure_voice_memo(
     structured_body = clean
     title = heur["title"]
     folder = heur["folder"]
-    tags = list(dict.fromkeys(["vocal", *heur["tags"], *local_tags]))[:6]
+    tags = sanitize_suggested_tags([*heur["tags"], *local_tags], limit=MAX_AUTO_TAGS)
 
     sys_prompt = (
         "Tu transformes la transcription d'un mémo vocal en une note claire et exploitable pour un Deuxième Cerveau.\n"
         "Produis en français :\n"
         "1. `title` : un titre précis et naturel (4 à 10 mots),\n"
         "2. `folder` : le meilleur dossier parmi les dossiers existants (ou un dossier simple),\n"
-        "3. `tags` : 2 à 5 thèmes courts (sans #),\n"
+        "3. `tags` : 1 à 3 thèmes courts et pertinents (sans #, jamais de mots vides ni de tags techniques),\n"
         "4. `summary` : un résumé synthétique de 2 à 4 phrases en haut,\n"
         "5. `tasks` : la liste des actions concrètes mentionnées dans le mémo (tableau de chaînes courtes, vide si aucune),\n"
         "6. `cleaned_notes` : le propos nettoyé des hésitations orales et structuré en paragraphes/sous-titres sans rien perdre du fond.\n"
@@ -357,9 +360,9 @@ async def _structure_voice_memo(
             if isinstance(parsed.get("folder"), str) and parsed["folder"].strip():
                 folder = parsed["folder"].strip().strip("/")[:80]
             if isinstance(parsed.get("tags"), list):
-                cleaned_t = [str(t).strip().lstrip("#").lower() for t in parsed["tags"] if str(t).strip()]
+                cleaned_t = sanitize_suggested_tags([str(t) for t in parsed["tags"]], limit=MAX_AUTO_TAGS)
                 if cleaned_t:
-                    tags = list(dict.fromkeys(["vocal", *cleaned_t]))[:6]
+                    tags = cleaned_t
             if isinstance(parsed.get("summary"), str) and parsed["summary"].strip():
                 summary_text = parsed["summary"].strip()
             if isinstance(parsed.get("tasks"), list):
@@ -451,8 +454,34 @@ async def _execute_job_payload(
             raw_text=fetched_text or rich_body,
         )
         heur = _heuristic_triage(fetched_text or fetched_title, existing_folders, source_url=source_url)
-        local_tags = _extract_local_tags(fetched_title, fetched_text or "", existing_tags, limit=4)
-        tags = list(dict.fromkeys([*heur["tags"], *local_tags]))[:6]
+        local_tags = _extract_local_tags(fetched_title, fetched_text or "", existing_tags, limit=MAX_AUTO_TAGS)
+        tags = sanitize_suggested_tags([*heur["tags"], *local_tags], limit=MAX_AUTO_TAGS)
+        tag_llm_raw = await call_brain_fast_llm(
+            settings,
+            (
+                "Propose 1 à 3 tags/thèmes courts et généraux en minuscules (sans #) pour classer cette ressource "
+                "dans un Deuxième Cerveau. Réutilise en priorité les thèmes existants du coffre s'ils conviennent. "
+                "Jamais de mots vides, d'adverbes, de hashtags SEO ni de tags techniques (web, video, youtube). "
+                'Réponds UNIQUEMENT en JSON strict : {"tags":["..."]}.'
+            ),
+            (
+                f"Titre : {fetched_title[:160]}\n"
+                f"Thèmes existants du coffre : {', '.join(existing_tags[:25]) if existing_tags else 'Aucun'}\n"
+                f"Extrait :\n{(fetched_text or '')[:2500]}"
+            ),
+            max_tokens=160,
+            temperature=0.1,
+            timeout_seconds=12.0,
+        )
+        if tag_llm_raw:
+            parsed_tag_llm = extract_json_object(tag_llm_raw)
+            if isinstance(parsed_tag_llm, dict) and isinstance(parsed_tag_llm.get("tags"), list):
+                llm_tags = sanitize_suggested_tags(
+                    [str(t) for t in parsed_tag_llm["tags"]],
+                    limit=MAX_AUTO_TAGS,
+                )
+                if llm_tags:
+                    tags = llm_tags
         att_entry: dict[str, Any] = {
             "filename": fetched_title[:160],
             "asset_path": archive_rel,
@@ -541,7 +570,6 @@ async def process_single_job(settings: Any, brain_data_dir: Path, job_id: str) -
                 fm.pop("processing_kind", None)
                 fm["processed_at"] = utc_now_iso()
                 fm["title"] = result["title"]
-                fm["tags"] = result["tags"]
                 fm["updated_at"] = utc_now_iso()
                 for k, v in (result.get("properties") or {}).items():
                     fm[k] = v
@@ -551,6 +579,7 @@ async def process_single_job(settings: Any, brain_data_dir: Path, job_id: str) -
                     final_body = f"{current_parsed.body.rstrip()}\n\n---\n\n{result['body']}"
                 else:
                     final_body = result["body"]
+                sync_frontmatter_tags(fm, final_body, result["tags"])
 
                 # Déplacement optionnel de dossier uniquement si la note était restée dans Inbox non éditée
                 dest_rel = norm_rel
