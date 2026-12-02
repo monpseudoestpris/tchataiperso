@@ -48,9 +48,22 @@ const OVERLAY_GROUPS: GroupDef[] = [
     items: ["boll", "keltner", "donchian", "std_dev_channel", "log_reg_channel"],
   },
   {
+    id: "structures_patterns",
+    label: "Structures SMC, Figures & Chandeliers",
+    items: ["smc_luxalgo", "acp_trendoscope", "candlestick_patterns"],
+  },
+  {
     id: "trend_pro",
     label: "Tendances, S/R & Signaux Pro",
-    items: ["supertrend", "supertrend_plus", "sr_channels", "turtle_revelio", "weinstein", "minervini", "pivots"],
+    items: [
+      "supertrend",
+      "supertrend_plus",
+      "sr_channels",
+      "turtle_revelio",
+      "weinstein",
+      "minervini",
+      "pivots",
+    ],
   },
 ];
 
@@ -248,7 +261,7 @@ export function FinanceIndicatorPicker({
                   className={styles.searchInput}
                   value={query}
                   onChange={e => setQuery(e.target.value)}
-                  placeholder="Rechercher (Keltner, Bollinger, RSI, LogReg, Donchian…)"
+                  placeholder="Rechercher (SMC, Patterns, Chandeliers, Keltner, RSI…)"
                   aria-label="Rechercher un indicateur"
                 />
                 {query && (

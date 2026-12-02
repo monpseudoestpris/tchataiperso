@@ -1013,6 +1013,54 @@ export const TECHNICAL_INDICATORS_GLOSSARY: Record<string, FinanceTermDefinition
       "Sur un historique court (< 200 barres) ou en marché sans direction autour de l'EMA 200, certains retournements sont filtrés volontairement ; ajustez la période EMA ou désactivez le filtre selon l'unité de temps.",
   },
 
+  smc_luxalgo: {
+    title: "Smart Money Concepts [LuxAlgo] (BOS · CHoCH · Order Blocks · FVG · EQH/EQL)",
+    summary:
+      "Suite institutionnelle complète de lecture du Price Action (ICT / Smart Money) combinant structure de marché Interne & Swing (`BOS` / `CHoCH`), Order Blocks filtrés en volatilité, poches de liquidité (`EQH`/`EQL`), Fair Value Gaps (`FVG`), zones Premium/Discount et repères Multi-Timeframes.",
+    why:
+      "Identifier objectivement la direction du flux institutionnel (continuités `BOS` vs retournements précoces `CHoCH`), les zones d'ordres non exécutés où le cours revient se recharger (Order Blocks & FVG) et les bassins de stops (`EQH`/`EQL`, `Strong/Weak High & Low`).",
+    how:
+      "1) Détecte sans look-ahead les pivots Internes (5 barres, pointillés) et Swing (`swingsLength`, défaut 50, traits pleins). 2) Une clôture franchissant un pivot dans le sens du biais valide un `BOS` ; à contre-tendance, un `CHoCH` renverse le biais. 3) Extrait l'Order Block sur la bougie extrême précédant la cassure en filtrant les mèches anormales (`>= 2 × ATR(200)` ou `Cumulative Mean Range`), puis le retire dès sa mitigation (`High/Low` ou `Close`). 4) Signale les sommets/creux égaux (`|Δ| < seuil × ATR`), les `FVG` à 3 bougies et les zones `Premium` (haut 5 %), `Equilibrium` (50 %) et `Discount` (bas 5 %).",
+    formula:
+      "BOS / CHoCH : croisement Clôture vs Pivot · Filtre OB : (H − L) ≥ 2 × ATR(200) · EQH/EQL : |P₁ − P₂| < k × ATR(200)",
+    interpretation:
+      "• `CHoCH` vert (tireté interne puis plein swing) : premier signal de retournement haussier ; recherchez un repli dans un Order Block haussier (bleu) ou la zone `Discount`.\n• `BOS` successifs : tendance saine qui se prolonge.\n• `EQH` / `EQL` et `Weak High` / `Weak Low` : aimants à liquidité susceptibles d'être balayés avant inversion ; un `Strong Low` (en tendance haussière) ou `Strong High` (en tendance baissière) défend la structure majeure.",
+    pitfalls:
+      "Activer simultanément toutes les couches (Historique + FVG + Zones + MTF + OB internes & swing) surcharge la lecture : privilégiez le mode `Present` pour le trading actif ou n'activez `FVG` et `Premium/Discount` que lors du cadrage des points d'entrée.",
+  },
+
+  acp_trendoscope: {
+    title: "Auto Chart Patterns [Trendoscope®] (Triangles · Biseaux · Canaux · ZigZag)",
+    summary:
+      "Scanner géométrique multi-échelles inspiré de Trendoscope® détectant et traçant automatiquement les 13 figures chartistes classiques (Canaux parallèles, Biseaux contractants/élargis et Triangles symétriques, ascendants ou descendants) à partir de jusqu'à 4 ZigZags hiérarchiques.",
+    why:
+      "Objectiver la reconnaissance des figures chartistes sans biais visuel grâce à des critères mathématiques stricts (ratio Fibonacci temporel 0,382, tolérance d'alignement des pivots, confinement des clôtures et non-chevauchement).",
+    how:
+      "1) Calcule les pivots alternés Haut/Bas sur 1 à 4 longueurs ZigZag (`8`, `13`, `21`, `34`) puis élève récursivement l'échelle (`nextLevel()`) pour capter aussi les figures de moyen/long terme. 2) Sur chaque séquence de 5 ou 6 pivots confirmés (zéro repaint par défaut), ajuste les droites haute et basse par régression/alignement dans la tolérance `errorThreshold %` et vérifie le ratio de durée entre jambes (`0,382 ↔ 2,618`). 3) Classe la dynamique (`Parallèle`, `Contractante`, `Élargie`) et les pentes (`flatThreshold %`) parmi les 13 figures.",
+    formula:
+      "|Pivot − Droite| ≤ errorRatio × Hauteur · Ratio jambes ∈ [0,382 ; 2,618] · Plat si |ΔDroite| ≤ flatRatio × Hauteur",
+    interpretation:
+      "• `Triangle Ascendant` / `Biseau Descendant` : compression à biais statistiquement haussier — surveillez la cassure en clôture de la borne supérieure.\n• `Triangle Descendant` / `Biseau Ascendant` : compression à biais baissier — surveillez la rupture du support.\n• `Canal Ascendant / Descendant / Horizontal` : trading de range entre bornes ou accélération sur sortie du canal.",
+    pitfalls:
+      "Une figure chartiste donne un cadre d'asymétrie mais n'anticipe pas seule la cassure : attendez une clôture franche hors des bornes (idéalement avec volume ou `BOS` SMC) et gardez `Temps réel (Repaint)` décoché pour éviter les pivots non confirmés.",
+  },
+
+  candlestick_patterns: {
+    title: "Figures de Chandeliers Japonais (Hybride Pine repo32 + technicalindicators)",
+    summary:
+      "Détecteur complet de figures de retournement et de continuation en chandeliers japonais combinant les 15 formules Pine Script v6 de `repo32` et les détecteurs institutionnels de la librairie `technicalindicators` (25 figures couvertes).",
+    why:
+      "Repérer instantanément les réactions acheteuses ou vendeuses sur niveaux clés (Order Blocks, supports/résistances, bornes de canal) sans scruter manuellement chaque bougie.",
+    how:
+      "En mode `Hybrid` (par défaut), exécute simultanément : 1) les 15 règles exactes de `repo32` contextualisées par la tendance sur `trendBars` barres (`Doji`, `Avalement`, `Harami`, `Pénétrante`, `Ceinture`, `Kicker`, `Pendu`, `Étoile du Matin / du Soir`, `Étoile Filante`, `Marteau`, `Marteau Inversé`) ; 2) les figures multi-bougies complémentaires de `technicalindicators` (`3 Soldats Blancs`, `3 Corbeaux Noirs`, `Couverture en Nuage Noir`, `Bébé Abandonné`, `Sommet / Creux en Pince`, `Marubozu`, `Doji Libellule / Pierre Tombale`). Un filtre d'anti-chevauchement priorise automatiquement les figures majeures au dézoom.",
+    formula:
+      "Doji : |O − C| ≤ dojiSize × (H − L) · Tendance : comparaison Open_t vs Open_{t − trendBars} · Priorisation par force multi-bougies",
+    interpretation:
+      "• Flèche verte sous bougie (`Avalement Haussier`, `Étoile du Matin`, `3 Soldats Blancs`, `Pénétrante`, `Kicker`) : reprise acheteuse — pertinente sur support ou en zone `Discount`.\n• Flèche rouge sur bougie (`Avalement Baissier`, `Étoile du Soir`, `3 Corbeaux Noirs`, `Étoile Filante`, `Pendu`) : rejet vendeur — pertinent sous résistance ou en zone `Premium`.\n• `×` (`Doji`) et `◆` (`M` Marteau / `MI` Marteau Inversé) : indécision ou mèche d'absorption demandant confirmation sur la bougie suivante.",
+    pitfalls:
+      "Un chandelier isolé au milieu d'un range sans structure a peu de valeur prédictive : désactivez `Doji & Marteaux` dans l'engrenage si vous souhaitez ne conserver que les figures directionnelles fortes.",
+  },
+
   sr_channels: {
     title: "Support Resistance Channels (SRchannel — LonesomeTheBlue)",
     summary:
@@ -1202,6 +1250,32 @@ export const TECHNICAL_INDICATORS_ALIASES: Record<string, string> = {
   "turtle breakout": "turtle_revelio",
   "turtle breakout revelio": "turtle_revelio",
   revelio: "turtle_revelio",
+  smc: "smc_luxalgo",
+  "smc luxalgo": "smc_luxalgo",
+  "smart money": "smc_luxalgo",
+  "smart money concepts": "smc_luxalgo",
+  luxalgo: "smc_luxalgo",
+  "order blocks": "smc_luxalgo",
+  "order block": "smc_luxalgo",
+  "fair value gap": "smc_luxalgo",
+  "fair value gaps": "smc_luxalgo",
+  fvg: "smc_luxalgo",
+  choch: "smc_luxalgo",
+  bos: "smc_luxalgo",
+  "auto chart patterns": "acp_trendoscope",
+  trendoscope: "acp_trendoscope",
+  "chart patterns": "acp_trendoscope",
+  "figures chartistes": "acp_trendoscope",
+  triangles: "acp_trendoscope",
+  wedges: "acp_trendoscope",
+  biseaux: "acp_trendoscope",
+  "candlestick patterns": "candlestick_patterns",
+  candlesticks: "candlestick_patterns",
+  chandeliers: "candlestick_patterns",
+  "chandeliers japonais": "candlestick_patterns",
+  doji: "candlestick_patterns",
+  engulfing: "candlestick_patterns",
+  avalement: "candlestick_patterns",
 
   // Canaux de volatilité & régression
   "keltner channels": "keltner",

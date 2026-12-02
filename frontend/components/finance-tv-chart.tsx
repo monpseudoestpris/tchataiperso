@@ -80,6 +80,8 @@ import {
   renderProOverlays,
 } from "@/lib/finance-tv-pro-series";
 import { renderChannelOverlays } from "@/lib/finance-tv-channel-series";
+import { renderPatternOverlays } from "@/lib/finance-tv-patterns-series";
+import { renderSmcOverlay } from "@/lib/finance-tv-smc-series";
 import {
   adx,
   atr,
@@ -112,6 +114,9 @@ const OVERLAY_KEYS: IndicatorKey[] = [
   "donchian",
   "std_dev_channel",
   "log_reg_channel",
+  "smc_luxalgo",
+  "acp_trendoscope",
+  "candlestick_patterns",
   "supertrend",
   "supertrend_plus",
   "sr_channels",
@@ -699,6 +704,28 @@ export function FinanceTvChart({
       highs,
       lows,
       closes,
+    });
+    renderSmcOverlay({
+      candles,
+      active,
+      params,
+      times,
+      dates: datesStr,
+      opens,
+      highs,
+      lows,
+      closes,
+    });
+    renderPatternOverlays({
+      candles,
+      active,
+      params,
+      times,
+      opens,
+      highs,
+      lows,
+      closes,
+      dark,
     });
 
     const combinedRawMarkers = [...(markers ?? []), ...quantMarkers, ...proMarkers, ...channelMarkers];
@@ -1456,6 +1483,61 @@ export function FinanceTvChart({
                           f.field === "maTypeTest")
                       ) {
                         return false;
+                      }
+                      if (editingParamKey === "smc_luxalgo") {
+                        if (
+                          !editingValues.showInternals &&
+                          (f.field === "showInternalBull" ||
+                            f.field === "showInternalBear" ||
+                            f.field === "internalFilterConfluence")
+                        ) {
+                          return false;
+                        }
+                        if (
+                          !editingValues.showStructure &&
+                          (f.field === "showSwingBull" || f.field === "showSwingBear")
+                        ) {
+                          return false;
+                        }
+                        if (!editingValues.showInternalOrderBlocks && f.field === "internalOrderBlocksSize") {
+                          return false;
+                        }
+                        if (!editingValues.showSwingOrderBlocks && f.field === "swingOrderBlocksSize") {
+                          return false;
+                        }
+                        if (
+                          !editingValues.showInternalOrderBlocks &&
+                          !editingValues.showSwingOrderBlocks &&
+                          (f.field === "orderBlockFilter" || f.field === "orderBlockMitigation")
+                        ) {
+                          return false;
+                        }
+                        if (
+                          !editingValues.showEqualHighsLows &&
+                          (f.field === "equalHighsLowsLength" || f.field === "equalHighsLowsThreshold")
+                        ) {
+                          return false;
+                        }
+                        if (
+                          !editingValues.showFairValueGaps &&
+                          (f.field === "fairValueGapsThreshold" || f.field === "fairValueGapsExtend")
+                        ) {
+                          return false;
+                        }
+                      }
+                      if (editingParamKey === "acp_trendoscope") {
+                        if (!editingValues.useZigzag1 && f.field === "zigzagLength1") return false;
+                        if (!editingValues.useZigzag2 && f.field === "zigzagLength2") return false;
+                        if (!editingValues.useZigzag3 && f.field === "zigzagLength3") return false;
+                        if (!editingValues.useZigzag4 && f.field === "zigzagLength4") return false;
+                      }
+                      if (editingParamKey === "candlestick_patterns") {
+                        if (
+                          editingValues.engine === "Library (TI)" &&
+                          (f.field === "trendBars" || f.field === "dojiSize")
+                        ) {
+                          return false;
+                        }
                       }
                       return true;
                     })

@@ -92,6 +92,18 @@ const SR_CHANNELS_REF_OPTIONS: FillReferenceOption[] = [
   { value: "auto", label: "Canal S/R (Rés. rouge / Sup. vert / Gris)" },
 ];
 
+const SMC_REF_OPTIONS: FillReferenceOption[] = [
+  { value: "auto", label: "Order Blocks, FVG & Zones (SMC)" },
+];
+
+const ACP_REF_OPTIONS: FillReferenceOption[] = [
+  { value: "auto", label: "Polygone de la figure chartiste" },
+];
+
+const CANDLE_PATTERNS_REF_OPTIONS: FillReferenceOption[] = [
+  { value: "auto", label: "Couleurs flèches Haussier / Baissier" },
+];
+
 const OSCILLATOR_SIGNAL_REF_OPTIONS: FillReferenceOption[] = [
   { value: "auto", label: "Signal / Bandes auto" },
   { value: "threshold", label: "Seuils fixes (Haut / Bas)" },
@@ -113,6 +125,9 @@ export function getFillReferenceOptions(key: string): FillReferenceOption[] {
     return BOLL_REF_OPTIONS;
   }
   if (key === "sr_channels") return SR_CHANNELS_REF_OPTIONS;
+  if (key === "smc_luxalgo") return SMC_REF_OPTIONS;
+  if (key === "acp_trendoscope") return ACP_REF_OPTIONS;
+  if (key === "candlestick_patterns") return CANDLE_PATTERNS_REF_OPTIONS;
   if (
     key === "sma20" ||
     key === "sma50" ||

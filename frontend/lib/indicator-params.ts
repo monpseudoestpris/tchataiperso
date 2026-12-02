@@ -1,5 +1,17 @@
 import { type IndicatorFillConfig } from "./chart-zone-fills";
 import { ISO_PRESSURE_STRATEGIES, type IsoPressureMaType, type IsoPressureStrategy } from "./indicators";
+import type {
+  CandlestickEngineMode,
+  CandlestickLabelLang,
+} from "./indicators-candlesticks";
+import type { AcpLabelLang, AcpLastPivotFilter } from "./indicators-chart-patterns";
+import type {
+  SmcMode,
+  SmcOrderBlockFilter,
+  SmcOrderBlockMitigation,
+  SmcStructureFilter,
+  SmcStyle,
+} from "./indicators-smc";
 
 export type IndicatorKey =
   | "sma20"
@@ -12,6 +24,9 @@ export type IndicatorKey =
   | "donchian"
   | "std_dev_channel"
   | "log_reg_channel"
+  | "smc_luxalgo"
+  | "acp_trendoscope"
+  | "candlestick_patterns"
   | "supertrend"
   | "supertrend_plus"
   | "sr_channels"
@@ -106,6 +121,83 @@ export type IndicatorParamsMap = {
     lowerMult: number;
     showInner: boolean;
     useFullRange: boolean;
+    fill: IndicatorFillConfig;
+  };
+  smc_luxalgo: {
+    mode: SmcMode;
+    style: SmcStyle;
+    swingsLength: number;
+    showInternals: boolean;
+    showInternalBull: SmcStructureFilter;
+    showInternalBear: SmcStructureFilter;
+    internalFilterConfluence: boolean;
+    showStructure: boolean;
+    showSwingBull: SmcStructureFilter;
+    showSwingBear: SmcStructureFilter;
+    showSwings: boolean;
+    showHighLowSwings: boolean;
+    showInternalOrderBlocks: boolean;
+    internalOrderBlocksSize: number;
+    showSwingOrderBlocks: boolean;
+    swingOrderBlocksSize: number;
+    orderBlockFilter: SmcOrderBlockFilter;
+    orderBlockMitigation: SmcOrderBlockMitigation;
+    showEqualHighsLows: boolean;
+    equalHighsLowsLength: number;
+    equalHighsLowsThreshold: number;
+    showFairValueGaps: boolean;
+    fairValueGapsThreshold: boolean;
+    fairValueGapsExtend: number;
+    showPremiumDiscountZones: boolean;
+    showDailyLevels: boolean;
+    showWeeklyLevels: boolean;
+    showMonthlyLevels: boolean;
+    colorCandles: boolean;
+    fill: IndicatorFillConfig;
+  };
+  acp_trendoscope: {
+    lang: AcpLabelLang;
+    numberOfPivots: number;
+    useZigzag1: boolean;
+    zigzagLength1: number;
+    depth1: number;
+    useZigzag2: boolean;
+    zigzagLength2: number;
+    depth2: number;
+    useZigzag3: boolean;
+    zigzagLength3: number;
+    depth3: number;
+    useZigzag4: boolean;
+    zigzagLength4: number;
+    depth4: number;
+    errorThreshold: number;
+    flatThreshold: number;
+    lastPivotDirection: AcpLastPivotFilter;
+    checkBarRatio: boolean;
+    avoidOverlap: boolean;
+    repaint: boolean;
+    allowChannels: boolean;
+    allowWedges: boolean;
+    allowTriangles: boolean;
+    allowRisingPatterns: boolean;
+    allowFallingPatterns: boolean;
+    allowNonDirectionalPatterns: boolean;
+    showZigzag: boolean;
+    showPatternLabel: boolean;
+    showPivotLabels: boolean;
+    patternLineWidth: number;
+    maxPatterns: number;
+    fill: IndicatorFillConfig;
+  };
+  candlestick_patterns: {
+    engine: CandlestickEngineMode;
+    lang: CandlestickLabelLang;
+    trendBars: number;
+    dojiSize: number;
+    showBullish: boolean;
+    showBearish: boolean;
+    showNeutral: boolean;
+    antiOverlap: boolean;
     fill: IndicatorFillConfig;
   };
   supertrend: { period: number; multiplier: number; fill: IndicatorFillConfig };
@@ -231,6 +323,83 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     showInner: true,
     useFullRange: true,
     fill: baseFill("#a855f7", "#a855f7", "auto", { enabled: true, opacity: 0.1 }),
+  },
+  smc_luxalgo: {
+    mode: "Historical",
+    style: "Colored",
+    swingsLength: 50,
+    showInternals: true,
+    showInternalBull: "All",
+    showInternalBear: "All",
+    internalFilterConfluence: false,
+    showStructure: true,
+    showSwingBull: "All",
+    showSwingBear: "All",
+    showSwings: false,
+    showHighLowSwings: true,
+    showInternalOrderBlocks: true,
+    internalOrderBlocksSize: 5,
+    showSwingOrderBlocks: false,
+    swingOrderBlocksSize: 5,
+    orderBlockFilter: "Atr",
+    orderBlockMitigation: "High/Low",
+    showEqualHighsLows: true,
+    equalHighsLowsLength: 3,
+    equalHighsLowsThreshold: 0.1,
+    showFairValueGaps: false,
+    fairValueGapsThreshold: true,
+    fairValueGapsExtend: 1,
+    showPremiumDiscountZones: false,
+    showDailyLevels: false,
+    showWeeklyLevels: false,
+    showMonthlyLevels: false,
+    colorCandles: false,
+    fill: baseFill("#089981", "#f23645", "auto", { enabled: true, opacity: 0.2 }),
+  },
+  acp_trendoscope: {
+    lang: "FR",
+    numberOfPivots: 5,
+    useZigzag1: true,
+    zigzagLength1: 8,
+    depth1: 55,
+    useZigzag2: false,
+    zigzagLength2: 13,
+    depth2: 34,
+    useZigzag3: false,
+    zigzagLength3: 21,
+    depth3: 21,
+    useZigzag4: false,
+    zigzagLength4: 34,
+    depth4: 13,
+    errorThreshold: 20,
+    flatThreshold: 20,
+    lastPivotDirection: "both",
+    checkBarRatio: true,
+    avoidOverlap: true,
+    repaint: false,
+    allowChannels: true,
+    allowWedges: true,
+    allowTriangles: true,
+    allowRisingPatterns: true,
+    allowFallingPatterns: true,
+    allowNonDirectionalPatterns: true,
+    showZigzag: true,
+    showPatternLabel: true,
+    showPivotLabels: true,
+    patternLineWidth: 2,
+    maxPatterns: 20,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { enabled: true, opacity: 0.14 }),
+  },
+  candlestick_patterns: {
+    engine: "Hybrid",
+    lang: "FR",
+    trendBars: 5,
+    dojiSize: 0.05,
+    showBullish: true,
+    showBearish: true,
+    showNeutral: true,
+    antiOverlap: true,
+    fill: baseFill("#22c55e", "#f43f5e", "auto", { enabled: false, opacity: 0.14 }),
   },
   supertrend: {
     period: 10,
@@ -480,6 +649,85 @@ export const INDICATOR_PARAM_DEFS: Record<
       { type: "boolean", field: "useFullRange", label: "Toute la plage" },
     ],
   },
+  smc_luxalgo: {
+    title: "Smart Money Concepts [LuxAlgo] (BOS · CHoCH · Order Blocks · FVG · EQH/EQL)",
+    fields: [
+      { type: "select", field: "mode", label: "Mode", options: ["Historical", "Present"] },
+      { type: "select", field: "style", label: "Thème", options: ["Colored", "Monochrome"] },
+      { field: "swingsLength", label: "Longueur Swing", min: 10, max: 200, step: 5 },
+      { type: "boolean", field: "showInternals", label: "Structure Interne" },
+      { type: "select", field: "showInternalBull", label: "Interne Haussière", options: ["All", "BOS", "CHoCH"] },
+      { type: "select", field: "showInternalBear", label: "Interne Baissière", options: ["All", "BOS", "CHoCH"] },
+      { type: "boolean", field: "internalFilterConfluence", label: "Filtre Confluence" },
+      { type: "boolean", field: "showStructure", label: "Structure Swing" },
+      { type: "select", field: "showSwingBull", label: "Swing Haussière", options: ["All", "BOS", "CHoCH"] },
+      { type: "select", field: "showSwingBear", label: "Swing Baissière", options: ["All", "BOS", "CHoCH"] },
+      { type: "boolean", field: "showSwings", label: "Points HH/HL/LH/LL" },
+      { type: "boolean", field: "showHighLowSwings", label: "Strong/Weak H/L" },
+      { type: "boolean", field: "showInternalOrderBlocks", label: "Internal OB" },
+      { field: "internalOrderBlocksSize", label: "Max Internal OB", min: 1, max: 20, step: 1 },
+      { type: "boolean", field: "showSwingOrderBlocks", label: "Swing OB" },
+      { field: "swingOrderBlocksSize", label: "Max Swing OB", min: 1, max: 20, step: 1 },
+      { type: "select", field: "orderBlockFilter", label: "Filtre Volatilité OB", options: ["Atr", "Cumulative Mean Range"] },
+      { type: "select", field: "orderBlockMitigation", label: "Mitigation OB", options: ["High/Low", "Close"] },
+      { type: "boolean", field: "showEqualHighsLows", label: "EQH / EQL" },
+      { field: "equalHighsLowsLength", label: "Barres EQH/EQL", min: 1, max: 20, step: 1 },
+      { field: "equalHighsLowsThreshold", label: "Seuil EQH/EQL", min: 0.05, max: 0.5, step: 0.05 },
+      { type: "boolean", field: "showFairValueGaps", label: "Fair Value Gaps (FVG)" },
+      { type: "boolean", field: "fairValueGapsThreshold", label: "Seuil auto FVG" },
+      { field: "fairValueGapsExtend", label: "Extension FVG", min: 0, max: 20, step: 1 },
+      { type: "boolean", field: "showPremiumDiscountZones", label: "Zones Premium/Discount" },
+      { type: "boolean", field: "showDailyLevels", label: "Jour (PDH/PDL)" },
+      { type: "boolean", field: "showWeeklyLevels", label: "Semaine (PWH/PWL)" },
+      { type: "boolean", field: "showMonthlyLevels", label: "Mois (PMH/PML)" },
+      { type: "boolean", field: "colorCandles", label: "Colorer les bougies" },
+    ],
+  },
+  acp_trendoscope: {
+    title: "Auto Chart Patterns [Trendoscope®] (Triangles · Biseaux · Canaux · ZigZag)",
+    fields: [
+      { type: "select", field: "lang", label: "Langue", options: ["FR", "EN"] },
+      { field: "numberOfPivots", label: "Nb de pivots", min: 5, max: 6, step: 1 },
+      { type: "boolean", field: "useZigzag1", label: "ZigZag 1" },
+      { field: "zigzagLength1", label: "Longueur ZZ1", min: 2, max: 100, step: 1 },
+      { type: "boolean", field: "useZigzag2", label: "ZigZag 2" },
+      { field: "zigzagLength2", label: "Longueur ZZ2", min: 2, max: 120, step: 1 },
+      { type: "boolean", field: "useZigzag3", label: "ZigZag 3" },
+      { field: "zigzagLength3", label: "Longueur ZZ3", min: 2, max: 150, step: 1 },
+      { type: "boolean", field: "useZigzag4", label: "ZigZag 4" },
+      { field: "zigzagLength4", label: "Longueur ZZ4", min: 2, max: 200, step: 1 },
+      { field: "errorThreshold", label: "Tolérance (%)", min: 5, max: 60, step: 5 },
+      { field: "flatThreshold", label: "Seuil plat (%)", min: 5, max: 35, step: 5 },
+      { type: "select", field: "lastPivotDirection", label: "Dernier pivot", options: ["both", "up", "down", "custom"] },
+      { type: "boolean", field: "checkBarRatio", label: "Ratio barres (0,382)" },
+      { type: "boolean", field: "avoidOverlap", label: "Sans chevauchement" },
+      { type: "boolean", field: "repaint", label: "Temps réel (Repaint)" },
+      { type: "boolean", field: "allowChannels", label: "Canaux" },
+      { type: "boolean", field: "allowWedges", label: "Biseaux (Wedges)" },
+      { type: "boolean", field: "allowTriangles", label: "Triangles" },
+      { type: "boolean", field: "allowRisingPatterns", label: "Figures haussières" },
+      { type: "boolean", field: "allowFallingPatterns", label: "Figures baissières" },
+      { type: "boolean", field: "allowNonDirectionalPatterns", label: "Bi-directionnelles" },
+      { type: "boolean", field: "showZigzag", label: "Tracé ZigZag" },
+      { type: "boolean", field: "showPatternLabel", label: "Nom des figures" },
+      { type: "boolean", field: "showPivotLabels", label: "Numéros pivots" },
+      { field: "patternLineWidth", label: "Épaisseur traits", min: 1, max: 4, step: 1 },
+      { field: "maxPatterns", label: "Max figures", min: 1, max: 50, step: 1 },
+    ],
+  },
+  candlestick_patterns: {
+    title: "Figures de Chandeliers Japonais (Pine repo32 + technicalindicators)",
+    fields: [
+      { type: "select", field: "engine", label: "Moteur", options: ["Hybrid", "Pine (repo32)", "Library (TI)"] },
+      { type: "select", field: "lang", label: "Langue", options: ["FR", "EN"] },
+      { field: "trendBars", label: "Tendance (barres)", min: 1, max: 30, step: 1 },
+      { field: "dojiSize", label: "Seuil Doji", min: 0.01, max: 0.25, step: 0.01 },
+      { type: "boolean", field: "showBullish", label: "Figures haussières" },
+      { type: "boolean", field: "showBearish", label: "Figures baissières" },
+      { type: "boolean", field: "showNeutral", label: "Doji & Marteaux" },
+      { type: "boolean", field: "antiOverlap", label: "Anti-chevauchement" },
+    ],
+  },
   supertrend: {
     title: "Supertrend",
     fields: [
@@ -706,6 +954,12 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `StdDev Ch. (${params.std_dev_channel.useFullRange ? "Tout" : params.std_dev_channel.length}, ${params.std_dev_channel.upperMult}σ)`;
     case "log_reg_channel":
       return `LogReg Ch. (${params.log_reg_channel.useFullRange ? "Tout" : params.log_reg_channel.length}, ${params.log_reg_channel.upperMult}σ)`;
+    case "smc_luxalgo":
+      return `SMC LuxAlgo (${params.smc_luxalgo.swingsLength})`;
+    case "acp_trendoscope":
+      return `Auto Patterns (${params.acp_trendoscope.zigzagLength1}, ${params.acp_trendoscope.numberOfPivots}P)`;
+    case "candlestick_patterns":
+      return `Chandeliers (${params.candlestick_patterns.engine === "Hybrid" ? "Hybride" : params.candlestick_patterns.engine === "Pine (repo32)" ? "Pine" : "TI"})`;
     case "supertrend":
       return `Supertrend (${params.supertrend.period}, ${params.supertrend.multiplier})`;
     case "supertrend_plus":
