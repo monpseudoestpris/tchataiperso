@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Initialise /opt/data/config.yaml depuis le modèle cLAIr sans bind-mount direct (stdlib pure)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+TEMPLATE_PATH = Path("/etc/clair-hermes/config.template.yaml")
+TARGET_PATH = Path("/opt/data/config.yaml")
+INSTALLS_DIR = Path("/opt/data/installs")
+
+
+def _cleanup_stale_publications() -> None:
+    if not INSTALLS_DIR.is_dir():
+        return
+    for pub in INSTALLS_DIR.glob("*/publication.json"):
+        try:
+            pub.unlink()
+        except OSError:
+            pass
+
+
+def main() -> None:
+    _cleanup_stale_publications()
+    if not TEMPLATE_PATH.exists():
+        return
+
+    tpl_text = TEMPLATE_PATH.read_text(encoding="utf-8")
+    current_text = TARGET_PATH.read_text(encoding="utf-8") if TARGET_PATH.exists() else ""
+
+    if "CLAIR_MCP_URL" in current_text and "mcp_servers:" in current_text:
+        return
+
+    if not current_text.strip():
+        merged = tpl_text
+    else:
+        sep = "" if current_text.endswith("\n") else "\n"
+        merged = current_text + sep + "\n" + tpl_text
+
+    TARGET_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = TARGET_PATH.with_name(".config.yaml.clair.tmp")
+    tmp_path.write_text(merged, encoding="utf-8")
+
+    try:
+        st = TARGET_PATH.parent.stat()
+        os.chown(tmp_path, st.st_uid, st.st_gid)
+    except OSError:
+        pass
+    os.chmod(tmp_path, 0o644)
+    os.replace(tmp_path, TARGET_PATH)
+
+
+if __name__ == "__main__":
+    main()

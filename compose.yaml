@@ -129,7 +129,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - hermes_data:/opt/data
-      - ./hermes/config.yaml:/opt/data/config.yaml:ro
+      - ./hermes/config.yaml:/etc/clair-hermes/config.template.yaml:ro
     ports:
       - "127.0.0.1:8642:8642"
     depends_on:
