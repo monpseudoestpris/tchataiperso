@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Folder, Sparkles, Upload, X, Zap } from "lucide-react";
+import { Check, Folder, Sparkles, Tv, Upload, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   analyzeExpressCapture,
@@ -20,9 +20,10 @@ export interface BrainCaptureModalProps {
   open: boolean;
   onClose: () => void;
   onCaptured: (noteId: string | null, summary: string, isAsync?: boolean) => Promise<void>;
+  onOpenSavedVideos?: () => void;
 }
 
-export function BrainCaptureModal({ open, onClose, onCaptured }: BrainCaptureModalProps) {
+export function BrainCaptureModal({ open, onClose, onCaptured, onOpenSavedVideos }: BrainCaptureModalProps) {
   const [text, setText] = useState("");
   const [previewBeforeSave, setPreviewBeforeSave] = useState(false);
   const [usePara, setUsePara] = useState(false);
@@ -258,6 +259,21 @@ export function BrainCaptureModal({ open, onClose, onCaptured }: BrainCaptureMod
               <Upload size={14} aria-hidden="true" />
               <span>PDF / Doc / Image / Audio / Vidéo</span>
             </button>
+            {onOpenSavedVideos && (
+              <button
+                type="button"
+                className={styles.iconBtn}
+                onClick={() => {
+                  resetAndClose();
+                  onOpenSavedVideos();
+                }}
+                disabled={busy}
+                title="Créer une note à partir d'une ou plusieurs vidéos de Mes Vidéos"
+              >
+                <Tv size={14} aria-hidden="true" />
+                <span>Depuis Mes Vidéos</span>
+              </button>
+            )}
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

@@ -269,4 +269,14 @@ test("BrainDocStack universal left/right swipe helpers & + Ajouter multimedia me
   assert.match(docStackSrc, /docYoutubeStage/);
   assert.match(docStackSrc, /onWheel=\{handleStageWheel\}/);
   assert.match(docStackSrc, /variant="chip"/);
+
+  // Pont bidirectionnel « Mes Vidéos » <-> Deuxième Cerveau
+  const videoLibSrc = fs.readFileSync(path.join(frontendRoot, "components/video-library-modal.tsx"), "utf8");
+  const sendBarSrc = fs.readFileSync(path.join(frontendRoot, "components/video-send-to-brain-bar.tsx"), "utf8");
+  const savedVidsModalSrc = fs.readFileSync(path.join(frontendRoot, "components/brain-saved-videos-modal.tsx"), "utf8");
+  assert.match(videoLibSrc, /VideoSendToBrainBar/);
+  assert.match(sendBarSrc, /importSavedVideosToBrain/);
+  assert.match(sendBarSrc, /buildStandaloneStudioHref\("notes"/);
+  assert.match(savedVidsModalSrc, /importSavedVideosToBrain/);
+  assert.match(insertSrc, /Depuis « Mes Vidéos »/);
 });

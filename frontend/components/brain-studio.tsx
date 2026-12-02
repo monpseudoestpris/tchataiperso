@@ -12,7 +12,6 @@ import {
   Link2,
   Network,
   PanelLeft,
-  Plus,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -82,8 +81,9 @@ import { BrainLiveBlocks } from "./brain-live-blocks";
 import { BrainMarginResurface } from "./brain-margin-resurface";
 import { BrainFluxView, BrainReviewModeView } from "./brain-modes-views";
 import { BrainNoteAudioModal } from "./brain-note-audio-modal";
-import { BrainMorningBriefing, BrainNotePropsDrawer } from "./brain-note-overlays";
+import { BrainEmptySheetState, BrainMorningBriefing, BrainNotePropsDrawer } from "./brain-note-overlays";
 import { BrainNoteWebPane, type BrainNoteWebHtml } from "./brain-note-web-pane";
+import { BrainSavedVideosModal } from "./brain-saved-videos-modal";
 import { BrainSidebar, type BrainMainMode } from "./brain-sidebar";
 import { BrainSynthesisModal } from "./brain-synthesis-modal";
 import { BrainTimelineView } from "./brain-timeline-view";
@@ -122,6 +122,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   const [paletteOpen, setPaletteOpen] = useState(Boolean(initialQuery));
   const [handwritingOpen, setHandwritingOpen] = useState(false);
   const [audioModalOpen, setAudioModalOpen] = useState(false);
+  const [savedVideosModalTarget, setSavedVideosModalTarget] = useState<"note" | "new" | null>(null);
   const [dialogSpec, setDialogSpec] = useState<BrainInlineDialogSpec | null>(null);
   const [extractKnBusy, setExtractKnBusy] = useState(false);
   const [synthesisOpen, setSynthesisOpen] = useState(false);
@@ -645,12 +646,15 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
 
   const handleSeekTimestamp = useCallback(
     (seconds: number) => {
-      const vidIdx = noteDocs.findIndex((d) => Boolean(d.video_id) || d.mime.startsWith("video/"));
-      if (vidIdx >= 0) setFocusedDocIdx(vidIdx);
+      const cur = noteDocs[focusedDocIdx];
+      if (!cur || (!cur.video_id && !cur.mime.startsWith("video/"))) {
+        const vidIdx = noteDocs.findIndex((d) => Boolean(d.video_id) || d.mime.startsWith("video/"));
+        if (vidIdx >= 0) setFocusedDocIdx(vidIdx);
+      }
       setActiveAnchor(`t=${Math.max(0, Math.floor(seconds))}`);
       setDocViewMode((prev) => (prev === "doc" ? "doc" : "split"));
     },
-    [noteDocs],
+    [noteDocs, focusedDocIdx],
   );
 
   const handleChangeDocStatus = useCallback(
@@ -668,6 +672,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   );
 
   const docAddActions: BrainResourceAddActions = {
+    onOpenSavedVideos: () => setSavedVideosModalTarget("note"),
     onAddYoutubeVideo: () => handleAttachUrl("youtube"),
     onAddVideoFile: () => videoAttachInputRef.current?.click(),
     onOpenLiveAudio: () => setAudioModalOpen(true),
@@ -1008,27 +1013,11 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
               )}
 
               {!activeNote ? (
-                <div className={styles.emptyState}>
-                  <p className={styles.emptyTitle}>Feuille blanche</p>
-                  <p className={styles.emptyDesc}>
-                    Créez une note, ouvrez votre Note du jour ou lancez la Capture Express pour jeter une idée, un lien
-                    web, une dictée ou un PDF.
-                  </p>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      type="button"
-                      className={`${styles.iconBtn} ${styles.iconBtnPrimary}`}
-                      onClick={() => void handleCreateNote()}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                      <span>Nouvelle page</span>
-                    </button>
-                    <button type="button" className={styles.iconBtn} onClick={() => setCaptureOpen(true)}>
-                      <Sparkles size={14} aria-hidden="true" />
-                      <span>Capture Express</span>
-                    </button>
-                  </div>
-                </div>
+                <BrainEmptySheetState
+                  onCreateNote={() => void handleCreateNote()}
+                  onOpenCapture={() => setCaptureOpen(true)}
+                  onOpenSavedVideos={() => setSavedVideosModalTarget("new")}
+                />
               ) : (
                 <>
                   <div className={styles.paperHeader}>
@@ -1334,6 +1323,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
         <BrainCaptureModal
           open={captureOpen}
           onClose={() => setCaptureOpen(false)}
+          onOpenSavedVideos={() => setSavedVideosModalTarget("new")}
           onCaptured={async (noteId, summary, isAsync) => {
             await refreshAll();
             if (isAsync) {
@@ -1435,6 +1425,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
             setToast(`Dossier de synthèse « ${synthTitle} » généré.`);
           }}
         />
+        <BrainSavedVideosModal open={savedVideosModalTarget !== null} targetNoteId={savedVideosModalTarget === "note" ? (activeNote?.note_id ?? null) : null} targetNoteTitle={draftTitle || activeNote?.title || ""} defaultFolder={activeFolder || "Vidéos"} onClose={() => setSavedVideosModalTarget(null)} onImported={async (importedNote, addedCount) => { hydrateNote(importedNote); setActiveNoteId(importedNote.note_id); setMainMode("workspace"); const nextDocs = extractBrainNoteDocs(importedNote); if (nextDocs.length > 0) setFocusedDocIdx(nextDocs.length - 1); setDocViewMode((prev) => (prev === "doc" ? "doc" : "split")); await refreshAll(); setToast(addedCount > 0 ? `${addedCount} vidéo(s) de « Mes Vidéos » ajoutée(s) à la note.` : "Vidéo déjà présente dans cette note."); }} />
         <BrainInlineDialog spec={dialogSpec} onClose={() => setDialogSpec(null)} />
       </div>
     </div>

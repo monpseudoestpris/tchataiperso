@@ -51,6 +51,7 @@ import {
   type YoutubeTranscriptAction,
 } from "@/lib/youtube-actions";
 import { VideoChannelsBar } from "./video-channels-bar";
+import { VideoSendToBrainBar } from "./video-send-to-brain-bar";
 import styles from "./video-library-modal.module.css";
 
 type ImportActionOption = "none" | YoutubeTranscriptAction | "custom";
@@ -146,6 +147,7 @@ export function VideoLibraryModal({
   const [renameDraft, setRenameDraft] = useState("");
   const [attaching, setAttaching] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [showBrainBar, setShowBrainBar] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const loadList = useCallback(
@@ -827,6 +829,15 @@ export function VideoLibraryModal({
                     )}
                     <button
                       type="button"
+                      className={`${styles.brainBtn} ${showBrainBar ? styles.brainBtnActive : ""}`}
+                      onClick={() => setShowBrainBar((old) => !old)}
+                      title="Envoyer cette vidéo (résumé + transcript + lecteur) dans une note du Deuxième Cerveau"
+                    >
+                      <Brain size={13} />
+                      <span>2ᵉ Cerveau</span>
+                    </button>
+                    <button
+                      type="button"
                       className={styles.chatBtn}
                       disabled={attaching}
                       onClick={() => void handleAttachToChat()}
@@ -847,6 +858,13 @@ export function VideoLibraryModal({
                     </button>
                   </div>
                 </div>
+
+                <VideoSendToBrainBar
+                  key={detail.id}
+                  open={showBrainBar}
+                  video={detail}
+                  onClose={() => setShowBrainBar(false)}
+                />
 
                 {showEmbed && detail.video_id && (
                   <div className={styles.embedBox}>

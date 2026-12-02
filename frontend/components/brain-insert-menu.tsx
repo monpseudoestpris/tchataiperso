@@ -12,6 +12,7 @@ import {
   Mic,
   PenTool,
   Plus,
+  Tv,
   Video,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +20,7 @@ import { createPortal } from "react-dom";
 import styles from "./brain-studio.module.css";
 
 export interface BrainResourceAddActions {
+  onOpenSavedVideos?: () => void;
   onAddYoutubeVideo: () => void;
   onAddVideoFile: () => void;
   onOpenLiveAudio: () => void;
@@ -153,6 +155,21 @@ export function BrainInsertMenu({
             aria-label="Choisir le type de ressource à ajouter à la note"
           >
             <div className={styles.insertMenuSectionTitle}>Vidéo &amp; Son</div>
+
+            {actions.onOpenSavedVideos && (
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.insertMenuItem}
+                onClick={() => trigger(actions.onOpenSavedVideos!)}
+              >
+                <Tv size={15} aria-hidden="true" />
+                <div className={styles.insertMenuText}>
+                  <span>Depuis « Mes Vidéos »</span>
+                  <small>Importer 1 ou plusieurs vidéos déjà enregistrées</small>
+                </div>
+              </button>
+            )}
 
             <button
               type="button"

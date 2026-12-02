@@ -1,9 +1,42 @@
 "use client";
 
-import { Sun } from "lucide-react";
+import { Plus, Sparkles, Sun, Tv } from "lucide-react";
 import type { BrainBriefing, EpistemicStatus } from "@/lib/brain-api";
 import { BrainTagsEditor } from "./brain-tags-editor";
 import styles from "./brain-studio.module.css";
+
+export function BrainEmptySheetState({
+  onCreateNote,
+  onOpenCapture,
+  onOpenSavedVideos,
+}: {
+  onCreateNote: () => void;
+  onOpenCapture: () => void;
+  onOpenSavedVideos: () => void;
+}) {
+  return (
+    <div className={styles.emptyState}>
+      <p className={styles.emptyTitle}>Feuille blanche</p>
+      <p className={styles.emptyDesc}>
+        Créez une note, ouvrez votre Note du jour, lancez la Capture Express ou importez depuis « Mes Vidéos ».
+      </p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+        <button type="button" className={`${styles.iconBtn} ${styles.iconBtnPrimary}`} onClick={onCreateNote}>
+          <Plus size={14} aria-hidden="true" />
+          <span>Nouvelle page</span>
+        </button>
+        <button type="button" className={styles.iconBtn} onClick={onOpenCapture}>
+          <Sparkles size={14} aria-hidden="true" />
+          <span>Capture Express</span>
+        </button>
+        <button type="button" className={styles.iconBtn} onClick={onOpenSavedVideos}>
+          <Tv size={14} aria-hidden="true" />
+          <span>Depuis Mes Vidéos</span>
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function BrainMorningBriefing({
   briefing,

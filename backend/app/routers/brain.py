@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import sessionmaker
 
 from ..brain_calc import BrainCalcError, evaluate_brain_calc
 from ..brain_canvas import (
@@ -113,8 +114,9 @@ from ..brain_vault import (
     utc_now_iso,
     write_text_atomic,
 )
+from ..brain_saved_videos import import_saved_videos_into_vault, load_owned_saved_videos
 from ..config import Settings
-from ..deps import current_user, get_settings
+from ..deps import current_user, get_sessions, get_settings
 from ..models import User
 
 router = APIRouter(prefix="/api/brain", tags=["brain"])
@@ -287,6 +289,13 @@ class NoteZoomRequest(BaseModel):
 
 class AttachUrlRequest(BaseModel):
     url: str = Field(..., min_length=4, max_length=2000)
+
+
+class ImportFromSavedVideosRequest(BaseModel):
+    saved_video_ids: list[str] = Field(..., min_length=1, max_length=20)
+    target_note_id: str | None = Field(default=None, max_length=120)
+    folder: str = Field(default="Vidéos", max_length=240)
+    include_transcript: bool = True
 
 
 class CrystallizeChatRequest(BaseModel):
@@ -893,6 +902,37 @@ async def brain_attach_url(
     _, _, _, updated_raw = _load_owned_note_file(bdir, user.id, note_id)
     detail = _serialize_note_detail(bdir, user.id, norm_rel, updated_raw, fallback_id=note_id)
     return {"note": detail, "attachment": res["attachment"], "extracted_chars": res["extracted_chars"]}
+
+
+@router.post("/from-saved-videos", status_code=201)
+def brain_import_from_saved_videos(
+    payload: ImportFromSavedVideosRequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+) -> dict[str, Any]:
+    bdir = _brain_dir(settings)
+    target_id = (payload.target_note_id or "").strip() or None
+    target_rel: str | None = None
+    if target_id:
+        _, target_rel, _, _ = _load_owned_note_file(bdir, user.id, target_id)
+
+    with sessions() as db:
+        items = load_owned_saved_videos(db, user.id, payload.saved_video_ids)
+        result = import_saved_videos_into_vault(
+            settings,
+            bdir,
+            user.id,
+            items,
+            target_note_id=target_id,
+            target_rel_path=target_rel,
+            folder=payload.folder,
+            include_transcript=payload.include_transcript,
+        )
+
+    _, final_rel, _, final_raw = _load_owned_note_file(bdir, user.id, result["note_id"])
+    detail = _serialize_note_detail(bdir, user.id, final_rel, final_raw, fallback_id=result["note_id"])
+    return {"note": detail, "added_count": result["added_count"]}
 
 
 @router.post("/import-file", status_code=201)

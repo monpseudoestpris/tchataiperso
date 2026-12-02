@@ -708,6 +708,18 @@ export function askBrainQuick(
   });
 }
 
+export function importSavedVideosToBrain(payload: {
+  saved_video_ids: string[];
+  target_note_id?: string | null;
+  folder?: string;
+  include_transcript?: boolean;
+}): Promise<{ note: BrainNoteDetail; added_count: number }> {
+  return brainRequest<{ note: BrainNoteDetail; added_count: number }>("/api/brain/from-saved-videos", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function transcribeVoiceBlob(blob: Blob): Promise<string> {
   const form = new FormData();
   form.append("file", blob, "memo.webm");
