@@ -375,7 +375,7 @@ def test_skill_improvement_is_unsaved_and_requires_real_provider(client, setting
     response = client.post("/api/skills/improve", json={"prompt": "Rends-le clair"})
     assert response.status_code == 200
     assert response.json() == {"prompt": "Proposition améliorée"}
-    assert called_models[-1] == "google/gemini-4-argon"
+    assert called_models[-1] == "google/gemini-4-hydrogen"
 
     response_custom = client.post("/api/skills/improve", json={"prompt": "Rends-le clair", "model": "custom/expert"})
     assert response_custom.status_code == 200

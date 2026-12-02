@@ -194,6 +194,7 @@ PARAMETER_CATALOG: list[dict[str, Any]] = [
         "default": None,
         "type": "select",
         "options": [
+            {"value": "none", "label": "Désactivé (none)"},
             {"value": "minimal", "label": "Minimal (minimal)"},
             {"value": "low", "label": "Faible (low)"},
             {"value": "medium", "label": "Moyen (medium)"},
@@ -589,6 +590,12 @@ def resolve_effective_sampling(
     for param, value in chosen_overrides.items():
         if value is not None:
             raw_payload[param] = value
+
+    # Cross-map reasoning <-> reasoning_effort so effort persists across Google Cloud & OpenRouter model switches
+    if "reasoning_effort" in raw_payload and "reasoning_effort" not in supported and "reasoning" in supported:
+        raw_payload.setdefault("reasoning", raw_payload["reasoning_effort"])
+    elif "reasoning" in raw_payload and "reasoning" not in supported and "reasoning_effort" in supported:
+        raw_payload.setdefault("reasoning_effort", raw_payload["reasoning"])
 
     # Strictly filter against supported_parameters of the target model
     filtered_payload = {

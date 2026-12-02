@@ -178,7 +178,7 @@ async def improve_image(
     model = (
         (body.model.strip() if body.model and body.model.strip() else None)
         or settings.image_prompt_model
-        or "google/gemini-4-argon"
+        or "google/gemini-4-hydrogen"
         or settings.default_model
     )
     if settings.demo_mode or not has_llm_access(settings, model):

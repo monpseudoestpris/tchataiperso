@@ -3630,6 +3630,20 @@ def build_section_writer_messages(
     return messages
 
 
+def _clean_improved_skill_prompt(raw_content: Any) -> str | None:
+    """Validate and unwrap an improved skill prompt returned by an LLM."""
+    if not isinstance(raw_content, str):
+        return None
+    cleaned = raw_content.strip()
+    if cleaned.startswith("```") and cleaned.endswith("```"):
+        cleaned = re.sub(r"^```(?:markdown|text)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 5000:
+        cleaned = cleaned[:5000].rstrip()
+    return cleaned or None
+
+
 async def improve_skill_prompt(settings: Any, model: str, prompt: str) -> str:
     """Suggest a clearer reusable prompt without executing its contents."""
     if not should_route_to_google_cloud(settings, model):
@@ -3642,32 +3656,78 @@ async def improve_skill_prompt(settings: Any, model: str, prompt: str) -> str:
         )},
         {"role": "user", "content": prompt},
     ]
+    max_tokens = max(int(getattr(settings, "summary_max_tokens", 900) or 900), 2400)
+    alt_model = (getattr(settings, "default_model", "") or "").strip()
+    candidate_models = [model]
+    if alt_model and can_fallback_to_model(settings, model, alt_model):
+        candidate_models.append(alt_model)
+
+    last_response: httpx.Response | None = None
+    last_error: Exception | None = None
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=False) as client:
-            response = await post_chat_completion(
-                settings,
-                {"model": model, "messages": messages, "stream": False,
-                 "temperature": settings.summary_temperature, "max_tokens": settings.summary_max_tokens},
-                client=client,
-            )
-            if response.status_code in (400, 404, 422):
-                alt_model = getattr(settings, "default_model", "")
-                if alt_model and can_fallback_to_model(settings, model, alt_model):
+            for idx, attempt_model in enumerate(candidate_models):
+                has_fallback = idx + 1 < len(candidate_models)
+                try:
                     response = await post_chat_completion(
                         settings,
-                        {"model": alt_model, "messages": messages, "stream": False,
-                         "temperature": settings.summary_temperature, "max_tokens": settings.summary_max_tokens},
+                        {
+                            "model": attempt_model,
+                            "messages": messages,
+                            "stream": False,
+                            "temperature": settings.summary_temperature,
+                            "max_tokens": max_tokens,
+                            "reasoning_effort": "low",
+                        },
                         client=client,
                     )
-        _check_response(response, "Fournisseur IA")
-        payload = _json(response, "Fournisseur IA")
-        try:
-            content = payload["choices"][0]["message"]["content"]
-            if not isinstance(content, str) or not content.strip() or len(content.strip()) > 5000:
-                raise ValueError
-            return content.strip()
-        except (ValueError, TypeError, KeyError, IndexError):
-            raise ProviderError("Le fournisseur IA a renvoyé un prompt amélioré invalide.") from None
+                except (httpx.TimeoutException, httpx.HTTPError) as exc:
+                    last_error = exc
+                    _logger.warning(
+                        "improve_skill_prompt: erreur réseau (%s) sur %s",
+                        type(exc).__name__,
+                        attempt_model,
+                    )
+                    if has_fallback:
+                        continue
+                    raise
+
+                last_response = response
+                if response.status_code in (400, 404, 422, 500, 502, 503, 504):
+                    _logger.warning(
+                        "improve_skill_prompt: HTTP %s sur %s",
+                        response.status_code,
+                        attempt_model,
+                    )
+                    if has_fallback:
+                        continue
+                    break
+
+                _check_response(response, "Fournisseur IA")
+                payload = _json(response, "Fournisseur IA")
+                try:
+                    choice = payload["choices"][0]
+                    msg = choice.get("message") or {}
+                    cleaned = _clean_improved_skill_prompt(msg.get("content"))
+                except (TypeError, KeyError, IndexError):
+                    cleaned = None
+                    choice = {}
+                if cleaned:
+                    return cleaned
+                _logger.warning(
+                    "improve_skill_prompt: contenu vide sur %s (finish_reason=%s)",
+                    attempt_model,
+                    choice.get("finish_reason") if isinstance(choice, dict) else None,
+                )
+                if has_fallback:
+                    continue
+                raise ProviderError("Le fournisseur IA a renvoyé un prompt amélioré invalide.")
+
+        if last_response is not None:
+            _check_response(last_response, "Fournisseur IA")
+        if last_error is not None:
+            raise last_error
+        raise ProviderError("Le fournisseur IA a renvoyé un prompt amélioré invalide.")
     except httpx.TimeoutException:
         raise ProviderError("L'amélioration du prompt a dépassé le délai autorisé.") from None
     except httpx.HTTPError:

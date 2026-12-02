@@ -3,6 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Info, RotateCcw, Sliders, Sparkles } from "lucide-react";
 import { api, type Model, type ModelParametersResponse, type SamplingParameters } from "@/lib/api";
+import {
+  applyReasoningEffort,
+  formatReasoningEffortLabel,
+  getReasoningCapabilities,
+  readReasoningEffort,
+  ReasoningEffortPills,
+  type ReasoningEffortLevel,
+} from "@/components/reasoning-effort-control";
 
 export type ParameterMeta = {
   name: keyof SamplingParameters;
@@ -173,6 +181,7 @@ export const CREATIVITY_PARAMETER_DEFS: ParameterMeta[] = [
     defaultVal: null,
     type: "select",
     options: [
+      { value: "none", label: "Désactivé (none)" },
       { value: "minimal", label: "Minimal (minimal)" },
       { value: "low", label: "Faible (low)" },
       { value: "medium", label: "Moyen (medium)" },
@@ -246,19 +255,20 @@ export function formatCreativityBadge(
   const hasCustomParams =
     samplingParams &&
     Object.values(samplingParams).some(v => v !== null && v !== undefined && v !== "");
+  const effort = readReasoningEffort(samplingParams);
   if (creativity !== null && creativity !== undefined) {
     const pct = Math.round(creativity * 100);
+    if (effort) {
+      return `Créativité ${pct}% · ${formatReasoningEffortLabel(effort, true)}`;
+    }
     return hasCustomParams ? `Créativité ${pct}%+` : `Créativité ${pct}%`;
   }
   if (hasCustomParams) {
+    if (effort) {
+      return `Réflexion ${formatReasoningEffortLabel(effort, true)}`;
+    }
     if (samplingParams?.temperature !== null && samplingParams?.temperature !== undefined) {
       return `Temp. ${samplingParams.temperature}`;
-    }
-    if (samplingParams?.reasoning) {
-      return `Réflexion ${samplingParams.reasoning}`;
-    }
-    if (samplingParams?.reasoning_effort) {
-      return `Effort ${samplingParams.reasoning_effort}`;
     }
     if (samplingParams?.verbosity) {
       return `Verbosité ${samplingParams.verbosity}`;
@@ -348,6 +358,17 @@ export function CreativityControl({
   }, [fetchedSupported, modelObj]);
 
   const hasTemperatureSupport = supportedSet.has("temperature");
+  const reasoningCaps = useMemo(
+    () => getReasoningCapabilities(model, modelObj, supportedSet),
+    [model, modelObj, supportedSet],
+  );
+  const currentReasoningEffort = readReasoningEffort(samplingParams);
+
+  function handleReasoningEffortChange(nextEffort: ReasoningEffortLevel | null) {
+    if (disabled) return;
+    const nextParams = applyReasoningEffort(samplingParams, nextEffort, reasoningCaps.paramField);
+    onChange(creativity, nextParams);
+  }
 
   const autoComputed = useMemo(
     () => computeAutoParamsFromCreativity(creativity, supportedSet),
@@ -552,6 +573,16 @@ export function CreativityControl({
           <strong>Impact sur les souvenirs :</strong> à 0 %, réponse stricte à la question posée sans mobiliser les souvenirs ; plus le niveau s&apos;élève, plus les souvenirs sont exploités pour enrichir la réponse et proposer des pistes personnalisées.
         </span>
       </div>
+
+      {/* First-class reasoning effort selector for reasoning models */}
+      {reasoningCaps.supported && (
+        <ReasoningEffortPills
+          effort={currentReasoningEffort}
+          isMandatory={reasoningCaps.isMandatory}
+          disabled={disabled}
+          onChange={handleReasoningEffortChange}
+        />
+      )}
 
       {/* Summary of active parameters for the model */}
       <div

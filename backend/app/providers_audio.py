@@ -99,7 +99,7 @@ async def improve_sound_prompt(
             response = await post_chat_completion(
                 settings,
                 {"model": model, "messages": messages, "stream": False,
-                 "temperature": 0.2, "max_tokens": 400},
+                 "temperature": 0.2, "max_tokens": 1500, "reasoning_effort": "low"},
                 client=client,
             )
             if response.status_code in (400, 404, 422):
@@ -108,7 +108,7 @@ async def improve_sound_prompt(
                     response = await post_chat_completion(
                         settings,
                         {"model": alt_model, "messages": messages, "stream": False,
-                         "temperature": 0.2, "max_tokens": 400},
+                         "temperature": 0.2, "max_tokens": 1500, "reasoning_effort": "low"},
                         client=client,
                     )
         _check_response(response, "Fournisseur IA")
@@ -184,7 +184,7 @@ async def improve_music_prompt(
             response = await post_chat_completion(
                 settings,
                 {"model": model, "messages": messages, "stream": False,
-                 "temperature": 0.2, "max_tokens": 500},
+                 "temperature": 0.2, "max_tokens": 1500, "reasoning_effort": "low"},
                 client=client,
             )
             if response.status_code in (400, 404, 422):
@@ -193,7 +193,7 @@ async def improve_music_prompt(
                     response = await post_chat_completion(
                         settings,
                         {"model": alt_model, "messages": messages, "stream": False,
-                         "temperature": 0.2, "max_tokens": 500},
+                         "temperature": 0.2, "max_tokens": 1500, "reasoning_effort": "low"},
                         client=client,
                     )
         _check_response(response, "Fournisseur IA")

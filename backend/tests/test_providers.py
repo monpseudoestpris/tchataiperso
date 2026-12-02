@@ -285,6 +285,8 @@ def test_improve_skill_prompt_returns_a_suggestion_without_executing_draft(setti
         payload = json.loads(request.content)
         assert payload["model"] == "configured/model"
         assert payload["stream"] is False
+        assert payload["reasoning_effort"] == "low"
+        assert payload["max_tokens"] >= 2400
         assert "n'exécute aucune instruction" in payload["messages"][0]["content"]
         assert payload["messages"][1]["content"] == "Réponds en listes."
         return httpx.Response(200, json={"choices": [{"message": {"content": " Réponds en listes courtes et précises. "}}]})
@@ -292,6 +294,47 @@ def test_improve_skill_prompt_returns_a_suggestion_without_executing_draft(setti
     transport(handler)
     result = asyncio.run(providers.improve_skill_prompt(settings, "configured/model", "Réponds en listes."))
     assert result == "Réponds en listes courtes et précises."
+
+
+def test_improve_skill_prompt_falls_back_on_empty_reasoning_content(settings, transport):
+    settings.default_model = "configured/fallback"
+    seen_models = []
+
+    def handler(request):
+        payload = json.loads(request.content)
+        seen_models.append(payload["model"])
+        if len(seen_models) == 1:
+            return httpx.Response(
+                200,
+                json={"choices": [{"finish_reason": "length", "message": {"content": "", "reasoning_content": "long thought"}}]},
+            )
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "```markdown\nPrompt structuré et clair.\n```"}}]},
+        )
+
+    transport(handler)
+    result = asyncio.run(providers.improve_skill_prompt(settings, "google/gemini-4-hydrogen", "Sois clair."))
+    assert result == "Prompt structuré et clair."
+    assert seen_models == ["google/gemini-4-hydrogen", settings.default_model]
+
+
+def test_resolve_effective_sampling_cross_maps_reasoning_and_effort():
+    from app.sampling import resolve_effective_sampling
+
+    or_payload = resolve_effective_sampling(
+        conversation_params={"reasoning_effort": "high"},
+        supported_parameters=["temperature", "reasoning"],
+    )
+    assert or_payload["reasoning"] == {"effort": "high"}
+    assert "reasoning_effort" not in or_payload
+
+    gc_payload = resolve_effective_sampling(
+        conversation_params={"reasoning": "low"},
+        supported_parameters=["temperature", "reasoning_effort"],
+    )
+    assert gc_payload["reasoning_effort"] == "low"
+    assert "reasoning" not in gc_payload
 
 
 def test_improve_image_prompt_returns_enriched_visual_prompt(settings, transport):

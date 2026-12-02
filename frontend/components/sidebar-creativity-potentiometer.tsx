@@ -2,14 +2,20 @@
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import { ChevronDown, ChevronUp, Minus, Plus, RotateCcw, Sliders } from "lucide-react";
+import { ReasoningEffortPills, type ReasoningEffortLevel } from "@/components/reasoning-effort-control";
 
 type SidebarCreativityPotentiometerProps = {
   creativity: number | null;
   inheritedCreativity?: number | null;
   inheritedSkillName?: string | null;
   hasSamplingOverrides?: boolean;
+  supportsReasoning?: boolean;
+  reasoningEffort?: ReasoningEffortLevel | null;
+  inheritedReasoningEffort?: ReasoningEffortLevel | null;
+  isMandatoryReasoning?: boolean;
   disabled?: boolean;
   onCommitCreativity: (nextCreativity: number | null) => void;
+  onCommitReasoningEffort?: (nextEffort: ReasoningEffortLevel | null) => void;
   onOpenDetails: () => void;
 };
 
@@ -52,8 +58,13 @@ export function SidebarCreativityPotentiometer({
   inheritedCreativity = null,
   inheritedSkillName = null,
   hasSamplingOverrides = false,
+  supportsReasoning = false,
+  reasoningEffort = null,
+  inheritedReasoningEffort = null,
+  isMandatoryReasoning = false,
   disabled = false,
   onCommitCreativity,
+  onCommitReasoningEffort,
   onOpenDetails,
 }: SidebarCreativityPotentiometerProps) {
   const effectiveSourceValue = creativity ?? inheritedCreativity ?? 0.2;
@@ -344,6 +355,17 @@ export function SidebarCreativityPotentiometer({
                 );
               })}
             </div>
+
+            {supportsReasoning && onCommitReasoningEffort && (
+              <ReasoningEffortPills
+                variant="sidebar"
+                effort={reasoningEffort}
+                inheritedEffort={inheritedReasoningEffort}
+                isMandatory={isMandatoryReasoning}
+                disabled={disabled}
+                onChange={onCommitReasoningEffort}
+              />
+            )}
           </div>
         </div>
       )}

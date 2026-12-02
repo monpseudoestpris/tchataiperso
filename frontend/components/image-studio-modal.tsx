@@ -541,7 +541,7 @@ export function ImageStudioModal({
 
   const preferredModel =
     config?.image_prompt_model ||
-    (config?.models?.some(m => m.id === "google/gemini-4-argon") ? "google/gemini-4-argon" : config?.default_model || "google/gemini-4-argon");
+    (config?.models?.some(m => m.id === "google/gemini-4-hydrogen") ? "google/gemini-4-hydrogen" : config?.default_model || "google/gemini-4-hydrogen");
   const [improveModel, setImproveModel] = useState<string>(preferredModel);
 
   const [dynamicImageModels, setDynamicImageModels] = useState<ImageModel[]>([]);
@@ -607,8 +607,8 @@ export function ImageStudioModal({
   useEffect(() => {
     if (config?.image_prompt_model) {
       setImproveModel(config.image_prompt_model);
-    } else if (config?.models?.some(m => m.id === "google/gemini-4-argon")) {
-      setImproveModel("google/gemini-4-argon");
+    } else if (config?.models?.some(m => m.id === "google/gemini-4-hydrogen")) {
+      setImproveModel("google/gemini-4-hydrogen");
     } else if (config?.default_model) {
       setImproveModel(config.default_model);
     }

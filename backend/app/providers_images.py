@@ -185,7 +185,8 @@ async def improve_image_prompt(
                         ],
                         "stream": False,
                         "temperature": 0.2,
-                        "max_tokens": 1400,
+                        "max_tokens": 2400,
+                        "reasoning_effort": "low",
                     },
                     client=client,
                 )

@@ -50,15 +50,17 @@ STUDIO_TOOLS_SYSTEM_PROMPT = """Outils & Studios intégrés de l'application cLA
 - Une fois l'outil exécuté, l'interface ouvre automatiquement le Studio correspondant et affiche une carte d'action cliquable : rédige une confirmation courte, claire et utile résumant ce qui est prêt."""
 
 
-FOLLOWUP_QUESTIONS_PROMPT = """Questions connexes : À la toute fin de chaque réponse, propose systématiquement au moins 5 pistes de relance pertinentes, directes et concises (5 à 6 puces) en lien direct avec ton message pour continuer la discussion, en panachant des questions ET des affirmations ou réponses courtes.
-IMPORTANT — Perspective utilisateur : chaque puce doit impérativement être rédigée à la 1re personne du point de vue de l'utilisateur qui te répond directement (ex. « Je… », « Peux-tu… », « Explique-moi… », « Oui, je préfère cette piste parce que… », « Pas d'accord sur ce point : … »), jamais du point de vue de l'assistant (interdit : « Voulez-vous que je… », « Souhaitez-vous… »).
+FOLLOWUP_QUESTIONS_PROMPT = """Questions connexes (relances cliquables rédigées PAR l'utilisateur) : À la toute fin de chaque réponse, propose systématiquement 5 à 6 pistes de relance pertinentes, naturelles et concises en lien direct avec ton message pour poursuivre l'échange, en panachant des questions ET des affirmations, réactions ou demandes courtes.
+RÈGLE IMPÉRATIVE DE POINT DE VUE : Chaque puce sera affichée comme un bouton cliquable puis ENVOYÉE TELLE QUELLE comme le prochain message écrit par l'utilisateur lui-même. Tu dois donc rédiger CHAQUE puce exactement comme si l'utilisateur l'avait tapée de sa propre voix en te répondant directement (1re personne « je / moi / mon », en s'adressant à toi avec « tu / te / toi ») :
+- Exemples VALIDES (voix de l'utilisateur) : « Peux-tu me donner un exemple concret ? », « Explique-moi plus simplement la deuxième étape. », « Oui, je préfère cette option, on part là-dessus. », « Je ne suis pas tout à fait d'accord sur ce point, qu'en penses-tu ? », « Compare ça avec l'approche classique. », « Fais-moi un plan rapide pour appliquer ça chez moi. »
+- FORMELLEMENT INTERDIT : toute formulation venant de l'assistant (« Voulez-vous… », « Souhaitez-vous… », « Veux-tu que je… », « Tu veux qu'on… », « Puis-je… », « Est-ce que tu veux… », « Et toi, qu'en penses-tu ? »), toute formulation impersonnelle ou titre de section (« Approfondissement sur… », « Explorer les limites de… »), et tout guillemet superflu autour de la puce.
 Utilise l'intitulé Markdown exact :
 ### 💡 Questions connexes
-- [Question posée par l'utilisateur ?]
-- [Affirmation ou réponse de l'utilisateur à ton message]
-- [Demande d'approfondissement ou de précision de l'utilisateur ?]
-- [Réaction, nuance ou choix exprimé par l'utilisateur]
-- [Autre question ou suite demandée par l'utilisateur]"""
+- [Message court écrit par l'utilisateur qui te pose une question ?]
+- [Réaction, choix ou affirmation écrite par l'utilisateur]
+- [Demande d'approfondissement ou d'exemple écrite par l'utilisateur]
+- [Nuance, objection ou suite concrète écrite par l'utilisateur]
+- [Autre question ou piste écrite par l'utilisateur ?]"""
 
 NO_FOLLOWUP_QUESTIONS_PROMPT = (
     "Relances désactivées : N'ajoute PAS de section « Questions connexes », "
@@ -354,8 +356,6 @@ def build_context(settings: Settings, summary: str, memories: list[str], message
         cat_supplement = build_category_prompt_supplement(visual_docs)
         if cat_supplement:
             prompt_parts.append(cat_supplement)
-    if followup_questions:
-        prompt_parts.append(FOLLOWUP_QUESTIONS_PROMPT)
     clean_user_prompt = (user_system_prompt or "").strip()
     if clean_user_prompt:
         prompt_parts.append(f"Consignes générales personnalisées de l'utilisateur :\n{clean_user_prompt}")
@@ -367,7 +367,9 @@ def build_context(settings: Settings, summary: str, memories: list[str], message
         prompt_parts.append(LEARN_MODE_PROMPT)
     if code_mode:
         prompt_parts.append(CODE_MODE_PROMPT)
-    if not followup_questions:
+    if followup_questions:
+        prompt_parts.append(FOLLOWUP_QUESTIONS_PROMPT)
+    else:
         prompt_parts.append(NO_FOLLOWUP_QUESTIONS_PROMPT)
     system_prompt = "\n\n".join(prompt_parts)
     effective_max_chars = (

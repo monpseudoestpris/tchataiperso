@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Brain, Check, LoaderCircle, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { api, errorMessage, skillToSlug, type Config, type Conversation, type SamplingParameters, type Skill } from "@/lib/api";
 import { CreativityControl, formatCreativityBadge } from "@/components/creativity-control";
@@ -43,6 +43,13 @@ export function SkillsPanel({ conversation, model, config, onClose, onConversati
   const [prompt, setPrompt] = useState("");
   const [creativity, setCreativity] = useState<number | null>(null);
   const [samplingParams, setSamplingParams] = useState<SamplingParameters | null>(null);
+  const improveAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      improveAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,19 +113,35 @@ export function SkillsPanel({ conversation, model, config, onClose, onConversati
     finally { setBusy(""); }
   }
 
-  const skillImproveModel = config?.skill_prompt_model || "google/gemini-4-argon";
-  const skillImproveModelName = config?.models?.find(m => m.id === skillImproveModel)?.name || "Gemini Argon";
+  const skillImproveModel = config?.skill_prompt_model || "google/gemini-4-hydrogen";
+  const skillImproveModelName = config?.models?.find(m => m.id === skillImproveModel)?.name || "Gemini 4 Hydrogen";
 
   async function improvePrompt() {
     if (busy || !prompt.trim() || !config?.features.chat || config.demo_mode) return;
+    improveAbortRef.current?.abort();
+    const controller = new AbortController();
+    improveAbortRef.current = controller;
     setBusy("improve"); setError("");
     try {
       const result = await api<{ prompt: string }>("/skills/improve", {
-        method: "POST", body: JSON.stringify({ prompt: prompt.trim(), model: skillImproveModel }),
+        method: "POST",
+        body: JSON.stringify({ prompt: prompt.trim(), model: skillImproveModel }),
+        signal: controller.signal,
       });
-      setPrompt(result.prompt);
-    } catch (err) { setError(errorMessage(err)); }
-    finally { setBusy(""); }
+      if (!controller.signal.aborted) {
+        setPrompt(result.prompt);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(errorMessage(err));
+      }
+    }
+    finally {
+      if (improveAbortRef.current === controller) {
+        improveAbortRef.current = null;
+        setBusy("");
+      }
+    }
   }
 
   async function toggleSkill(skill: Skill) {
@@ -232,10 +255,12 @@ export function SkillsPanel({ conversation, model, config, onClose, onConversati
                 : "Nécessite LLM_API_KEY et le mode IA réel"
             }
           >
-            {busy === "improve" ? <LoaderCircle className="spin" size={14} /> : <Sparkles size={14} />}Améliorer avec l’IA
+            {busy === "improve" ? <LoaderCircle className="spin" size={14} /> : <Sparkles size={14} />}
+            {busy === "improve" ? "Amélioration…" : "Améliorer avec l’IA"}
           </button>
           <span>{prompt.length}/5000</span>
         </div>
+        {error && <p className="skills-error" role="alert">{error}</p>}
         <CreativityControl
           creativity={creativity}
           samplingParams={samplingParams}

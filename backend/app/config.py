@@ -441,6 +441,9 @@ class Settings(BaseSettings):
 
     app_data_dir: Path = Path("./data")
     finance_data_dir: Path | None = None
+    brain_data_dir: Path | None = None
+    brain_git_enabled: bool = True
+    brain_embedding_model: str = "text-embedding-004"
     finance_quote_ttl_seconds: int = 300
     finance_fundamentals_ttl_hours: int = 360
     finance_exchange_catalog_ttl_hours: int = 24
@@ -508,8 +511,8 @@ class Settings(BaseSettings):
     blog_model: str = "google/gemini-3.5-flash-lite"
     page_model: str = "google/gemini-2.5-flash"
     presentation_model: str = "google/gemini-4-neon"
-    image_prompt_model: str = "google/gemini-4-argon"
-    skill_prompt_model: str = "google/gemini-4-argon"
+    image_prompt_model: str = "google/gemini-4-hydrogen"
+    skill_prompt_model: str = "google/gemini-4-hydrogen"
     image_models: str = ""
     default_image_model: str = "ideogram-4-5"
     auto_web_search: bool = True
@@ -991,6 +994,10 @@ class Settings(BaseSettings):
     @property
     def resolved_finance_data_dir(self) -> Path:
         return (self.finance_data_dir or (self.app_data_dir / "finance")).resolve()
+
+    @property
+    def resolved_brain_data_dir(self) -> Path:
+        return (self.brain_data_dir or (self.app_data_dir / "brain")).resolve()
 
     def refresh_from_env_file(self, force: bool = False) -> None:
         if not self._watch_env:
