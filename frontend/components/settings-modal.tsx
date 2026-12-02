@@ -96,9 +96,12 @@ export function SettingsModal({
     if (!isOpen) return;
 
     let active = true;
-    setLoading(true);
-    setError(null);
-    setSuccessMessage(null);
+    queueMicrotask(() => {
+      if (!active) return;
+      setLoading(true);
+      setError(null);
+      setSuccessMessage(null);
+    });
 
     Promise.all([
       api<UserSettings>("/settings"),

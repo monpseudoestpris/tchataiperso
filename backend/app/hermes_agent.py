@@ -31,7 +31,7 @@ from .google_cloud import (
     post_chat_completion,
     should_route_to_google_cloud,
 )
-from .routers.hermes_mcp import (
+from .hermes_leases import (
     register_gateway_mission_lease,
     resolve_gateway_mission_lease,
     unregister_gateway_mission_lease,

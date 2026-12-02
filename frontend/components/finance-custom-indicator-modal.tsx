@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Check, Code2, LoaderCircle, Maximize2, Minimize2, Plus, Sliders, Sparkles, X } from "lucide-react";
 
 import type { CustomIndicator, CustomIndicatorGuideLine, EodBar } from "@/lib/api";
@@ -100,8 +100,12 @@ export function FinanceCustomIndicatorModal({
   const [asstPeriod, setAsstPeriod] = useState(9);
   const [asstMult, setAsstMult] = useState(2);
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const [prevInitKey, setPrevInitKey] = useState<{ isOpen: boolean; initialIndicator: CustomIndicator | null | undefined }>({
+    isOpen: false,
+    initialIndicator: undefined,
+  });
+  if (isOpen && (!prevInitKey.isOpen || prevInitKey.initialIndicator !== initialIndicator)) {
+    setPrevInitKey({ isOpen, initialIndicator });
     setSubmitError(null);
     if (initialIndicator) {
       setMode("formula");
@@ -120,7 +124,9 @@ export function FinanceCustomIndicatorModal({
       setColor("#3b82f6");
       setGuidesText("0");
     }
-  }, [isOpen, initialIndicator]);
+  } else if (!isOpen && prevInitKey.isOpen) {
+    setPrevInitKey({ isOpen: false, initialIndicator });
+  }
 
   function applyAssistant(nextType = asstType, nextSrc = asstSource, nextPeriod = asstPeriod, nextMult = asstMult) {
     const p = Math.max(1, Math.min(500, Math.round(nextPeriod || 14)));

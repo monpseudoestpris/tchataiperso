@@ -28,7 +28,14 @@ _logger = logging.getLogger("uvicorn.error")
 ModelCategory = Literal["llm", "image"]
 
 _CACHE_LOCK = threading.Lock()
+_MAX_DISK_CACHE_MEM = 16
 _DISK_CACHE_MEM: dict[str, tuple[int, dict[str, dict[str, Any]]]] = {}
+
+
+def _put_disk_cache_mem(key: str, mtime_ns: int, data: dict[str, dict[str, Any]]) -> None:
+    if key not in _DISK_CACHE_MEM and len(_DISK_CACHE_MEM) >= _MAX_DISK_CACHE_MEM:
+        _DISK_CACHE_MEM.pop(next(iter(_DISK_CACHE_MEM)), None)
+    _DISK_CACHE_MEM[key] = (mtime_ns, data)
 _ENRICH_TIMEOUT = httpx.Timeout(22.0, connect=6.0, pool=6.0)
 _VARIANT_SUFFIX_RE = re.compile(r":(free|extended|thinking|beta|nitro|floor|online)$", re.IGNORECASE)
 _DATE_SUFFIX_RE = re.compile(r"-(202\d[-_]?\d{2}([-_]?\d{2})?|preview.*|exp.*|latest)$", re.IGNORECASE)
@@ -689,7 +696,7 @@ def load_cached_model_profiles(settings: Any) -> dict[str, dict[str, Any]]:
             for mid, entry in raw.items():
                 if isinstance(mid, str) and isinstance(entry, dict) and entry.get("summary_fr"):
                     valid[mid] = entry
-            _DISK_CACHE_MEM[key] = (mtime_ns, valid)
+            _put_disk_cache_mem(key, mtime_ns, valid)
             return dict(valid)
     except (OSError, ValueError, TypeError) as exc:
         _logger.debug("Lecture du cache model_profiles_cache.json ignorée : %s", exc)
@@ -720,7 +727,7 @@ def save_cached_model_profile(settings: Any, model_id: str, profile: dict[str, A
             mtime_ns = path.stat().st_mtime_ns
         except OSError:
             mtime_ns = 0
-        _DISK_CACHE_MEM[key] = (mtime_ns, dict(current))
+        _put_disk_cache_mem(key, mtime_ns, dict(current))
 
 
 # ---------------------------------------------------------------------------

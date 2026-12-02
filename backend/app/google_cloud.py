@@ -46,6 +46,7 @@ _OPENROUTER_ONLY_FIELDS = {
 }
 
 _AUTH_LOCK = threading.Lock()
+_MAX_AUTH_CACHE = 32
 _AUTH_CACHE: dict[tuple[str, str], tuple[Any, str]] = {}
 
 
@@ -400,6 +401,8 @@ def _get_oauth_token_and_project_sync(cred_path: str, project_setting: str) -> t
                 raise ProviderError(
                     "Configurez GOOGLE_CLOUD_PROJECT (ID de projet GCP valide) pour utiliser Vertex AI."
                 )
+            if cache_key not in _AUTH_CACHE and len(_AUTH_CACHE) >= _MAX_AUTH_CACHE:
+                _AUTH_CACHE.pop(next(iter(_AUTH_CACHE)), None)
             _AUTH_CACHE[cache_key] = (credentials, resolved_project)
         else:
             credentials, resolved_project = cached

@@ -37,6 +37,7 @@ _DEFAULT_SAMPLE_RATE = 24000
 _RATE_RE = re.compile(r"rate=(\d+)", flags=re.IGNORECASE)
 _TTS_LOCALE_RE = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
 # Mémorise uniquement le hash SHA-256 d'une clé Mistral ayant renvoyé 401/403 pour éviter 300 ms de latence perdue à chaque tour
+_MAX_REJECTED_MISTRAL_KEY_HASHES = 64
 _REJECTED_MISTRAL_KEY_HASHES: set[str] = set()
 
 GOOGLE_TTS_VOICES: list[dict[str, str]] = [
@@ -688,6 +689,8 @@ async def _transcribe_with_mistral(
         raise ProviderError(f"Impossible de joindre Mistral Voxtral ({type(exc).__name__}).") from None
 
     if response.status_code in (401, 403):
+        if len(_REJECTED_MISTRAL_KEY_HASHES) >= _MAX_REJECTED_MISTRAL_KEY_HASHES:
+            _REJECTED_MISTRAL_KEY_HASHES.clear()
         _REJECTED_MISTRAL_KEY_HASHES.add(hashlib.sha256(mistral_key.encode("utf-8")).hexdigest())
     check_response(response, "Mistral Voxtral")
     data = json_body(response, "Mistral Voxtral")

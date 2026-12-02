@@ -454,23 +454,23 @@ export function SoundStudioModal({
   const musicPromptRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    void loadSounds();
+    let cancelled = false;
+    void fetchGeneratedSounds()
+      .then(data => {
+        if (cancelled) return;
+        setSounds(data);
+        setCurrentSound(prev => prev ?? (data.length > 0 ? data[0] : null));
+      })
+      .catch(() => {
+        // silently ignore initial list load error
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSounds(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  async function loadSounds() {
-    setLoadingSounds(true);
-    try {
-      const data = await fetchGeneratedSounds();
-      setSounds(data);
-      if (data.length > 0 && !currentSound) {
-        setCurrentSound(data[0]);
-      }
-    } catch {
-      // silently ignore initial list load error
-    } finally {
-      setLoadingSounds(false);
-    }
-  }
 
   // --- Sound Effects Actions ---
   async function handleImproveSfxPrompt() {

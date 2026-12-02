@@ -85,8 +85,24 @@ _DUCKDUCKGO_TIMEOUT = httpx.Timeout(12.0, connect=5.0, pool=5.0)
 _DUCKDUCKGO_MAX_RESULTS = 5
 _DUCKDUCKGO_MAX_DEPTH = 4
 _DUCKDUCKGO_MAX_NODES = 200
-_PROVIDER_FALLBACK_ERRORS = (ProviderError, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError)
+_PROVIDER_FALLBACK_ERRORS = (ProviderError, httpx.HTTPError, ValueError)
 _logger = logging.getLogger("uvicorn.error")
+
+
+def _extract_choice_content(payload: Any) -> str:
+    """Extrait et valide `choices[0].message.content` d'une réponse chat completions."""
+    if not isinstance(payload, dict):
+        raise ProviderError("Réponse fournisseur invalide (objet JSON attendu).")
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ProviderError("Réponse fournisseur invalide (choices absent).")
+    message = choices[0].get("message")
+    if not isinstance(message, dict):
+        raise ProviderError("Réponse fournisseur invalide (message absent).")
+    content = message.get("content")
+    if not isinstance(content, str):
+        raise ProviderError("Réponse fournisseur invalide (content non textuel).")
+    return content
 
 
 def _llm_stream_timeout(settings: Any) -> httpx.Timeout:
@@ -616,7 +632,7 @@ async def decide_web_search(
                 )
         _check_response(response, "Fournisseur IA")
         payload = _json(response, "Fournisseur IA")
-        raw_content = payload["choices"][0]["message"]["content"]
+        raw_content = _extract_choice_content(payload)
         return _parse_decision_json(raw_content)
     except _PROVIDER_FALLBACK_ERRORS as exc:
         _logger.warning("decide_web_search: échec de l'agent (%s); repli sur l'analyse heuristique", exc)
@@ -1509,9 +1525,7 @@ async def decompose_deep_search_objective(
                 )
         _check_response(response, "Fournisseur IA")
         payload = _json(response, "Fournisseur IA")
-        content = payload["choices"][0]["message"]["content"]
-        if not isinstance(content, str):
-            raise ValueError
+        content = _extract_choice_content(payload)
         cleaned = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
         parsed = json.loads(cleaned)
         if not isinstance(parsed, list):
@@ -1757,9 +1771,7 @@ async def validate_and_followup_deep_search(
                 )
         _check_response(response, "Fournisseur IA")
         payload = _json(response, "Fournisseur IA")
-        content = payload["choices"][0]["message"]["content"]
-        if not isinstance(content, str):
-            raise ValueError
+        content = _extract_choice_content(payload)
         cleaned = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
 
         # Si le modèle a renvoyé un simple tableau JSON (compatibilité descendante)
@@ -2027,9 +2039,7 @@ async def decompose_learn_objective(
                 )
         _check_response(response, "Fournisseur IA")
         payload = _json(response, "Fournisseur IA")
-        content = payload["choices"][0]["message"]["content"]
-        if not isinstance(content, str):
-            raise ValueError
+        content = _extract_choice_content(payload)
         cleaned = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
         parsed = json.loads(cleaned)
         if not isinstance(parsed, list):
@@ -2271,9 +2281,7 @@ async def validate_and_followup_learn(
                 )
         _check_response(response, "Fournisseur IA")
         payload = _json(response, "Fournisseur IA")
-        content = payload["choices"][0]["message"]["content"]
-        if not isinstance(content, str):
-            raise ValueError
+        content = _extract_choice_content(payload)
         cleaned = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
 
         if cleaned.startswith("["):
@@ -2914,9 +2922,7 @@ async def plan_report_outline(
                 )
         _check_response(response, "Fournisseur IA")
         payload = _json(response, "Fournisseur IA")
-        content = payload["choices"][0]["message"]["content"]
-        if not isinstance(content, str):
-            raise ValueError
+        content = _extract_choice_content(payload)
         cleaned = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
         data = json.loads(cleaned)
         if not isinstance(data, dict):
@@ -3218,16 +3224,14 @@ async def review_report_with_auditor(
                     )
                 _check_response(response, "Fournisseur IA (Relecture)")
                 payload = _json(response, "Fournisseur IA (Relecture)")
-                raw_content = payload["choices"][0]["message"]["content"]
-                if not isinstance(raw_content, str):
-                    raise ValueError("Réponse non textuelle")
+                raw_content = _extract_choice_content(payload)
                 cleaned = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", raw_content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
                 parsed = json.loads(cleaned)
                 if not isinstance(parsed, dict):
                     raise ValueError("Réponse JSON invalide")
                 data, used_model = parsed, candidate
                 break
-            except (httpx.HTTPError, ProviderError, ValueError, TypeError, KeyError, IndexError):
+            except _PROVIDER_FALLBACK_ERRORS:
                 continue
         if data is None:
             raise ProviderError("Relecture indisponible sur les modèles configurés")
@@ -4001,24 +4005,23 @@ async def translate_deep_search_sources(
             )
             _check_response(response, "Fournisseur IA")
             data = _json(response, "Fournisseur IA")
-            content = data["choices"][0]["message"]["content"]
-            if isinstance(content, str):
-                cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
-                parsed = json.loads(cleaned)
-                if isinstance(parsed, list):
-                    for entry in parsed:
-                        if not isinstance(entry, dict):
-                            continue
-                        idx = entry.get("id")
-                        if isinstance(idx, int) and 0 <= idx < len(translated):
-                            new_title = entry.get("title")
-                            new_snippet = entry.get("snippet")
-                            if isinstance(new_title, str) and new_title.strip():
-                                translated[idx].setdefault("original_title", translated[idx].get("title", ""))
-                                translated[idx]["title"] = new_title.strip()[:500]
-                            if isinstance(new_snippet, str) and new_snippet.strip():
-                                translated[idx].setdefault("original_snippet", translated[idx].get("snippet", ""))
-                                translated[idx]["snippet"] = new_snippet.strip()[:3000]
+            content = _extract_choice_content(data)
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE | re.DOTALL).strip()
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, list):
+                for entry in parsed:
+                    if not isinstance(entry, dict):
+                        continue
+                    idx = entry.get("id")
+                    if isinstance(idx, int) and 0 <= idx < len(translated):
+                        new_title = entry.get("title")
+                        new_snippet = entry.get("snippet")
+                        if isinstance(new_title, str) and new_title.strip():
+                            translated[idx].setdefault("original_title", translated[idx].get("title", ""))
+                            translated[idx]["title"] = new_title.strip()[:500]
+                        if isinstance(new_snippet, str) and new_snippet.strip():
+                            translated[idx].setdefault("original_snippet", translated[idx].get("snippet", ""))
+                            translated[idx]["snippet"] = new_snippet.strip()[:3000]
     except _PROVIDER_FALLBACK_ERRORS as exc:
         _logger.warning("Traduction des sources DeepSearch partielle ou ignorée: %s", exc)
     return translated

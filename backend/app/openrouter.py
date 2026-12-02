@@ -21,11 +21,22 @@ _CACHE: dict[str, Any] = {
     "models": [],
 }
 _MODEL_PARAMS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_MAX_MODEL_PARAMS_CACHE = 512
 _IMAGE_CACHE: dict[str, Any] = {
     "timestamp": 0.0,
     "models": [],
 }
 _CACHE_TTL = 900.0  # 15 minutes
+
+
+def _set_model_params_cache(mid: str, now: float, params: list[str]) -> None:
+    if mid not in _MODEL_PARAMS_CACHE and len(_MODEL_PARAMS_CACHE) >= _MAX_MODEL_PARAMS_CACHE:
+        expired = [k for k, (ts, _) in _MODEL_PARAMS_CACHE.items() if now - ts >= _CACHE_TTL]
+        for k in expired:
+            _MODEL_PARAMS_CACHE.pop(k, None)
+        while len(_MODEL_PARAMS_CACHE) >= _MAX_MODEL_PARAMS_CACHE:
+            _MODEL_PARAMS_CACHE.pop(next(iter(_MODEL_PARAMS_CACHE)), None)
+    _MODEL_PARAMS_CACHE[mid] = (now, params)
 
 
 def clear_openrouter_cache() -> None:
@@ -230,7 +241,7 @@ def fetch_openrouter_model_parameters(
         for m in _CACHE["models"]:
             if m.get("id") == mid and "supported_parameters" in m:
                 params = list(m["supported_parameters"])
-                _MODEL_PARAMS_CACHE[mid] = (now, params)
+                _set_model_params_cache(mid, now, params)
                 return params
 
     clean_base = base_url.rstrip("/") if base_url else "https://openrouter.ai/api/v1"
@@ -256,7 +267,7 @@ def fetch_openrouter_model_parameters(
                 if isinstance(data, dict):
                     if "supported_parameters" in data:
                         params = extract_supported_creativity_parameters(data["supported_parameters"])
-                        _MODEL_PARAMS_CACHE[mid] = (now, params)
+                        _set_model_params_cache(mid, now, params)
                         return params
                     endpoints = data.get("endpoints")
                     if isinstance(endpoints, list) and endpoints:
@@ -272,7 +283,7 @@ def fetch_openrouter_model_parameters(
                             ordered = [
                                 p for p in extract_supported_creativity_parameters(list(union_supported))
                             ]
-                            _MODEL_PARAMS_CACHE[mid] = (now, ordered)
+                            _set_model_params_cache(mid, now, ordered)
                             return ordered
                 elif isinstance(data, list):
                     for item in data:
@@ -283,7 +294,7 @@ def fetch_openrouter_model_parameters(
                                 if raw_sup is not None
                                 else list(DEFAULT_SUPPORTED_PARAMETERS)
                             )
-                            _MODEL_PARAMS_CACHE[mid] = (now, params)
+                            _set_model_params_cache(mid, now, params)
                             return params
     except Exception as exc:
         _logger.warning("Impossible d'inspecter les paramètres du modèle %s : %s", mid, exc)

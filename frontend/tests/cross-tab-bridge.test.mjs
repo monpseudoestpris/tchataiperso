@@ -79,18 +79,18 @@ test("cross-tab-bridge delivers to single active Chat tab and falls back to hand
       this.channels = new Map();
     }
     createClass() {
-      const hub = this;
+      const { channels } = this;
       return class FakeBroadcastChannel {
         constructor(name) {
           this.name = name;
           this.onmessage = null;
           this.closed = false;
-          if (!hub.channels.has(name)) hub.channels.set(name, new Set());
-          hub.channels.get(name).add(this);
+          if (!channels.has(name)) channels.set(name, new Set());
+          channels.get(name).add(this);
         }
         postMessage(data) {
           if (this.closed) return;
-          const peers = Array.from(hub.channels.get(this.name) ?? []);
+          const peers = Array.from(channels.get(this.name) ?? []);
           const cloned = JSON.parse(JSON.stringify(data));
           for (const peer of peers) {
             if (peer !== this && !peer.closed && typeof peer.onmessage === "function") {
@@ -104,7 +104,7 @@ test("cross-tab-bridge delivers to single active Chat tab and falls back to hand
         }
         close() {
           this.closed = true;
-          hub.channels.get(this.name)?.delete(this);
+          channels.get(this.name)?.delete(this);
         }
       };
     }

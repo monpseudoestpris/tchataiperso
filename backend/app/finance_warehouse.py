@@ -559,7 +559,8 @@ def init_warehouse(db_path: Path) -> None:
         if key in _INITIALIZED_PATHS and db_path.exists():
             return
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(db_path, timeout=30.0) as conn:
+        conn = sqlite3.connect(db_path, timeout=30.0)
+        try:
             conn.execute("PRAGMA busy_timeout=30000;")
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
@@ -637,6 +638,11 @@ def init_warehouse(db_path: Path) -> None:
                 )
             _ensure_exchange_fts(conn)
             conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
         _INITIALIZED_PATHS.add(key)
 
 
@@ -666,11 +672,14 @@ def checkpoint_warehouse(db_path: Path) -> dict[str, Any]:
     """Force un checkpoint WAL complet (TRUNCATE) sur finance_warehouse.db avant arrêt propre."""
     if not db_path.exists():
         return {"checkpointed": True, "exists": False, "busy": 0, "log_frames": 0, "checkpointed_frames": 0}
-    with sqlite3.connect(db_path, timeout=30.0) as conn:
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    try:
         conn.execute("PRAGMA busy_timeout=30000;")
         row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE);").fetchone()
         conn.execute("PRAGMA optimize;")
         conn.commit()
+    finally:
+        conn.close()
     busy, log_frames, ckpt_frames = (int(row[0]), int(row[1]), int(row[2])) if row and len(row) >= 3 else (0, 0, 0)
     return {
         "checkpointed": busy == 0,

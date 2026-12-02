@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -327,7 +327,6 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   const [filterQuery, setFilterQuery] = useState("");
 
   // Auto-refresh cooldown tracker per blog (10 minutes)
-  const lastAutoRefreshRef = useRef<Record<string, number>>({});
 
   // Copy indicator
   const [copied, setCopied] = useState(false);
@@ -618,12 +617,20 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   // Restore the saved visual style for the selected blog
   useEffect(() => {
     if (!selectedBlogId) return;
+    let cancelled = false;
+    let nextStyle = "";
     try {
       const saved = window.localStorage.getItem(`blog-vstyle:${selectedBlogId}`) ?? "";
-      setVisualStyle(VISUAL_STYLES_LIST.some(s => s.id === saved) ? saved : "");
+      nextStyle = VISUAL_STYLES_LIST.some(s => s.id === saved) ? saved : "";
     } catch {
-      setVisualStyle("");
+      nextStyle = "";
     }
+    queueMicrotask(() => {
+      if (!cancelled) setVisualStyle(nextStyle);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedBlogId]);
 
   function changeVisualStyle(value: string) {
@@ -639,12 +646,18 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
 
   // Load selected blog details & check auto-refresh
   useEffect(() => {
-    if (!selectedBlogId) {
-      setActiveBlog(null);
-      return;
-    }
     let cancelled = false;
-    setBlogLoading(true);
+    if (!selectedBlogId) {
+      queueMicrotask(() => {
+        if (!cancelled) setActiveBlog(null);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    queueMicrotask(() => {
+      if (!cancelled) setBlogLoading(true);
+    });
 
     fetchBlog(selectedBlogId)
       .then(blog => {
@@ -683,9 +696,6 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
     if (busy === "refresh") return;
     setBusy("refresh");
     setError("");
-    if (!isAuto) {
-      lastAutoRefreshRef.current[blogId] = Date.now();
-    }
     try {
       const res = await refreshBlog(blogId);
       setActiveBlog(res.blog);
@@ -705,11 +715,14 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   }
 
   // Reset category filter when blog or post changes
-  useEffect(() => {
+  const resetFilterKey = `${selectedBlogId ?? ""}:${selectedPostId ?? ""}`;
+  const [prevResetFilterKey, setPrevResetFilterKey] = useState(resetFilterKey);
+  if (prevResetFilterKey !== resetFilterKey) {
+    setPrevResetFilterKey(resetFilterKey);
     setCategoryFilter("all");
     setEditingCategories(false);
     setActivePlayingVideoIdx(null);
-  }, [selectedBlogId, selectedPostId]);
+  }
 
   // Handle create blog
   async function handleCreate(e: FormEvent) {
@@ -733,7 +746,6 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
         categories: createCategories,
       });
 
-      lastAutoRefreshRef.current[created.id] = Date.now();
       setBlogs(current => [created, ...current]);
       setActiveBlog(created);
       setSelectedBlogId(created.id);
@@ -1023,7 +1035,7 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
               ) : (
                 <div className="blog-empty-sidebar">
                   <BookOpen size={24} strokeWidth={1.4} />
-                  <p>Créez votre premier blog d'actualités thématiques.</p>
+                  <p>Créez votre premier blog d&apos;actualités thématiques.</p>
                 </div>
               )}
             </div>
@@ -1332,7 +1344,7 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
                       <p>
                         1. Requête web en temps réel envoyée au métamoteur SearXNG<br />
                         2. Sélection des sources les plus récentes et pertinentes<br />
-                        3. Rédaction journalistique complète de la première édition par l'IA
+                        3. Rédaction journalistique complète de la première édition par l&apos;IA
                       </p>
                     </div>
                   )}
@@ -2168,7 +2180,7 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
               <h3 id="confirm-delete-blog-title">Supprimer ce blog ?</h3>
               <p>
                 Êtes-vous sûr de vouloir supprimer définitivement le blog <strong>« {blogToDelete.title} »</strong> ?
-                Toutes ses éditions ({blogToDelete.posts_count} {blogToDelete.posts_count > 1 ? "éditions" : "édition"}) et ses archives d'actualités seront définitivement effacées.
+                Toutes ses éditions ({blogToDelete.posts_count} {blogToDelete.posts_count > 1 ? "éditions" : "édition"}) et ses archives d&apos;actualités seront définitivement effacées.
               </p>
               <div className="blog-confirm-actions">
                 <button

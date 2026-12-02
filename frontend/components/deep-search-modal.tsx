@@ -237,22 +237,31 @@ export function DeepSearchModal({
   }, [isOpen, activeTab]);
 
   // Load active report details when selectedReportId changes
-  async function loadReportDetail(reportId: string) {
+  async function loadReportDetail(reportId: string, isCancelled?: () => boolean) {
     setLoadingActiveReport(true);
     try {
       const rep = await fetchDeepSearchReport(reportId);
-      setActiveReport(rep);
+      if (!isCancelled?.()) {
+        setActiveReport(rep);
+      }
     } catch (err) {
-      console.error("Erreur chargement rapport détaillé:", err);
+      if (!isCancelled?.()) {
+        console.error("Erreur chargement rapport détaillé:", err);
+      }
     } finally {
-      setLoadingActiveReport(false);
+      if (!isCancelled?.()) {
+        setLoadingActiveReport(false);
+      }
     }
   }
 
   useEffect(() => {
-    if (selectedReportId) {
-      void loadReportDetail(selectedReportId);
-    }
+    if (!selectedReportId) return;
+    let cancelled = false;
+    void loadReportDetail(selectedReportId, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [selectedReportId]);
 
   // Handle ESC and Ctrl/Cmd+Enter keyboard shortcuts
@@ -540,7 +549,7 @@ export function DeepSearchModal({
                         <div>
                           <strong>Élaboration du plan en temps réel…</strong>
                           <p style={{ margin: "2px 0 0 0", fontSize: "11px", color: "var(--text-muted, #94a3b8)" }}>
-                            Consultation de Google Gemini Deep Research pour établir les axes d'investigation.
+                            Consultation de Google Gemini Deep Research pour établir les axes d&apos;investigation.
                           </p>
                         </div>
                       </div>
@@ -589,7 +598,7 @@ export function DeepSearchModal({
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                           <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--accent-primary, #818cf8)", display: "flex", alignItems: "center", gap: "6px" }}>
                             <Sparkles size={13} />
-                            <span>📋 Plan d'investigation Google Gemini — À valider :</span>
+                            <span>📋 Plan d&apos;investigation Google Gemini — À valider :</span>
                           </span>
                           <button
                             type="button"
@@ -651,7 +660,7 @@ export function DeepSearchModal({
                           }}
                         >
                           <Sparkles size={14} />
-                          <span>📋 Générer le plan d'investigation (Collaborative Planning)</span>
+                          <span>📋 Générer le plan d&apos;investigation (Collaborative Planning)</span>
                         </button>
                       </div>
                     )}
@@ -767,14 +776,14 @@ export function DeepSearchModal({
             {loadingReports ? (
               <div className="deepsearch-modal-loading-state">
                 <LoaderCircle size={28} className="spin" />
-                <p>Chargement des rapports d'analyse DeepSearch…</p>
+                <p>Chargement des rapports d&apos;analyse DeepSearch…</p>
               </div>
             ) : filteredReports.length === 0 ? (
               <div className="deepsearch-reports-empty">
                 <Compass size={44} className="deepsearch-empty-icon" />
                 <h3>Aucun rapport DeepSearch pour le moment</h3>
                 <p>
-                  Lorsque vous lancez une recherche en mode DeepSearch, le grand rapport d'analyse
+                  Lorsque vous lancez une recherche en mode DeepSearch, le grand rapport d&apos;analyse
                   et sa page HTML de publication sont automatiquement archivés ici.
                 </p>
                 {question.trim() && (
@@ -963,7 +972,7 @@ export function DeepSearchModal({
             {loadingActiveReport ? (
               <div className="deepsearch-modal-loading-state">
                 <LoaderCircle size={28} className="spin" />
-                <p>Chargement du grand rapport d'analyse…</p>
+                <p>Chargement du grand rapport d&apos;analyse…</p>
               </div>
             ) : (
               <div className="deepsearch-reader-scrollable">

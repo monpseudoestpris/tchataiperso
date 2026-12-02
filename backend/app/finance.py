@@ -256,21 +256,25 @@ async def get_yahoo_crumb_and_client() -> tuple[httpx.AsyncClient, str | None]:
     )
 
     try:
-        # Step 1: Query fc.yahoo.com to receive initial session cookies
-        await client.get("https://fc.yahoo.com")
-    except httpx.HTTPError as exc:
-        _logger.debug("fc.yahoo.com cookie step notice: %s", exc)
+        try:
+            # Step 1: Query fc.yahoo.com to receive initial session cookies
+            await client.get("https://fc.yahoo.com")
+        except httpx.HTTPError as exc:
+            _logger.debug("fc.yahoo.com cookie step notice: %s", exc)
 
-    try:
-        # Step 2: Query getcrumb endpoint (returns text/plain)
-        crumb_resp = await client.get("https://query2.finance.yahoo.com/v1/test/getcrumb")
-        if crumb_resp.status_code == 200 and crumb_resp.text:
-            text = crumb_resp.text.strip()
-            if text and not text.startswith("{") and len(text) < 30:
-                _cached_crumb = text
-                return client, _cached_crumb
-    except httpx.HTTPError as exc:
-        _logger.warning("Échec de récupération du crumb Yahoo Finance: %s", exc)
+        try:
+            # Step 2: Query getcrumb endpoint (returns text/plain)
+            crumb_resp = await client.get("https://query2.finance.yahoo.com/v1/test/getcrumb")
+            if crumb_resp.status_code == 200 and crumb_resp.text:
+                text = crumb_resp.text.strip()
+                if text and not text.startswith("{") and len(text) < 30:
+                    _cached_crumb = text
+                    return client, _cached_crumb
+        except httpx.HTTPError as exc:
+            _logger.warning("Échec de récupération du crumb Yahoo Finance: %s", exc)
+    except BaseException:
+        await client.aclose()
+        raise
 
     return client, _cached_crumb
 

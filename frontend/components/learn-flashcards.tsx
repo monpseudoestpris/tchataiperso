@@ -31,14 +31,16 @@ export function LearnFlashcards({ flashcards: initialFlashcards, title, subtitle
   const [viewMode, setViewMode] = useState<"single" | "grid">("single");
   const [gridFlipped, setGridFlipped] = useState<Record<number, boolean>>({});
 
-  useEffect(() => {
+  const [prevInitialFlashcards, setPrevInitialFlashcards] = useState(initialFlashcards);
+  if (prevInitialFlashcards !== initialFlashcards) {
+    setPrevInitialFlashcards(initialFlashcards);
     setCards(initialFlashcards);
     setCurrentIndex(0);
     setIsFlipped(false);
     setMasteredIds(new Set());
     setReviewIds(new Set());
     setGridFlipped({});
-  }, [initialFlashcards]);
+  }
 
   const currentCard = cards[currentIndex] || cards[0];
   const total = cards.length;

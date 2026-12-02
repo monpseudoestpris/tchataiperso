@@ -906,8 +906,8 @@ export function FinanceModal({
       ) {
         void handleLoadIndexPerformances(code, false);
       }
-    } catch (err: any) {
-      setIndexError(err?.message || "Impossible de charger la composition de l'indice.");
+    } catch (err: unknown) {
+      setIndexError(err instanceof Error ? err.message : "Impossible de charger la composition de l'indice.");
     } finally {
       setIndexLoading(false);
     }
@@ -950,8 +950,8 @@ export function FinanceModal({
             }
           : prev,
       );
-    } catch (err: any) {
-      setIndexError(err?.message || "Impossible de charger les performances de l'indice.");
+    } catch (err: unknown) {
+      setIndexError(err instanceof Error ? err.message : "Impossible de charger les performances de l'indice.");
     } finally {
       setIndexPerfLoading(false);
     }
@@ -975,8 +975,8 @@ export function FinanceModal({
       );
       toggleWatchlistSidebar(true);
       await handleSelectWatchlistTab(res.list.id);
-    } catch (err: any) {
-      setIndexError(err?.message || "Impossible d'importer l'indice dans une liste.");
+    } catch (err: unknown) {
+      setIndexError(err instanceof Error ? err.message : "Impossible d'importer l'indice dans une liste.");
     } finally {
       setIndexImportBusy(false);
     }
@@ -1437,8 +1437,12 @@ export function FinanceModal({
     if (!showDividends || !dividendSymbolTarget || !dividendSymbolKey) return;
     if (dividendsBySymbol[dividendSymbolKey] && dividendsRetryNonce === 0) return;
     const controller = new AbortController();
-    setDividendsLoadingSymbol(dividendSymbolKey);
-    setDividendsError(null);
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setDividendsLoadingSymbol(dividendSymbolKey);
+        setDividendsError(null);
+      }
+    });
     fetchFinanceDividends(dividendSymbolTarget, dividendsRetryNonce > 0, controller.signal)
       .then(res => {
         if (controller.signal.aborted) return;
@@ -2923,7 +2927,7 @@ export function FinanceModal({
                           <tr>
                             <td><FinanceMetricLabel termKey="market_cap" label="Capitalisation boursière" strong /></td>
                             <td><span className="finance-metric-val">{data.financial_stats.valuation.market_cap || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Valeur totale de l'entreprise sur les marchés d'actions</td>
+                            <td className="finance-metric-desc">Valeur totale de l&apos;entreprise sur les marchés d&apos;actions</td>
                           </tr>
                           <tr>
                             <td><FinanceMetricLabel termKey="pe_ttm" label="Ratio C/B actuel (Trailing P/E)" strong /></td>
@@ -2948,12 +2952,12 @@ export function FinanceModal({
                           <tr>
                             <td><FinanceMetricLabel termKey="ev_ebitda" label="Valeur d'Entreprise / EBITDA (EV/EBITDA)" strong /></td>
                             <td><span className="finance-metric-val">{data.financial_stats.valuation.ev_to_ebitda || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Multiple d'acquisition opérationnel, indépendant de la structure de dette</td>
+                            <td className="finance-metric-desc">Multiple d&apos;acquisition opérationnel, indépendant de la structure de dette</td>
                           </tr>
                           <tr>
                             <td><FinanceMetricLabel termKey="beta" label="Bêta (volatilité)" strong /></td>
                             <td><span className="finance-metric-val">{data.financial_stats.valuation.beta || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Sensibilité aux mouvements du marché (1.0 = identique à l'indice)</td>
+                            <td className="finance-metric-desc">Sensibilité aux mouvements du marché (1.0 = identique à l&apos;indice)</td>
                           </tr>
                           <tr>
                             <td><FinanceMetricLabel termKey="eps" label="Bénéfice par action (BPA Trailing / Forward)" strong /></td>
@@ -2973,7 +2977,7 @@ export function FinanceModal({
                                 {data.financial_stats.valuation.dividend_rate ? `(${data.financial_stats.valuation.dividend_rate} ${data.currency})` : ""}
                               </span>
                             </td>
-                            <td className="finance-metric-desc">Rémunération annuelle de l'actionnaire en dividende</td>
+                            <td className="finance-metric-desc">Rémunération annuelle de l&apos;actionnaire en dividende</td>
                           </tr>
                           <tr>
                             <td><FinanceMetricLabel termKey="payout_ni" label="Taux de distribution (Payout Ratio)" strong /></td>
@@ -3011,7 +3015,7 @@ export function FinanceModal({
                           <tr>
                             <td><FinanceMetricLabel termKey="rev" label="Chiffre d'affaires (Total Revenue)" strong /></td>
                             <td><span className="finance-metric-val">{data.financial_stats.profitability.total_revenue || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Revenus globaux déclarés sur l'exercice</td>
+                            <td className="finance-metric-desc">Revenus globaux déclarés sur l&apos;exercice</td>
                           </tr>
                           <tr>
                             <td><FinanceMetricLabel termKey="rev_growth" label="Croissance du chiffre d'affaires" strong /></td>
@@ -3030,7 +3034,7 @@ export function FinanceModal({
                           <tr>
                             <td><FinanceMetricLabel termKey="op_m" label="Marge opérationnelle (Operating Margin)" strong /></td>
                             <td><span className="finance-metric-val">{data.financial_stats.profitability.operating_margin || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Résultat d'exploitation rapporté au chiffre d'affaires</td>
+                            <td className="finance-metric-desc">Résultat d&apos;exploitation rapporté au chiffre d&apos;affaires</td>
                           </tr>
                           <tr>
                             <td><FinanceMetricLabel termKey="net_m" label="Marge nette (Profit Margin)" strong /></td>
@@ -3079,7 +3083,7 @@ export function FinanceModal({
                           <tr>
                             <td><FinanceMetricLabel termKey="ocf" label="Flux de trésorerie d'exploitation" strong /></td>
                             <td><span className="finance-metric-val">{data.financial_stats.profitability.operating_cashflow || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Trésorerie opérationnelle tirée de l'activité courante</td>
+                            <td className="finance-metric-desc">Trésorerie opérationnelle tirée de l&apos;activité courante</td>
                           </tr>
                           <tr>
                             <td><strong>Trésorerie totale disponible (Cash)</strong></td>
@@ -3094,7 +3098,7 @@ export function FinanceModal({
                           <tr>
                             <td><FinanceMetricLabel termKey="debt_eq" label="Ratio Dette / Fonds propres (Debt-to-Equity)" strong /></td>
                             <td><span className="finance-metric-val">{data.financial_stats.balance_sheet.debt_to_equity || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Niveau d'endettement par rapport aux capitaux propres de la société</td>
+                            <td className="finance-metric-desc">Niveau d&apos;endettement par rapport aux capitaux propres de la société</td>
                           </tr>
                           <tr>
                             <td><FinanceMetricLabel termKey="curr_r" label="Ratio de liquidité générale (Current Ratio)" strong /></td>
@@ -3176,7 +3180,7 @@ export function FinanceModal({
                     <div className="finance-profile-card">
                       <div className="finance-profile-grid">
                         <div>
-                          <span className="profile-label">Secteur d'activité</span>
+                          <span className="profile-label">Secteur d&apos;activité</span>
                           <strong>{data.financial_stats.profile.sector || "N/A"}</strong>
                         </div>
                         <div>
@@ -3402,7 +3406,7 @@ export function FinanceModal({
                 title="Poser une question sur cette action dans la discussion courante"
               >
                 <MessageSquarePlus size={14} />
-                <span>Poser une question à l'IA</span>
+                <span>Poser une question à l&apos;IA</span>
               </button>
             )}
           </div>

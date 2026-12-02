@@ -309,7 +309,9 @@ export function CreativityControl({
 
   const modelObj = useMemo(() => models.find(m => m.id === model), [models, model]);
 
-  useEffect(() => {
+  const [prevLogitBias, setPrevLogitBias] = useState(samplingParams?.logit_bias);
+  if (prevLogitBias !== samplingParams?.logit_bias) {
+    setPrevLogitBias(samplingParams?.logit_bias);
     const lb = samplingParams?.logit_bias;
     if (!lb) {
       setLogitBiasText("");
@@ -318,17 +320,11 @@ export function CreativityControl({
     } else {
       setLogitBiasText(JSON.stringify(lb));
     }
-  }, [samplingParams?.logit_bias]);
+  }
 
   useEffect(() => {
-    if (!model) {
-      setFetchedSupported(null);
-      return;
-    }
-    if (modelObj?.supported_parameters && modelObj.supported_parameters.length > 0) {
-      setFetchedSupported(modelObj.supported_parameters);
-      return;
-    }
+    if (!model) return;
+    if (modelObj?.supported_parameters && modelObj.supported_parameters.length > 0) return;
     const controller = new AbortController();
     api<ModelParametersResponse>(`/models/${encodeURIComponent(model)}/parameters`, {
       signal: controller.signal,

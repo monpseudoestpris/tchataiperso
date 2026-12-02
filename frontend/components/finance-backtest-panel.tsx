@@ -155,6 +155,7 @@ export function FinanceBacktestPanel({
     if (!pendingScreenerImport || pendingScreenerImport.nonce === handledImportNonceRef.current) return;
     handledImportNonceRef.current = pendingScreenerImport.nonce;
     const cfgIn = pendingScreenerImport.config;
+    let cancelled = false;
     void (async () => {
       try {
         setError(null);
@@ -162,6 +163,7 @@ export function FinanceBacktestPanel({
           screener_config: cfgIn,
           name: pendingScreenerImport.label,
         });
+        if (cancelled) return;
         setStrategy(imported.config);
         setStrategyName(imported.name);
         setActiveSavedId(null);
@@ -180,9 +182,13 @@ export function FinanceBacktestPanel({
           `Filtre « ${imported.name} » converti en stratégie ${imported.config.mode} (${imported.converted_fundamental_count} règle(s) fond. PIT, ${imported.converted_technical_count} règle(s) tech.)${droppedMsg}.`,
         );
       } catch (err) {
+        if (cancelled) return;
         setError(err instanceof Error ? err.message : "Échec de la conversion du filtre Screener.");
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [pendingScreenerImport]);
 
   const handleApplyPreset = (preset: BacktestStrategyPreset) => {

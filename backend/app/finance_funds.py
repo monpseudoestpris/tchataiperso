@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import weakref
 import datetime
 import logging
 import math
@@ -30,7 +31,23 @@ from .finance_warehouse import (
 )
 
 _logger = logging.getLogger("uvicorn.error")
-_DAILY_SYNC_LOCK = asyncio.Lock()
+_DAILY_SYNC_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+_FALLBACK_DAILY_SYNC_LOCK: asyncio.Lock | None = None
+
+
+def _get_daily_sync_lock() -> asyncio.Lock:
+    global _FALLBACK_DAILY_SYNC_LOCK
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        if _FALLBACK_DAILY_SYNC_LOCK is None:
+            _FALLBACK_DAILY_SYNC_LOCK = asyncio.Lock()
+        return _FALLBACK_DAILY_SYNC_LOCK
+    lock = _DAILY_SYNC_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _DAILY_SYNC_LOCKS[loop] = lock
+    return lock
 _DAILY_SYNC_RUNNING = False
 _ACTIVE_SYNC_TASK: asyncio.Task[Any] | None = None
 _SYNC_STATE_DB_PATH: Path | None = None
@@ -542,7 +559,7 @@ async def run_daily_sync_now(
             "summary": {"skipped": True, "reason": "disabled"},
         }
 
-    if _DAILY_SYNC_LOCK.locked():
+    if _get_daily_sync_lock().locked():
         return {
             **(await get_daily_sync_state(settings)),
             "summary": {"skipped": True, "reason": "already_running"},
@@ -620,7 +637,7 @@ async def run_daily_sync_now(
     total_steps = max(1, total_steps)
     completed_steps = 0
 
-    async with _DAILY_SYNC_LOCK:
+    async with _get_daily_sync_lock():
         _DAILY_SYNC_RUNNING = True
         started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         _update_sync_progress(
@@ -897,7 +914,7 @@ async def upgrade_warehouse_to_eodhd(
             },
         }
 
-    if _DAILY_SYNC_LOCK.locked():
+    if _get_daily_sync_lock().locked():
         state = await get_daily_sync_state(settings)
         return {**state, "summary": {"skipped": True, "reason": "already_running"}}
 
@@ -927,7 +944,7 @@ async def upgrade_warehouse_to_eodhd(
     fundamentals_upgraded = 0
     fundamentals_errors = 0
 
-    async with _DAILY_SYNC_LOCK:
+    async with _get_daily_sync_lock():
         _DAILY_SYNC_RUNNING = True
         started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         _update_sync_progress(
@@ -1075,7 +1092,7 @@ async def upgrade_warehouse_to_eodhd(
 def _is_background_sync_busy() -> bool:
     return bool(
         _DAILY_SYNC_RUNNING
-        or _DAILY_SYNC_LOCK.locked()
+        or _get_daily_sync_lock().locked()
         or (_ACTIVE_SYNC_TASK is not None and not _ACTIVE_SYNC_TASK.done())
     )
 
@@ -1227,7 +1244,7 @@ async def _run_screener_hydrate_tracked(
     global _DAILY_SYNC_RUNNING
     from .finance_screener import hydrate_screener_universe
 
-    async with _DAILY_SYNC_LOCK:
+    async with _get_daily_sync_lock():
         _DAILY_SYNC_RUNNING = True
         started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         label_scope = universe_value or ("tout l'entrepôt" if universe_type == "all" else universe_type)
@@ -1334,7 +1351,7 @@ async def _run_screener_bars_batch_tracked(settings: Settings, symbols: list[str
     global _DAILY_SYNC_RUNNING
     from .finance_screener import hydrate_screener_bars_batch
 
-    async with _DAILY_SYNC_LOCK:
+    async with _get_daily_sync_lock():
         _DAILY_SYNC_RUNNING = True
         started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         total = min(300, len(symbols))
@@ -1395,7 +1412,7 @@ async def _run_fundamentals_queue_tracked(settings: Settings) -> dict[str, Any]:
     global _DAILY_SYNC_RUNNING
     from .finance_fundamentals_scheduler import run_fundamentals_budget
 
-    async with _DAILY_SYNC_LOCK:
+    async with _get_daily_sync_lock():
         _DAILY_SYNC_RUNNING = True
         _update_sync_progress(
             is_running=True,
@@ -1453,7 +1470,7 @@ async def _run_single_sync_source_locked(
     global _DAILY_SYNC_RUNNING
     from .finance_sync_sources import execute_single_sync_source
 
-    async with _DAILY_SYNC_LOCK:
+    async with _get_daily_sync_lock():
         _DAILY_SYNC_RUNNING = True
         started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         label = f"Chargement {code or kind}…"
@@ -1514,7 +1531,7 @@ async def run_single_sync_source_now(
     from .finance_sync_sources import validate_sync_source_target
 
     clean_kind, clean_code = validate_sync_source_target(kind, code)
-    if _DAILY_SYNC_LOCK.locked():
+    if _get_daily_sync_lock().locked():
         state = await get_daily_sync_state(settings)
         return {**state, "summary": {"skipped": True, "reason": "already_running"}}
     res = await _run_single_sync_source_locked(settings, kind=clean_kind, code=clean_code, batch_size=batch_size)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Award,
   Check,
@@ -50,14 +50,16 @@ export function LearnCloze({ clozeItems, title, subtitle }: LearnClozeProps) {
   // Solutions révélées: [itemId] = boolean
   const [solutionsRevealed, setSolutionsRevealed] = useState<Record<number, boolean>>({});
 
-  useEffect(() => {
+  const [prevClozeItems, setPrevClozeItems] = useState(clozeItems);
+  if (prevClozeItems !== clozeItems) {
+    setPrevClozeItems(clozeItems);
     setItems(clozeItems);
     setCurrentIndex(0);
     setAnswers({});
     setChecked({});
     setHintsRevealed({});
     setSolutionsRevealed({});
-  }, [clozeItems]);
+  }
 
   if (!items || items.length === 0) {
     return null;
@@ -520,7 +522,7 @@ export function LearnCloze({ clozeItems, title, subtitle }: LearnClozeProps) {
           <div className="learn-trophy-text">
             <h3>Entraînement complet validé !</h3>
             <p>
-              Vous avez complété l'ensemble des {total} phrases avec un score de {percent}%.
+              Vous avez complété l&apos;ensemble des {total} phrases avec un score de {percent}%.
               {percent >= 80
                 ? " Excellente assimilation des concepts clés du cours !"
                 : " N'hésitez pas à réinitialiser pour ancrer les définitions manquantes."}
@@ -528,7 +530,7 @@ export function LearnCloze({ clozeItems, title, subtitle }: LearnClozeProps) {
           </div>
           <button type="button" className="learn-btn-secondary" onClick={handleReset}>
             <RotateCcw size={14} />
-            <span>Recommencer l'exercice</span>
+            <span>Recommencer l&apos;exercice</span>
           </button>
         </div>
       )}

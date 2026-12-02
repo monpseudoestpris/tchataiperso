@@ -2032,7 +2032,7 @@ async def execute_finance_tool(
             res = _tool_search_catalog(args, ctx)
         elif name == "finance_run_backtest":
             import asyncio
-            from .routers.finance_backtest import execute_chat_backtest_tool
+            from .finance_backtest_chat_tool import execute_chat_backtest_tool
 
             res = await asyncio.to_thread(execute_chat_backtest_tool, args, ctx)
         else:

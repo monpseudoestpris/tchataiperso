@@ -10,9 +10,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import secrets
-import time
-from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -21,75 +18,29 @@ from sqlalchemy.orm import sessionmaker
 
 from ..config import Settings
 from ..deps import get_sessions, get_settings
+from ..hermes_leases import (
+    _ACTIVE_LEASES,
+    _LEASE_TTL_SECONDS,
+    GatewayMissionLease,
+    _prune_expired_leases,
+    register_gateway_mission_lease,
+    resolve_gateway_mission_lease,
+    unregister_gateway_mission_lease,
+)
 from ..tool_registry import CLAIR_TOOL_REGISTRY, ToolExecutionContext
 
 router = APIRouter(prefix="/api/hermes", tags=["hermes-mcp"])
 
-_LEASE_TTL_SECONDS = 300.0
-
-
-@dataclass
-class GatewayMissionLease:
-    session_id: str
-    user_id: str
-    allowed_permissions: set[str]
-    model: str | None = None
-    mission_token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
-    created_pages: list[dict[str, Any]] = field(default_factory=list)
-    created_at: float = field(default_factory=time.monotonic)
-
-
-_ACTIVE_LEASES: dict[str, GatewayMissionLease] = {}
-
-
-def _prune_expired_leases() -> None:
-    now_ts = time.monotonic()
-    expired = [sid for sid, lease in _ACTIVE_LEASES.items() if (now_ts - lease.created_at) > _LEASE_TTL_SECONDS]
-    for sid in expired:
-        _ACTIVE_LEASES.pop(sid, None)
-
-
-def register_gateway_mission_lease(
-    session_id: str,
-    user_id: str,
-    allowed_permissions: set[str],
-    model: str | None = None,
-) -> GatewayMissionLease:
-    _prune_expired_leases()
-    lease = GatewayMissionLease(
-        session_id=session_id,
-        user_id=user_id,
-        allowed_permissions=set(allowed_permissions),
-        model=model,
-    )
-    _ACTIVE_LEASES[session_id] = lease
-    return lease
-
-
-def unregister_gateway_mission_lease(session_id: str) -> list[dict[str, Any]]:
-    lease = _ACTIVE_LEASES.pop(session_id, None)
-    return list(lease.created_pages) if lease else []
-
-
-def resolve_gateway_mission_lease(
-    session_id: str | None,
-    mission_token: str | None = None,
-    *,
-    require_token: bool = False,
-) -> GatewayMissionLease | None:
-    """Résout strictement le bail de mission correspondant à `session_id` (aucun repli inter-utilisateur)."""
-    _prune_expired_leases()
-    clean_sid = (session_id or "").strip()
-    if not clean_sid:
-        return None
-    lease = _ACTIVE_LEASES.get(clean_sid)
-    if lease is None:
-        return None
-    if require_token:
-        clean_token = (mission_token or "").strip()
-        if not clean_token or not hmac.compare_digest(lease.mission_token, clean_token):
-            return None
-    return lease
+__all__ = [
+    "GatewayMissionLease",
+    "_ACTIVE_LEASES",
+    "_LEASE_TTL_SECONDS",
+    "_prune_expired_leases",
+    "register_gateway_mission_lease",
+    "resolve_gateway_mission_lease",
+    "unregister_gateway_mission_lease",
+    "router",
+]
 
 
 def _verify_mcp_bearer(settings: Settings, authorization: str | None) -> None:

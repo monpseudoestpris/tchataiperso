@@ -152,30 +152,46 @@ export function TopicModal({
   // Export menu
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
   function notify(msg: string) {
     setToast(msg);
-    setTimeout(() => setToast(""), 3500);
   }
 
   // Load topic data
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     if (!topicId) {
-      setIsCreating(true);
-      setTopic(null);
-      setLoading(false);
-      setError("");
-      setTimeout(() => {
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setIsCreating(true);
+        setTopic(null);
+        setLoading(false);
+        setError("");
+      });
+      const focusTimer = setTimeout(() => {
         titleInputRef.current?.focus();
       }, 50);
-      return;
+      return () => {
+        cancelled = true;
+        clearTimeout(focusTimer);
+      };
     }
-    setIsCreating(false);
-    setLoading(true);
-    setError("");
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setIsCreating(false);
+      setLoading(true);
+      setError("");
+    });
 
     fetchTopic(topicId)
       .then(data => {
+        if (cancelled) return;
         setTopic(data);
         setEditTitle(data.title);
         setEditIcon(data.icon || "📌");
@@ -183,9 +199,15 @@ export function TopicModal({
         setEditObjective(data.objective);
       })
       .catch(err => {
+        if (cancelled) return;
         setError(err instanceof Error ? err.message : "Erreur de chargement de l'espace");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, topicId]);
 
   // Handle ESC key

@@ -8,6 +8,7 @@ import {
 import {
   api,
   errorMessage,
+  fetchAssetText,
   type Config,
   type GeneratedImage,
   type ImageModel,
@@ -565,28 +566,49 @@ export function ImageStudioModal({
         if (force) {
           completeCatalogRefresh(list, "image");
         }
-        setDynamicImageModels(list);
+        if (mountedRef.current) {
+          setDynamicImageModels(list);
+        }
       }
     } catch (err) {
       if (force) throw err;
       // Keep existing list on passive initial load
     } finally {
-      setLoadingModels(false);
+      if (mountedRef.current) {
+        setLoadingModels(false);
+      }
     }
   }
 
+  const mountedRef = useRef(true);
   useEffect(() => {
-    void loadModels(false);
+    mountedRef.current = true;
+    queueMicrotask(() => {
+      if (mountedRef.current) void loadModels(false);
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     if (config?.default_image_model && availableImageModels.some(m => m.id === config.default_image_model)) {
       if (!generationModel || !availableImageModels.some(m => m.id === generationModel)) {
-        setGenerationModel(config.default_image_model);
+        const target = config.default_image_model;
+        queueMicrotask(() => {
+          if (!cancelled) setGenerationModel(target);
+        });
       }
     } else if (availableImageModels.length > 0 && !availableImageModels.some(m => m.id === generationModel)) {
-      setGenerationModel(availableImageModels[0].id);
+      const target = availableImageModels[0].id;
+      queueMicrotask(() => {
+        if (!cancelled) setGenerationModel(target);
+      });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [config?.default_image_model, availableImageModels, generationModel]);
 
   const selectedGenModel = availableImageModels.find(m => m.id === generationModel) || availableImageModels[0];
@@ -605,13 +627,20 @@ export function ImageStudioModal({
   const otherModels = availableImageModels.filter(m => !m.is_top);
 
   useEffect(() => {
-    if (config?.image_prompt_model) {
-      setImproveModel(config.image_prompt_model);
-    } else if (config?.models?.some(m => m.id === "google/gemini-4-hydrogen")) {
-      setImproveModel("google/gemini-4-hydrogen");
-    } else if (config?.default_model) {
-      setImproveModel(config.default_model);
+    let cancelled = false;
+    const nextModel = config?.image_prompt_model
+      ? config.image_prompt_model
+      : config?.models?.some(m => m.id === "google/gemini-4-hydrogen")
+        ? "google/gemini-4-hydrogen"
+        : config?.default_model || null;
+    if (nextModel) {
+      queueMicrotask(() => {
+        if (!cancelled) setImproveModel(nextModel);
+      });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [config?.image_prompt_model, config?.default_model, config?.models]);
 
   useEffect(() => {
@@ -985,9 +1014,8 @@ export function ImageStudioModal({
 
   async function copySvgSourceCode(target: GeneratedImage) {
     try {
-      const response = await fetch(target.url, { credentials: "include" });
-      if (!response.ok) return;
-      const svgText = await response.text();
+      const svgText = await fetchAssetText(target.url);
+      if (svgText === null) return;
       await navigator.clipboard.writeText(svgText);
       setCopiedSvgCodeId(target.id);
       setTimeout(() => setCopiedSvgCodeId(current => (current === target.id ? null : current)), 2000);

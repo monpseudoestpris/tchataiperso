@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Archive,
@@ -432,7 +434,7 @@ export function CourseStudioModal({
           </a>
           <span className={styles.topbarDivider} aria-hidden="true" />
           {standalone ? (
-            <a
+            <Link
               href="/"
               className={styles.closeBtn}
               aria-label="Quitter le Studio et revenir au tchat"
@@ -440,7 +442,7 @@ export function CourseStudioModal({
             >
               <X size={18} />
               <span className={styles.closeBtnHint}>Quitter</span>
-            </a>
+            </Link>
           ) : (
             <button
               type="button"

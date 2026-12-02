@@ -4312,6 +4312,12 @@ export async function streamPresentationRender(
   );
 }
 
+export async function fetchAssetText(url: string, signal?: AbortSignal): Promise<string | null> {
+  const response = await fetch(url, { credentials: "include", signal });
+  if (!response.ok) return null;
+  return response.text();
+}
+
 export async function enrichModelProfile(
   modelId: string,
   category: "llm" | "image" = "llm",

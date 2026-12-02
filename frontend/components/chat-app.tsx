@@ -265,11 +265,13 @@ function MarkdownInlineImage({
   const [triedFallback, setTriedFallback] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
+  const [prevPrimarySrc, setPrevPrimarySrc] = useState(primarySrc);
+  if (prevPrimarySrc !== primarySrc) {
+    setPrevPrimarySrc(primarySrc);
     setActiveSrc(primarySrc);
     setTriedFallback(false);
     setFailed(false);
-  }, [primarySrc]);
+  }
 
   // 1. Anti-clignotement pendant le streaming :
   // Tant que le LLM n'a pas fini d'écrire ".webp", on affiche un placeholder propre
@@ -1365,8 +1367,6 @@ export function ChatApp() {
   });
   const [learnModalOpen, setLearnModalOpen] = useState(false);
   const [learnModalQuestion, setLearnModalQuestion] = useState("");
-  const [learnModalTab, setLearnModalTab] = useState<"plan" | "reports">("plan");
-  const [learnModalReportId, setLearnModalReportId] = useState<string | null>(null);
   const [codeMode, setCodeMode] = useState(false);
   const [financeMode, setFinanceMode] = useState(false);
   const [followupQuestionsEnabled, setFollowupQuestionsEnabled] = useState(false);
@@ -1406,7 +1406,6 @@ export function ChatApp() {
   const [soundStudioPrompt, setSoundStudioPrompt] = useState("");
   const [soundStudioInitialTab, setSoundStudioInitialTab] = useState<"effects" | "music" | "library">("effects");
   const [studyModalOpen, setStudyModalOpen] = useState(false);
-  const [studyModalKind, setStudyModalKind] = useState<"flashcards" | "quiz" | "cloze" | "all">("all");
   const [studyModalCourseText, setStudyModalCourseText] = useState("");
   const [multiAgentActive, setMultiAgentActive] = useState(false);
   const [multiAgentConfig, setMultiAgentConfig] = useState<MultiAgentConfig | null>(null);
@@ -1469,8 +1468,7 @@ export function ChatApp() {
   } | null>(null);
   const streamControllersRef = useRef<Map<string, AbortController>>(new Map());
   const streamingDeltasRef = useRef<Map<string, { assistantId: string; userMessage: Message; text: string; thought?: string; status: string }>>(new Map());
-  const conversationIdRef = useRef<string | null>(null);
-  conversationIdRef.current = conversation?.id ?? null;
+  const conversationIdRef = useRef<string | null>(conversation?.id ?? null);
   const docInputRef = useRef<HTMLInputElement>(null);
   const visionInputRef = useRef<HTMLInputElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
@@ -1531,18 +1529,28 @@ export function ChatApp() {
   });
 
   useEffect(() => {
+    let cancelled = false;
     const preferredVoice = user?.default_voice?.trim();
     if (preferredVoice) {
-      setTtsVoice(preferredVoice);
       if (typeof window !== "undefined") {
         window.localStorage.setItem("clair_tts_voice", preferredVoice);
       }
-      return;
+      queueMicrotask(() => {
+        if (!cancelled) setTtsVoice(preferredVoice);
+      });
+      return () => {
+        cancelled = true;
+      };
     }
     const serverVoice = config?.voice?.default_voice?.trim();
     if (serverVoice && typeof window !== "undefined" && !window.localStorage.getItem("clair_tts_voice")) {
-      setTtsVoice(serverVoice);
+      queueMicrotask(() => {
+        if (!cancelled) setTtsVoice(serverVoice);
+      });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [user?.id, user?.default_voice, config?.voice?.default_voice]);
   const [ttsTone, setTtsTone] = useState<string>(() => {
     if (typeof window !== "undefined") {
@@ -1564,19 +1572,22 @@ export function ChatApp() {
     return false;
   });
   const autoReadEnabledRef = useRef(autoReadEnabled);
-  autoReadEnabledRef.current = autoReadEnabled;
   const ttsVoiceRef = useRef(ttsVoice);
-  ttsVoiceRef.current = ttsVoice;
   const ttsToneRef = useRef(ttsTone);
-  ttsToneRef.current = ttsTone;
   const ttsSpeedRef = useRef(ttsSpeed);
-  ttsSpeedRef.current = ttsSpeed;
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [isSpeechPaused, setIsSpeechPaused] = useState(false);
   const [loadingTtsMessageId, setLoadingTtsMessageId] = useState<string | null>(null);
   const [voiceFullscreenOpen, setVoiceFullscreenOpen] = useState(false);
   const voiceFullscreenOpenRef = useRef(voiceFullscreenOpen);
-  voiceFullscreenOpenRef.current = voiceFullscreenOpen;
+  useEffect(() => {
+    conversationIdRef.current = conversation?.id ?? null;
+    autoReadEnabledRef.current = autoReadEnabled;
+    ttsVoiceRef.current = ttsVoice;
+    ttsToneRef.current = ttsTone;
+    ttsSpeedRef.current = ttsSpeed;
+    voiceFullscreenOpenRef.current = voiceFullscreenOpen;
+  }, [conversation?.id, autoReadEnabled, ttsVoice, ttsTone, ttsSpeed, voiceFullscreenOpen]);
   const [speechEndTick, setSpeechEndTick] = useState(0);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
@@ -2277,8 +2288,7 @@ export function ChatApp() {
     setSidebarOpen(false);
   }
 
-  function openStudyModal(initialKind: "flashcards" | "quiz" | "cloze" | "all" = "all", customCourseText = "") {
-    setStudyModalKind(initialKind);
+  function openStudyModal(_initialKind: "flashcards" | "quiz" | "cloze" | "all" = "all", customCourseText = "") {
     setStudyModalCourseText(customCourseText);
     setStudyModalOpen(true);
     setSidebarOpen(false);
@@ -2410,8 +2420,6 @@ export function ChatApp() {
       }
       case "learn": {
         setLearnModalQuestion(action.prompt ?? "");
-        setLearnModalReportId(action.resource_id ?? null);
-        setLearnModalTab(action.tab === "reports" || Boolean(action.resource_id) ? "reports" : "plan");
         setLearnModalOpen(true);
         break;
       }
@@ -2580,7 +2588,7 @@ export function ChatApp() {
     setPendingSamplingParams(nextParams);
     if (!conversation || working) return;
     try {
-      const body: Record<string, any> = {
+      const body: Record<string, unknown> = {
         creativity: nextCreativity,
         sampling_params: nextParams,
       };
@@ -2776,8 +2784,6 @@ export function ChatApp() {
   async function handleOpenLearnReport(msg: Message) {
     if (msg.learn_report_id) {
       setLearnModalQuestion("");
-      setLearnModalTab("reports");
-      setLearnModalReportId(msg.learn_report_id);
       setLearnModalOpen(true);
       return;
     }
@@ -2785,14 +2791,10 @@ export function ChatApp() {
       const rep = await createLearnReportFromMessage(msg.id);
       msg.learn_report_id = rep.id;
       setLearnModalQuestion("");
-      setLearnModalTab("reports");
-      setLearnModalReportId(rep.id);
       setLearnModalOpen(true);
     } catch (err) {
       console.error("Erreur génération cours:", err);
       setLearnModalQuestion("");
-      setLearnModalTab("reports");
-      setLearnModalReportId(null);
       setLearnModalOpen(true);
     }
   }
@@ -2879,8 +2881,6 @@ export function ChatApp() {
     const useLearnMode = learnMode && config.features.web_search;
     if (useLearnMode && !customLearnQueries) {
       setLearnModalQuestion(text);
-      setLearnModalTab("plan");
-      setLearnModalReportId(null);
       setLearnModalOpen(true);
       return;
     }
@@ -2895,7 +2895,7 @@ export function ChatApp() {
     let assistantId = "";
     try {
       if (!activeId) {
-        const postData: Record<string, any> = { model };
+        const postData: Record<string, unknown> = { model };
         if (activeTopicSpaceId) postData.topic_space_id = activeTopicSpaceId;
         if (pendingCreativity !== null) postData.creativity = pendingCreativity;
         if (pendingSamplingParams !== null) postData.sampling_params = pendingSamplingParams;
@@ -4554,8 +4554,6 @@ export function ChatApp() {
                         return;
                       }
                       setLearnModalQuestion(draft.trim());
-                      setLearnModalTab("plan");
-                      setLearnModalReportId(null);
                       setLearnModalOpen(true);
                     }}
                     title="Prévisualiser et modifier le plan du cours avant de lancer"
@@ -4568,8 +4566,6 @@ export function ChatApp() {
                     className="learn-plan-btn"
                     onClick={() => {
                       setLearnModalQuestion(draft.trim());
-                      setLearnModalTab("reports");
-                      setLearnModalReportId(null);
                       setLearnModalOpen(true);
                     }}
                     title="Consulter mes cours et formations sauvegardés"
@@ -4835,7 +4831,6 @@ export function ChatApp() {
         sttEnabled={Boolean(config?.features?.stt)}
         onClose={() => {
           setLearnModalOpen(false);
-          setLearnModalReportId(null);
           setStudyModalOpen(false);
           setStudyModalCourseText("");
         }}
@@ -4967,8 +4962,6 @@ export function ChatApp() {
       }}
       onOpenLearn={() => {
         setLearnModalQuestion(draft.trim());
-        setLearnModalTab("reports");
-        setLearnModalReportId(null);
         setLearnModalOpen(true);
       }}
       onOpenBlog={() => openBlogModal("")}
