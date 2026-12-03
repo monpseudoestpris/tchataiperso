@@ -133,6 +133,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with suppress(Exception):
                 await stop_active_sync_task(timeout_seconds=8.0)
             with suppress(Exception):
+                from .finance_worker import shutdown_finance_worker
+
+                shutdown_finance_worker(wait=False)
+            with suppress(Exception):
                 checkpoint_warehouse(fin_db_path)
             configure_usage_db(None)
             configure_sync_state_db(None)

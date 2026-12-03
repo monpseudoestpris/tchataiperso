@@ -1881,14 +1881,50 @@ async def get_index_performances(
     today_iso = datetime.date.today().isoformat()
     default_currency = str(defn.get("currency") or "EUR")
     sem = asyncio.Semaphore(10)
+    db_sem = asyncio.Semaphore(4)
+
+    def _read_local_constituent(
+        eod_t_in: str,
+        sym_in: str,
+    ) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
+        canon = resolve_canonical_symbol(db_path, eod_t_in or sym_in)
+        s_info = get_instrument_eod_sync_info(db_path, canon)
+        s_bars = get_stored_eod_bars(db_path, canon, limit=420)
+        return canon, s_info, s_bars
+
+    def _persist_constituent(
+        canon: str,
+        eod_t_in: str,
+        yahoo_t_in: str,
+        item_in: dict[str, Any],
+        sym_in: str,
+        curr: str,
+        bars_in: list[dict[str, Any]],
+        src: str,
+    ) -> dict[str, Any]:
+        upsert_instrument(
+            db_path,
+            {
+                "symbol": canon,
+                "eod_ticker": eod_t_in or canon,
+                "yahoo_symbol": yahoo_t_in or canon,
+                "short_name": str(item_in.get("name") or sym_in),
+                "long_name": str(item_in.get("name") or sym_in),
+                "exchange": str(item_in.get("exchange") or ""),
+                "currency": curr,
+                "sector": str(item_in.get("sector") or "") or None,
+                "industry": str(item_in.get("industry") or "") or None,
+            },
+        )
+        upsert_eod_bars(db_path, canon, bars_in, src, requested_limit=420)
+        return get_instrument_eod_sync_info(db_path, canon)
 
     async def _load_one(client: httpx.AsyncClient, item: dict[str, Any]) -> dict[str, Any]:
         eod_t = str(item.get("eod_ticker") or item.get("symbol") or "").upper()
         yahoo_t = str(item.get("yahoo_symbol") or item.get("symbol") or "").upper()
         sym = str(item.get("symbol") or eod_t).upper()
-        canonical = resolve_canonical_symbol(db_path, eod_t or sym)
-        sync_info = get_instrument_eod_sync_info(db_path, canonical)
-        stored = get_stored_eod_bars(db_path, canonical, limit=420)
+        async with db_sem:
+            canonical, sync_info, stored = await asyncio.to_thread(_read_local_constituent, eod_t, sym)
         fresh_today = is_eod_fresh_today(
             sync_info,
             min_bars_needed=380,
@@ -1908,7 +1944,8 @@ async def get_index_performances(
             async with sem:
                 try:
                     if eod_key:
-                        for cand_eod in resolve_candidate_eod_tickers(db_path, eod_t or sym)[:3]:
+                        cands = await asyncio.to_thread(resolve_candidate_eod_tickers, db_path, eod_t or sym)
+                        for cand_eod in cands[:3]:
                             raw_eod = await fetch_eodhd_historical_eod(client, cand_eod, eod_key, limit=420)
                             if raw_eod:
                                 parsed: list[dict[str, Any]] = []
@@ -1945,22 +1982,18 @@ async def get_index_performances(
 
             if bars:
                 try:
-                    upsert_instrument(
-                        db_path,
-                        {
-                            "symbol": canonical,
-                            "eod_ticker": eod_t or canonical,
-                            "yahoo_symbol": yahoo_t or canonical,
-                            "short_name": str(item.get("name") or sym),
-                            "long_name": str(item.get("name") or sym),
-                            "exchange": str(item.get("exchange") or ""),
-                            "currency": currency,
-                            "sector": str(item.get("sector") or "") or None,
-                            "industry": str(item.get("industry") or "") or None,
-                        },
-                    )
-                    upsert_eod_bars(db_path, canonical, bars, source_used, requested_limit=420)
-                    sync_info = get_instrument_eod_sync_info(db_path, canonical)
+                    async with db_sem:
+                        sync_info = await asyncio.to_thread(
+                            _persist_constituent,
+                            canonical,
+                            eod_t,
+                            yahoo_t,
+                            item,
+                            sym,
+                            currency,
+                            bars,
+                            source_used,
+                        )
                 except Exception as exc:
                     _logger.debug("Persistance lot indice %s (%s) ignorée: %s", index_code, sym, exc)
 
@@ -2021,7 +2054,9 @@ async def get_index_performances(
                 if r.get("price") is not None
             ]
             if loaded_syms:
-                rebuild_screener_snapshots_from_warehouse(db_path, loaded_syms)
+                from .finance_worker import run_in_finance_worker
+
+                await run_in_finance_worker(rebuild_screener_snapshots_from_warehouse, db_path, loaded_syms)
         except Exception as exc:
             _logger.debug("Actualisation snapshots screener indice %s ignorée: %s", index_code, exc)
 

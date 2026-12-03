@@ -226,14 +226,16 @@ async def load_fundamentals_light(settings: Settings, symbol: str) -> dict[str, 
         return {"ok": False, "calls": calls, "error": "Fondamentaux indisponibles chez EODHD"}
 
     # Enregistre les états + met à jour l'échéancier (hook `record_fetch` dans la persistance)
-    persist_eodhd_fundamentals_to_warehouse(settings, canonical, payload, eod_ticker=used)
-    if not get_stored_eod_bars(db_path, canonical, limit=1):
+    await asyncio.to_thread(persist_eodhd_fundamentals_to_warehouse, settings, canonical, payload, eod_ticker=used)
+    if not await asyncio.to_thread(get_stored_eod_bars, db_path, canonical, 1):
         calls += endpoint_cost("eod")
         start = (datetime.date.today() - datetime.timedelta(days=365 * _HISTORY_YEARS)).isoformat()
         bars = await _fetch_eodhd_bars_range(used, key, start)
         if bars:
-            upsert_eod_bars(db_path, canonical, bars, "eodhd")
-    rebuild_screener_snapshots_from_warehouse(db_path, [canonical])
+            await asyncio.to_thread(upsert_eod_bars, db_path, canonical, bars, "eodhd")
+    from .finance_worker import run_in_finance_worker
+
+    await run_in_finance_worker(rebuild_screener_snapshots_from_warehouse, db_path, [canonical])
     return {"ok": True, "calls": calls}
 
 

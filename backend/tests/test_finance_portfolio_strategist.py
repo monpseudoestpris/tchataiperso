@@ -195,3 +195,61 @@ def test_strategist_react_loop_with_neon_and_tools(tmp_path: Path, monkeypatch: 
     assert len(out["proposed_allocations"]) == 2
     assert out["simulation"] is not None
     assert out["simulation"]["delta_annual_dividend_eur"] > 100.0
+
+
+def test_strategist_run_quant_risk_check_handles_list_methods_and_dict_weights(tmp_path: Path, monkeypatch):
+    """Régression : `run_portfolio_optimization` renvoie `methods` en liste et `weights` en dict."""
+    import app.finance_portfolio_strategist as strat_mod
+
+    settings = Settings(_env_file=None, app_data_dir=tmp_path / "app", finance_data_dir=tmp_path / "fin", demo_mode=False)
+    db_path = warehouse_db_path(settings)
+
+    def _fake_opt(_db_path, _uid, *, portfolio_id="all", lookback="3y"):
+        return {
+            "portfolio_id": portfolio_id,
+            "lookback": lookback,
+            "observations": 252,
+            "total_eligible_eur": 12000.0,
+            "methods": [
+                {
+                    "id": "current",
+                    "label": "Portefeuille Actuel",
+                    "expected_return_pct": 8.1,
+                    "volatility_pct": 14.2,
+                    "sharpe": 0.45,
+                    "max_drawdown_pct": -18.5,
+                    "dividend_yield_pct": 3.2,
+                    "effective_n": 3.5,
+                    "weights": {"AI.PA": 40.0, "TTE.PA": 35.0, "SAN.PA": 25.0},
+                },
+                {
+                    "id": "hrp",
+                    "label": "Hierarchical Risk Parity (HRP)",
+                    "expected_return_pct": 8.6,
+                    "volatility_pct": 12.1,
+                    "sharpe": 0.58,
+                    "max_drawdown_pct": -14.2,
+                    "dividend_yield_pct": 3.4,
+                    "effective_n": 4.0,
+                    "weights": {"AI.PA": 34.0, "SAN.PA": 36.0, "TTE.PA": 30.0},
+                },
+            ],
+        }
+
+    monkeypatch.setattr(strat_mod, "run_portfolio_optimization", _fake_opt)
+    tool_out, badge = asyncio.run(
+        strat_mod._run_strategist_tool(
+            "run_quant_risk_check",
+            {"lookback": "3y"},
+            ctx=strat_mod.FinanceToolContext(settings=settings, sessions=None, user_id="u_strat"),
+            db_path=db_path,
+            user_id="u_strat",
+            portfolio_id="all",
+            last_builder_lines=[],
+        )
+    )
+
+    assert badge == "Optimiseur Quant (HRP / Markowitz)"
+    assert tool_out["current_portfolio"]["sharpe"] == 0.45
+    assert set(tool_out["methods"].keys()) == {"current", "hrp"}
+    assert list(tool_out["methods"]["hrp"]["weights"].keys())[0] == "SAN.PA"

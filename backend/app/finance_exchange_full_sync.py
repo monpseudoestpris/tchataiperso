@@ -23,9 +23,10 @@ from .finance_warehouse import (
     _connect,
     _norm_sym,
     seed_screener_from_exchange_catalogs,
-    upsert_eod_bars,
+    upsert_eod_bars_bulk,
     warehouse_db_path,
 )
+from .finance_worker import run_in_finance_worker
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -92,6 +93,40 @@ def _symbols_with_bars_by_eod_ticker(db_path: Path) -> dict[str, str]:
     return mapping
 
 
+def _apply_exchange_bulk_last_day_bars(db_path: Path, clean: str, raw: list[Any]) -> int:
+    """Persiste les barres bulk d'une bourse par transactions groupées et reconstruit le Screener (worker isolé)."""
+    known = _symbols_with_bars_by_eod_ticker(db_path)
+    bars_to_upsert: list[tuple[str, dict[str, Any]]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        code_part = str(item.get("code") or "").strip().upper()
+        if not code_part:
+            continue
+        eod_ticker = code_part if "." in code_part else f"{code_part}.{clean}"
+        canonical = known.get(eod_ticker)
+        if not canonical:
+            continue  # Titre jamais chargé : sera complété progressivement (pas d'historique partiel)
+        bar = _to_adjusted_ohlc_bar(
+            str(item.get("date") or "")[:10],
+            item.get("open"),
+            item.get("high"),
+            item.get("low"),
+            item.get("close"),
+            item.get("adjusted_close"),
+            item.get("volume"),
+        )
+        if bar:
+            bars_to_upsert.append((canonical, bar))
+
+    updated_symbols = upsert_eod_bars_bulk(db_path, bars_to_upsert, "eodhd", chunk_size=500)
+    if updated_symbols:
+        from .finance_screener import rebuild_screener_snapshots_from_warehouse
+
+        rebuild_screener_snapshots_from_warehouse(db_path, updated_symbols)
+    return len(updated_symbols)
+
+
 async def update_exchange_last_day_prices(settings: Settings, code: str) -> dict[str, Any]:
     """Met à jour le cours du jour de toutes les actions déjà chargées d'une bourse (1 appel bulk EODHD)."""
     clean = _norm_sym(code)
@@ -121,35 +156,7 @@ async def update_exchange_last_day_prices(settings: Settings, code: str) -> dict
         return result
 
     db_path = warehouse_db_path(settings)
-    known = _symbols_with_bars_by_eod_ticker(db_path)
-    updated_symbols: list[str] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        code_part = str(item.get("code") or "").strip().upper()
-        if not code_part:
-            continue
-        eod_ticker = code_part if "." in code_part else f"{code_part}.{clean}"
-        canonical = known.get(eod_ticker)
-        if not canonical:
-            continue  # Titre jamais chargé : sera complété progressivement (pas d'historique partiel)
-        bar = _to_adjusted_ohlc_bar(
-            str(item.get("date") or "")[:10],
-            item.get("open"),
-            item.get("high"),
-            item.get("low"),
-            item.get("close"),
-            item.get("adjusted_close"),
-            item.get("volume"),
-        )
-        if bar and upsert_eod_bars(db_path, canonical, [bar], "eodhd"):
-            updated_symbols.append(canonical)
-
-    if updated_symbols:
-        from .finance_screener import rebuild_screener_snapshots_from_warehouse
-
-        rebuild_screener_snapshots_from_warehouse(db_path, updated_symbols)
-    result["updated"] = len(updated_symbols)
+    result["updated"] = await run_in_finance_worker(_apply_exchange_bulk_last_day_bars, db_path, clean, raw)
     return result
 
 
@@ -160,13 +167,14 @@ async def run_full_exchange_sync(settings: Settings, codes: list[str]) -> dict[s
     (`finance_fundamentals_scheduler`), dans la limite du budget quotidien.
     """
     db_path = warehouse_db_path(settings)
-    seed_screener_from_exchange_catalogs(db_path)
+    await run_in_finance_worker(seed_screener_from_exchange_catalogs, db_path)
     summary: dict[str, Any] = {}
     for code in [_norm_sym(c) for c in codes if _norm_sym(c)]:
         prices = await update_exchange_last_day_prices(settings, code)
+        cov = await run_in_finance_worker(get_full_exchange_coverage, db_path, [code])
         summary[code] = {
             "prices_updated": int(prices.get("updated") or 0),
             "prices_error": prices.get("error"),
-            **get_full_exchange_coverage(db_path, [code]).get(code, {"total": 0, "with_data": 0}),
+            **cov.get(code, {"total": 0, "with_data": 0}),
         }
     return summary

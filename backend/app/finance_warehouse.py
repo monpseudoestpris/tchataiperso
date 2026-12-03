@@ -1050,6 +1050,95 @@ def upsert_eod_bars(
     return len(rows)
 
 
+def upsert_eod_bars_bulk(
+    db_path: Path,
+    items: list[tuple[str, dict[str, Any]]],
+    source: str,
+    *,
+    chunk_size: int = 500,
+) -> list[str]:
+    """Insère/met à jour un lot multi-symboles de barres EOD par transactions groupées (SQLite WAL).
+
+    Réduit drastiquement le nombre de commits (1 transaction par lot de `chunk_size` au lieu
+    d'1 transaction par symbole) tout en gardant des verrous d'écriture courts pour les lecteurs.
+    Retourne la liste dédoublonnée des symboles effectivement mis à jour.
+    """
+    if not items:
+        return []
+    now_iso = _utc_iso()
+    today_iso = datetime.date.today().isoformat()
+    bar_rows: list[tuple[Any, ...]] = []
+    sym_counts: dict[str, int] = {}
+    for raw_sym, bar in items:
+        sym = _norm_sym(raw_sym)
+        if not sym or not isinstance(bar, dict):
+            continue
+        b_date = str(bar.get("date") or "").strip()
+        if not b_date or len(b_date) > 10:
+            continue
+        bar_rows.append(
+            (
+                sym,
+                b_date,
+                bar.get("open"),
+                bar.get("high"),
+                bar.get("low"),
+                bar.get("close"),
+                bar.get("adjusted_close", bar.get("close")),
+                bar.get("volume"),
+                source,
+                now_iso,
+            )
+        )
+        sym_counts[sym] = sym_counts.get(sym, 0) + 1
+
+    if not bar_rows:
+        return []
+
+    safe_chunk = max(50, int(chunk_size or 500))
+    inst_rows = [(sym, today_iso, now_iso, cnt, now_iso) for sym, cnt in sym_counts.items()]
+
+    for offset in range(0, len(bar_rows), safe_chunk):
+        batch = bar_rows[offset : offset + safe_chunk]
+        with _connect(db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO finance_eod_bars (
+                    symbol, bar_date, open, high, low, close, adjusted_close, volume, source, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(symbol, bar_date) DO UPDATE SET
+                    open = COALESCE(excluded.open, finance_eod_bars.open),
+                    high = COALESCE(excluded.high, finance_eod_bars.high),
+                    low = COALESCE(excluded.low, finance_eod_bars.low),
+                    close = COALESCE(excluded.close, finance_eod_bars.close),
+                    adjusted_close = COALESCE(excluded.adjusted_close, finance_eod_bars.adjusted_close),
+                    volume = COALESCE(excluded.volume, finance_eod_bars.volume),
+                    source = excluded.source,
+                    updated_at = excluded.updated_at
+                """,
+                batch,
+            )
+
+    for offset in range(0, len(inst_rows), safe_chunk):
+        batch = inst_rows[offset : offset + safe_chunk]
+        with _connect(db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO finance_instruments (
+                    symbol, eod_synced_date, eod_synced_at, eod_synced_bars, updated_at
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(symbol) DO UPDATE SET
+                    eod_synced_date = excluded.eod_synced_date,
+                    eod_synced_at = excluded.eod_synced_at,
+                    eod_synced_bars = MAX(COALESCE(finance_instruments.eod_synced_bars, 0), excluded.eod_synced_bars),
+                    updated_at = excluded.updated_at
+                """,
+                batch,
+            )
+
+    return list(sym_counts)
+
+
 def get_latest_bar_date(db_path: Path, symbol: str) -> str | None:
     """Retourne la date de la dernière barre journalière stockée pour un symbole."""
     sym = _norm_sym(symbol)

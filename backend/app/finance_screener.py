@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import math
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1103,7 +1104,9 @@ def rebuild_screener_snapshots_from_warehouse(
     fx_map = load_fx_to_eur_map(db_path)
     snap_rows: list[dict[str, Any]] = []
     tech_rows: list[dict[str, Any]] = []
-    for sym in target_syms:
+    for idx, sym in enumerate(target_syms, start=1):
+        if idx % 20 == 0:
+            time.sleep(0.002)
         try:
             built = build_screener_snapshot_from_warehouse(db_path, sym, indices_map=idx_map, fx_map=fx_map)
             if built:
@@ -2076,7 +2079,9 @@ async def hydrate_screener_bars_batch(
             errors += 1
 
     if loaded_canonicals:
-        rebuild_screener_snapshots_from_warehouse(db_path, loaded_canonicals)
+        from .finance_worker import run_in_finance_worker
+
+        await run_in_finance_worker(rebuild_screener_snapshots_from_warehouse, db_path, loaded_canonicals)
 
     return {
         "targeted": total,
@@ -2122,7 +2127,9 @@ async def hydrate_screener_universe(
     else:
         target_symbols = list_warehouse_screener_symbols(db_path)
 
-    rebuild_res = rebuild_screener_snapshots_from_warehouse(db_path, target_symbols or None)
+    from .finance_worker import run_in_finance_worker
+
+    rebuild_res = await run_in_finance_worker(rebuild_screener_snapshots_from_warehouse, db_path, target_symbols or None)
 
     fundamentals_enriched = 0
     fundamentals_skipped_cached = 0

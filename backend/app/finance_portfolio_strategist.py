@@ -372,20 +372,45 @@ async def _run_strategist_tool(
                 portfolio_id=portfolio_id or "all",
                 lookback=lookback,
             )
-            methods_summary = {
-                m_id: {
+            raw_methods = opt.get("methods") or []
+            if isinstance(raw_methods, dict):
+                method_entries = [
+                    {"id": m_id, **m_val}
+                    for m_id, m_val in raw_methods.items()
+                    if isinstance(m_val, dict)
+                ]
+            else:
+                method_entries = [m for m in raw_methods if isinstance(m, dict)]
+
+            methods_summary: dict[str, dict[str, Any]] = {}
+            for m_val in method_entries:
+                m_id = str(m_val.get("id") or "")
+                if not m_id:
+                    continue
+                raw_weights = m_val.get("weights")
+                if isinstance(raw_weights, dict):
+                    top_weights: Any = dict(
+                        sorted(raw_weights.items(), key=lambda kv: float(kv[1] or 0.0), reverse=True)[:12]
+                    )
+                elif isinstance(raw_weights, list):
+                    top_weights = raw_weights[:12]
+                else:
+                    top_weights = {}
+                methods_summary[m_id] = {
+                    "label": m_val.get("label"),
                     "expected_return_pct": m_val.get("expected_return_pct"),
                     "volatility_pct": m_val.get("volatility_pct"),
                     "sharpe": m_val.get("sharpe"),
                     "max_drawdown_pct": m_val.get("max_drawdown_pct"),
+                    "dividend_yield_pct": m_val.get("dividend_yield_pct"),
                     "effective_n": m_val.get("effective_n"),
-                    "weights": (m_val.get("weights") or [])[:12],
+                    "weights": top_weights,
                 }
-                for m_id, m_val in (opt.get("methods") or {}).items()
-                if isinstance(m_val, dict)
-            }
             return {
-                "current_portfolio": opt.get("current_portfolio"),
+                "lookback": opt.get("lookback"),
+                "observations": opt.get("observations"),
+                "total_eligible_eur": opt.get("total_eligible_eur"),
+                "current_portfolio": methods_summary.get("current"),
                 "methods": methods_summary,
             }, "Optimiseur Quant (HRP / Markowitz)"
         except ValueError as exc:

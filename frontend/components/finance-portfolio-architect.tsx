@@ -341,15 +341,22 @@ export function FinancePortfolioArchitect({
       setQuickReplies(res.quick_replies || []);
       if (res.proposed_allocations && res.proposed_allocations.length > 0) {
         const defaultPid = portfolios[0]?.id || "";
+        const simLineBySym = new Map(
+          (res.simulation?.lines || []).map(ln => [ln.symbol.toUpperCase(), ln]),
+        );
         setProposalRows(
-          res.proposed_allocations.map(a => ({
-            symbol: a.symbol,
-            name: a.symbol,
-            pocket_id: a.pocket_id || defaultPid,
-            amount_eur: a.amount_eur,
-            rationale: a.rationale,
-            buy_zone: a.buy_zone || "Au cours actuel",
-          })),
+          res.proposed_allocations.map(a => {
+            const simLine = simLineBySym.get(a.symbol.toUpperCase());
+            return {
+              symbol: a.symbol,
+              name: simLine?.name || a.symbol,
+              sector_label: simLine?.sector || undefined,
+              pocket_id: a.pocket_id || defaultPid,
+              amount_eur: a.amount_eur,
+              rationale: a.rationale,
+              buy_zone: a.buy_zone || "Au cours actuel",
+            };
+          }),
         );
         setSimulation(res.simulation);
       }
@@ -595,7 +602,14 @@ export function FinancePortfolioArchitect({
             sortValue: r => r.symbol,
             renderCell: r => (
               <div>
-                <strong>{r.symbol}</strong>
+                <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
+                  <strong>{r.symbol}</strong>
+                  {r.name && r.name.trim().toUpperCase() !== r.symbol.trim().toUpperCase() && (
+                    <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--ink)" }}>
+                      {r.name}
+                    </span>
+                  )}
+                </div>
                 {r.sector_label && (
                   <div style={{ fontSize: "11px", color: "var(--ink-muted)" }}>{r.sector_label}</div>
                 )}

@@ -337,12 +337,13 @@ async def sync_configured_exchange_catalogs(
         }
     # Référence immédiatement dans le Screener les actions des catalogues concernés (sans appel réseau)
     from .finance_warehouse import seed_screener_from_exchange_catalogs
+    from .finance_worker import run_in_finance_worker
 
     try:
         if seed_stock_codes is None:
-            seed_screener_from_exchange_catalogs(warehouse_db_path(settings))
+            await run_in_finance_worker(seed_screener_from_exchange_catalogs, warehouse_db_path(settings))
         elif seed_stock_codes:
-            seed_screener_from_exchange_catalogs(warehouse_db_path(settings), seed_stock_codes)
+            await run_in_finance_worker(seed_screener_from_exchange_catalogs, warehouse_db_path(settings), seed_stock_codes)
     except Exception as exc:
         _logger.warning("Référencement des catalogues de bourses dans le Screener ignoré: %s", exc)
     return {
@@ -780,8 +781,9 @@ async def run_daily_sync_now(
                 summary["exchanges"] = exch_res.get("exchanges") or {}
                 if etf_exch_codes:
                     from .finance_warehouse import seed_etfs_from_exchange_catalog
+                    from .finance_worker import run_in_finance_worker
 
-                    summary["etf_exchanges"] = seed_etfs_from_exchange_catalog(db_path, etf_exch_codes)
+                    summary["etf_exchanges"] = await run_in_finance_worker(seed_etfs_from_exchange_catalog, db_path, etf_exch_codes)
                 completed_steps += 1
                 _update_sync_progress(completed_steps=completed_steps)
 
@@ -1051,8 +1053,10 @@ async def upgrade_warehouse_to_eodhd(
                 current_label="Réindexation du Screener avec les données EODHD…",
                 completed_steps=completed_steps,
             )
+            from .finance_worker import run_in_finance_worker
+
             touched = sorted(set(bars_targets) | set(fund_targets))
-            rebuild_screener_snapshots_from_warehouse(db_path, touched or None)
+            await run_in_finance_worker(rebuild_screener_snapshots_from_warehouse, db_path, touched or None)
             completed_steps = total_steps
             done_msg = (
                 f"Mise à jour EODHD terminée : {bars_upgraded}/{len(bars_targets)} cours EOD "

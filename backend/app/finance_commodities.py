@@ -578,7 +578,9 @@ async def sync_commodities_eod(
                 errors += 1
 
     if etf_updated:
-        rebuild_screener_snapshots_from_warehouse(db_path, etf_updated)
+        from .finance_worker import run_in_finance_worker
+
+        await run_in_finance_worker(rebuild_screener_snapshots_from_warehouse, db_path, etf_updated)
     if on_progress is not None:
         on_progress(total, total, "Terminé")
 

@@ -331,11 +331,12 @@ async def run_daily_bulk_and_missing_bars_sync(
 ) -> dict[str, Any]:
     """Exécute la synchro quotidienne des cours en bulk (mutualisée Actions + ETFs) et complète un lot manquant."""
     from .finance_exchange_full_sync import get_full_exchange_coverage, update_exchange_last_day_prices
+    from .finance_worker import run_in_finance_worker
 
     db_path = warehouse_db_path(settings)
     stock_seed_codes = list(dict.fromkeys([*full_data_codes, *stock_price_codes]))
     if stock_seed_codes:
-        seed_screener_from_exchange_catalogs(db_path, stock_seed_codes)
+        await run_in_finance_worker(seed_screener_from_exchange_catalogs, db_path, stock_seed_codes)
 
     daily_bulk_codes = list(dict.fromkeys([*full_data_codes, *stock_price_codes, *etf_exch_codes]))
     bulk_results: dict[str, dict[str, Any]] = {}
@@ -344,7 +345,7 @@ async def run_daily_bulk_and_missing_bars_sync(
 
     full_summary: dict[str, Any] = {}
     if full_data_codes:
-        cov_map = get_full_exchange_coverage(db_path, full_data_codes)
+        cov_map = await run_in_finance_worker(get_full_exchange_coverage, db_path, full_data_codes)
         for code in full_data_codes:
             prices = bulk_results.get(code) or {}
             full_summary[code] = {
@@ -412,7 +413,9 @@ async def execute_single_sync_source(
                 hyd = await hydrate_screener_bars_batch(settings, missing_wl[:safe_batch], on_progress=on_progress)
                 hydrated_loaded = int(hyd.get("loaded") or 0)
             if canonicals:
-                rebuild_screener_snapshots_from_warehouse(db_path, list(dict.fromkeys(canonicals)))
+                from .finance_worker import run_in_finance_worker
+
+                await run_in_finance_worker(rebuild_screener_snapshots_from_warehouse, db_path, list(dict.fromkeys(canonicals)))
         msg = f"Listes de suivi : {enriched_count} cotation(s) actualisée(s), {hydrated_loaded} historique(s) complété(s)."
         return {"kind": clean_kind, "enriched": enriched_count, "hydrated": hydrated_loaded, "message": msg}
 
@@ -455,10 +458,12 @@ async def execute_single_sync_source(
         is_etf = clean_kind == "etf_exchange"
         asset_type = "etf" if is_etf else "stock"
         _, cat_src = await sync_exchange_catalog_if_needed(settings, clean_code)
+        from .finance_worker import run_in_finance_worker
+
         if is_etf:
-            seeded = int(seed_etfs_from_exchange_catalog(db_path, [clean_code]).get(clean_code) or 0)
+            seeded = int((await run_in_finance_worker(seed_etfs_from_exchange_catalog, db_path, [clean_code])).get(clean_code) or 0)
         else:
-            seeded = seed_screener_from_exchange_catalogs(db_path, [clean_code])
+            seeded = await run_in_finance_worker(seed_screener_from_exchange_catalogs, db_path, [clean_code])
         bulk = (
             await update_exchange_last_day_prices(settings, clean_code)
             if (not settings.demo_mode and settings.enabled(settings.eod_historical_data_key))
