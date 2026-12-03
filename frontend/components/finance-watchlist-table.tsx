@@ -27,7 +27,8 @@ import {
   X,
 } from "lucide-react";
 
-import { FinanceHoverTip, FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
+import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
+import { reorderColumnList } from "@/components/finance-reorderable-th";
 import { FinanceWatchlistColumnPicker } from "@/components/finance-watchlist-column-picker";
 import type { FinanceWatchlistMeta, ScreenerTimeframe, WatchlistItem } from "@/lib/api";
 import {
@@ -235,6 +236,18 @@ export function FinanceWatchlistTable({
     }
     if (sortKey && sortKey !== "name" && !next.includes(sortKey)) {
       setSortKey(null);
+    }
+  }
+
+  function handleHeaderDropByShortLabel(fromShort: string, toShort: string) {
+    if (!fromShort || !toShort || fromShort === toShort) return;
+    const fromIdx = activeColumnDefs.findIndex(d => d.shortLabel === fromShort);
+    const toIdx = activeColumnDefs.findIndex(d => d.shortLabel === toShort);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const fromColId = selectedColumns[fromIdx];
+    const toColId = selectedColumns[toIdx];
+    if (fromColId && toColId) {
+      handleColumnsChange(reorderColumnList(selectedColumns, fromColId, toColId));
     }
   }
 
@@ -743,9 +756,12 @@ export function FinanceWatchlistTable({
           <thead>
             <tr>
               <th className={isFullscreen ? styles.stickyColHead : undefined}>
-                <button type="button" className="finance-sort-btn" onClick={() => toggleSort("name")}>
-                  Action {renderSortIcon("name")}
-                </button>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <button type="button" className="finance-sort-btn" onClick={() => toggleSort("name")}>
+                    Action {renderSortIcon("name")}
+                  </button>
+                  <FinanceIndicatorHelpButton termKey="col_asset" compact />
+                </span>
               </th>
               {activeColumnDefs.map(col => {
                 const alignClass =
@@ -772,16 +788,59 @@ export function FinanceWatchlistTable({
                 return (
                   <th key={col.key} className={alignClass}>
                     {col.category === "technical" ? (
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      <span
+                        draggable
+                        style={{ display: "inline-flex", alignItems: "center", gap: 3, cursor: "grab" }}
+                        onDragStart={e => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData("text/wl-col", col.shortLabel);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragOver={e => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onDrop={e => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const fromShort = e.dataTransfer.getData("text/wl-col");
+                          handleHeaderDropByShortLabel(fromShort, col.shortLabel);
+                        }}
+                      >
                         {labelNode}
                         <FinanceIndicatorHelpButton termKey={col.termKey ?? col.key} compact />
                       </span>
-                    ) : col.termKey ? (
-                      <FinanceHoverTip termKey={col.termKey} delayMs={200}>
-                        {labelNode}
-                      </FinanceHoverTip>
                     ) : (
-                      labelNode
+                      <span
+                        draggable
+                        style={{ display: "inline-flex", alignItems: "center", gap: 3, cursor: "grab" }}
+                        onDragStart={e => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData("text/wl-col", col.shortLabel);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragOver={e => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onDrop={e => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const fromShort = e.dataTransfer.getData("text/wl-col");
+                          handleHeaderDropByShortLabel(fromShort, col.shortLabel);
+                        }}
+                      >
+                        {labelNode}
+                        <FinanceIndicatorHelpButton
+                          termKey={col.termKey}
+                          definition={
+                            col.termKey
+                              ? undefined
+                              : { title: col.label, summary: col.description }
+                          }
+                          compact
+                        />
+                      </span>
                     )}
                   </th>
                 );

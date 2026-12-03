@@ -126,6 +126,7 @@ export type SavedScreenerColumnGroup =
   | "overview"
   | "valuation"
   | "quality"
+  | "dividends"
   | "scores_iv"
   | "technical"
   | "custom";
@@ -308,6 +309,15 @@ export type ScreenerRow = {
   fcf_ev_yield_pct?: number | null;
   buyback_yield_pct?: number | null;
   shareholder_yield_pct?: number | null;
+  div_consecutive_growth_years?: number | null;
+  div_consecutive_paid_years?: number | null;
+  div_tier?: number | null;
+  div_safety_score?: number | null;
+  div_cagr_3y_pct?: number | null;
+  div_cagr_10y_pct?: number | null;
+  div_payments_per_year?: number | null;
+  div_forward_yield_pct?: number | null;
+  div_ex_date?: string | null;
   dividend_yield_pct: number | null;
   roic_pct: number | null;
   roe_pct: number | null;
@@ -762,5 +772,54 @@ export async function boostFundamentalsQueue(body: {
   return api<{ boosted: number; started: boolean; already_running: boolean }>("/finance/fundamentals-queue/boost", {
     method: "POST",
     body: JSON.stringify(body),
+  });
+}
+
+export type DividendUniverseItem = {
+  symbol: string;
+  name: string;
+  curated_streak_years: number;
+  zone: string;
+  in_warehouse: boolean;
+  has_fundamentals: boolean;
+  dividend_yield_pct: number | null;
+  price: number | null;
+  currency: string;
+};
+
+export type DividendUniverseSummary = {
+  id: "kings" | "aristocrats_us" | "aristocrats_eu";
+  label: string;
+  description: string;
+  total: number;
+  present: number;
+  with_fundamentals: number;
+  missing: number;
+  missing_symbols: string[];
+  items: DividendUniverseItem[];
+};
+
+export type DividendUniversesResponse = {
+  universes: DividendUniverseSummary[];
+};
+
+export type HydrateDividendUniverseResponse = {
+  universe: string;
+  seeded_count: number;
+  queued_count: number;
+  enqueued_new: number;
+  symbols: string[];
+};
+
+export async function fetchDividendUniverses(): Promise<DividendUniversesResponse> {
+  return api<DividendUniversesResponse>("/finance/dividends/universes");
+}
+
+export async function hydrateDividendUniverse(
+  universe: "kings" | "aristocrats_us" | "aristocrats_eu" | "all",
+): Promise<HydrateDividendUniverseResponse> {
+  return api<HydrateDividendUniverseResponse>("/finance/dividends/hydrate-universe", {
+    method: "POST",
+    body: JSON.stringify({ universe }),
   });
 }

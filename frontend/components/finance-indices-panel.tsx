@@ -1,7 +1,9 @@
 "use client";
 
-import { ArrowDown, ArrowUp, BarChart2, CalendarClock, Check, ChevronDown, ChevronUp, Database, FolderPlus, Globe2, LayoutGrid, LoaderCircle, Plus, RefreshCw, Search, Table2, X } from "lucide-react";
+import { BarChart2, CalendarClock, Check, ChevronDown, ChevronUp, Database, FolderPlus, Globe2, LayoutGrid, LoaderCircle, Plus, RefreshCw, Search, Table2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+
+import { FinanceInteractiveDataTable } from "@/components/finance-reorderable-th";
 
 import {
   fetchEodhdIndxCatalog,
@@ -569,18 +571,14 @@ export function FinanceIndexCompositionDrawer({
   const remaining = Math.max(0, filtered.length - visibleItems.length);
   const selectedUpper = (selectedSymbol || "").toUpperCase();
 
-  function toggleSort(key: PerfSortKey) {
-    if (sortKey === key) {
+  function toggleSort(colId: string) {
+    const k = colId as PerfSortKey;
+    if (sortKey === k) {
       setSortDir(prev => (prev === "desc" ? "asc" : "desc"));
     } else {
-      setSortKey(key);
-      setSortDir(key === "name" ? "asc" : "desc");
+      setSortKey(k);
+      setSortDir(k === "name" ? "asc" : "desc");
     }
-  }
-
-  function renderSortIcon(key: PerfSortKey) {
-    if (sortKey !== key) return null;
-    return sortDir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />;
   }
 
   async function handleSwitchToTable() {
@@ -839,131 +837,163 @@ export function FinanceIndexCompositionDrawer({
               Aucune valeur ne correspond à ce filtre dans cet indice.
             </div>
           ) : (
-            <div className="finance-table-wrapper finance-index-perf-table-wrap">
-              <table className="finance-data-table finance-watchlist-table">
-                <thead>
-                  <tr>
-                    <th>
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("name")}>
-                        Action {renderSortIcon("name")}
-                      </button>
-                    </th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("weight_pct")}>
-                        Poids {renderSortIcon("weight_pct")}
-                      </button>
-                    </th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("price")}>
-                        Cours {renderSortIcon("price")}
-                      </button>
-                    </th>
-                    <th className="finance-sparkline-col">Courbe (3M)</th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1d_pct")}>
-                        Jour {renderSortIcon("change_1d_pct")}
-                      </button>
-                    </th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1w_pct")}>
-                        Semaine {renderSortIcon("change_1w_pct")}
-                      </button>
-                    </th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1m_pct")}>
-                        Mois {renderSortIcon("change_1m_pct")}
-                      </button>
-                    </th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_3m_pct")}>
-                        3 Mois {renderSortIcon("change_3m_pct")}
-                      </button>
-                    </th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_ytd_pct")}>
-                        YTD {renderSortIcon("change_ytd_pct")}
-                      </button>
-                    </th>
-                    <th className="is-num">
-                      <button type="button" className="finance-sort-btn" onClick={() => toggleSort("change_1y_pct")}>
-                        1 An {renderSortIcon("change_1y_pct")}
-                      </button>
-                    </th>
-                    <th className="is-actions"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedPerfItems.map(item => {
-                    const isSelected =
-                      selectedUpper &&
-                      (selectedUpper === item.symbol.toUpperCase() ||
-                        selectedUpper === item.eod_ticker.toUpperCase() ||
-                        selectedUpper === item.yahoo_symbol.toUpperCase());
+            <FinanceInteractiveDataTable<IndexPerformanceItem>
+              tableId="indices-constituents-perf"
+              rows={sortedPerfItems}
+              rowId={item => item.symbol}
+              externalSortCol={sortKey}
+              externalSortDir={sortDir}
+              onExternalSort={toggleSort}
+              wrapClassName="finance-table-wrapper finance-index-perf-table-wrap"
+              tableClassName="finance-data-table finance-watchlist-table"
+              onRowClick={item => onSelectStock(item)}
+              rowTitle={item => `Ouvrir ${item.name} (${item.eod_ticker})`}
+              rowClassName={item => {
+                const isSelected =
+                  selectedUpper &&
+                  (selectedUpper === item.symbol.toUpperCase() ||
+                    selectedUpper === item.eod_ticker.toUpperCase() ||
+                    selectedUpper === item.yahoo_symbol.toUpperCase());
+                return `finance-watchlist-row ${isSelected ? "is-selected" : ""}`;
+              }}
+              columns={[
+                {
+                  id: "name",
+                  label: "Action",
+                  termId: "col_asset",
+                  renderCell: item => (
+                    <div className="finance-wl-identity">
+                      <strong>{item.name}</strong>
+                      <div className="finance-wl-meta">
+                        <span className="finance-symbol-tag">{item.eod_ticker || item.symbol}</span>
+                        {item.sector && <span className="finance-wl-exch">{item.sector}</span>}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: "weight_pct",
+                  label: "Poids",
+                  termId: "col_weight_pct",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item =>
+                    item.weight_pct != null ? `${item.weight_pct.toFixed(2)}%` : <span className="finance-perf-na">—</span>,
+                },
+                {
+                  id: "price",
+                  label: "Cours",
+                  termId: "col_price",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item =>
+                    item.price != null ? (
+                      <strong className="finance-wl-price">
+                        {item.price.toFixed(2)} <small>{item.currency}</small>
+                      </strong>
+                    ) : (
+                      <span className="finance-perf-na">—</span>
+                    ),
+                },
+                {
+                  id: "sparkline",
+                  label: "Courbe (3M)",
+                  termId: "sparkline_3m",
+                  sortable: false,
+                  thClassName: "finance-sparkline-col",
+                  tdClassName: "finance-sparkline-cell",
+                  renderCell: item => (
+                    <IndexStockSparkline
+                      symbol={item.symbol}
+                      points={item.sparkline}
+                      changePct={item.change_1d_pct}
+                      compact
+                      loading={performancesLoading}
+                    />
+                  ),
+                },
+                {
+                  id: "change_1d_pct",
+                  label: "Jour",
+                  termId: "change_1d_pct",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item => <IndexPerfCell value={item.change_1d_pct} />,
+                },
+                {
+                  id: "change_1w_pct",
+                  label: "Semaine",
+                  termId: "change_1w_pct",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item => <IndexPerfCell value={item.change_1w_pct} />,
+                },
+                {
+                  id: "change_1m_pct",
+                  label: "Mois",
+                  termId: "change_1m_pct",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item => <IndexPerfCell value={item.change_1m_pct} />,
+                },
+                {
+                  id: "change_3m_pct",
+                  label: "3 Mois",
+                  termId: "change_3m_pct",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item => <IndexPerfCell value={item.change_3m_pct} />,
+                },
+                {
+                  id: "change_ytd_pct",
+                  label: "YTD",
+                  termId: "change_ytd_pct",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item => <IndexPerfCell value={item.change_ytd_pct} />,
+                },
+                {
+                  id: "change_1y_pct",
+                  label: "1 An",
+                  termId: "change_1y_pct",
+                  align: "right",
+                  thClassName: "is-num",
+                  tdClassName: "is-num",
+                  renderCell: item => <IndexPerfCell value={item.change_1y_pct} />,
+                },
+                {
+                  id: "actions",
+                  label: "Suivi",
+                  termId: "col_actions",
+                  sortable: false,
+                  thClassName: "is-actions",
+                  tdClassName: "is-actions",
+                  renderCell: item => {
                     const isAdded = Boolean(addedSyms[item.symbol]);
                     const isBusy = addingSym === item.symbol;
-                    return (
-                      <tr
-                        key={item.symbol}
-                        className={`finance-watchlist-row ${isSelected ? "is-selected" : ""}`}
-                        onClick={() => onSelectStock(item)}
-                        title={`Ouvrir ${item.name} (${item.eod_ticker})`}
+                    return onAddWatchlist ? (
+                      <button
+                        type="button"
+                        className={`finance-index-add-btn ${isAdded ? "is-added" : ""}`}
+                        disabled={isBusy}
+                        onClick={e => void handleAdd(e, item)}
+                        title={isAdded ? "Ajoutée au suivi" : "Ajouter au tableau de suivi"}
+                        aria-label={`Ajouter ${item.name} au suivi`}
                       >
-                        <td>
-                          <div className="finance-wl-identity">
-                            <strong>{item.name}</strong>
-                            <div className="finance-wl-meta">
-                              <span className="finance-symbol-tag">{item.eod_ticker || item.symbol}</span>
-                              {item.sector && <span className="finance-wl-exch">{item.sector}</span>}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="is-num">
-                          {item.weight_pct != null ? `${item.weight_pct.toFixed(2)}%` : <span className="finance-perf-na">—</span>}
-                        </td>
-                        <td className="is-num">
-                          {item.price != null ? (
-                            <strong className="finance-wl-price">
-                              {item.price.toFixed(2)} <small>{item.currency}</small>
-                            </strong>
-                          ) : (
-                            <span className="finance-perf-na">—</span>
-                          )}
-                        </td>
-                        <td className="finance-sparkline-cell">
-                          <IndexStockSparkline
-                            symbol={item.symbol}
-                            points={item.sparkline}
-                            changePct={item.change_1d_pct}
-                            compact
-                            loading={performancesLoading}
-                          />
-                        </td>
-                        <td className="is-num"><IndexPerfCell value={item.change_1d_pct} /></td>
-                        <td className="is-num"><IndexPerfCell value={item.change_1w_pct} /></td>
-                        <td className="is-num"><IndexPerfCell value={item.change_1m_pct} /></td>
-                        <td className="is-num"><IndexPerfCell value={item.change_3m_pct} /></td>
-                        <td className="is-num"><IndexPerfCell value={item.change_ytd_pct} /></td>
-                        <td className="is-num"><IndexPerfCell value={item.change_1y_pct} /></td>
-                        <td className="is-actions">
-                          {onAddWatchlist && (
-                            <button
-                              type="button"
-                              className={`finance-index-add-btn ${isAdded ? "is-added" : ""}`}
-                              disabled={isBusy}
-                              onClick={e => void handleAdd(e, item)}
-                              title={isAdded ? "Ajoutée au suivi" : "Ajouter au tableau de suivi"}
-                              aria-label={`Ajouter ${item.name} au suivi`}
-                            >
-                              {isBusy ? <LoaderCircle size={11} className="spin" /> : isAdded ? <Check size={11} /> : <Plus size={11} />}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        {isBusy ? <LoaderCircle size={11} className="spin" /> : isAdded ? <Check size={11} /> : <Plus size={11} />}
+                      </button>
+                    ) : null;
+                  },
+                },
+              ]}
+            />
           )}
         </>
       ) : visibleItems.length === 0 ? (

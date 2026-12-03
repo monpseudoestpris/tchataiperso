@@ -900,6 +900,251 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
     summary:
       "Pilier gouvernance mesurant l'indépendance du conseil, la rémunération des dirigeants, l'éthique et les droits des actionnaires.",
   },
+  // === DIVIDENDES, SÛRETÉ, PORTEFEUILLE, CONSEILLER, GÉNÉRATEUR & OPTIMISATION ===
+  div_safety_score: {
+    title: "Score de Sûreté du Dividende V2 (/100)",
+    summary:
+      "Note composite continue sur 100 mesurant la capacité réelle de l'entreprise à maintenir et faire croître son dividende sans brûler son cash ni mettre son bilan sous tension.",
+    why: "Élimine les faux positifs classiques (dénominateurs négatifs, données lacunaires, foncières surendettées ou valeurs cycliques affichant 10 % juste avant une coupe).",
+    how: "Interpolation linéaire continue sur 4 régimes sectoriels exigeant ≥ 60 % des poids connus + 1 pilier Payout + 1 pilier Solvabilité : (1) Standard : Payout FCF lissé 3A/TTM 25 %, Payout RN 15 %, DN/EBITDA 20 %, EBIT/Intérêts 15 %, Piotroski 15 %, Régularité 10 % ; (2) Utilities & Télécoms : seuils DN/EBITDA adaptés aux flux régulés ; (3) Foncières/REITs : Payout CFO/FFO 35 %, LTV (Dette nette/Actifs) 30 %, ICR 20 %, Régularité 15 % (0 Piotroski) ; (4) Banques & Assurances : Payout RN 35 %, Capitaux propres/Actifs 25 %, ROE 5A 25 %, Régularité 15 %. Malus progressif dès 7–8 % et plafond dur à 68/100 au-delà de 9,5 %.",
+    formula: "min(Plafond_Yield, Σ(w_i × S_i) / Σ(w_i) − Malus_Progressif)",
+    interpretation:
+      "≥ 70/100 : dividende très bien couvert et bilan sain · 50–69/100 : couverture correcte ou rendement sous vigilance · < 50/100 : coupon fragile.",
+    pitfalls:
+      "Aucun score quantitatif ne prévoit un choc réglementaire ou géopolitique soudain : croisez toujours avec la diversification par domaine.",
+  },
+  div_consecutive_growth_years: {
+    title: "Série d'années de hausse consécutive du dividende",
+    summary:
+      "Nombre d'années d'affilée durant lesquelles le dividende annuel par action a été augmenté sans interruption (avec garde-fou détectant toute baisse > 5 % récente).",
+    interpretation:
+      "≥ 50 ans : Dividend King · ≥ 25 ans : Dividend Aristocrat · ≥ 10 ans : Dividend Achiever / Contender.",
+  },
+  div_tier: {
+    title: "Statut Dividendes (King / Aristocrat / Achiever)",
+    summary:
+      "Classification de la régularité historique des hausses annuelles du dividende par action.",
+    interpretation:
+      "King (≥ 50 ans), Aristocrat (≥ 25 ans), Contender/Achiever (≥ 10 ans), Croissance ≥ 5 ans, ou Payeur régulier.",
+  },
+  div_cagr_5y_pct: {
+    title: "TCAM 5A du Dividende (Croissance annuelle sur 5 ans)",
+    summary:
+      "Taux de croissance annuel composé (CAGR) du dividende par action au cours des 5 derniers exercices complets.",
+    formula: "((DPS_t / DPS_{t−5})^(1/5) − 1) × 100",
+    interpretation:
+      "≥ 6 %/an : croissance dynamique protégeant bien contre l'inflation · 2–5 %/an : croissance modérée · < 0 % : dividende en repli.",
+  },
+  div_cagr_10y_pct: {
+    title: "TCAM 10A du Dividende (Croissance annuelle sur 10 ans)",
+    summary:
+      "Taux de croissance annuel composé du dividende par action sur une décennie complète, lissant un cycle économique entier.",
+    formula: "((DPS_t / DPS_{t−10})^(1/10) − 1) × 100",
+  },
+  chowder_score: {
+    title: "Score de Chowder",
+    summary:
+      "Indicateur populaire chez les investisseurs de rendement-croissance combinant le rendement immédiat du dividende et sa vitesse de croissance sur 5 ans.",
+    formula: "Rendement actuel (%) + TCAM 5 ans du dividende (%)",
+    interpretation:
+      "Règle de Chowder : viser ≥ 12 % pour une action standard (ou ≥ 8 % pour les Utilities / Télécoms à fort rendement initial).",
+  },
+  fcf_payout_pct: {
+    title: "Payout FCF (Taux de distribution sur Free Cash-Flow)",
+    summary:
+      "Part de la trésorerie libre réellement générée (Free Cash-Flow) absorbée par le versement des dividendes en cash.",
+    formula: "(Dividendes versés / Free Cash-Flow) × 100",
+    interpretation:
+      "≤ 60 % : marge de manœuvre confortable · 60–85 % : soutenable sur activité stable · > 95 % : l'entreprise distribue plus de cash qu'elle n'en génère.",
+  },
+  shareholder_yield_pct: {
+    title: "Shareholder Yield (Rendement global actionnaire)",
+    summary:
+      "Rémunération totale retournée aux actionnaires en pourcentage de la capitalisation : dividendes versés + rachats nets d'actions (buybacks).",
+    formula: "Rendement dividende (%) + Rendement net des rachats d'actions (%)",
+    interpretation:
+      "Un Shareholder Yield élevé (> 5 %) signale une allocation du capital très favorable à l'actionnaire sans dilution.",
+  },
+  div_payments_per_year: {
+    title: "Fréquence annuelle de versement",
+    summary:
+      "Nombre habituel de détachements de coupons par an constaté sur l'historique des dividendes.",
+    interpretation: "12×/an (mensuel), 4×/an (trimestriel), 2×/an (semestriel) ou 1×/an (annuel).",
+  },
+  yield_on_cost_pct: {
+    title: "Yield on Cost (Rendement sur Prix de Revient — YoC)",
+    summary:
+      "Rendement annuel du dividende actuel rapporté à votre propre prix d'achat moyen (PRU) et non au cours du jour.",
+    formula: "(Dividende annuel actuel par action / Votre PRU) × 100",
+    interpretation:
+      "Mesure l'effet boule de neige de vos achats passés : une action achetée à 50 € qui verse aujourd'hui 4 € vous rapporte 8 % sur coût d'achat.",
+  },
+  annual_dividend_eur: {
+    title: "Dividende annuel estimé (€)",
+    summary:
+      "Montant brut annuel de dividendes attendu en euros sur la position (ou la simulation) au rythme de distribution actuel.",
+    formula: "Valeur ou Montant investi (€) × Rendement du dividende (%)",
+  },
+  monthly_dividend_eur: {
+    title: "Dividende mensuel lissé (€/mois)",
+    summary:
+      "Équivalent mensuel moyen des dividendes annuels attendus en euros.",
+    formula: "Dividende annuel (€) ÷ 12",
+  },
+  div_ex_date: {
+    title: "Date de détachement (Ex-Dividende)",
+    summary:
+      "Dernière ou prochaine date connue de détachement du coupon : il faut détenir l'action avant cette séance pour percevoir le dividende.",
+  },
+  fcf_yield_pct: {
+    title: "FCF Yield (Rendement du Free Cash-Flow)",
+    summary:
+      "Flux de trésorerie disponible (Free Cash-Flow) annuel rapporté à la capitalisation boursière.",
+    formula: "(Free Cash-Flow TTM / Capitalisation boursière) × 100",
+    interpretation:
+      "≥ 6 % : génération de cash abondante par rapport au prix payé · < 0 % : consommation nette de trésorerie.",
+  },
+  col_asset: {
+    title: "Instrument / Action",
+    summary:
+      "Symbole boursier (ticker), nom de la société ou du fonds, éligibilité PEA éventuelle et secteur d'activité.",
+  },
+  col_pocket: {
+    title: "Poche / Enveloppe fiscale",
+    summary:
+      "Enveloppe de détention ou d'affectation de la ligne (PEA, Compte-Titres CTO, Assurance Vie, PER…).",
+  },
+  col_qty: {
+    title: "Quantité détenue / Actions estimées",
+    summary:
+      "Nombre de titres détenus en portefeuille (ou nombre d'actions achetables au cours actuel converti en euros pour une simulation).",
+    formula: "Montant investi (€) ÷ Cours unitaire (€)",
+  },
+  col_price: {
+    title: "Cours unitaire",
+    summary:
+      "Dernier cours de clôture connu de l'instrument dans sa devise de cotation (ou converti en euros).",
+  },
+  col_value_eur: {
+    title: "Valorisation en Euros (€)",
+    summary:
+      "Valeur de marché actuelle de la position convertie en euros au taux de change en vigueur.",
+    formula: "Quantité × Cours unitaire converti en €",
+  },
+  col_weight_pct: {
+    title: "Poids dans le portefeuille (%)",
+    summary:
+      "Part représentée par cette ligne (ou cet indice) dans la valorisation totale du portefeuille ou du panier.",
+    formula: "(Valeur de la ligne € / Valeur totale €) × 100",
+  },
+  col_latent_gain: {
+    title: "Plus ou Moins-Value Latente (€ et %)",
+    summary:
+      "Écart entre la valorisation actuelle de la position et votre coût total d'acquisition (Quantité × PRU).",
+    formula: "Valeur actuelle (€) − Coût d'achat converti (€)",
+  },
+  col_actions: {
+    title: "Actions & Accès rapide au Dossier",
+    summary:
+      "Raccourcis pour éditer/retirer la ligne ou ouvrir directement le dossier Fondamentaux et le Graphique technique de la valeur.",
+  },
+  verdict_price: {
+    title: "Verdict Objectif de Prix & Valorisation",
+    summary:
+      "Diagnostic synthétique (« Bon prix », « Prix juste », « Trop chère », « Risque Yield Trap ») croisant PER, décote sur Valeur Intrinsèque, Sûreté /100 et excès technique (RSI / SMA200).",
+    interpretation:
+      "Pour les actions jugées « Trop chères », un seuil d'achat raisonnable est indiqué à titre de repère.",
+  },
+  amount_eur: {
+    title: "Montant alloué (€)",
+    summary:
+      "Somme en euros affectée à l'achat ou au renforcement de cette action dans la simulation ou le portefeuille généré.",
+  },
+  composite_score: {
+    title: "Score Multicritère (/100)",
+    summary:
+      "Note globale sur 100 mesurant l'adéquation de l'action aux critères pondérés que vous avez activés (PER bas, Décote VI, MOAT, Dividendes, Bilan…).",
+  },
+  match_badges: {
+    title: "Atouts & Signaux Critères",
+    summary:
+      "Points forts factuels relevés sur le titre au regard des critères sélectionnés (ex. PER modéré, Décote VI positive, ROIC élevé, Série de dividendes).",
+  },
+  sector_domain: {
+    title: "Domaine / Secteur économique",
+    summary:
+      "Grand secteur économique (classification GICS) auquel appartient l'entreprise, utilisé pour contrôler la diversification sectorielle.",
+  },
+  zone_country: {
+    title: "Zone géographique & Pays",
+    summary:
+      "Pays de rattachement et grande zone boursière (Zone Euro, Europe hors Zone Euro, Amérique du Nord, Asie-Pacifique, Émergents).",
+  },
+  sparkline_3m: {
+    title: "Tendance graphique (Courbe)",
+    summary:
+      "Mini-courbe résumant la trajectoire récente du cours de clôture (vert si haussière sur la fenêtre, rouge si baissière).",
+  },
+  opt_method: {
+    title: "Méthode quantitative d'allocation",
+    summary:
+      "Algorithme mathématique utilisé pour calculer les pondérations optimales du portefeuille (Markowitz Max Sharpe, Black-Litterman, Kelly fractionnaire, Variance Minimale GMV, Risk Parity ERC, ou Hierarchical Risk Parity HRP).",
+  },
+  opt_family: {
+    title: "Famille d'optimisation",
+    summary:
+      "Distingue les modèles « Rendement & Risque » (sensibles aux rendements attendus) des modèles « Risque seul » (GMV, Risk Parity, HRP — plus robustes hors échantillon).",
+  },
+  expected_return_pct: {
+    title: "Espérance de rendement annuel (%)",
+    summary:
+      "Rendement annualisé estimé sur la fenêtre historique (ou rendement postérieur implicite pour Black-Litterman).",
+  },
+  volatility_pct: {
+    title: "Volatilité annualisée (%)",
+    summary:
+      "Écart-type annualisé des rendements journaliers du portefeuille : mesure l'amplitude des fluctuations.",
+    formula: "σ_jour × √252",
+  },
+  max_drawdown_pct: {
+    title: "Perte maximale historique (Max Drawdown %)",
+    summary:
+      "Plus forte baisse enregistrée du sommet au creux sur la période d'observation.",
+    interpretation: "Mesure le pire scénario de repli traversé par cette allocation.",
+  },
+  effective_n: {
+    title: "Nombre effectif de lignes (N effectif — ENB)",
+    summary:
+      "Inverse de l'indice de concentration de Herfindahl : indique à combien de lignes équipondérées équivaut réellement le portefeuille.",
+    formula: "1 / Σ(w_i²)",
+    interpretation: "Un portefeuille de 10 titres dont 1 pèse 90 % n'a qu'un N effectif de ~1,2.",
+  },
+  cash_weight_pct: {
+    title: "Part conservée en Liquidités (%)",
+    summary:
+      "Fraction du capital non investie en actifs risqués (notamment sous le critère de Kelly fractionnaire non normalisé).",
+  },
+  target_weight_pct: {
+    title: "Poids cible optimal (%)",
+    summary:
+      "Pondération recommandée par la méthode d'optimisation sélectionnée.",
+  },
+  delta_weight_pct: {
+    title: "Écart de pondération (Cible − Actuel)",
+    summary:
+      "Différence en points de pourcentage entre le poids cible optimal et votre poids actuel.",
+  },
+  delta_eur: {
+    title: "Ordre de rééquilibrage estimé (€)",
+    summary:
+      "Montant indicatif à acheter (+) ou à alléger (−) en euros pour rejoindre la pondération cible.",
+  },
+  risk_contribution_pct: {
+    title: "Contribution au risque total (%)",
+    summary:
+      "Part de la volatilité globale du portefeuille générée par cette position (en tenant compte de ses corrélations avec les autres lignes).",
+    interpretation: "En Risk Parity (ERC), toutes les lignes visent la même contribution au risque.",
+  },
   ...TECHNICAL_INDICATORS_GLOSSARY,
 };
 
@@ -1048,6 +1293,42 @@ const ALIAS_MAP: Record<string, string> = {
   "marge nette (profit margin)": "net_m",
   "ebitda (résultat opérationnel brut)": "ebitda",
   "bénéfice net attribuable (net income)": "ni",
+  // Clés techniques Screener / Dividendes / Portefeuille
+  "roic_pct": "roic",
+  "roe_pct": "roe",
+  "op_margin_pct": "op_m",
+  "net_margin_pct": "net_m",
+  "net_debt_ebitda": "nd_ebitda",
+  "debt_to_equity_pct": "debt_eq",
+  "rev_cagr_3y_pct": "rev_growth",
+  "eps_cagr_3y_pct": "eps",
+  "piotroski_f": "piotroski",
+  "altman_z": "altman",
+  "mos_intrinsic_pct": "margin_of_safety",
+  "pb_ratio": "pb",
+  "peg_ratio": "peg",
+  "dividend_yield_pct": "dividend_yield",
+  "payout_ratio_pct": "payout_ni",
+  "div_no_cut_10y": "div_consecutive_growth_years",
+  "change_1d_pct": "var_day",
+  "change_1w_pct": "perf_horizon",
+  "change_1m_pct": "perf_horizon",
+  "change_3m_pct": "perf_horizon",
+  "change_ytd_pct": "perf_horizon",
+  "change_1y_pct": "perf_horizon",
+  "symbol": "col_asset",
+  "name": "col_asset",
+  "price": "col_price",
+  "value_eur": "col_value_eur",
+  "weight_pct": "col_weight_pct",
+  "current_weight_pct": "col_weight_pct",
+  "quantity": "col_qty",
+  "estimated_shares": "col_qty",
+  "gain_eur": "col_latent_gain",
+  "gain_pct": "col_latent_gain",
+  "sector": "sector_domain",
+  "country": "zone_country",
+  "market_zone": "zone_country",
   ...TECHNICAL_INDICATORS_ALIASES,
 };
 

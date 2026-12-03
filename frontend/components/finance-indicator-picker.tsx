@@ -28,7 +28,7 @@ import {
 
 import styles from "./finance-indicator-picker.module.css";
 
-type CategoryTab = "all" | "overlay" | "oscillator" | "active";
+type CategoryTab = "all" | "overlay" | "oscillator" | "custom" | "active";
 
 type GroupDef = {
   id: string;
@@ -49,8 +49,8 @@ const OVERLAY_GROUPS: GroupDef[] = [
   },
   {
     id: "structures_patterns",
-    label: "Structures SMC, Figures & Chandeliers",
-    items: ["smc_luxalgo", "acp_trendoscope", "candlestick_patterns"],
+    label: "Structures SMC, Figures & Zones d'achat",
+    items: ["buy_levels", "smc_luxalgo", "acp_trendoscope", "candlestick_patterns"],
   },
   {
     id: "trend_pro",
@@ -194,6 +194,7 @@ export function FinanceIndicatorPicker({
   };
 
   const visibleGroups = useMemo(() => {
+    if (tab === "custom") return [];
     const allowedOverlay = new Set(overlayKeys);
     const allowedOsc = new Set(oscillatorKeys);
     const groups: GroupDef[] = [];
@@ -307,6 +308,15 @@ export function FinanceIndicatorPicker({
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={tab === "custom"}
+                  className={`${styles.tabBtn} ${tab === "custom" ? styles.tabBtnActive : ""}`}
+                  onClick={() => setTab("custom")}
+                >
+                  Perso ({customIndicators.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={tab === "active"}
                   className={`${styles.tabBtn} ${tab === "active" ? styles.tabBtnActive : ""}`}
                   onClick={() => setTab("active")}
@@ -318,83 +328,19 @@ export function FinanceIndicatorPicker({
               <div className={styles.list}>
                 {!hasAnyResults ? (
                   <div className={styles.emptyList}>
-                    {tab === "active" && totalActive === 0
-                      ? "Aucun indicateur actif. Sélectionnez-en un ou plusieurs dans les autres onglets."
-                      : `Aucun indicateur trouvé pour « ${query} ».`}
+                    {tab === "custom" && customIndicators.length === 0
+                      ? "Aucun indicateur personnalisé. Cliquez sur « + Perso » ou demandez à Hermes d'en créer un."
+                      : tab === "active" && totalActive === 0
+                        ? "Aucun indicateur actif. Sélectionnez-en un ou plusieurs dans les autres onglets."
+                        : `Aucun indicateur trouvé pour « ${query} ».`}
                   </div>
                 ) : (
                   <>
-                    {filteredGroups.map(group => (
-                      <div key={group.id}>
-                        <div className={styles.groupHeader}>{group.label}</div>
-                        {group.items.map(indId => {
-                          const isActive = activeNative.has(indId);
-                          const label = formatIndicatorLabel(indId, params);
-                          const configurable = isConfigurableIndicator(indId);
-                          const fullTitle = configurable ? INDICATOR_PARAM_DEFS[indId].title : label;
-                          const fillEnabled = configurable && params[indId].fill.enabled;
-
-                          return (
-                            <div
-                              key={indId}
-                              className={`${styles.row} ${isActive ? styles.rowActive : ""}`}
-                            >
-                              <button
-                                type="button"
-                                className={styles.rowToggle}
-                                onClick={() => onToggleNative(indId)}
-                                aria-pressed={isActive}
-                              >
-                                <span
-                                  className={`${styles.checkbox} ${isActive ? styles.checkboxChecked : ""}`}
-                                >
-                                  {isActive && <Check size={11} strokeWidth={3} />}
-                                </span>
-                                <span className={styles.rowText}>
-                                  <span className={styles.rowName}>
-                                    <span>{label}</span>
-                                    {fillEnabled && (
-                                      <span
-                                        className={styles.fillDot}
-                                        style={{
-                                          background: `linear-gradient(135deg, ${params[indId].fill.upColor} 50%, ${params[indId].fill.downColor} 50%)`,
-                                        }}
-                                        title="Zone remplie active"
-                                      />
-                                    )}
-                                  </span>
-                                  {fullTitle !== label && (
-                                    <span className={styles.rowDesc}>{fullTitle}</span>
-                                  )}
-                                </span>
-                              </button>
-                              <div className={styles.rowActions}>
-                                <FinanceIndicatorHelpButton termKey={indId} compact />
-                                {configurable && (
-                                  <button
-                                    type="button"
-                                    className={styles.chipActionBtn}
-                                    onClick={() => {
-                                      onEditCustomFill(null);
-                                      onEditNative(editingParamKey === indId ? null : indId);
-                                      setOpen(false);
-                                    }}
-                                    title={`Paramétrer ${fullTitle}`}
-                                    aria-label={`Paramétrer ${label}`}
-                                  >
-                                    <Settings2 size={12} />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))}
-
                     {filteredCustom.length > 0 && (
                       <div>
-                        <div className={styles.groupHeader}>Indicateurs personnalisés</div>
+                        <div className={styles.groupHeader}>
+                          Indicateurs personnalisés ({filteredCustom.length})
+                        </div>
                         {filteredCustom.map(ind => {
                           const isActive = activeCustom.has(ind.id);
                           const customFill = customFills[ind.id];
@@ -485,6 +431,74 @@ export function FinanceIndicatorPicker({
                         })}
                       </div>
                     )}
+
+                    {filteredGroups.map(group => (
+                      <div key={group.id}>
+                        <div className={styles.groupHeader}>{group.label}</div>
+                        {group.items.map(indId => {
+                          const isActive = activeNative.has(indId);
+                          const label = formatIndicatorLabel(indId, params);
+                          const configurable = isConfigurableIndicator(indId);
+                          const fullTitle = configurable ? INDICATOR_PARAM_DEFS[indId].title : label;
+                          const fillEnabled = configurable && params[indId].fill.enabled;
+
+                          return (
+                            <div
+                              key={indId}
+                              className={`${styles.row} ${isActive ? styles.rowActive : ""}`}
+                            >
+                              <button
+                                type="button"
+                                className={styles.rowToggle}
+                                onClick={() => onToggleNative(indId)}
+                                aria-pressed={isActive}
+                              >
+                                <span
+                                  className={`${styles.checkbox} ${isActive ? styles.checkboxChecked : ""}`}
+                                >
+                                  {isActive && <Check size={11} strokeWidth={3} />}
+                                </span>
+                                <span className={styles.rowText}>
+                                  <span className={styles.rowName}>
+                                    <span>{label}</span>
+                                    {fillEnabled && (
+                                      <span
+                                        className={styles.fillDot}
+                                        style={{
+                                          background: `linear-gradient(135deg, ${params[indId].fill.upColor} 50%, ${params[indId].fill.downColor} 50%)`,
+                                        }}
+                                        title="Zone remplie active"
+                                      />
+                                    )}
+                                  </span>
+                                  {fullTitle !== label && (
+                                    <span className={styles.rowDesc}>{fullTitle}</span>
+                                  )}
+                                </span>
+                              </button>
+                              <div className={styles.rowActions}>
+                                <FinanceIndicatorHelpButton termKey={indId} compact />
+                                {configurable && (
+                                  <button
+                                    type="button"
+                                    className={styles.chipActionBtn}
+                                    onClick={() => {
+                                      onEditCustomFill(null);
+                                      onEditNative(editingParamKey === indId ? null : indId);
+                                      setOpen(false);
+                                    }}
+                                    title={`Paramétrer ${fullTitle}`}
+                                    aria-label={`Paramétrer ${label}`}
+                                  >
+                                    <Settings2 size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </>
                 )}
               </div>

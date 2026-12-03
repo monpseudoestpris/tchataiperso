@@ -27,6 +27,7 @@ export type IndicatorKey =
   | "smc_luxalgo"
   | "acp_trendoscope"
   | "candlestick_patterns"
+  | "buy_levels"
   | "supertrend"
   | "supertrend_plus"
   | "sr_channels"
@@ -198,6 +199,14 @@ export type IndicatorParamsMap = {
     showBearish: boolean;
     showNeutral: boolean;
     antiOverlap: boolean;
+    fill: IndicatorFillConfig;
+  };
+  buy_levels: {
+    fibLookback: number;
+    atrStopMult: number;
+    showFib: boolean;
+    showPivots: boolean;
+    showTargets: boolean;
     fill: IndicatorFillConfig;
   };
   supertrend: { period: number; multiplier: number; fill: IndicatorFillConfig };
@@ -400,6 +409,14 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     showNeutral: true,
     antiOverlap: true,
     fill: baseFill("#22c55e", "#f43f5e", "auto", { enabled: false, opacity: 0.14 }),
+  },
+  buy_levels: {
+    fibLookback: 120,
+    atrStopMult: 1.5,
+    showFib: true,
+    showPivots: true,
+    showTargets: true,
+    fill: baseFill("#059669", "#dc2626", "auto", { enabled: true, opacity: 0.14 }),
   },
   supertrend: {
     period: 10,
@@ -728,6 +745,16 @@ export const INDICATOR_PARAM_DEFS: Record<
       { type: "boolean", field: "antiOverlap", label: "Anti-chevauchement" },
     ],
   },
+  buy_levels: {
+    title: "Zones d'Achat, Fibonacci & Stop-Loss ATR",
+    fields: [
+      { field: "fibLookback", label: "Fenêtre Fibonacci (barres)", min: 30, max: 260, step: 10 },
+      { field: "atrStopMult", label: "Multiplicateur Stop ATR", min: 0.5, max: 4.0, step: 0.1 },
+      { type: "boolean", field: "showFib", label: "Afficher Fibonacci (38,2 / 50 / 61,8%)" },
+      { type: "boolean", field: "showPivots", label: "Afficher Supports/Résistances pivots" },
+      { type: "boolean", field: "showTargets", label: "Afficher Objectifs TP 2R / 3R" },
+    ],
+  },
   supertrend: {
     title: "Supertrend",
     fields: [
@@ -960,6 +987,8 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `Auto Patterns (${params.acp_trendoscope.zigzagLength1}, ${params.acp_trendoscope.numberOfPivots}P)`;
     case "candlestick_patterns":
       return `Chandeliers (${params.candlestick_patterns.engine === "Hybrid" ? "Hybride" : params.candlestick_patterns.engine === "Pine (repo32)" ? "Pine" : "TI"})`;
+    case "buy_levels":
+      return `Zones d'achat & Stop ATR (${params.buy_levels.atrStopMult}×)`;
     case "supertrend":
       return `Supertrend (${params.supertrend.period}, ${params.supertrend.multiplier})`;
     case "supertrend_plus":

@@ -1061,6 +1061,22 @@ export const TECHNICAL_INDICATORS_GLOSSARY: Record<string, FinanceTermDefinition
       "Un chandelier isolé au milieu d'un range sans structure a peu de valeur prédictive : désactivez `Doji & Marteaux` dans l'engrenage si vous souhaitez ne conserver que les figures directionnelles fortes.",
   },
 
+  buy_levels: {
+    title: "Zones d'Achat, Retracements Fibonacci & Stop-Loss ATR",
+    summary:
+      "Calcule et trace automatiquement 3 zones d'achat hiérarchisées (Repli court terme, Support intermédiaire, Valeur profonde), un Stop-Loss calibré par l'ATR(14), les objectifs 2R / 3R, les retracements Fibonacci (38,2 % / 50 % / 61,8 %) et les supports/résistances pivots.",
+    why:
+      "Passer instantanément de l'analyse technique à un plan d'exécution chiffré (zones d'entrée, niveau d'invalidation et ratio Risque/Rendement) identique à celui utilisé par Hermes Agent.",
+    how:
+      "1) Détecte les pivots locaux sur 5 et 12 barres (260 dernières barres) puis regroupe les niveaux proches (<= 1,5 %). 2) Calcule les retracements Fibonacci sur la fenêtre configurable (défaut 120 barres), les MM clés (EMA20/50, SMA20/50/200), Bollinger et Supertrend. 3) Synthétise 3 bandes d'entrée calibrées sur l'ATR(14), place le Stop-Loss sous le support clé ou à -k×ATR, et projette les cibles TP 2R et TP 3R.",
+    formula:
+      "Zone = Confluence ± max(0,35×ATR14, 0,8%) · SL = min(Support − 0,5×ATR14, Entrée − k×ATR14) · TP 2R/3R = Entrée + 2×R / 3×R",
+    interpretation:
+      "• Bandes vertes/bleues (Zones 1, 2, 3) : paliers d'accumulation progressifs selon la profondeur du repli.\n• Ligne rouge (SL ATR) : seuil d'invalidation statistique ajusté à la volatilité du titre.\n• Lignes ambre (TP 2R / TP 3R) : objectifs asymétriques garantissant un ratio Risque/Rendement ≥ 2.",
+    pitfalls:
+      "Les zones sont purement techniques et ne remplacent pas la vérification de la tendance de fond (ex. tendance baissière sous SMA200) ni des fondamentaux / annonces de résultats.",
+  },
+
   sr_channels: {
     title: "Support Resistance Channels (SRchannel — LonesomeTheBlue)",
     summary:
@@ -1269,6 +1285,10 @@ export const TECHNICAL_INDICATORS_ALIASES: Record<string, string> = {
   triangles: "acp_trendoscope",
   wedges: "acp_trendoscope",
   biseaux: "acp_trendoscope",
+  "zones d'achat": "buy_levels",
+  "niveaux d'achat": "buy_levels",
+  "buy levels": "buy_levels",
+  "stop atr": "buy_levels",
   "candlestick patterns": "candlestick_patterns",
   candlesticks: "candlestick_patterns",
   chandeliers: "candlestick_patterns",

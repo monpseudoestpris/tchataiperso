@@ -333,7 +333,7 @@ def test_all_24_presets_compile_and_execute_cleanly(tmp_path: Path) -> None:
     assert len(meta["preset_families"]) == 7
     assert meta["preset_families"][-1]["id"] == "filtres_persos"
     assert meta["preset_families"][-1]["short_label"] == "Filtres persos"
-    assert len(SCREENER_PRESETS) == 51
+    assert len(SCREENER_PRESETS) == 56
     persos_presets = [p for p in SCREENER_PRESETS if p.get("family") == "filtres_persos"]
     assert len(persos_presets) == 19
     assert all(p.get("category") for p in persos_presets)

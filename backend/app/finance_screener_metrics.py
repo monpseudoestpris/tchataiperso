@@ -20,6 +20,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .finance_dividend_intel import (
+    DIVIDEND_EXTENDED_FIELDS,
+    compute_dividend_intel_metrics,
+)
 from .finance_screener_presets_uncle_stock import (
     UNCLE_STOCK_EXTENDED_FIELDS,
     compute_uncle_stock_extra_metrics,
@@ -30,7 +34,7 @@ from .finance_screener_quant_algos import (
     load_benchmark_weekly_closes,
 )
 
-METRICS_SCHEMA_VERSION = 4
+METRICS_SCHEMA_VERSION = 6
 _logger = logging.getLogger("uvicorn.error")
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_RUNNING_PATHS: set[str] = set()
@@ -291,6 +295,7 @@ EXTENDED_METRIC_FIELDS: tuple[dict[str, Any], ...] = (
     {"key": "piotroski_f_delta", "label": "Variation Piotroski (N vs N-1)", "category": "scores", "subgroup": "Scores Fondamentaux", "type": "number", "unit": "ratio", "storage": "metrics", "description": "Évolution sur 1 an du Piotroski F-Score (> 0 = redressement)"},
     *UNCLE_STOCK_EXTENDED_FIELDS,
     *QUANT_ALGO_EXTENDED_FIELDS,
+    *DIVIDEND_EXTENDED_FIELDS,
 )
 
 # Les 29 Scores numériques Uncle Stock exposés dans l'interface et les filtres du Screener
@@ -368,6 +373,7 @@ def _annual_dividends_per_share(
 
 def compute_extended_screener_metrics(
     *,
+    symbol: str = "",
     currency: str,
     sector: str = "",
     industry: str = "",
@@ -701,19 +707,58 @@ def compute_extended_screener_metrics(
     out["insiders_pct"] = _round_opt(ins_raw, 2)
     out["institutions_pct"] = _round_opt(inst_raw, 2)
 
-    # Dividendes : Payout, Chowder, 0 baisse 10 ans, 5 hausses consécutives
+    # Dividendes : Payout (TTM + lissé 3A + FFO/CFO REIT), Chowder, 0 baisse 10 ans, Sûreté V2
     cur_div_paid = _last_valid(div_paid_l)
     div_abs = abs(cur_div_paid) if cur_div_paid is not None else None
     if div_abs is not None and div_abs > 0:
-        out["fcf_payout_pct"] = _round_opt((div_abs / cur_fcf) * 100.0, 2) if (cur_fcf and cur_fcf > 0) else 999.0
-        out["payout_ratio_pct"] = _round_opt((div_abs / cur_ni) * 100.0, 2) if (cur_ni and cur_ni > 0) else 999.0
+        out["fcf_payout_pct"] = _round_opt((div_abs / cur_fcf) * 100.0, 2) if (cur_fcf is not None and cur_fcf > 0) else -100.0
+        out["payout_ratio_pct"] = _round_opt((div_abs / cur_ni) * 100.0, 2) if (cur_ni is not None and cur_ni > 0) else -100.0
     elif cur_fcf is not None and cur_div_paid == 0:
         out["fcf_payout_pct"] = 0.0
         out["payout_ratio_pct"] = 0.0
     else:
         eod_payout = _pct_norm((eod_fund or {}).get("SplitsDividends", {}).get("PayoutRatio"))
         out["fcf_payout_pct"] = None
-        out["payout_ratio_pct"] = eod_payout
+        out["payout_ratio_pct"] = (-100.0 if (eod_payout is not None and eod_payout < 0) else eod_payout)
+
+    # Payout FCF cumulé sur 3 exercices (neutralise les à-coups de BFR / CapEx)
+    fcf_payout_3y_pct: float | None = None
+    pairs_3y = [
+        (abs(d), f)
+        for d, f in zip(div_paid_l[-3:], fcf_l[-3:])
+        if d is not None and f is not None
+    ]
+    if len(pairs_3y) >= 2:
+        sum_div_3 = sum(p[0] for p in pairs_3y)
+        sum_fcf_3 = sum(p[1] for p in pairs_3y)
+        if sum_div_3 > 0:
+            fcf_payout_3y_pct = round((sum_div_3 / sum_fcf_3) * 100.0, 2) if sum_fcf_3 > 0 else -100.0
+
+    # Proxy FFO / CFO pour Foncières (REITs) + LTV + ICR + Solvabilité Bancaire (Equity/Assets)
+    cfo_ffo_payout_pct: float | None = None
+    if div_abs is not None and div_abs > 0 and cur_cfo is not None:
+        cfo_ffo_payout_pct = round((div_abs / cur_cfo) * 100.0, 2) if cur_cfo > 0 else -100.0
+
+    ltv_pct: float | None = None
+    if cur_net_debt is not None and cur_assets is not None and cur_assets > 0:
+        ltv_pct = round((cur_net_debt / cur_assets) * 100.0, 2)
+
+    cur_ebitda = _last_valid(ebitda_l) or _num(hl.get("EBITDA"))
+    ebitda_positive: bool | None = (cur_ebitda > 0) if cur_ebitda is not None else None
+    nd_ebitda_calc: float | None = None
+    if cur_net_debt is not None and cur_ebitda is not None:
+        nd_ebitda_calc = round(cur_net_debt / cur_ebitda, 2) if cur_ebitda > 0 else (-99.0 if cur_net_debt > 0 else 0.0)
+
+    reit_icr: float | None = None
+    if cur_ebitda is not None and cur_ie is not None and abs(cur_ie) > 0:
+        reit_icr = round(cur_ebitda / abs(cur_ie), 2)
+
+    cur_eq = _last_valid(eq_l)
+    equity_to_assets_pct: float | None = (
+        round((cur_eq / cur_assets) * 100.0, 2)
+        if (cur_eq is not None and cur_assets is not None and cur_assets > 0)
+        else None
+    )
 
     ann_dps = _annual_dividends_per_share(dividends_list, div_paid_l, shares_eff_l, dates)
     div_cagr_5 = _cagr_pct(ann_dps, 5, min_span=3)
@@ -737,6 +782,48 @@ def compute_extended_screener_metrics(
         out["div_up_5y"] = 1 if all(ann_dps[j] > ann_dps[j - 1] for j in range(1, 5)) else 0
     else:
         out["div_up_5y"] = None
+
+    # Estimation du rendement historique médian sur 5 ans (DPS passé / cours moyen annuel)
+    hist_avg_yield_pct: float | None = None
+    if cur_p and cur_p > 0 and len(ann_dps) >= 4:
+        med_dps = sorted(d for d in ann_dps[-5:-1] if d > 0)
+        if med_dps:
+            mid_dps = med_dps[len(med_dps) // 2]
+            if closes and len(closes) >= 500:
+                avg_hist_px = sum(closes[-750:-250]) / max(1, len(closes[-750:-250]))
+                if avg_hist_px > 0:
+                    hist_avg_yield_pct = round((mid_dps / avg_hist_px) * 100.0, 2)
+
+    # Normaliser l'affichage de fcf_payout_pct / payout_ratio_pct pour le Screener (999 si déficit cash/RN)
+    safety_res = compute_dividend_intel_metrics(
+        symbol=symbol,
+        sector=sector,
+        industry=industry,
+        dividend_yield_pct=dividend_yield_pct,
+        ann_dps=ann_dps,
+        fcf_payout_pct=_num(out.get("fcf_payout_pct")),
+        payout_ratio_pct=_num(out.get("payout_ratio_pct")),
+        net_debt_ebitda=nd_ebitda_calc if nd_ebitda_calc is not None else _num(out.get("net_debt_ebitda")),
+        interest_coverage=_num(out.get("interest_coverage")),
+        piotroski_f=piotroski_f,
+        div_no_cut_10y=out.get("div_no_cut_10y"),
+        eod_fund=eod_fund,
+        dividends_list=dividends_list,
+        fcf_payout_3y_pct=fcf_payout_3y_pct,
+        cfo_ffo_payout_pct=cfo_ffo_payout_pct,
+        ltv_pct=ltv_pct,
+        reit_icr=reit_icr,
+        equity_to_assets_pct=equity_to_assets_pct,
+        roe_5y_avg_pct=_num(out.get("roe_5y_avg_pct")),
+        ni_pos_5y=out.get("ni_pos_5y"),
+        ebitda_positive=ebitda_positive,
+        hist_avg_yield_pct=hist_avg_yield_pct,
+    )
+    if out.get("fcf_payout_pct") == -100.0:
+        out["fcf_payout_pct"] = 999.0
+    if out.get("payout_ratio_pct") == -100.0:
+        out["payout_ratio_pct"] = 999.0
+    out.update(safety_res)
 
     # Piotroski N-1
     pio_scores = ((annual_tables or {}).get("piotroski") or {}).get("scores") or []
@@ -935,6 +1022,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                     # 270 séances permettent aussi Minervini 200+20j, Weinstein 30W, Mom 12-1 & Compressions
                     bars = get_stored_eod_bars(db_path, sym, limit=270)
                     metrics_payload = compute_extended_screener_metrics(
+                        symbol=sym,
                         currency=currency,
                         sector=sec_str,
                         industry=ind_str,
@@ -1031,6 +1119,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                             us_scores = None
 
                     metrics_payload = compute_extended_screener_metrics(
+                        symbol=sym,
                         currency=currency,
                         sector=sec_str,
                         industry=ind_str,

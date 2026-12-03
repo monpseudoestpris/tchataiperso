@@ -91,7 +91,7 @@ async def fetch_eodhd_dividends(ticker: str, api_key: str) -> list[dict[str, Any
         return None
     url = (
         f"https://eodhd.com/api/div/{urllib.parse.quote(ticker)}"
-        f"?from=1985-01-01&fmt=json&api_token={urllib.parse.quote(api_key)}"
+        f"?from=1965-01-01&fmt=json&api_token={urllib.parse.quote(api_key)}"
     )
     try:
         async with httpx.AsyncClient(

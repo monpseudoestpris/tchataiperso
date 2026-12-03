@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  ArrowDown,
-  ArrowUp,
   BookmarkPlus,
   Database,
   Filter,
@@ -20,6 +18,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FinanceHelpGuideId } from "@/components/finance-help-modal";
 import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
+import {
+  FinanceColumnHeader,
+  FinanceResetColumnsButton,
+  useTableColumnOrderAndSort,
+} from "@/components/finance-reorderable-th";
 import { FinanceScreenerColumnPicker } from "@/components/finance-screener-column-picker";
 import { FinanceScreenerMultiSelect, type MultiSelectOption } from "@/components/finance-screener-multi-select";
 import { FinanceScreenerPresetsBar } from "@/components/finance-screener-presets-bar";
@@ -81,7 +84,20 @@ type FinanceScreenerPanelProps = {
   onBacktestFilter?: (config: SavedScreenerFilterConfig, label: string) => void;
 };
 
-type ColumnGroup = "preset" | "overview" | "valuation" | "quality" | "scores_iv" | "technical" | "custom";
+type ColumnGroup = "preset" | "overview" | "valuation" | "quality" | "dividends" | "scores_iv" | "technical" | "custom";
+
+const DIVIDENDS_COLUMNS: readonly string[] = [
+  "dividend_yield_pct",
+  "div_tier",
+  "div_consecutive_growth_years",
+  "div_safety_score",
+  "div_cagr_5y_pct",
+  "chowder_score",
+  "fcf_payout_pct",
+  "payout_ratio_pct",
+  "shareholder_yield_pct",
+  "div_payments_per_year",
+];
 
 const SCORES_IV_COLUMNS: readonly string[] = [
   "us_advice",
@@ -950,11 +966,6 @@ export function FinanceScreenerPanel({
     }
   }
 
-  function renderSortIcon(col: string) {
-    if (sortBy !== col) return null;
-    return sortDir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />;
-  }
-
   function renderIso2050Badge(row: ScreenerRow) {
     if (row.isopressure_20_50_dir === 1) {
       return (
@@ -977,6 +988,334 @@ export function FinanceScreenerPanel({
       );
     }
     return <span className={styles.muted}>—</span>;
+  }
+
+  const availableScreenerCols = useMemo<string[]>(() => {
+    const base = ["symbol", "price", "change_1d_pct", "change_1y_pct", "sparkline"];
+    const groupCols =
+      columnGroup === "overview"
+        ? ["market_cap", "pe_ttm", "roic_pct", "ih_score", "rsi_14", "isopressure_20_50_diff", "supertrend_dir"]
+        : columnGroup === "valuation"
+          ? ["market_cap", "pe_ttm", "pe_forward", "peg_ratio", "ev_ebitda", "fcf_yield_pct", "dividend_yield_pct", "mos_intrinsic_pct"]
+          : columnGroup === "quality"
+            ? ["roic_pct", "roe_pct", "op_margin_pct", "net_debt_ebitda", "rev_cagr_3y_pct", "ih_score", "piotroski_f", "altman_z"]
+            : columnGroup === "technical"
+              ? ["isopressure_p5", "isopressure_p20", "isopressure_p50", "isopressure_20_50_diff", "rsi_14", "dist_sma50_pct", "dist_sma200_pct", "macd_hist", "supertrend_dir"]
+              : columnGroup === "preset"
+                ? presetViewColumns
+                : columnGroup === "dividends"
+                  ? DIVIDENDS_COLUMNS
+                  : columnGroup === "scores_iv"
+                    ? SCORES_IV_COLUMNS
+                    : customColumns;
+    return [...base, ...groupCols, "chart_action"];
+  }, [columnGroup, customColumns, presetViewColumns]);
+
+  const {
+    orderedColumns: orderedScreenerCols,
+    isCustomOrder: isCustomScreenerOrder,
+    resetColumnOrder: resetScreenerOrder,
+    getDragProps: getScreenerDragProps,
+  } = useTableColumnOrderAndSort({
+    tableId: `screener-cols-${columnGroup}`,
+    availableColumns: availableScreenerCols,
+  });
+
+  function getStaticScreenerColMeta(colId: string): {
+    label: string;
+    termId: string;
+    align: "left" | "right" | "center";
+    sortable: boolean;
+  } | null {
+    switch (colId) {
+      case "symbol":
+        return { label: "Titre", termId: "col_asset", align: "left", sortable: true };
+      case "price":
+        return { label: "Cours", termId: "col_price", align: "right", sortable: true };
+      case "change_1d_pct":
+        return { label: "1J", termId: "change_1d_pct", align: "right", sortable: true };
+      case "change_1y_pct":
+        return { label: "1A", termId: "change_1y_pct", align: "right", sortable: true };
+      case "sparkline":
+        return { label: "Tendance", termId: "sparkline_3m", align: "left", sortable: false };
+      case "market_cap":
+        return { label: "Cap.", termId: "market_cap", align: "right", sortable: true };
+      case "pe_ttm":
+        return { label: columnGroup === "valuation" ? "PER TTM" : "PER", termId: "pe_ttm", align: "right", sortable: true };
+      case "pe_forward":
+        return { label: "PER Fwd", termId: "pe_forward", align: "right", sortable: true };
+      case "peg_ratio":
+        return { label: "PEG", termId: "peg_ratio", align: "right", sortable: true };
+      case "ev_ebitda":
+        return { label: "VE/EBITDA", termId: "ev_ebitda", align: "right", sortable: true };
+      case "fcf_yield_pct":
+        return { label: "FCF Yield", termId: "fcf_yield_pct", align: "right", sortable: true };
+      case "dividend_yield_pct":
+        return { label: columnGroup === "valuation" ? "Div." : "Rdt %", termId: "dividend_yield_pct", align: "right", sortable: true };
+      case "mos_intrinsic_pct":
+        return { label: "MoS %", termId: "mos_intrinsic_pct", align: "right", sortable: true };
+      case "roic_pct":
+        return { label: "ROIC", termId: "roic_pct", align: "right", sortable: true };
+      case "roe_pct":
+        return { label: "ROE", termId: "roe_pct", align: "right", sortable: true };
+      case "op_margin_pct":
+        return { label: "Marge Op.", termId: "op_margin_pct", align: "right", sortable: true };
+      case "net_debt_ebitda":
+        return { label: "DN/EBITDA", termId: "net_debt_ebitda", align: "right", sortable: true };
+      case "rev_cagr_3y_pct":
+        return { label: "CA 3A", termId: "rev_cagr_3y_pct", align: "right", sortable: true };
+      case "ih_score":
+        return { label: "IH /9", termId: "ih_score", align: "right", sortable: true };
+      case "piotroski_f":
+        return { label: "Piotroski", termId: "piotroski_f", align: "right", sortable: true };
+      case "altman_z":
+        return { label: "Altman Z", termId: "altman_z", align: "right", sortable: true };
+      case "isopressure_p5":
+        return { label: "Iso 5", termId: "isopressure_p5", align: "right", sortable: true };
+      case "isopressure_p20":
+        return { label: "Iso 20", termId: "isopressure_p20", align: "right", sortable: true };
+      case "isopressure_p50":
+        return { label: "Iso 50", termId: "isopressure_p50", align: "right", sortable: true };
+      case "isopressure_20_50_diff":
+        return { label: "Iso 20/50", termId: "isopressure_20_50_diff", align: "left", sortable: true };
+      case "rsi_14":
+        return { label: "RSI 14", termId: "rsi_14", align: "right", sortable: true };
+      case "dist_sma50_pct":
+        return { label: "vs SMA50", termId: "dist_sma50_pct", align: "right", sortable: true };
+      case "dist_sma200_pct":
+        return { label: "vs SMA200", termId: "dist_sma200_pct", align: "right", sortable: true };
+      case "macd_hist":
+        return { label: "MACD", termId: "macd_hist", align: "right", sortable: true };
+      case "supertrend_dir":
+        return { label: "Supertrend", termId: "supertrend", align: "left", sortable: false };
+      case "chart_action":
+        return { label: "Graph.", termId: "col_actions", align: "center", sortable: false };
+      default:
+        return null;
+    }
+  }
+
+  function renderScreenerColCell(row: ScreenerRow, colId: string, target: string) {
+    if (colId === "symbol") {
+      const fullName = row.name || row.symbol;
+      const subLabel =
+        [
+          row.country,
+          row.sector || (row.asset_type === "etf" ? "ETF" : ""),
+          row.indices.length > 0 ? row.indices.slice(0, 2).join(", ") : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || "—";
+      const tooltipText = [
+        `${fullName} (${row.symbol})`,
+        row.exchange ? `Place : ${row.exchange}` : "",
+        subLabel !== "—" ? subLabel : "",
+      ]
+        .filter(Boolean)
+        .join(" — ");
+      return (
+        <td key={colId}>
+          <div
+            className={styles.stockCell}
+            style={{ width: nameColWidth, maxWidth: nameColWidth }}
+            title={tooltipText}
+          >
+            <span className={styles.symbolBadge}>{row.symbol}</span>
+            <div className={styles.stockMeta}>
+              <div className={styles.stockNameRow}>
+                <strong className={styles.stockName}>{fullName}</strong>
+                {row.asset_type === "etf" && <span className={styles.etfBadge}>ETF</span>}
+                {row.exchange && <span className={styles.exchBadge}>{row.exchange}</span>}
+              </div>
+              <small className={styles.stockSub}>{subLabel}</small>
+            </div>
+            <div className={styles.stockHoverTooltip} role="tooltip">
+              <strong>{fullName}</strong>
+              <span>
+                {row.symbol}
+                {row.exchange ? ` · ${row.exchange}` : ""}
+                {subLabel !== "—" ? ` · ${subLabel}` : ""}
+              </span>
+            </div>
+          </div>
+        </td>
+      );
+    }
+    if (colId === "price") {
+      return (
+        <td key={colId} className={styles.numCol}>
+          {row.price != null ? (
+            <strong>
+              {row.price.toFixed(2)} <span className={styles.curr}>{row.currency}</span>
+            </strong>
+          ) : (
+            "—"
+          )}
+        </td>
+      );
+    }
+    if (colId === "change_1d_pct") {
+      return (
+        <td key={colId} className={`${styles.numCol} ${(row.change_1d_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
+          {fmtSignedPct(row.change_1d_pct, 2)}
+        </td>
+      );
+    }
+    if (colId === "change_1y_pct") {
+      return (
+        <td key={colId} className={`${styles.numCol} ${(row.change_1y_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
+          {fmtSignedPct(row.change_1y_pct, 1)}
+        </td>
+      );
+    }
+    if (colId === "sparkline") {
+      return (
+        <td key={colId}>
+          <MiniSparkline points={row.sparkline} />
+        </td>
+      );
+    }
+    if (colId === "chart_action") {
+      return (
+        <td key={colId} className={styles.actionCol} onClick={e => e.stopPropagation()}>
+          <button
+            type="button"
+            className={styles.chartIconBtn}
+            onClick={() => void onOpenStock(target, row.name || row.symbol, "chart_tech")}
+            title="Ouvrir directement sur le graphique technique"
+            aria-label={`Ouvrir le graphique de ${row.name || row.symbol}`}
+          >
+            <LineChart size={14} />
+          </button>
+        </td>
+      );
+    }
+    if (columnGroup !== "preset" && columnGroup !== "dividends" && columnGroup !== "scores_iv" && columnGroup !== "custom") {
+      if (colId === "market_cap") return <td key={colId} className={styles.numCol}>{fmtMcap(row.market_cap)}</td>;
+      if (colId === "pe_ttm") return <td key={colId} className={styles.numCol}>{fmtNum(row.pe_ttm, 1, "×")}</td>;
+      if (colId === "pe_forward") return <td key={colId} className={styles.numCol}>{fmtNum(row.pe_forward, 1, "×")}</td>;
+      if (colId === "peg_ratio") return <td key={colId} className={styles.numCol}>{fmtNum(row.peg_ratio, 2)}</td>;
+      if (colId === "ev_ebitda") return <td key={colId} className={styles.numCol}>{fmtNum(row.ev_ebitda, 1, "×")}</td>;
+      if (colId === "fcf_yield_pct") return <td key={colId} className={styles.numCol}>{fmtNum(row.fcf_yield_pct, 1, "%")}</td>;
+      if (colId === "dividend_yield_pct") return <td key={colId} className={styles.numCol}>{fmtNum(row.dividend_yield_pct, 2, "%")}</td>;
+      if (colId === "mos_intrinsic_pct") {
+        return (
+          <td key={colId} className={`${styles.numCol} ${(row.mos_intrinsic_pct ?? 0) >= 15 ? styles.pos : ""}`}>
+            {fmtSignedPct(row.mos_intrinsic_pct, 1)}
+          </td>
+        );
+      }
+      if (colId === "roic_pct") return <td key={colId} className={styles.numCol}>{fmtNum(row.roic_pct, 1, "%")}</td>;
+      if (colId === "roe_pct") return <td key={colId} className={styles.numCol}>{fmtNum(row.roe_pct, 1, "%")}</td>;
+      if (colId === "op_margin_pct") return <td key={colId} className={styles.numCol}>{fmtNum(row.op_margin_pct, 1, "%")}</td>;
+      if (colId === "net_debt_ebitda") return <td key={colId} className={styles.numCol}>{fmtNum(row.net_debt_ebitda, 2, "×")}</td>;
+      if (colId === "rev_cagr_3y_pct") return <td key={colId} className={styles.numCol}>{fmtSignedPct(row.rev_cagr_3y_pct, 1)}</td>;
+      if (colId === "ih_score") {
+        return (
+          <td key={colId} className={styles.numCol}>
+            {row.ih_score != null ? (
+              columnGroup === "overview" ? (
+                <span className={row.ih_score >= 6 ? styles.badgePos : styles.badgeNeutral}>
+                  {row.ih_score.toFixed(0)}/9
+                </span>
+              ) : (
+                `${row.ih_score.toFixed(0)}/9`
+              )
+            ) : (
+              "—"
+            )}
+          </td>
+        );
+      }
+      if (colId === "piotroski_f") return <td key={colId} className={styles.numCol}>{row.piotroski_f != null ? `${row.piotroski_f.toFixed(0)}/9` : "—"}</td>;
+      if (colId === "altman_z") return <td key={colId} className={styles.numCol}>{fmtNum(row.altman_z, 2)}</td>;
+      if (colId === "isopressure_p5") return <td key={colId} className={styles.numCol}>{fmtNum(row.isopressure_p5, 1)}</td>;
+      if (colId === "isopressure_p20") return <td key={colId} className={styles.numCol}>{fmtNum(row.isopressure_p20, 1)}</td>;
+      if (colId === "isopressure_p50") return <td key={colId} className={styles.numCol}>{fmtNum(row.isopressure_p50, 1)}</td>;
+      if (colId === "isopressure_20_50_diff") return <td key={colId}>{renderIso2050Badge(row)}</td>;
+      if (colId === "rsi_14") {
+        return (
+          <td key={colId} className={styles.numCol}>
+            {row.rsi_14 != null ? (
+              columnGroup === "overview" ? (
+                <span
+                  className={
+                    row.rsi_14 <= 35
+                      ? styles.badgePos
+                      : row.rsi_14 >= 70
+                        ? styles.badgeNeg
+                        : styles.badgeNeutral
+                  }
+                >
+                  {row.rsi_14.toFixed(1)}
+                </span>
+              ) : (
+                fmtNum(row.rsi_14, 1)
+              )
+            ) : (
+              "—"
+            )}
+          </td>
+        );
+      }
+      if (colId === "dist_sma50_pct") {
+        return (
+          <td key={colId} className={`${styles.numCol} ${(row.dist_sma50_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
+            {fmtSignedPct(row.dist_sma50_pct, 1)}
+          </td>
+        );
+      }
+      if (colId === "dist_sma200_pct") {
+        return (
+          <td key={colId} className={`${styles.numCol} ${(row.dist_sma200_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
+            {fmtSignedPct(row.dist_sma200_pct, 1)}
+          </td>
+        );
+      }
+      if (colId === "macd_hist") {
+        return (
+          <td key={colId} className={`${styles.numCol} ${(row.macd_hist ?? 0) >= 0 ? styles.pos : styles.neg}`}>
+            {fmtNum(row.macd_hist, 3)}
+          </td>
+        );
+      }
+      if (colId === "supertrend_dir") {
+        return (
+          <td key={colId}>
+            {row.supertrend_dir === 1 ? (
+              <span className={styles.badgePos}>Haussier</span>
+            ) : row.supertrend_dir === -1 ? (
+              <span className={styles.badgeNeg}>Baissier</span>
+            ) : (
+              "—"
+            )}
+          </td>
+        );
+      }
+    }
+    const fMeta = fieldsByKey.get(colId);
+    const isTextCol = colId === "us_advice" || colId === "us_categories";
+    const cell = formatScreenerCellValue(row, colId, fMeta);
+    const badgeClass =
+      cell.tone === "badgePos"
+        ? styles.badgePos
+        : cell.tone === "badgeNeg"
+          ? styles.badgeNeg
+          : cell.tone === "badgeNeutral"
+            ? styles.badgeNeutral
+            : cell.tone === "rank"
+              ? styles.badgeRank
+              : "";
+    const textClass = cell.tone === "pos" ? styles.pos : cell.tone === "neg" ? styles.neg : "";
+    return (
+      <td
+        key={`${row.symbol}-${colId}`}
+        className={`${isTextCol ? "" : styles.numCol} ${textClass}`.trim()}
+        title={cell.title}
+      >
+        {badgeClass ? <span className={badgeClass}>{cell.text}</span> : cell.text}
+      </td>
+    );
   }
 
   return (
@@ -1732,6 +2071,7 @@ export function FinanceScreenerPanel({
                 ["overview", "Synthèse"],
                 ["valuation", "Valorisation"],
                 ["quality", "Qualité"],
+                ["dividends", "Dividendes"],
                 ["scores_iv", "31 Scores & VI"],
                 ["technical", `Tech. (${TIMEFRAME_SHORT[timeframe]})`],
                 ["custom", `Mes Colonnes (${customColumns.length})`],
@@ -1804,410 +2144,94 @@ export function FinanceScreenerPanel({
               )}
             </div>
           ) : (
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th
-                    className={styles.titleTh}
-                    style={{ width: nameColWidth, minWidth: nameColWidth, maxWidth: nameColWidth }}
-                    onClick={() => handleToggleSort("symbol")}
-                  >
-                    Titre {renderSortIcon("symbol")}
-                    <span
-                      className={styles.colResizeHandle}
-                      role="separator"
-                      aria-orientation="vertical"
-                      aria-label="Redimensionner la colonne Titre"
-                      title="Glisser pour agrandir la colonne Titre (double-clic pour réinitialiser)"
-                      onClick={e => e.stopPropagation()}
-                      onMouseDown={handleStartResizeNameCol}
-                      onDoubleClick={handleResetNameColWidth}
-                    />
-                  </th>
-                  <th className={styles.numCol} onClick={() => handleToggleSort("price")}>
-                    Cours {renderSortIcon("price")}
-                  </th>
-                  <th className={styles.numCol} onClick={() => handleToggleSort("change_1d_pct")}>
-                    1J {renderSortIcon("change_1d_pct")}
-                  </th>
-                  <th className={styles.numCol} onClick={() => handleToggleSort("change_1y_pct")}>
-                    1A {renderSortIcon("change_1y_pct")}
-                  </th>
-                  <th>Tendance</th>
-
-                  {columnGroup === "overview" && (
-                    <>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("market_cap")}>
-                        Cap. {renderSortIcon("market_cap")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("pe_ttm")}>
-                        PER {renderSortIcon("pe_ttm")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("roic_pct")}>
-                        ROIC {renderSortIcon("roic_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("ih_score")}>
-                        IH /9 {renderSortIcon("ih_score")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("rsi_14")}>
-                        RSI 14 <FinanceIndicatorHelpButton termKey="rsi_14" compact /> {renderSortIcon("rsi_14")}
-                      </th>
-                      <th onClick={() => handleToggleSort("isopressure_20_50_diff")}>
-                        Iso 20/50 <FinanceIndicatorHelpButton termKey="isopressure_20_50_diff" compact />{" "}
-                        {renderSortIcon("isopressure_20_50_diff")}
-                      </th>
-                      <th>
-                        Supertrend <FinanceIndicatorHelpButton termKey="supertrend" compact />
-                      </th>
-                    </>
-                  )}
-
-                  {columnGroup === "valuation" && (
-                    <>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("market_cap")}>
-                        Cap. {renderSortIcon("market_cap")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("pe_ttm")}>
-                        PER TTM {renderSortIcon("pe_ttm")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("pe_forward")}>
-                        PER Fwd {renderSortIcon("pe_forward")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("peg_ratio")}>
-                        PEG {renderSortIcon("peg_ratio")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("ev_ebitda")}>
-                        VE/EBITDA {renderSortIcon("ev_ebitda")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("fcf_yield_pct")}>
-                        FCF Yield {renderSortIcon("fcf_yield_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("dividend_yield_pct")}>
-                        Div. {renderSortIcon("dividend_yield_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("mos_intrinsic_pct")}>
-                        MoS % {renderSortIcon("mos_intrinsic_pct")}
-                      </th>
-                    </>
-                  )}
-
-                  {columnGroup === "quality" && (
-                    <>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("roic_pct")}>
-                        ROIC {renderSortIcon("roic_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("roe_pct")}>
-                        ROE {renderSortIcon("roe_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("op_margin_pct")}>
-                        Marge Op. {renderSortIcon("op_margin_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("net_debt_ebitda")}>
-                        DN/EBITDA {renderSortIcon("net_debt_ebitda")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("rev_cagr_3y_pct")}>
-                        CA 3A {renderSortIcon("rev_cagr_3y_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("ih_score")}>
-                        IH /9 {renderSortIcon("ih_score")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("piotroski_f")}>
-                        Piotroski {renderSortIcon("piotroski_f")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("altman_z")}>
-                        Altman Z {renderSortIcon("altman_z")}
-                      </th>
-                    </>
-                  )}
-
-                  {columnGroup === "technical" && (
-                    <>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("isopressure_p5")}>
-                        Iso 5 <FinanceIndicatorHelpButton termKey="isopressure_p5" compact />{" "}
-                        {renderSortIcon("isopressure_p5")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("isopressure_p20")}>
-                        Iso 20 <FinanceIndicatorHelpButton termKey="isopressure_p20" compact />{" "}
-                        {renderSortIcon("isopressure_p20")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("isopressure_p50")}>
-                        Iso 50 <FinanceIndicatorHelpButton termKey="isopressure_p50" compact />{" "}
-                        {renderSortIcon("isopressure_p50")}
-                      </th>
-                      <th onClick={() => handleToggleSort("isopressure_20_50_diff")}>
-                        Iso 20/50 <FinanceIndicatorHelpButton termKey="isopressure_20_50_diff" compact />{" "}
-                        {renderSortIcon("isopressure_20_50_diff")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("rsi_14")}>
-                        RSI 14 <FinanceIndicatorHelpButton termKey="rsi_14" compact /> {renderSortIcon("rsi_14")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("dist_sma50_pct")}>
-                        vs SMA50 <FinanceIndicatorHelpButton termKey="dist_sma50_pct" compact />{" "}
-                        {renderSortIcon("dist_sma50_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("dist_sma200_pct")}>
-                        vs SMA200 <FinanceIndicatorHelpButton termKey="dist_sma200_pct" compact />{" "}
-                        {renderSortIcon("dist_sma200_pct")}
-                      </th>
-                      <th className={styles.numCol} onClick={() => handleToggleSort("macd_hist")}>
-                        MACD <FinanceIndicatorHelpButton termKey="macd_hist" compact /> {renderSortIcon("macd_hist")}
-                      </th>
-                      <th>
-                        Supertrend <FinanceIndicatorHelpButton termKey="supertrend" compact />
-                      </th>
-                    </>
-                  )}
-
-                  {(columnGroup === "preset" || columnGroup === "scores_iv" || columnGroup === "custom") &&
-                    (columnGroup === "preset"
-                      ? presetViewColumns
-                      : columnGroup === "scores_iv"
-                        ? SCORES_IV_COLUMNS
-                        : customColumns
+            <>
+              {isCustomScreenerOrder && (
+                <div style={{ display: "flex", justifyContent: "flex-end", padding: "6px 10px 0" }}>
+                  <FinanceResetColumnsButton visible={isCustomScreenerOrder} onReset={resetScreenerOrder} />
+                </div>
+              )}
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    {(orderedScreenerCols
                     ).map(colKey => {
                       const fMeta = fieldsByKey.get(colKey);
                       const spMeta = SPECIAL_TEXT_COLUMNS.find(s => s.key === colKey);
                       const isTextCol = Boolean(spMeta);
                       const lookupKey = colKey.replace(/^(score|iv):/, "");
+                      const staticMeta =
+                        columnGroup !== "preset" && columnGroup !== "dividends" && columnGroup !== "scores_iv" && columnGroup !== "custom"
+                          ? getStaticScreenerColMeta(colKey)
+                          : colKey === "symbol" || colKey === "price" || colKey === "change_1d_pct" || colKey === "change_1y_pct" || colKey === "sparkline" || colKey === "chart_action"
+                            ? getStaticScreenerColMeta(colKey)
+                            : null;
+                      const headerLabel = staticMeta ? staticMeta.label : shortColumnHeader(colKey, fMeta);
+                      const alignDir = staticMeta ? staticMeta.align : isTextCol ? "left" : "right";
+                      const canSort = staticMeta ? staticMeta.sortable : !isTextCol;
+                      const dragProps = getScreenerDragProps(colKey);
                       return (
-                        <th
+                        <FinanceColumnHeader
                           key={colKey}
-                          className={isTextCol ? undefined : styles.numCol}
-                          title={fMeta?.description || spMeta?.description || fMeta?.label || colKey}
-                          onClick={() => handleToggleSort(colKey)}
-                        >
-                          {shortColumnHeader(colKey, fMeta)}{" "}
-                          <FinanceIndicatorHelpButton termKey={lookupKey} compact />{" "}
-                          {!isTextCol && renderSortIcon(colKey)}
-                        </th>
+                          colId={colKey}
+                          label={headerLabel}
+                          plainTitle={fMeta?.label || spMeta?.label || headerLabel}
+                          termId={staticMeta ? staticMeta.termId : lookupKey}
+                          fallbackHelpSummary={fMeta?.description || spMeta?.description}
+                          align={alignDir}
+                          className={
+                            colKey === "symbol"
+                              ? styles.titleTh
+                              : colKey === "chart_action"
+                                ? styles.actionCol
+                                : alignDir === "right"
+                                  ? styles.numCol
+                                  : undefined
+                          }
+                          style={
+                            colKey === "symbol"
+                              ? { width: nameColWidth, minWidth: nameColWidth, maxWidth: nameColWidth }
+                              : undefined
+                          }
+                          sortable={canSort}
+                          activeSortCol={sortBy}
+                          activeSortDir={sortDir}
+                          onSort={handleToggleSort}
+                          extraAfter={
+                            colKey === "symbol" ? (
+                              <span
+                                className={styles.colResizeHandle}
+                                role="separator"
+                                aria-orientation="vertical"
+                                aria-label="Redimensionner la colonne Titre"
+                                title="Glisser pour agrandir la colonne Titre (double-clic pour réinitialiser)"
+                                onClick={e => e.stopPropagation()}
+                                onMouseDown={handleStartResizeNameCol}
+                                onDoubleClick={handleResetNameColWidth}
+                              />
+                            ) : undefined
+                          }
+                          {...dragProps}
+                        />
                       );
                     })}
-
-                  <th className={styles.actionCol}>Graph.</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map(row => {
-                  const target = row.eod_ticker || row.yahoo_symbol || row.symbol;
-                  return (
-                    <tr
-                      key={row.symbol}
-                      className={styles.dataRow}
-                      onClick={() => void onOpenStock(target, row.name || row.symbol, "fundamentals")}
-                    >
-                      <td>
-                        {(() => {
-                          const fullName = row.name || row.symbol;
-                          const subLabel =
-                            [
-                              row.country,
-                              row.sector || (row.asset_type === "etf" ? "ETF" : ""),
-                              row.indices.length > 0 ? row.indices.slice(0, 2).join(", ") : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || "—";
-                          const tooltipText = [
-                            `${fullName} (${row.symbol})`,
-                            row.exchange ? `Place : ${row.exchange}` : "",
-                            subLabel !== "—" ? subLabel : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" — ");
-                          return (
-                            <div
-                              className={styles.stockCell}
-                              style={{ width: nameColWidth, maxWidth: nameColWidth }}
-                              title={tooltipText}
-                            >
-                              <span className={styles.symbolBadge}>{row.symbol}</span>
-                              <div className={styles.stockMeta}>
-                                <div className={styles.stockNameRow}>
-                                  <strong className={styles.stockName}>{fullName}</strong>
-                                  {row.asset_type === "etf" && <span className={styles.etfBadge}>ETF</span>}
-                                  {row.exchange && <span className={styles.exchBadge}>{row.exchange}</span>}
-                                </div>
-                                <small className={styles.stockSub}>{subLabel}</small>
-                              </div>
-                              <div className={styles.stockHoverTooltip} role="tooltip">
-                                <strong>{fullName}</strong>
-                                <span>
-                                  {row.symbol}
-                                  {row.exchange ? ` · ${row.exchange}` : ""}
-                                  {subLabel !== "—" ? ` · ${subLabel}` : ""}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </td>
-                      <td className={styles.numCol}>
-                        {row.price != null ? (
-                          <strong>
-                            {row.price.toFixed(2)} <span className={styles.curr}>{row.currency}</span>
-                          </strong>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className={`${styles.numCol} ${(row.change_1d_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
-                        {fmtSignedPct(row.change_1d_pct, 2)}
-                      </td>
-                      <td className={`${styles.numCol} ${(row.change_1y_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
-                        {fmtSignedPct(row.change_1y_pct, 1)}
-                      </td>
-                      <td>
-                        <MiniSparkline points={row.sparkline} />
-                      </td>
-
-                      {columnGroup === "overview" && (
-                        <>
-                          <td className={styles.numCol}>{fmtMcap(row.market_cap)}</td>
-                          <td className={styles.numCol}>{fmtNum(row.pe_ttm, 1, "×")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.roic_pct, 1, "%")}</td>
-                          <td className={styles.numCol}>
-                            {row.ih_score != null ? (
-                              <span className={row.ih_score >= 6 ? styles.badgePos : styles.badgeNeutral}>
-                                {row.ih_score.toFixed(0)}/9
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          <td className={styles.numCol}>
-                            {row.rsi_14 != null ? (
-                              <span
-                                className={
-                                  row.rsi_14 <= 35
-                                    ? styles.badgePos
-                                    : row.rsi_14 >= 70
-                                      ? styles.badgeNeg
-                                      : styles.badgeNeutral
-                                }
-                              >
-                                {row.rsi_14.toFixed(1)}
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          <td>{renderIso2050Badge(row)}</td>
-                          <td>
-                            {row.supertrend_dir === 1 ? (
-                              <span className={styles.badgePos}>Haussier</span>
-                            ) : row.supertrend_dir === -1 ? (
-                              <span className={styles.badgeNeg}>Baissier</span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                        </>
-                      )}
-
-                      {columnGroup === "valuation" && (
-                        <>
-                          <td className={styles.numCol}>{fmtMcap(row.market_cap)}</td>
-                          <td className={styles.numCol}>{fmtNum(row.pe_ttm, 1, "×")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.pe_forward, 1, "×")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.peg_ratio, 2)}</td>
-                          <td className={styles.numCol}>{fmtNum(row.ev_ebitda, 1, "×")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.fcf_yield_pct, 1, "%")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.dividend_yield_pct, 2, "%")}</td>
-                          <td className={`${styles.numCol} ${(row.mos_intrinsic_pct ?? 0) >= 15 ? styles.pos : ""}`}>
-                            {fmtSignedPct(row.mos_intrinsic_pct, 1)}
-                          </td>
-                        </>
-                      )}
-
-                      {columnGroup === "quality" && (
-                        <>
-                          <td className={styles.numCol}>{fmtNum(row.roic_pct, 1, "%")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.roe_pct, 1, "%")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.op_margin_pct, 1, "%")}</td>
-                          <td className={styles.numCol}>{fmtNum(row.net_debt_ebitda, 2, "×")}</td>
-                          <td className={styles.numCol}>{fmtSignedPct(row.rev_cagr_3y_pct, 1)}</td>
-                          <td className={styles.numCol}>{row.ih_score != null ? `${row.ih_score.toFixed(0)}/9` : "—"}</td>
-                          <td className={styles.numCol}>{row.piotroski_f != null ? `${row.piotroski_f.toFixed(0)}/9` : "—"}</td>
-                          <td className={styles.numCol}>{fmtNum(row.altman_z, 2)}</td>
-                        </>
-                      )}
-
-                      {columnGroup === "technical" && (
-                        <>
-                          <td className={styles.numCol}>{fmtNum(row.isopressure_p5, 1)}</td>
-                          <td className={styles.numCol}>{fmtNum(row.isopressure_p20, 1)}</td>
-                          <td className={styles.numCol}>{fmtNum(row.isopressure_p50, 1)}</td>
-                          <td>{renderIso2050Badge(row)}</td>
-                          <td className={styles.numCol}>{fmtNum(row.rsi_14, 1)}</td>
-                          <td className={`${styles.numCol} ${(row.dist_sma50_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
-                            {fmtSignedPct(row.dist_sma50_pct, 1)}
-                          </td>
-                          <td className={`${styles.numCol} ${(row.dist_sma200_pct ?? 0) >= 0 ? styles.pos : styles.neg}`}>
-                            {fmtSignedPct(row.dist_sma200_pct, 1)}
-                          </td>
-                          <td className={`${styles.numCol} ${(row.macd_hist ?? 0) >= 0 ? styles.pos : styles.neg}`}>
-                            {fmtNum(row.macd_hist, 3)}
-                          </td>
-                          <td>
-                            {row.supertrend_dir === 1 ? (
-                              <span className={styles.badgePos}>Haussier</span>
-                            ) : row.supertrend_dir === -1 ? (
-                              <span className={styles.badgeNeg}>Baissier</span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                        </>
-                      )}
-
-                      {(columnGroup === "preset" || columnGroup === "scores_iv" || columnGroup === "custom") &&
-                        (columnGroup === "preset"
-                          ? presetViewColumns
-                          : columnGroup === "scores_iv"
-                            ? SCORES_IV_COLUMNS
-                            : customColumns
-                        ).map(colKey => {
-                          const fMeta = fieldsByKey.get(colKey);
-                          const isTextCol = colKey === "us_advice" || colKey === "us_categories";
-                          const cell = formatScreenerCellValue(row, colKey, fMeta);
-                          const badgeClass =
-                            cell.tone === "badgePos"
-                              ? styles.badgePos
-                              : cell.tone === "badgeNeg"
-                                ? styles.badgeNeg
-                                : cell.tone === "badgeNeutral"
-                                  ? styles.badgeNeutral
-                                  : cell.tone === "rank"
-                                    ? styles.badgeRank
-                                    : "";
-                          const textClass =
-                            cell.tone === "pos" ? styles.pos : cell.tone === "neg" ? styles.neg : "";
-                          return (
-                            <td
-                              key={`${row.symbol}-${colKey}`}
-                              className={`${isTextCol ? "" : styles.numCol} ${textClass}`.trim()}
-                              title={cell.title}
-                            >
-                              {badgeClass ? <span className={badgeClass}>{cell.text}</span> : cell.text}
-                            </td>
-                          );
-                        })}
-
-                      <td className={styles.actionCol} onClick={e => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className={styles.chartIconBtn}
-                          onClick={() => void onOpenStock(target, row.name || row.symbol, "chart_tech")}
-                          title="Ouvrir directement sur le graphique technique"
-                          aria-label={`Ouvrir le graphique de ${row.name || row.symbol}`}
-                        >
-                          <LineChart size={14} />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map(row => {
+                    const target = row.eod_ticker || row.yahoo_symbol || row.symbol;
+                    return (
+                      <tr
+                        key={row.symbol}
+                        className={styles.dataRow}
+                        onClick={() => void onOpenStock(target, row.name || row.symbol, "fundamentals")}
+                      >
+                        {orderedScreenerCols.map(colKey => renderScreenerColCell(row, colKey, target))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
           )}
         </div>
       </div>

@@ -81,6 +81,7 @@ import {
 } from "@/lib/finance-tv-pro-series";
 import { renderChannelOverlays } from "@/lib/finance-tv-channel-series";
 import { renderPatternOverlays } from "@/lib/finance-tv-patterns-series";
+import { attachBuyLevelsOverlay } from "@/lib/finance-tv-buy-levels-series";
 import { renderSmcOverlay } from "@/lib/finance-tv-smc-series";
 import {
   adx,
@@ -117,6 +118,7 @@ const OVERLAY_KEYS: IndicatorKey[] = [
   "smc_luxalgo",
   "acp_trendoscope",
   "candlestick_patterns",
+  "buy_levels",
   "supertrend",
   "supertrend_plus",
   "sr_channels",
@@ -722,6 +724,15 @@ export function FinanceTvChart({
       params,
       times,
       opens,
+      highs,
+      lows,
+      closes,
+      dark,
+    });
+    attachBuyLevelsOverlay({
+      candleSeries: candles,
+      active,
+      params,
       highs,
       lows,
       closes,

@@ -543,6 +543,7 @@ def build_screener_snapshot_from_dossier(
     ind_hdr = str(hdr.get("industry") or (meta or {}).get("industry") or "")
     alt_latest = _round_opt(_num((ann.get("altman") or {}).get("latest_score")), 2)
     metrics_payload = compute_extended_screener_metrics(
+        symbol=canonical,
         currency=currency_val,
         sector=sec_hdr,
         industry=ind_hdr,
@@ -972,6 +973,7 @@ def build_screener_snapshot_from_warehouse(
     qtr_dates = sorted({d for m in qtr_series.values() if isinstance(m, dict) for d in m.keys()}) if qtr_series else []
     eff_fx = fx_map if fx_map is not None else load_fx_to_eur_map(db_path)
     metrics_payload = compute_extended_screener_metrics(
+        symbol=canonical,
         currency=currency,
         sector=sec_resolved,
         industry=ind_resolved,
@@ -1335,6 +1337,7 @@ def _row_to_screener_dict(row: Any, *, main_tf: str) -> dict[str, Any]:
         d[mk] = _num(metrics_map.get(mk))
     d["us_advice"] = metrics_map.get("us_advice")
     d["us_categories"] = metrics_map.get("us_categories")
+    d["div_ex_date"] = metrics_map.get("div_ex_date")
     for sid in UNCLE_STOCK_SCORE_IDS:
         d[f"score:{sid}"] = _num(d["scores"].get(sid))
 

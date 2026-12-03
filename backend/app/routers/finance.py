@@ -153,6 +153,37 @@ async def get_finance_dividends(
     return await get_stock_dividends(settings, clean, refresh=refresh)
 
 
+@router.get("/dividends/universes")
+async def get_dividend_universes_endpoint(
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Couverture locale et listes curées des Dividend Kings, Aristocrats US & Europe/PEA."""
+    from ..finance_dividend_intel import get_dividend_universes_status
+
+    _ = user
+    db_path = warehouse_db_path(settings)
+    return get_dividend_universes_status(db_path)
+
+
+@router.post("/dividends/hydrate-universe")
+async def hydrate_dividend_universe_endpoint(
+    body: dict[str, Any] = Body(default_factory=dict),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Inscrit les Kings/Aristocrats manquants dans l'entrepôt et les priorise dans la file des fondamentaux."""
+    from ..finance_dividend_intel import hydrate_dividend_universe
+
+    _ = user
+    universe = str(body.get("universe") or "all").strip().lower()
+    db_path = warehouse_db_path(settings)
+    try:
+        return hydrate_dividend_universe(db_path, universe)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.get("/statements")
 async def get_finance_statements(
     symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AI.PA', 'AAPL.US', 'FR0013202132.EUFUND')"),

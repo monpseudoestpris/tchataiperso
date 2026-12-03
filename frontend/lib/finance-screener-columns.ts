@@ -269,7 +269,17 @@ export function shortColumnHeader(colKey: string, meta?: ScreenerFieldMeta): str
   if (colKey === "capex_to_cfo_pct") return "Capex/CFO";
   if (colKey === "chowder_score") return "Chowder";
   if (colKey === "fcf_payout_pct") return "Payout FCF";
+  if (colKey === "payout_ratio_pct") return "Payout RN";
+  if (colKey === "div_cagr_3y_pct") return "Div. 3A";
   if (colKey === "div_cagr_5y_pct") return "Div. 5A";
+  if (colKey === "div_cagr_10y_pct") return "Div. 10A";
+  if (colKey === "div_consecutive_growth_years") return "Série (ans)";
+  if (colKey === "div_consecutive_paid_years") return "Versé (ans)";
+  if (colKey === "div_tier") return "Statut Div.";
+  if (colKey === "div_safety_score") return "Sûreté /100";
+  if (colKey === "div_payments_per_year") return "Fréq.";
+  if (colKey === "div_forward_yield_pct") return "Rdt Prosp.";
+  if (colKey === "div_ex_date") return "Ex-Div.";
   if (colKey === "rs_12m_pct") return "RS 12M";
   if (colKey === "eps_q_yoy_pct") return "BPA T/T";
   if (colKey === "dist_52w_high_pct") return "vs +Haut 52S";
@@ -356,9 +366,40 @@ export function formatScreenerCellValue(
     if (!cats) return { text: "—", tone: "plain" };
     return { text: cats.length > 26 ? `${cats.slice(0, 24)}…` : cats, tone: "badgeNeutral", title: cats };
   }
+  if (colKey === "div_ex_date") {
+    const dt = typeof row.div_ex_date === "string" ? row.div_ex_date.trim() : "";
+    if (!dt) return { text: "—", tone: "plain" };
+    return { text: dt, tone: "plain", title: "Date de détachement du dividende (Ex-Dividend Date)" };
+  }
 
   const val = extractScreenerNumeric(row, colKey);
   if (val == null) return { text: "—", tone: "plain" };
+
+  if (colKey === "div_tier") {
+    if (val >= 4) return { text: "👑 King", tone: "badgePos", title: "Dividend King : ≥ 50 ans consécutifs de hausse" };
+    if (val >= 3) return { text: "🏅 Aristocrat", tone: "badgePos", title: "Dividend Aristocrat : ≥ 25 ans consécutifs de hausse" };
+    if (val >= 2) return { text: "📈 Achiever", tone: "rank", title: "Dividend Achiever : ≥ 10 ans consécutifs de hausse" };
+    if (val >= 1) return { text: "Contender", tone: "badgeNeutral", title: "Dividend Contender : ≥ 5 ans consécutifs de hausse" };
+    return { text: "Payeur", tone: "plain" };
+  }
+  if (colKey === "div_consecutive_growth_years") {
+    const yrs = Math.round(val);
+    const tone = yrs >= 25 ? "badgePos" : yrs >= 10 ? "pos" : "plain";
+    return { text: `${yrs} ans`, tone, title: `${yrs} années consécutives d'augmentation du dividende` };
+  }
+  if (colKey === "div_consecutive_paid_years") {
+    return { text: `${Math.round(val)} ans`, tone: "plain" };
+  }
+  if (colKey === "div_safety_score") {
+    const tone = val >= 70 ? "badgePos" : val >= 50 ? "badgeNeutral" : "badgeNeg";
+    return { text: `${val.toFixed(0)}/100`, tone, title: "Score de Sûreté du Dividende sur 100" };
+  }
+  if (colKey === "div_payments_per_year") {
+    if (val >= 10) return { text: "Mensuel", tone: "badgePos", title: "12 versements par an" };
+    if (val >= 3) return { text: "Trim.", tone: "plain", title: "4 versements par an" };
+    if (val === 2) return { text: "Sem.", tone: "plain", title: "2 versements par an" };
+    return { text: "Annuel", tone: "plain", title: "1 versement par an" };
+  }
 
   if (colKey === "composite_rank_score") {
     const tone = val >= 75 ? "badgePos" : val >= 45 ? "rank" : "badgeNeutral";
@@ -609,5 +650,26 @@ export function buildScreenerQueryPayload(params: {
     sort_dir: params.sortDir,
     limit: params.limit ?? 120,
     offset: 0,
+  };
+}
+
+
+export function estimateAnnualDividendIncome(
+  capitalEur: number,
+  dividendYieldPct: number | null | undefined,
+): { annual: number; monthly: number } | null {
+  if (
+    !Number.isFinite(capitalEur) ||
+    capitalEur <= 0 ||
+    dividendYieldPct == null ||
+    !Number.isFinite(dividendYieldPct) ||
+    dividendYieldPct <= 0
+  ) {
+    return null;
+  }
+  const annual = (capitalEur * dividendYieldPct) / 100;
+  return {
+    annual: Math.round(annual * 100) / 100,
+    monthly: Math.round((annual / 12) * 100) / 100,
   };
 }
