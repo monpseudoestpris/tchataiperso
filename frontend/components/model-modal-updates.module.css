@@ -1,3 +1,53 @@
+.defaultStartupBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 12px;
+  color: var(--ink-secondary, var(--ink-primary));
+}
+
+.defaultStartupLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.defaultModelBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    border-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    color var(--dur-fast, 130ms) var(--ease-out, ease-out);
+}
+
+.defaultModelBtn:hover {
+  border-color: var(--action-bg);
+  color: var(--ink-primary);
+}
+
+.defaultModelBtnActive {
+  background: var(--accent-soft, var(--bg-subtle));
+  border-color: var(--accent-border, var(--action-bg));
+  color: var(--accent-ink, var(--ink-primary));
+}
+
 .refreshBanner {
   display: flex;
   align-items: center;
@@ -478,6 +528,10 @@
 }
 
 @media (max-width: 760px) {
+  .defaultStartupBar {
+    padding: 8px 12px;
+  }
+
   .refreshBanner {
     padding: 8px 12px;
     gap: 8px;

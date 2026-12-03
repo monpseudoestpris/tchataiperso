@@ -50,10 +50,15 @@ export type ComponentUiBrickKind =
   | "chart"
   | "histogram"
   | "line_chart"
+  | "radar_chart"
+  | "progress_bars"
   | "gauge"
   | "map"
   | "mind_map"
   | "timeline"
+  | "schedule_grid"
+  | "decision_matrix"
+  | "accordion"
   | "kanban"
   | "comparison"
   | "quiz"
@@ -162,6 +167,50 @@ export interface ComponentStateConfig {
   initial_state: Record<string, unknown>;
 }
 
+export type DesignPresetId =
+  | "auto"
+  | "botanical_fresh"
+  | "editorial_warm"
+  | "ocean_travel"
+  | "fintech_slate"
+  | "academic_atelier"
+  | "creative_studio"
+  | "minimal_clean";
+
+export type DesignFontPairing =
+  | "editorial_serif"
+  | "modern_sans"
+  | "geometric_tech"
+  | "literary_classic"
+  | "mono_precision";
+
+export type DesignBgPattern =
+  | "none"
+  | "dots"
+  | "grid"
+  | "botanical_waves"
+  | "topography"
+  | "diagonal_soft";
+
+export type DesignCardStyle = "elevated" | "bordered" | "soft_tinted" | "glass";
+export type DesignHeroStyle = "editorial" | "gradient_mesh" | "photo_backdrop" | "minimal";
+
+export interface ComponentDesignConfig {
+  preset_id: DesignPresetId;
+  accent_color: string;
+  secondary_color: string;
+  font_pairing: DesignFontPairing;
+  bg_pattern: DesignBgPattern;
+  card_style: DesignCardStyle;
+  hero_enabled: boolean;
+  hero_style: DesignHeroStyle;
+  hero_badge: string;
+  custom_logo_svg: string;
+  background_image_url: string;
+  background_image_prompt: string;
+  background_opacity: number;
+}
+
 export interface ComponentManifest {
   schema_version?: number;
   input_bricks: ComponentInputBrick[];
@@ -170,6 +219,7 @@ export interface ComponentManifest {
   pipeline_steps: PipelineStepSpec[];
   chat_config: ComponentChatConfig;
   state_config: ComponentStateConfig;
+  design_config?: ComponentDesignConfig;
   legacy_bricks?: Record<string, unknown>[];
 }
 
@@ -195,6 +245,7 @@ export interface DynamicComponentSummary {
   ui_kinds: ComponentUiBrickKind[];
   chat_enabled: boolean;
   state_enabled: boolean;
+  design_config?: ComponentDesignConfig | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -442,6 +493,69 @@ export interface SubCardOutputItem {
   outputs: ComponentRunOutputs;
 }
 
+export interface RadarChartOutputData {
+  max_value?: number;
+  axes: string[];
+  series: { name: string; values: number[] }[];
+}
+
+export interface ProgressBarItemOutput {
+  label: string;
+  value: number;
+  target?: number;
+  unit?: string;
+  pct: number;
+  tone?: "positive" | "warning" | "negative" | "neutral" | string;
+  detail?: string;
+}
+
+export interface ProgressBarsOutputData {
+  summary?: string;
+  items: ProgressBarItemOutput[];
+}
+
+export interface ScheduleSlotOutput {
+  time: string;
+  title: string;
+  detail?: string;
+  badge?: string;
+}
+
+export interface ScheduleDayOutput {
+  day: string;
+  subtitle?: string;
+  slots: ScheduleSlotOutput[];
+}
+
+export interface ScheduleGridOutputData {
+  days: ScheduleDayOutput[];
+}
+
+export interface DecisionMatrixItemOutput {
+  title: string;
+  detail?: string;
+  badge?: string;
+}
+
+export interface DecisionMatrixQuadrantOutput {
+  title: string;
+  tone?: "positive" | "warning" | "negative" | "info" | string;
+  items: DecisionMatrixItemOutput[];
+}
+
+export interface DecisionMatrixOutputData {
+  subtitle?: string;
+  quadrants: DecisionMatrixQuadrantOutput[];
+}
+
+export interface AccordionItemOutput {
+  title: string;
+  badge?: string;
+  summary?: string;
+  content?: string;
+  bullets?: string[];
+}
+
 export interface ComponentRunOutputs {
   summary_title?: string;
   markdown?: string;
@@ -451,11 +565,16 @@ export interface ComponentRunOutputs {
   chart?: ChartOutputData;
   histogram?: ChartOutputData;
   line_chart?: ChartOutputData;
+  radar_chart?: RadarChartOutputData;
+  progress_bars?: ProgressBarsOutputData;
   gauge?: GaugeOutputData;
   map?: MapOutputData;
   mind_map?: MindMapOutputData;
   checklist?: ChecklistItemOutput[];
   timeline?: TimelineStepOutput[];
+  schedule_grid?: ScheduleGridOutputData;
+  decision_matrix?: DecisionMatrixOutputData;
+  accordion?: AccordionItemOutput[];
   kanban?: KanbanColumnOutput[];
   comparison?: ComparisonOutputData;
   quiz?: QuizQuestionOutput[];
@@ -639,6 +758,8 @@ export const UI_BRICK_SPECS: {
   // 2. Histogrammes, Courbes & Cartographie
   { kind: "histogram", label: "Histogramme & Distribution", group: "Histogrammes, Courbes & Cartographie", icon: "bar-chart-3", defaultDataKey: "histogram", hint: "Barres verticales graduées, moyenne μ, survol et Donut" },
   { kind: "line_chart", label: "Courbes, Aires & Tendances", group: "Histogrammes, Courbes & Cartographie", icon: "line-chart", defaultDataKey: "line_chart", hint: "Courbes lissées multi-séries, aires dégradées et réticule" },
+  { kind: "radar_chart", label: "Graphique Radar Multi-Axes", group: "Histogrammes, Courbes & Cartographie", icon: "radar", defaultDataKey: "radar_chart", hint: "Polygone comparatif multi-critères (profil, compétences, équilibre)" },
+  { kind: "progress_bars", label: "Barres de Répartition & Objectifs", group: "Histogrammes, Courbes & Cartographie", icon: "trending-up", defaultDataKey: "progress_bars", hint: "Jauges horizontales avec cible, pourcentage et statut visuel" },
   { kind: "chart", label: "Graphique Comparatif Polyvalent", group: "Histogrammes, Courbes & Cartographie", icon: "pie-chart", defaultDataKey: "chart", hint: "Barres horizontales, histogramme, courbe ou camembert" },
   { kind: "gauge", label: "Jauge / Scorecard /100", group: "Histogrammes, Courbes & Cartographie", icon: "radar", defaultDataKey: "gauge", hint: "Score visuel sur 100 et verdict" },
   { kind: "map", label: "Carte Géographique (OSM / Relief)", group: "Histogrammes, Courbes & Cartographie", icon: "map-pin", defaultDataKey: "map", hint: "Carte WebGL zoomable, itinéraire GPS et fiches étapes" },
@@ -646,6 +767,9 @@ export const UI_BRICK_SPECS: {
   { kind: "timeline", label: "Frise Chronologique", group: "Histogrammes, Courbes & Cartographie", icon: "compass", defaultDataKey: "timeline", hint: "Jalons datés et étapes séquentielles" },
 
   // 3. Cartes, Listes & Tableaux
+  { kind: "schedule_grid", label: "Planning & Semainier Structuré", group: "Cartes, Listes & Tableaux", icon: "layout-grid", defaultDataKey: "schedule_grid", hint: "Grille par jours et créneaux (menus, révisions, programmes)" },
+  { kind: "decision_matrix", label: "Matrice 2×2 (SWOT / Eisenhower)", group: "Cartes, Listes & Tableaux", icon: "layers", defaultDataKey: "decision_matrix", hint: "4 quadrants stratégiques colorés (Forces, Risques, Impact/Effort)" },
+  { kind: "accordion", label: "Accordéon Recettes, FAQ & Étapes", group: "Cartes, Listes & Tableaux", icon: "book-open", defaultDataKey: "accordion", hint: "Sections dépliables avec badges, recherche et puces détaillées" },
   { kind: "checklist", label: "Liste & Checklist Interactive", group: "Cartes, Listes & Tableaux", icon: "list-checks", defaultDataKey: "checklist", hint: "Liste d'actions cochables avec progression" },
   { kind: "kpi_cards", label: "Cartes KPI Chiffrées", group: "Cartes, Listes & Tableaux", icon: "trending-up", defaultDataKey: "kpis", hint: "3 à 6 métriques alignées" },
   { kind: "bento_cards", label: "Cartes Bento Thématiques", group: "Cartes, Listes & Tableaux", icon: "layout-grid", defaultDataKey: "cards", hint: "Blocs synthétiques à puces" },
@@ -659,6 +783,44 @@ export const UI_BRICK_SPECS: {
   { kind: "markdown", label: "Synthèse Éditoriale Markdown", group: "Médias, Tchat & Sous-composants", icon: "book-open", defaultDataKey: "markdown", hint: "Analyse rédigée et formules KaTeX" },
   { kind: "chat", label: "Tchat Multi-tours Intégré", group: "Médias, Tchat & Sous-composants", icon: "message-square", defaultDataKey: "chat", hint: "Dialogue continu avec le composant" },
 ];
+
+const SERIALIZED_OPT_LABEL_RE =
+  /['"](?:label|name|title|text)['"]\s*:\s*['"]([^'"]+)['"]/i;
+const SERIALIZED_OPT_WEIGHT_RE =
+  /['"](?:default|weight|pct|percent|percentage|value)['"]\s*:\s*(\d{1,3})/i;
+
+/**
+ * Nettoie une option potentiellement sérialisée depuis un dict Python/JSON
+ * (ex: `"{'label': 'Protéines', 'default': 40}"` -> `"Protéines"`).
+ */
+export function sanitizeComponentOptionLabel(raw: string): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  if (
+    s.startsWith("{") ||
+    s.includes("'label'") ||
+    s.includes('"label"') ||
+    s.includes("'name'") ||
+    s.includes('"name"')
+  ) {
+    const m = SERIALIZED_OPT_LABEL_RE.exec(s);
+    if (m && m[1].trim()) {
+      return m[1].trim();
+    }
+  }
+  return s;
+}
+
+export function extractOptionDefaultWeight(raw: string): number | null {
+  const s = String(raw ?? "").trim();
+  if (!s || (!s.startsWith("{") && !s.includes("'default'") && !s.includes('"default"'))) {
+    return null;
+  }
+  const m = SERIALIZED_OPT_WEIGHT_RE.exec(s);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : null;
+}
 
 export function createEmptyManifest(): ComponentManifest {
   return {
@@ -871,4 +1033,92 @@ export async function extractComponentInputFile(
     throw await responseError(res);
   }
   return (await res.json()) as { filename: string; extracted_text: string };
+}
+
+export async function generateDraftDesignBackground(
+  prompt: string,
+): Promise<{ background_image_url: string }> {
+  return api<{ background_image_url: string }>("/components/design/generate-background", {
+    method: "POST",
+    body: JSON.stringify({ prompt }),
+  });
+}
+
+export async function generateComponentDesignBackground(
+  componentId: string,
+  prompt: string,
+): Promise<DynamicComponentDetail> {
+  return api<DynamicComponentDetail>(
+    `/components/${encodeURIComponent(componentId)}/generate-design-background`,
+    {
+      method: "POST",
+      body: JSON.stringify({ prompt }),
+    },
+  );
+}
+
+export async function streamComponentArtifactUi(
+  componentId: string,
+  body: {
+    design_notes?: string;
+    picked_selector?: string;
+    picked_html?: string;
+    model?: string;
+  },
+  callbacks: {
+    onChunk: (delta: string, accumulated: string) => void;
+    onDone: (detail: DynamicComponentDetail) => void;
+    onError: (detail: string) => void;
+  },
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(
+    `/api/components/${encodeURIComponent(componentId)}/artifact-ui/stream`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    },
+  );
+  if (!res.ok || !res.body) {
+    throw await responseError(res);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let accumulated = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const rawEvent of parts) {
+      for (const line of rawEvent.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr) continue;
+        try {
+          const parsed = JSON.parse(jsonStr) as {
+            type?: string;
+            delta?: string;
+            detail?: string;
+            component?: DynamicComponentDetail;
+          };
+          if (parsed.type === "chunk" && parsed.delta) {
+            accumulated += parsed.delta;
+            callbacks.onChunk(parsed.delta, accumulated);
+          } else if (parsed.type === "done" && parsed.component) {
+            callbacks.onDone(parsed.component);
+          } else if (parsed.type === "error") {
+            callbacks.onError(parsed.detail || "Erreur lors de la génération de l'Artifact UI.");
+          }
+        } catch {
+          // Ignore malformed partial SSE frames
+        }
+      }
+    }
+  }
 }

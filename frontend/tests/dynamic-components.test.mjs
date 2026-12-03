@@ -74,8 +74,13 @@ test("DynamicComponents Studio covers Wizard, Lego Bricks, ADR-0006 Sandbox, Pin
   assert.match(modalSrc, /Aperçu Interactif en Direct/);
 
   // 3. Security ADR-0006: sandboxed iframe without allow-same-origin + postMessage verification
-  assert.match(rendererSrc, /sandbox="allow-scripts allow-forms allow-modals allow-downloads"/);
+  const artifactFrameSrc = fs.readFileSync(
+    path.join(rootDir, "components", "dynamic-component-artifact-frame.tsx"),
+    "utf8",
+  );
+  assert.match(artifactFrameSrc, /sandbox="allow-scripts allow-forms allow-modals allow-downloads"/);
   assert.doesNotMatch(rendererSrc, /allow-same-origin/);
+  assert.doesNotMatch(artifactFrameSrc, /allow-same-origin/);
   assert.match(rendererSrc, /ev\.source !== iframeWin/);
 
   // 4. Rich visual widget bricks (Study revision toolkit + Histograms/Curves + Geo/MindMap)
@@ -94,9 +99,40 @@ test("DynamicComponents Studio covers Wizard, Lego Bricks, ADR-0006 Sandbox, Pin
     "blank_sheet",
     "histogram",
     "line_chart",
+    "radar_chart",
+    "progress_bars",
+    "schedule_grid",
+    "decision_matrix",
+    "accordion",
   ]) {
     assert.match(clientSrc, new RegExp(`kind:\\s*"${kind}"`));
   }
+  assert.match(clientSrc, /sanitizeComponentOptionLabel/);
+  assert.match(modalSrc, /modalFullscreen/);
+  assert.match(modalSrc, /builderCollapsed/);
+  assert.match(modalCss, /container-type:\s*inline-size/);
+  assert.match(rendererCss, /@container\s*\(max-width:/);
+
+  // 4b. Direction artistique & design sur-mesure (zéro dangerouslySetInnerHTML pour les logos SVG)
+  const themeSrc = fs.readFileSync(
+    path.join(rootDir, "components/dynamic-component-theme.tsx"),
+    "utf8",
+  );
+  const designEditorSrc = fs.readFileSync(
+    path.join(rootDir, "components/dynamic-component-design-editor.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(themeSrc, /dangerouslySetInnerHTML/);
+  assert.match(themeSrc, /svgToSafeDataUri/);
+  assert.match(themeSrc, /ComponentHeroBanner/);
+  assert.match(themeSrc, /botanical_fresh/);
+  assert.match(themeSrc, /color-mix\(in srgb/);
+  assert.match(designEditorSrc, /generateComponentDesignBackground/);
+  assert.match(builderSrc, /5\. Design & Identité/);
+  assert.match(rendererSrc, /ComponentHeroBanner/);
+  assert.match(modalSrc, /ComponentCustomLogo/);
+  assert.doesNotMatch(themeSrc, /:\s*any\b/);
+  assert.doesNotMatch(designEditorSrc, /:\s*any\b/);
   assert.match(richWidgetsSrc, /MapBrickWidget/);
   assert.match(richWidgetsSrc, /MindMapBrickWidget/);
   assert.match(studyChartsSrc, /LearnQuiz/);

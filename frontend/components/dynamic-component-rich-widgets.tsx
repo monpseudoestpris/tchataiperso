@@ -7,6 +7,10 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import {
+  extractOptionDefaultWeight,
+  sanitizeComponentOptionLabel,
+} from "@/lib/dynamic-components";
 import type {
   ChecklistItemOutput,
   ComparisonOutputData,
@@ -288,19 +292,34 @@ export function parseWeightedMixString(
   const order: string[] = [];
   const weights: Record<string, number> = {};
 
+  // Nettoie les options potentiellement sérialisées `{'label': 'Protéines', 'default': 40}`
+  const cleanOptions: string[] = [];
+  const defaultWeightsFromOptions: Record<string, number> = {};
+  for (const rawOpt of options) {
+    const clean = sanitizeComponentOptionLabel(rawOpt);
+    if (!clean) continue;
+    if (!cleanOptions.includes(clean)) cleanOptions.push(clean);
+    const w = extractOptionDefaultWeight(rawOpt);
+    if (w !== null) defaultWeightsFromOptions[clean] = w;
+  }
+
   for (const part of (rawValue || "").split(/[,;]+/)) {
     const trimmed = part.trim();
     if (!trimmed) continue;
+    // Ignore les fragments parasites `default': 40}` issus d'un ancien split sur virgule
+    if (/^['"]?(?:default|weight|pct|percent|percentage)['"]?\s*:/i.test(trimmed)) {
+      continue;
+    }
     const m1 = /^(\d{1,3})\s*%\s*(.+)$/.exec(trimmed);
     const m2 = !m1 ? /^(.+?)\s*[:=]\s*(\d{1,3})\s*%?$/.exec(trimmed) : null;
     if (m1) {
-      const label = m1[2].trim();
+      const label = sanitizeComponentOptionLabel(m1[2]);
       if (label && !order.includes(label)) {
         order.push(label);
         weights[label] = Number(m1[1]);
       }
     } else if (m2) {
-      const label = m2[1].trim();
+      const label = sanitizeComponentOptionLabel(m2[1]);
       if (label && !order.includes(label)) {
         order.push(label);
         weights[label] = Number(m2[2]);
@@ -308,14 +327,21 @@ export function parseWeightedMixString(
     }
   }
 
-  if (order.length === 0 && options.length > 0) {
-    if (options.length >= 2) {
+  if (order.length === 0 && cleanOptions.length > 0) {
+    const weightedKeys = cleanOptions.filter((k) => defaultWeightsFromOptions[k] !== undefined);
+    if (weightedKeys.length >= 2) {
       return {
-        order: [options[0], options[1]],
-        weights: { [options[0]]: 80, [options[1]]: 20 },
+        order: weightedKeys,
+        weights: normalizeWeightsTo100(weightedKeys, defaultWeightsFromOptions),
       };
     }
-    return { order: [options[0]], weights: { [options[0]]: 100 } };
+    if (cleanOptions.length >= 2) {
+      return {
+        order: [cleanOptions[0], cleanOptions[1]],
+        weights: { [cleanOptions[0]]: 80, [cleanOptions[1]]: 20 },
+      };
+    }
+    return { order: [cleanOptions[0]], weights: { [cleanOptions[0]]: 100 } };
   }
 
   return { order, weights: normalizeWeightsTo100(order, weights) };
@@ -350,9 +376,14 @@ export function WeightedMixInputWidget({
   );
 
   const allOptions = useMemo(() => {
-    const merged = [...options];
+    const merged: string[] = [];
+    for (const rawOpt of options) {
+      const clean = sanitizeComponentOptionLabel(rawOpt);
+      if (clean && !merged.includes(clean)) merged.push(clean);
+    }
     for (const item of [...extraOptions, ...parsed.order]) {
-      if (item && !merged.includes(item)) merged.push(item);
+      const clean = sanitizeComponentOptionLabel(item);
+      if (clean && !merged.includes(clean)) merged.push(clean);
     }
     return merged;
   }, [extraOptions, options, parsed.order]);
@@ -518,13 +549,13 @@ export function WeightedMixInputWidget({
         </div>
       )}
 
-      {/* Ajout rapide d'un style personnalisé à la volée */}
+      {/* Ajout rapide d'un élément personnalisé à la volée */}
       <div style={{ display: "flex", gap: 6 }}>
         <input
           type="text"
           className={styles.input}
-          style={{ padding: "5px 9px", fontSize: 12 }}
-          placeholder="Ajouter un autre style (ex: Plongée, Œnologie, Trek…)"
+          style={{ padding: "6px 10px", fontSize: 12.5 }}
+          placeholder="Ajouter un critère ou élément personnalisé…"
           value={customStyleText}
           onChange={(ev) => setCustomStyleText(ev.target.value)}
           onKeyDown={(ev) => {

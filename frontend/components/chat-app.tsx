@@ -29,6 +29,12 @@ import {
   type UrlImportSubmitPayload,
 } from "@/lib/youtube-actions";
 import { CodeCanvas } from "@/components/code-canvas";
+import { ArtifactInlineCard } from "@/components/artifact-inline-card";
+import {
+  collectConversationArtifactVersions,
+  parseMessageArtifacts,
+  type ArtifactVersionEntry,
+} from "@/lib/artifacts";
 import { DeepSearchModal } from "@/components/deep-search-modal";
 import { ResearchActivityModal } from "@/components/research-activity-modal";
 import type { ResearchActivity, ResearchRun } from "@/lib/research-activity";
@@ -81,7 +87,8 @@ import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import { extractDocMetaFromImageSrc, isIncompleteLocalDocImage, isLocalVisualDocImage, linkifyPageCitations, parseAssetCitationHref, parsePageCitationHref, prepareStreamingVisualMarkdown } from "@/lib/visual-doc-markdown";
 import { collectConversationCanvasFiles, createZipBlob, extractCanvasFiles, hasExplicitCanvasFiles, triggerBlobDownload, type CanvasFile } from "@/lib/code-canvas";
 import { hasInteractiveLearnModules, stripInteractiveModulesForBody } from "@/lib/learn-parser";
-import { useModelFavorites } from "@/lib/model-favorites";
+import { resolveStartupDefaultModel, useModelFavorites } from "@/lib/model-favorites";
+import { GoogleQuickModelsBar } from "@/components/google-quick-models-bar";
 import { broadcastCrossTabLogout, type CrossTabChatPayload } from "@/lib/cross-tab-bridge";
 import { useCrossTabChatReceiver } from "@/lib/use-cross-tab-chat-receiver";
 
@@ -461,6 +468,10 @@ const MessageView = memo(function MessageView({
   onToggleSpeak,
   onStopSpeak,
   onCrystallize,
+  artifactVersionByMsgAndId,
+  conversationId,
+  currentModel,
+  onOpenedInPages,
 }: {
   message: Message;
   streaming?: boolean;
@@ -483,6 +494,10 @@ const MessageView = memo(function MessageView({
   onToggleSpeak?: (message: Message) => void;
   onStopSpeak?: () => void;
   onCrystallize?: (message: Message) => void;
+  artifactVersionByMsgAndId?: Record<string, number>;
+  conversationId?: string | null;
+  currentModel?: string;
+  onOpenedInPages?: (page: WebPage) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [zipDownloaded, setZipDownloaded] = useState(false);
@@ -591,6 +606,14 @@ const MessageView = memo(function MessageView({
     () => (!isUser && visualDocs?.length ? linkifyPageCitations(streamingSafeContent, visualDocs) : streamingSafeContent),
     [isUser, visualDocs, streamingSafeContent],
   );
+  const parsedArtifacts = useMemo(
+    () =>
+      isUser
+        ? { artifacts: [], strippedMarkdown: displayContent }
+        : parseMessageArtifacts(displayContent, Boolean(streaming)),
+    [isUser, displayContent, streaming],
+  );
+  const proseContent = parsedArtifacts.strippedMarkdown;
   const followUpQuestions = followUpData.questions;
   const visibleSources = showAllSources ? textSources : textSources.slice(0, 8);
   const explicitCanvasFiles = useMemo(
@@ -674,7 +697,7 @@ const MessageView = memo(function MessageView({
     {!isUser && effectiveThought ? (
       <ThoughtAccordion thought={effectiveThought} isStreaming={streaming && !displayContent.trim()} />
     ) : null}
-    {displayContent ? <div className={`markdown ${streaming ? "is-streaming" : ""}`}><ReactMarkdown urlTransform={url => url} remarkPlugins={markdownRemarkPlugins} rehypePlugins={markdownRehypePlugins} components={{
+    {proseContent ? <div className={`markdown ${streaming ? "is-streaming" : ""}`}><ReactMarkdown urlTransform={url => url} remarkPlugins={markdownRemarkPlugins} rehypePlugins={markdownRehypePlugins} components={{
       p: ({ children }) => <p>{isUser ? renderNodeWithMentions(children) : children}</p>,
       a: ({ children, href }) => {
         const citation = parsePageCitationHref(href);
@@ -782,7 +805,18 @@ const MessageView = memo(function MessageView({
         return <div className="code-block"><div className="code-label"><span>Code</span>{onOpenCanvas && canvasFiles.length > 0 && <button type="button" className="code-open-canvas" onClick={() => onOpenCanvas(message.id, canvasFiles[0]?.path, !isExplicitCanvas)}><Code2 size={11} />Ouvrir dans le Canvas</button>}</div><pre>{children}</pre></div>;
       },
       table: ({ children }) => <div className="table-scroll"><table>{children}</table></div>,
-    }}>{normalizeMathMarkdown(displayContent)}</ReactMarkdown></div> : streaming && !effectiveThought ? <div className="thinking-dots" aria-label="Réponse en cours"><i /><i /><i /></div> : null}
+    }}>{normalizeMathMarkdown(proseContent)}</ReactMarkdown></div> : streaming && !effectiveThought && parsedArtifacts.artifacts.length === 0 ? <div className="thinking-dots" aria-label="Réponse en cours"><i /><i /><i /></div> : null}
+    {!isUser && parsedArtifacts.artifacts.map((art) => (
+      <ArtifactInlineCard
+        key={`${message.id}-${art.id}`}
+        artifact={art}
+        versionNumber={artifactVersionByMsgAndId?.[`${message.id}:${art.id}`] ?? 1}
+        conversationId={conversationId}
+        currentModel={currentModel}
+        onOpen={() => onOpenCanvas?.(message.id, art.filePath, false)}
+        onOpenedInPages={onOpenedInPages}
+      />
+    ))}
     {hasInteractiveModules && (
       <div className="chat-learn-interactive-banner" role="region" aria-label="Auto-évaluation et révision active">
         <div className="chat-learn-banner-icon">
@@ -807,7 +841,7 @@ const MessageView = memo(function MessageView({
         )}
       </div>
     )}
-    {!isUser && canvasFiles.length > 0 && <div className="message-canvas-card" role="region" aria-label="Projet Canvas généré">
+    {!isUser && parsedArtifacts.artifacts.length === 0 && canvasFiles.length > 0 && <div className="message-canvas-card" role="region" aria-label="Projet Canvas généré">
       <div className="message-canvas-card-header">
         <div className="message-canvas-card-title">
           <span className="message-canvas-icon"><Code2 size={16} /></span>
@@ -1153,6 +1187,24 @@ const MessageView = memo(function MessageView({
             >
               <Brain size={13} />
               <span>Cristalliser</span>
+            </button>
+            <span className="message-action-separator" />
+          </>
+        )}
+        {parsedArtifacts.artifacts.length === 0 && onRegenerateExercise && (
+          <>
+            <button
+              type="button"
+              disabled={actionDisabled}
+              onClick={() =>
+                onRegenerateExercise(
+                  "Transforme ta réponse précédente en un Artifact interactif autonome (<clair-artifact id=\"artifact-interactif\" type=\"html\" title=\"...\">) visuel, complet et manipulable.",
+                )
+              }
+              title="Transformer cette réponse en Artifact interactif dans le panneau latéral"
+            >
+              <Sparkles size={13} />
+              <span>En Artifact</span>
             </button>
             <span className="message-action-separator" />
           </>
@@ -1888,7 +1940,7 @@ export function ChatApp() {
       api<Skill[]>("/skills", { signal }).catch(() => [] as Skill[]),
       fetchTopics().catch(() => [] as TopicSpace[]),
     ]);
-    setConfig(settings); setModel(settings.default_model); setConversations(chats); setMemories(savedMemories); setSkills(userSkills); setTopics(topicsList);
+    setConfig(settings); setModel(resolveStartupDefaultModel(settings.models, settings.default_model)); setConversations(chats); setMemories(savedMemories); setSkills(userSkills); setTopics(topicsList);
     void loadFamily(signal);
   }
 
@@ -1919,7 +1971,7 @@ export function ChatApp() {
           fetchTopics().catch(() => [] as TopicSpace[]),
         ]);
         if (!active) return;
-        setConfig(settings); setModel(settings.default_model); setConversations(chats); setMemories(savedMemories); setSkills(userSkills); setTopics(topicsList);
+        setConfig(settings); setModel(resolveStartupDefaultModel(settings.models, settings.default_model)); setConversations(chats); setMemories(savedMemories); setSkills(userSkills); setTopics(topicsList);
         void loadFamily(controller.signal);
       }).catch(err => {
         if (!active || (err instanceof ApiError && err.status === 401)) return;
@@ -2222,6 +2274,42 @@ export function ChatApp() {
   }, [groupMode, filteredConversations, availableThemes, topics]);
 
   const hasActiveFilter = Boolean(query.trim() || selectedKeyword || selectedTheme);
+
+  const artifactVersionsMap = useMemo(
+    () => collectConversationArtifactVersions(messages, streamingId),
+    [messages, streamingId],
+  );
+
+  const artifactVersionByMsgAndId = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const entries of artifactVersionsMap.values()) {
+      for (const entry of entries) {
+        out[`${entry.messageId}:${entry.artifact.id}`] = entry.versionNumber;
+      }
+    }
+    return out;
+  }, [artifactVersionsMap]);
+
+  const activeArtifactVersions = useMemo<ArtifactVersionEntry[]>(() => {
+    const allLists = Array.from(artifactVersionsMap.values());
+    if (allLists.length === 0) return [];
+    if (canvasMessageId) {
+      const match = allLists.find((entries) =>
+        entries.some((e) => e.messageId === canvasMessageId),
+      );
+      if (match) return match;
+    }
+    return allLists[allLists.length - 1];
+  }, [artifactVersionsMap, canvasMessageId]);
+
+  const activeArtifactVersionNumber = useMemo(() => {
+    if (!activeArtifactVersions.length) return undefined;
+    if (canvasMessageId) {
+      const found = activeArtifactVersions.find((e) => e.messageId === canvasMessageId);
+      if (found) return found.versionNumber;
+    }
+    return activeArtifactVersions[activeArtifactVersions.length - 1].versionNumber;
+  }, [activeArtifactVersions, canvasMessageId]);
 
   const canvasFiles = useMemo(
     () => collectConversationCanvasFiles(messages, canvasMessageId, streamingId, codeMode || canvasIncludeUnnamed),
@@ -2563,7 +2651,7 @@ export function ChatApp() {
     if (busy === "cleanup" || busy === "switch") return;
     setBusy("cleanup");
     const warning = await discardUploads(attachments);
-    setConversation(null); setDraft(""); setAttachments([]); setModel(config?.default_model ?? ""); setError(""); setSidebarOpen(false); setAtBottom(true);
+    setConversation(null); setDraft(""); setAttachments([]); setModel(resolveStartupDefaultModel(config?.models ?? [], config?.default_model)); setError(""); setSidebarOpen(false); setAtBottom(true);
     setPendingCreativity(null);
     setPendingSamplingParams(null);
     setActiveTopicSpaceId(topicId ?? null);
@@ -3905,6 +3993,13 @@ export function ChatApp() {
         <div className="topbar-left">
           <IconButton label="Ouvrir le menu" className="mobile-only" onClick={() => setSidebarOpen(true)}><Menu size={21} /></IconButton>
           <div className="model-select-wrap"><button type="button" className="model-selector-btn" onClick={() => setModelModalOpen(true)} disabled={!config || working} title="Changer de modèle IA (voir tous les modèles, prix, contexte, vision)" aria-label="Changer de modèle IA"><span className="model-indicator" />{isFavorite(model) && <span className="model-topbar-pill favorite" title="Modèle favori"><Star size={11} fill="currentColor" /></span>}<span className="model-current-name">{currentModelInfo?.name || model || "Modèle IA"}</span>{currentModelInfo?.vision && <span className="model-topbar-pill vision" title="Modèle multimodal avec vision (images acceptées)"><Eye size={11} /><span>Vision</span></span>}{currentModelPriceTag && <span className={`model-topbar-pill price ${currentModelPriceTag === "Gratuit" ? "is-free" : ""}`}>{currentModelPriceTag}</span>}<ChevronDown size={14} className="model-chevron" /></button></div>
+          <GoogleQuickModelsBar
+            models={config?.models ?? []}
+            currentModel={model}
+            serverDefaultModel={config?.default_model}
+            disabled={!config || working}
+            onSelectModel={(selectedId) => { void changeModel(selectedId); }}
+          />
         </div>
         <div className="topbar-right">
           {/* Compétences & Créativité du tchat */}
@@ -4376,7 +4471,7 @@ export function ChatApp() {
               })() : (
                 <div className="welcome"><div className="welcome-eyebrow"><span /> UN PEU DE CLARTÉ, BEAUCOUP DE POSSIBILITÉS</div><BrandMark /><h1>Qu’avez-vous en tête<span> aujourd’hui ?</span></h1><p>Un espace pour vos questions, vos idées et vos projets.<br />Commencez quelque part. On avance ensemble.</p><div className="suggestions">{suggestions.map((item, index) => <button type="button" className="suggestion" key={item.title} disabled={working} onClick={() => { if (index === 3) { openImageStudio(item.prompt); } else if (index === 1) { openBlogModal(item.prompt); } else { setDraft(item.prompt); expandComposer(true); } }}><span className={`suggestion-icon suggestion-icon-${index}`}><item.icon size={19} strokeWidth={1.6} /></span><strong>{item.title}</strong><span>{item.description}</span><ChevronRight size={15} className="suggestion-arrow" /></button>)}</div><div className="welcome-note"><Brain size={14} /><span>Les souvenirs que vous choisissez gardent le fil d’une conversation à l’autre.</span></div></div>
               )
-            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal("all")} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onTriggerToolAction={executeChatToolAction} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} onCrystallize={msg => { const idx = messages.findIndex(m => m.id === msg.id); const prevUser = idx > 0 ? [...messages.slice(0, idx)].reverse().find(m => m.role === "user") : undefined; setCrystallizeSource({ content: msg.content, question: prevUser?.content, conversationId: conversation?.id, conversationTitle: conversation?.title, messageId: msg.id, modelName: conversation?.model }); }} />)}<div ref={bottomRef} /></div>}
+            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal("all")} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onTriggerToolAction={executeChatToolAction} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} onCrystallize={msg => { const idx = messages.findIndex(m => m.id === msg.id); const prevUser = idx > 0 ? [...messages.slice(0, idx)].reverse().find(m => m.role === "user") : undefined; setCrystallizeSource({ content: msg.content, question: prevUser?.content, conversationId: conversation?.id, conversationTitle: conversation?.title, messageId: msg.id, modelName: conversation?.model }); }} artifactVersionByMsgAndId={artifactVersionByMsgAndId} conversationId={conversation?.id} currentModel={model} onOpenedInPages={createdPage => { setWebPagesModalTab("pages"); setWebPagesInitialPageId(createdPage.id); setWebPagesModalOpen(true); }} />)}<div ref={bottomRef} /></div>}
           </div>
           {!atBottom && !!messages.length && <IconButton className="scroll-bottom" label="Aller aux derniers messages" onClick={() => { atBottomRef.current = true; setAtBottom(true); messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "smooth" }); }}><ArrowDown size={18} /></IconButton>}
 
@@ -4754,7 +4849,9 @@ export function ChatApp() {
               textareaRef.current?.focus();
             }}
             onRunPrompt={promptText => {
-              setCodeMode(true);
+              if (activeArtifactVersions.length === 0) {
+                setCodeMode(true);
+              }
               void send(
                 undefined,
                 undefined,
@@ -4769,6 +4866,11 @@ export function ChatApp() {
                 true,
               );
             }}
+            artifactVersions={activeArtifactVersions}
+            activeVersionNumber={activeArtifactVersionNumber}
+            onSelectArtifactVersion={entry =>
+              openCanvasForMessage(entry.messageId, entry.artifact.filePath, false)
+            }
             models={config?.models ?? []}
             currentModel={model}
             conversationId={conversation?.id}
@@ -4802,6 +4904,7 @@ export function ChatApp() {
       <ModelModal
         currentModel={model}
         models={config?.models ?? []}
+        serverDefaultModel={config?.default_model}
         onSelectModel={async (selectedId) => {
           await changeModel(selectedId);
           setModelModalOpen(false);

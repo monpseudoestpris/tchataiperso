@@ -203,3 +203,28 @@ def test_components_crud_isolation_versioning_runs_and_bridges(tmp_path: Path) -
         assert len(geo_out["mind_map"]["branches"]) >= 2
         assert len(geo_out["timeline"]) >= 2
         assert len(geo_out["checklist"]) >= 2
+
+        # 12. Artifact UI SSE streaming, versioning & tenant isolation
+        stream_bob_forbidden = client.post(
+            f"/api/components/{priv_bob_id}/artifact-ui/stream",
+            json={"design_notes": "Layout 3 colonnes"},
+        )
+        assert "Composant introuvable" in stream_bob_forbidden.text
+
+        stream_resp = client.post(
+            f"/api/components/{geo_comp_id}/artifact-ui/stream",
+            json={
+                "design_notes": "Grille moderne aérée",
+                "picked_selector": "div.shell",
+                "picked_html": "<div class='shell'>Test</div>",
+            },
+        )
+        assert stream_resp.status_code == 200
+        body_text = stream_resp.text
+        assert '"type": "chunk"' in body_text
+        assert '"type": "done"' in body_text
+        assert "window.clair" in body_text
+        refreshed = client.get(f"/api/components/{geo_comp_id}").json()
+        assert refreshed["render_mode"] == "custom_html"
+        assert refreshed["version_number"] >= 2
+        assert len(refreshed["versions_history"]) >= 1

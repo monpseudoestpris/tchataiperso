@@ -41,7 +41,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { injectSandboxStorageShim } from "@/lib/code-canvas";
+import { sanitizeComponentOptionLabel } from "@/lib/dynamic-components";
 import {
   bridgeComponentRun,
   deleteComponentRun,
@@ -74,6 +74,19 @@ import {
   QuizBrickWidget,
   StudySheetBrickWidget,
 } from "./dynamic-component-study-charts";
+import {
+  AccordionBrickWidget,
+  DecisionMatrixBrickWidget,
+  ProgressBarsBrickWidget,
+  RadarChartBrickWidget,
+  ScheduleGridBrickWidget,
+} from "./dynamic-component-extra-widgets";
+import {
+  buildComponentThemeStyle,
+  ComponentHeroBanner,
+  resolveDesignConfig,
+} from "./dynamic-component-theme";
+import { DynamicComponentArtifactFrame } from "./dynamic-component-artifact-frame";
 import { BlankSheetBrickWidget } from "./dynamic-component-blank-sheet";
 import styles from "./dynamic-component-renderer.module.css";
 
@@ -150,6 +163,7 @@ export interface DynamicComponentRendererProps {
   onEnsureSavedBeforeExecute?: () => Promise<string | null>;
   onRunRecorded?: (run: DynamicComponentRun, nextState: Record<string, unknown>) => void;
   onRunDeleted?: (runId: string) => void;
+  onArtifactUpdated?: (detail: DynamicComponentDetail) => void;
   onBridgeCreated?: (res: {
     target: "chat" | "page" | "presentation";
     conversation_id?: string;
@@ -168,6 +182,7 @@ export function DynamicComponentRenderer({
   onEnsureSavedBeforeExecute,
   onRunRecorded,
   onRunDeleted,
+  onArtifactUpdated,
   onBridgeCreated,
 }: DynamicComponentRendererProps) {
   const manifest = manifestOverride ?? component.manifest;
@@ -524,11 +539,14 @@ export function DynamicComponentRenderer({
             value={String(val ?? "")}
             onChange={(ev) => setFieldValue(ib.key, ev.target.value)}
           >
-            {ib.options.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
+            {ib.options
+              .map((o) => sanitizeComponentOptionLabel(o))
+              .filter(Boolean)
+              .map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
           </select>
         </div>
       );
@@ -553,8 +571,11 @@ export function DynamicComponentRenderer({
         <div key={ib.key} className={styles.fieldGroup}>
           <span className={styles.fieldLabel}>{ib.label}</span>
           <div className={styles.chipRow}>
-            {ib.options.map((opt) => {
-              const active = picked.includes(opt);
+            {ib.options
+              .map((o) => sanitizeComponentOptionLabel(o))
+              .filter(Boolean)
+              .map((opt) => {
+                const active = picked.includes(opt);
               return (
                 <button
                   key={opt}
@@ -718,6 +739,101 @@ export function DynamicComponentRenderer({
                   </p>
                 )}
               </section>
+            );
+          }
+
+          const radarData =
+            ub.kind === "radar_chart"
+              ? resolveBrickData<ComponentRunOutputs["radar_chart"]>(
+                  outputs,
+                  ub.data_key,
+                  "radar_chart",
+                )
+              : undefined;
+          if (ub.kind === "radar_chart" && radarData) {
+            return (
+              <RadarChartBrickWidget
+                key={ub.id}
+                title={ub.title}
+                subtitle={ub.subtitle}
+                data={radarData}
+              />
+            );
+          }
+
+          const progressData =
+            ub.kind === "progress_bars"
+              ? resolveBrickData<ComponentRunOutputs["progress_bars"]>(
+                  outputs,
+                  ub.data_key,
+                  "progress_bars",
+                )
+              : undefined;
+          if (ub.kind === "progress_bars" && progressData) {
+            return (
+              <ProgressBarsBrickWidget
+                key={ub.id}
+                title={ub.title}
+                subtitle={ub.subtitle}
+                data={progressData}
+              />
+            );
+          }
+
+          const scheduleData =
+            ub.kind === "schedule_grid"
+              ? resolveBrickData<ComponentRunOutputs["schedule_grid"]>(
+                  outputs,
+                  ub.data_key,
+                  "schedule_grid",
+                )
+              : undefined;
+          if (ub.kind === "schedule_grid" && scheduleData) {
+            return (
+              <ScheduleGridBrickWidget
+                key={ub.id}
+                title={ub.title}
+                subtitle={ub.subtitle}
+                data={scheduleData}
+              />
+            );
+          }
+
+          const matrixData =
+            ub.kind === "decision_matrix"
+              ? resolveBrickData<ComponentRunOutputs["decision_matrix"]>(
+                  outputs,
+                  ub.data_key,
+                  "decision_matrix",
+                )
+              : undefined;
+          if (ub.kind === "decision_matrix" && matrixData) {
+            return (
+              <DecisionMatrixBrickWidget
+                key={ub.id}
+                title={ub.title}
+                subtitle={ub.subtitle}
+                data={matrixData}
+              />
+            );
+          }
+
+          const accordionData =
+            ub.kind === "accordion"
+              ? resolveBrickData<ComponentRunOutputs["accordion"]>(
+                  outputs,
+                  ub.data_key,
+                  "accordion",
+                )
+              : undefined;
+          if (ub.kind === "accordion" && Array.isArray(accordionData) && accordionData.length > 0) {
+            return (
+              <AccordionBrickWidget
+                key={ub.id}
+                title={ub.title}
+                subtitle={ub.subtitle}
+                items={accordionData}
+              />
             );
           }
 
@@ -1137,27 +1253,43 @@ export function DynamicComponentRenderer({
 
   const chatEnabled =
     manifest.chat_config.enabled || manifest.ui_bricks.some((b) => b.kind === "chat");
+  const designCfg = resolveDesignConfig(manifest.design_config);
+  const themeStyle = buildComponentThemeStyle(designCfg);
 
   return (
-    <div className={styles.rendererRoot}>
+    <div
+      className={styles.rendererRoot}
+      style={themeStyle}
+      data-card-style={designCfg.card_style}
+      data-bg-pattern={designCfg.bg_pattern}
+    >
+      <ComponentHeroBanner
+        name={component.name}
+        tagline={component.tagline || component.mission}
+        design={designCfg}
+        fallbackIcon={<ComponentIcon icon={component.icon} size={26} />}
+      />
+
       {/* Barre d'état, mode de rendu, mémoire persistante & ponts de sortie */}
       <div className={styles.topBar}>
         <div className={styles.topBarMeta}>
           <span className={styles.badge}>v{component.version_number || 1}</span>
-          {component.custom_html && (
-            <button
-              type="button"
-              className={styles.btn}
-              onClick={() =>
-                setActiveRenderMode((m) => (m === "native" ? "custom_html" : "native"))
-              }
-            >
-              <Code2 size={14} />
-              <span>
-                {activeRenderMode === "native" ? "Voir UI HTML sur-mesure" : "Voir UI React native"}
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`${styles.btn} ${activeRenderMode === "custom_html" ? styles.btnPrimary : ""}`}
+            onClick={() =>
+              setActiveRenderMode((m) => (m === "native" ? "custom_html" : "native"))
+            }
+          >
+            {activeRenderMode === "native" ? <Sparkles size={14} /> : <Code2 size={14} />}
+            <span>
+              {activeRenderMode === "native"
+                ? component.custom_html
+                  ? "Artifact UI sur-mesure"
+                  : "Créer en Artifact UI Live"
+                : "Voir Briques React natives"}
+            </span>
+          </button>
           {manifest.state_config.enabled && (
             <button
               type="button"
@@ -1308,13 +1440,19 @@ export function DynamicComponentRenderer({
         </section>
       )}
 
-      {activeRenderMode === "custom_html" && component.custom_html ? (
-        <iframe
-          ref={iframeRef}
-          title={`Aperçu isolé ${component.name}`}
-          className={styles.sandboxFrame}
-          sandbox="allow-scripts allow-forms allow-modals allow-downloads"
-          srcDoc={injectSandboxStorageShim(component.custom_html)}
+      {activeRenderMode === "custom_html" ? (
+        <DynamicComponentArtifactFrame
+          componentId={component.id}
+          componentName={component.name}
+          initialHtml={component.custom_html || ""}
+          currentModel={currentModel}
+          iframeRef={iframeRef}
+          onEnsureSaved={async () => {
+            if (!onEnsureSavedBeforeExecute) return null;
+            const savedId = await onEnsureSavedBeforeExecute();
+            return savedId ? { ...component, id: savedId } : null;
+          }}
+          onArtifactUpdated={onArtifactUpdated}
         />
       ) : (
         <div

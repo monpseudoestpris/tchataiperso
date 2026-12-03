@@ -308,6 +308,15 @@ DEFAULT_GOOGLE_CLOUD_MODELS: list[dict[str, Any]] = [
         "supported_parameters": ["temperature", "top_p", "seed", "reasoning_effort"],
     },
     {
+        "id": "google/gemini-4-carbon",
+        "name": "Google: Gemini 4 Carbon (Google Cloud)",
+        "vision": True,
+        "provider": "google",
+        "reasoning": True,
+        "context_length": 1000000,
+        "supported_parameters": ["temperature", "top_p", "seed", "reasoning_effort"],
+    },
+    {
         "id": "google/gemini-4-neon",
         "name": "Google: Gemini 4 Neon (Google Cloud)",
         "vision": True,
@@ -453,8 +462,8 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     llm_api_key: SecretStr = SecretStr("")
     llm_base_url: str = "https://openrouter.ai/api/v1"
-    llm_models: str = '[{"id":"openai/gpt-4o-mini","name":"GPT-4o mini","vision":true},{"id":"mistralai/mistral-small-3.2-24b-instruct","name":"Mistral Small 3.2","vision":true}]'
-    default_model: str = "openai/gpt-4o-mini"
+    llm_models: str = '[{"id":"google/gemini-4-hydrogen","name":"Google: Gemini 4 Hydrogen (Google Cloud)","vision":true},{"id":"openai/gpt-4o-mini","name":"GPT-4o mini","vision":true},{"id":"mistralai/mistral-small-3.2-24b-instruct","name":"Mistral Small 3.2","vision":true}]'
+    default_model: str = "google/gemini-4-hydrogen"
     searxng_url: str = ""
     brave_api_key: SecretStr = SecretStr("")
     duckduckgo_enabled: bool = False

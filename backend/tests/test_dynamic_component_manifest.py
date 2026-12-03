@@ -218,3 +218,91 @@ def test_bootstrap_idempotently_migrates_legacy_webpage_apps(tmp_path) -> None:
     )
     assert converted["render_mode"] == "native"
     engine.dispose()
+
+
+def test_normalize_manifest_sanitizes_serialized_dict_options() -> None:
+    """Corrige les options dict/chaînes sérialisées (`{'label': 'Protéines', 'default': 40}`)."""
+    m = normalize_manifest({
+        "input_bricks": [
+            {
+                "key": "macros",
+                "label": "Répartition des macronutriments",
+                "type": "weighted_mix",
+                "options": [
+                    {"label": "Protéines", "default": 40},
+                    "{'label': 'Glucides', 'default': 35}",
+                    '{"label": "Lipides", "default": 25}',
+                ],
+                "default_value": "",
+            },
+            {
+                "key": "corrupted_default",
+                "label": "Mix corrompu",
+                "type": "weighted_mix",
+                "options": [
+                    "{'label': 'Protéines', 'default': 40}",
+                    "{'label': 'Glucides', 'default': 35}",
+                    "{'label': 'Lipides', 'default': 25}",
+                ],
+                "default_value": "72% {'label': 'Protéines', 8% {'label': 'Glucides', 20% {'label': 'Lipides'",
+            },
+        ],
+    })
+    macros = m["input_bricks"][0]
+    assert macros["options"] == ["Protéines", "Glucides", "Lipides"]
+    assert macros["default_value"] == "40% Protéines, 35% Glucides, 25% Lipides"
+
+    corrupted = m["input_bricks"][1]
+    assert corrupted["options"] == ["Protéines", "Glucides", "Lipides"]
+    assert "{'label'" not in corrupted["default_value"]
+    assert "Protéines" in corrupted["default_value"]
+
+
+def test_design_config_sanitization_and_domain_inference() -> None:
+    """Valide l'assainissement XSS/SSRF de `design_config` et l'inférence Nutritionniste."""
+    from app.dynamic_component_design import infer_design_config_from_text
+
+    inferred = infer_design_config_from_text("Nutritionniste menus salade macronutriments")
+    assert inferred["preset_id"] == "botanical_fresh"
+    assert inferred["font_pairing"] == "editorial_serif"
+    assert "<svg" in inferred["custom_logo_svg"]
+    assert inferred["background_image_prompt"]
+
+    m = normalize_manifest({
+        "design_config": {
+            "preset_id": "botanical_fresh",
+            "accent_color": "#15803d",
+            "secondary_color": "not-a-color",
+            "background_image_url": "https://evil.example/tracker.png",
+            "custom_logo_svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>alert(1)</script><circle cx="32" cy="32" r="20" onload="alert(2)"/></svg>',
+            "background_opacity": 99.0,
+        },
+    })
+    dc = m["design_config"]
+    assert dc["accent_color"] == "#15803d"
+    assert dc["secondary_color"] == ""
+    assert dc["background_image_url"] == ""
+    assert dc["background_opacity"] == 0.55
+    assert "<script" not in dc["custom_logo_svg"].lower()
+    assert "onload" not in dc["custom_logo_svg"].lower()
+    assert "<circle" in dc["custom_logo_svg"]
+
+
+def test_wizard_heuristic_does_not_inject_ticker_for_non_finance_prompts() -> None:
+    """Régression : 'or' dans 'cholestérol'/'sport'/'rapport' ne doit jamais injecter Ticker ni Finance."""
+    from app.dynamic_component_wizard import _heuristic_draft_from_text
+
+    draft = _heuristic_draft_from_text(
+        "Un composant nutritionniste qui compose repas menus en fonction de mes besoins, envies, allergies et examens (cholestérol) avec liste de courses"
+    )
+    input_types = [ib["type"] for ib in draft["manifest"]["input_bricks"]]
+    cap_ids = [cb["id"] for cb in draft["manifest"]["capability_bricks"]]
+    ui_kinds = [ub["kind"] for ub in draft["manifest"]["ui_bricks"]]
+
+    assert "ticker" not in input_types
+    assert "finance_eod" not in cap_ids
+    assert "audio_gen" not in cap_ids
+    assert "exam_drill" not in ui_kinds
+    assert "schedule_grid" in ui_kinds
+    assert "progress_bars" in ui_kinds
+    assert draft["manifest"]["design_config"]["preset_id"] == "botanical_fresh"

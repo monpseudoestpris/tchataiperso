@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Check, Trash2 } from "lucide-react";
+import { sanitizeComponentOptionLabel } from "@/lib/dynamic-components";
 import {
   CAPABILITY_BRICK_SPECS,
   INPUT_BRICK_SPECS,
@@ -80,6 +81,16 @@ const UI_BRICK_PROMPT_HINTS: Record<ComponentUiBrickKind, string> = {
     "Ex : Histogramme de distribution (ex: répartition des heures / coûts / fréquences par chapitre ou période)…",
   line_chart:
     "Ex : Courbes d'évolution comparant 2 à 3 scénarios dans le temps avec valeurs chiffrées…",
+  radar_chart:
+    "Ex : Évaluer 5 à 6 axes sur 100 (ex: Protéines, Fibres, Rapidité, Budget, Satiété) en comparant Actuel vs Cible…",
+  progress_bars:
+    "Ex : Suivre les objectifs chiffrés avec valeur atteinte, cible et statut (ex: Protéines 135/150 g, Budget 420/600 €)…",
+  schedule_grid:
+    "Ex : Organiser un planning sur 3 à 7 jours avec créneaux (Petit-déjeuner, Déjeuner, Dîner ou Matin/Après-midi/Soir)…",
+  decision_matrix:
+    "Ex : Structurer en 4 quadrants (Forces, Opportunités, Vigilances, Risques ou Urgent/Important) avec actions concrètes…",
+  accordion:
+    "Ex : Présenter chaque recette, procédure ou question fréquente dans une section dépliable avec durée et étapes clés…",
   gauge:
     "Ex : Score de faisabilité globale sur 100 avec justification franche des points de vigilance…",
   quiz:
@@ -194,7 +205,7 @@ export function InputBrickCard({
         <input
           type="text"
           className={styles.input}
-          value={brick.options.join(", ")}
+          value={brick.options.map((o) => sanitizeComponentOptionLabel(o)).join(", ")}
           placeholder="Options séparées par des virgules"
           onChange={(ev) =>
             onUpdate(index, {

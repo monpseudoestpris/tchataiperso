@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import {
   createDynamicComponent,
   createEmptyManifest,
+  createWebPage,
   errorMessage,
   executePageBrick,
   updateDynamicComponent,
@@ -16,6 +17,8 @@ import {
   type PageBrick,
   type WebPage,
 } from "@/lib/api";
+import type { ArtifactVersionEntry, PickedArtifactElement } from "@/lib/artifacts";
+import { ArtifactPreviewToolbar, type ArtifactViewport } from "./artifact-toolbar";
 import {
   buildBrickWiringPrompt,
   createBrickFromTemplate,
@@ -55,6 +58,9 @@ type CodeCanvasProps = {
   integratedPageId?: string | null;
   onIntegratedToPages?: (page: WebPage) => void;
   onFilesChange?: (files: CanvasFile[]) => void;
+  artifactVersions?: ArtifactVersionEntry[];
+  activeVersionNumber?: number;
+  onSelectArtifactVersion?: (entry: ArtifactVersionEntry) => void;
 };
 
 const QUICK_CODE_PROMPTS = [
@@ -111,12 +117,20 @@ export function CodeCanvas({
   currentModel,
   initialBricks,
   integratedPageId,
+  onIntegratedToPages,
   onFilesChange,
+  artifactVersions = [],
+  activeVersionNumber,
+  onSelectArtifactVersion,
 }: CodeCanvasProps) {
   // User overrides (edited content or custom added files) and deleted custom paths
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [customFiles, setCustomFiles] = useState<Record<string, CanvasFile>>({});
   const [userViewMode, setUserViewMode] = useState<"diagram" | "code" | "preview" | null>(null);
+  const [viewport, setViewport] = useState<ArtifactViewport>("desktop");
+  const [inspectorActive, setInspectorActive] = useState(false);
+  const [pickedElement, setPickedElement] = useState<PickedArtifactElement | null>(null);
+  const [savingToPages, setSavingToPages] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -159,10 +173,19 @@ export function CodeCanvas({
         requestId?: string;
         brickId?: string;
         inputs?: Record<string, unknown>;
+        payload?: PickedArtifactElement;
       } | null;
-      if (!data || data.type !== "CLAIR_BRICK_CALL" || !data.requestId) return;
+      if (!data) return;
       const iframeWin = previewIframeRef.current?.contentWindow;
       if (!iframeWin || event.source !== iframeWin) return;
+
+      if (data.type === "CLAIR_ARTIFACT_PICK" && data.payload) {
+        setInspectorActive(false);
+        setPickedElement(data.payload);
+        return;
+      }
+
+      if (data.type !== "CLAIR_BRICK_CALL" || !data.requestId) return;
 
       const needle = String(data.brickId || "").toLowerCase();
       const targetBrick =
@@ -260,7 +283,7 @@ export function CodeCanvas({
   const previewHtml = useMemo(() => buildCanvasPreviewHtml(files, bricks), [files, bricks]);
   const canPreview = previewHtml !== null;
   const viewMode: "diagram" | "code" | "preview" =
-    userViewMode ?? (files.length === 0 ? "diagram" : "code");
+    userViewMode ?? (files.length === 0 ? "diagram" : canPreview ? "preview" : "code");
   const canIntegrateApp =
     canPreview || files.some(f => /\.(?:html?|css|mjs|js)$/i.test(f.path));
 
@@ -291,6 +314,47 @@ export function CodeCanvas({
   <script>${js}</script>
 </body>
 </html>`;
+  }
+
+  async function handleSaveToClairPages() {
+    if (!files.length || savingToPages) return;
+    const compiledHtml = buildAppHtmlForIntegration();
+    if (!compiledHtml) return;
+    setSavingToPages(true);
+    setIntegrateStatus(null);
+    try {
+      const created = await createWebPage({
+        prompt: title || "Artifact Canvas",
+        title: title || "Artifact Canvas",
+        model: currentModel,
+        kind: "page",
+        html_content: compiledHtml,
+        canvas_files: files.map(f => ({
+          path: f.path,
+          language: f.language,
+          content: f.content,
+        })),
+      });
+      setIntegrateStatus({ ok: "Enregistré dans cLAIr Pages !" });
+      onIntegratedToPages?.(created);
+    } catch (err) {
+      setIntegrateStatus({ err: errorMessage(err) });
+    } finally {
+      setSavingToPages(false);
+    }
+  }
+
+  function handleElementEditSubmit(instruction: string, el: PickedArtifactElement) {
+    const targetedPrompt =
+      `Modifie chirurgicalement l'élément ciblé \`${el.selector}\` (${el.textPreview ? `« ${el.textPreview.slice(0, 80)} »` : el.tag}) dans l'Artifact :\n` +
+      `Consigne : ${instruction}\n` +
+      `Extrait HTML ciblé :\n\`\`\`html\n${el.htmlSnippet.slice(0, 900)}\n\`\`\`\n` +
+      `Renvoie l'Artifact complet mis à jour.`;
+    if (onRunPrompt) {
+      onRunPrompt(targetedPrompt);
+    } else if (onQuickPrompt) {
+      onQuickPrompt(targetedPrompt);
+    }
   }
 
   async function handleIntegrateToMesApps() {
@@ -703,7 +767,7 @@ export function CodeCanvas({
           <div className="code-canvas-preview-bar">
             <div className="code-canvas-preview-url">
               <Eye size={13} />
-              <span>Aperçu interactif isolé (sandbox) · {files.find(f => /\.html?$/i.test(f.path))?.path ?? "index.html"}</span>
+              <span>Aperçu Artifact isolé (sandbox) · {files.find(f => /\.html?$/i.test(f.path))?.path ?? "index.html"}</span>
             </div>
             <div className="code-canvas-preview-tools">
               <button
@@ -716,18 +780,59 @@ export function CodeCanvas({
               </button>
               <button type="button" onClick={() => setViewMode("code")}>
                 <Code2 size={13} />
-                <span>Retour au code</span>
+                <span>Voir le code</span>
               </button>
             </div>
           </div>
-          <iframe
-            ref={previewIframeRef}
-            key={previewNonce}
-            className="code-canvas-iframe"
-            title="Aperçu de l'application Canvas"
-            sandbox="allow-scripts allow-forms allow-modals allow-downloads"
-            srcDoc={previewHtml ?? ""}
+          <ArtifactPreviewToolbar
+            versions={artifactVersions}
+            activeVersionNumber={activeVersionNumber}
+            onSelectVersion={onSelectArtifactVersion}
+            viewport={viewport}
+            onChangeViewport={setViewport}
+            inspectorActive={inspectorActive}
+            onToggleInspector={setInspectorActive}
+            pickedElement={pickedElement}
+            onClearPickedElement={() => setPickedElement(null)}
+            onSubmitElementEdit={
+              onRunPrompt || onQuickPrompt ? handleElementEditSubmit : undefined
+            }
+            onSaveToPages={handleSaveToClairPages}
+            savingToPages={savingToPages}
+            iframeRef={previewIframeRef}
           />
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: "flex",
+              justifyContent: "center",
+              background: viewport === "desktop" ? "transparent" : "var(--bg-subtle)",
+              padding: viewport === "desktop" ? 0 : "12px",
+              overflow: "auto",
+            }}
+          >
+            <iframe
+              ref={previewIframeRef}
+              key={previewNonce}
+              className="code-canvas-iframe"
+              style={
+                viewport === "desktop"
+                  ? { width: "100%", height: "100%" }
+                  : {
+                      width: viewport === "tablet" ? 768 : 390,
+                      maxWidth: "100%",
+                      height: "100%",
+                      borderRadius: 12,
+                      border: "1px solid var(--border-subtle)",
+                      boxShadow: "var(--shadow-md)",
+                    }
+              }
+              title="Aperçu de l'application Canvas"
+              sandbox="allow-scripts allow-forms allow-modals allow-downloads"
+              srcDoc={previewHtml ?? ""}
+            />
+          </div>
         </div>
       ) : (
         <div className="code-canvas-workspace">

@@ -212,6 +212,20 @@ Rédige un cours complet, massif, progressif et captivant, articulé selon les 8
 - **Sourçage rigoureux :** Appuie-toi sur les sources documentaires réunies en citant les références [1], [2] pour ancrer les définitions, règles d'art, citations et manuels officiels."""
 
 
+ARTIFACT_PROTOCOL_PROMPT = """Protocole Artifact Interactif (`<clair-artifact>`) :
+- Dès que l'utilisateur demande un **outil interactif, simulateur, calculateur, tableau de bord visuel, mini-application, infographie/schéma SVG autonome, ou utilise `/artifact`**, génère spontanément un Artifact rendu en direct dans le panneau latéral de cLAIr :
+<clair-artifact id="identifiant-kebab-stable" type="html" title="Titre clair et parlant">
+<!doctype html>
+<html lang="fr">... code HTML5 + CSS + JS complet, autonome, design éditorial moderne ...</html>
+</clair-artifact>
+- Types supportés : `type="html"` (application/visualisation interactive complète autonome avec CSS soigné, polices élégantes, chiffres `tabular-nums`, mode clair/sombre lisible et SVG/Canvas riches) ou `type="svg"` (schéma/infographie vectorielle `<svg viewBox="...">...</svg>`).
+- RÈGLES STRICTES :
+  1. N'utilise PAS `<clair-artifact>` pour une simple réponse explicative, une liste ou un court extrait de code (< 25 lignes) : garde le Markdown normal dans ces cas.
+  2. Dans un `<clair-artifact>`, écris TOUJOURS le code **intégral et fonctionnel** (jamais de `// ... reste du code` ni d'ellipses).
+  3. Lorsqu'un utilisateur demande de **modifier ou faire évoluer** un Artifact existant (ou cible un élément précis), réutilise **exactement le même `id`** dans `<clair-artifact id="..." ...>` pour créer proprement une nouvelle version (`v2`, `v3`…).
+  4. Hors de la balise `<clair-artifact>`, garde ton message d'accompagnement concis (2 à 5 phrases expliquant ce qui a été créé ou ajusté), car le code de l'Artifact est automatiquement affiché dans le panneau interactif à droite."""
+
+
 CODE_MODE_PROMPT = """Mode Code Canvas (éditeur interactif multi-fichiers et export ZIP) activé :
 - Agis en tant qu'architecte logiciel et développeur senior. Produis un code complet, propre, fonctionnel et directement utilisable.
 - Pour CHAQUE fichier de code ou de configuration créé ou modifié, utilise obligatoirement un bloc de code Markdown avec l'attribut `path="chemin/relatif/fichier.ext"` sur la ligne d'ouverture :
@@ -367,6 +381,8 @@ def build_context(settings: Settings, summary: str, memories: list[str], message
         prompt_parts.append(LEARN_MODE_PROMPT)
     if code_mode:
         prompt_parts.append(CODE_MODE_PROMPT)
+    elif not deep_search and not learn_mode:
+        prompt_parts.append(ARTIFACT_PROTOCOL_PROMPT)
     if followup_questions:
         prompt_parts.append(FOLLOWUP_QUESTIONS_PROMPT)
     else:

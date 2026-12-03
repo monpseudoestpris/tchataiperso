@@ -1,3 +1,4 @@
+import { injectArtifactInspectorHtml, parseMessageArtifacts } from "./artifacts";
 import { buildBricksClientRuntimeScript, type PageBrick } from "./canvas-bricks";
 
 export type CanvasFile = {
@@ -201,7 +202,22 @@ export function extractCanvasFiles(
   const filesByPath = new Map<string, CanvasFile>();
   const unnamedCounts = new Map<string, number>();
 
-  const lines = markdown.split(/\r?\n/);
+  // 1. Protocole natif `<clair-artifact>` (spontané ou explicite)
+  let sourceMarkdown = markdown;
+  if (markdown.includes("<clair-artifact")) {
+    const parsed = parseMessageArtifacts(markdown, isStreaming);
+    for (const art of parsed.artifacts) {
+      filesByPath.set(art.filePath, {
+        path: art.filePath,
+        language: art.language === "svg" ? "html" : art.language,
+        content: art.content,
+        streaming: art.streaming,
+      });
+    }
+    sourceMarkdown = parsed.strippedMarkdown;
+  }
+
+  const lines = sourceMarkdown.split(/\r?\n/);
   let inFence = false;
   let fenceChar = "";
   let fenceLen = 0;
@@ -492,7 +508,7 @@ export function buildCanvasPreviewHtml(files: CanvasFile[], bricks: PageBrick[] 
     }
   }
 
-  return injectSandboxStorageShim(doc);
+  return injectArtifactInspectorHtml(injectSandboxStorageShim(doc));
 }
 
 // --- Pure client-side PKZIP builder (UTF-8 paths, nested folders, zero external deps) ---

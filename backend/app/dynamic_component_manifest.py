@@ -12,12 +12,19 @@ Ce module profond concentre les invariants structurels d'un Composant Dynamique 
 
 from __future__ import annotations
 
+import ast
+import json
 import re
 import unicodedata
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .dynamic_component_design import (
+    sanitize_background_image_url,
+    sanitize_custom_logo_svg,
+    sanitize_hex_color,
+)
 from .page_bricks import normalize_bricks
 
 MAX_SUBCOMPONENT_DEPTH = 2
@@ -75,10 +82,15 @@ ComponentUiBrickKind = Literal[
     "chart",
     "histogram",
     "line_chart",
+    "radar_chart",
+    "progress_bars",
     "gauge",
     "map",
     "mind_map",
     "timeline",
+    "schedule_grid",
+    "decision_matrix",
+    "accordion",
     "kanban",
     "comparison",
     "quiz",
@@ -132,6 +144,121 @@ VALID_ICON_KEYS = frozenset({
     "award",
     "brain",
 })
+
+
+_SERIALIZED_OPTION_LABEL_RE = re.compile(
+    r"""['"](?:label|name|title|text)['"]\s*:\s*['"]([^'"]+)['"]""",
+    re.IGNORECASE,
+)
+_SERIALIZED_OPTION_WEIGHT_RE = re.compile(
+    r"""['"](?:default|weight|pct|percent|percentage|value)['"]\s*:\s*(\d{1,3})""",
+    re.IGNORECASE,
+)
+
+
+def _extract_option_label_and_weight(raw: Any) -> tuple[str, int | None]:
+    """Extrait un libellé humain propre (et un poids % optionnel) d'une option.
+
+    Corrige les options générées sous forme d'objets dict (`{"label": "Protéines", "default": 40}`)
+    ou déjà sérialisées en chaîne Python/JSON (`"{'label': 'Protéines', 'default': 40}"`).
+    """
+    obj: dict[str, Any] | None = None
+    if isinstance(raw, dict):
+        obj = raw
+    elif isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return "", None
+        if s.startswith("{") and s.endswith("}"):
+            for loader in (json.loads, ast.literal_eval):
+                try:
+                    parsed = loader(s)
+                    if isinstance(parsed, dict):
+                        obj = parsed
+                        break
+                except (ValueError, SyntaxError, TypeError):
+                    continue
+        if obj is None and ("'label'" in s or '"label"' in s or "'name'" in s or '"name"' in s):
+            m_lbl = _SERIALIZED_OPTION_LABEL_RE.search(s)
+            if m_lbl:
+                lbl = m_lbl.group(1).strip()[:120]
+                m_w = _SERIALIZED_OPTION_WEIGHT_RE.search(s)
+                w = int(m_w.group(1)) if m_w else None
+                return lbl, w
+        if obj is None:
+            return s[:120], None
+    else:
+        s = str(raw).strip()
+        return s[:120], None
+
+    label_raw = (
+        obj.get("label")
+        or obj.get("name")
+        or obj.get("title")
+        or obj.get("text")
+        or obj.get("key")
+        or ""
+    )
+    if not label_raw and isinstance(obj.get("value"), str):
+        label_raw = obj.get("value")
+    label = str(label_raw or "").strip()[:120]
+
+    weight: int | None = None
+    for wk in ("default", "weight", "pct", "percent", "percentage", "ratio", "value"):
+        w_val = obj.get(wk)
+        if isinstance(w_val, bool):
+            continue
+        if isinstance(w_val, (int, float)):
+            weight = max(0, min(100, int(round(w_val))))
+            break
+        if isinstance(w_val, str):
+            m_num = re.match(r"^\s*(\d{1,3})\s*%?\s*$", w_val)
+            if m_num:
+                weight = max(0, min(100, int(m_num.group(1))))
+                break
+    return label, weight
+
+
+def _clean_weighted_default_value(raw_default: Any, option_weights: list[tuple[str, int]]) -> str:
+    """Normalise `default_value` pour un champ `weighted_mix` en chaîne `40% Protéines, ...`."""
+    if isinstance(raw_default, list):
+        pairs: list[tuple[str, int]] = []
+        for entry in raw_default:
+            lbl, w = _extract_option_label_and_weight(entry)
+            if lbl and w is not None:
+                pairs.append((lbl, w))
+        if pairs:
+            return ", ".join(f"{w}% {lbl}" for lbl, w in pairs)[:2000]
+    if isinstance(raw_default, dict):
+        pairs = []
+        for k, v in raw_default.items():
+            lbl, _ = _extract_option_label_and_weight(k)
+            if lbl and isinstance(v, (int, float)) and not isinstance(v, bool):
+                pairs.append((lbl, max(0, min(100, int(round(v))))))
+        if pairs:
+            return ", ".join(f"{w}% {lbl}" for lbl, w in pairs)[:2000]
+
+    s = str(raw_default or "").strip()
+    if s and ("'label'" in s or '"label"' in s or s.startswith("{") or s.startswith("[")):
+        # Tenter d'extraire des paires propres depuis un résidu sérialisé
+        for loader in (json.loads, ast.literal_eval):
+            try:
+                parsed = loader(s)
+                if isinstance(parsed, (list, dict)):
+                    cleaned = _clean_weighted_default_value(parsed, option_weights)
+                    if cleaned:
+                        return cleaned
+            except (ValueError, SyntaxError, TypeError):
+                continue
+        if option_weights:
+            return ", ".join(f"{w}% {lbl}" for lbl, w in option_weights)[:2000]
+        # Sinon nettoyer les fragments `{'label': 'Protéines'` -> `Protéines`
+        s = _SERIALIZED_OPTION_LABEL_RE.sub(lambda m: m.group(1), s)
+        s = re.sub(r"[{}]", "", s).strip()
+
+    if not s and option_weights:
+        return ", ".join(f"{w}% {lbl}" for lbl, w in option_weights)[:2000]
+    return s[:2000]
 
 
 def slugify_component_id(value: str, fallback: str = "composant") -> str:
@@ -221,6 +348,53 @@ class ComponentStateConfig(BaseModel):
     initial_state: dict[str, Any] = Field(default_factory=dict)
 
 
+DesignPresetId = Literal[
+    "auto",
+    "botanical_fresh",
+    "editorial_warm",
+    "ocean_travel",
+    "fintech_slate",
+    "academic_atelier",
+    "creative_studio",
+    "minimal_clean",
+]
+DesignFontPairing = Literal[
+    "editorial_serif",
+    "modern_sans",
+    "geometric_tech",
+    "literary_classic",
+    "mono_precision",
+]
+DesignBgPattern = Literal[
+    "none",
+    "dots",
+    "grid",
+    "botanical_waves",
+    "topography",
+    "diagonal_soft",
+]
+DesignCardStyle = Literal["elevated", "bordered", "soft_tinted", "glass"]
+DesignHeroStyle = Literal["editorial", "gradient_mesh", "photo_backdrop", "minimal"]
+
+
+class ComponentDesignConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    preset_id: DesignPresetId = "auto"
+    accent_color: str = Field(default="", max_length=16)
+    secondary_color: str = Field(default="", max_length=16)
+    font_pairing: DesignFontPairing = "modern_sans"
+    bg_pattern: DesignBgPattern = "none"
+    card_style: DesignCardStyle = "bordered"
+    hero_enabled: bool = True
+    hero_style: DesignHeroStyle = "editorial"
+    hero_badge: str = Field(default="", max_length=80)
+    custom_logo_svg: str = Field(default="", max_length=12_000)
+    background_image_url: str = Field(default="", max_length=320)
+    background_image_prompt: str = Field(default="", max_length=900)
+    background_opacity: float = Field(default=0.24, ge=0.08, le=0.55)
+
+
 class ComponentManifest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -231,6 +405,7 @@ class ComponentManifest(BaseModel):
     pipeline_steps: list[PipelineStepSpec] = Field(default_factory=list)
     chat_config: ComponentChatConfig = Field(default_factory=ComponentChatConfig)
     state_config: ComponentStateConfig = Field(default_factory=ComponentStateConfig)
+    design_config: ComponentDesignConfig = Field(default_factory=ComponentDesignConfig)
     legacy_bricks: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -266,10 +441,15 @@ _DEFAULT_DATA_KEYS: dict[str, str] = {
     "chart": "chart",
     "histogram": "histogram",
     "line_chart": "line_chart",
+    "radar_chart": "radar_chart",
+    "progress_bars": "progress_bars",
     "gauge": "gauge",
     "map": "map",
     "mind_map": "mind_map",
     "timeline": "timeline",
+    "schedule_grid": "schedule_grid",
+    "decision_matrix": "decision_matrix",
+    "accordion": "accordion",
     "kanban": "kanban",
     "comparison": "comparison",
     "quiz": "quiz",
@@ -314,11 +494,16 @@ def normalize_manifest(raw: dict[str, Any] | ComponentManifest | None) -> dict[s
             "weighted_mix", "boolean", "file_text", "youtube_url", "ticker", "chat_context",
         }
         f_type: ComponentInputType = raw_type if raw_type in allowed_types else "text"  # type: ignore[assignment]
-        opts = [
-            str(o).strip()[:120]
-            for o in (item.get("options") or [])
-            if str(o).strip()
-        ][:30]
+        opts: list[str] = []
+        seen_opts: set[str] = set()
+        extracted_weights: list[tuple[str, int]] = []
+        for raw_opt in (item.get("options") or [])[:30]:
+            opt_label, opt_weight = _extract_option_label_and_weight(raw_opt)
+            if opt_label and opt_label.lower() not in seen_opts:
+                opts.append(opt_label)
+                seen_opts.add(opt_label.lower())
+                if opt_weight is not None:
+                    extracted_weights.append((opt_label, opt_weight))
 
         # Auto-enrichissement des champs « Styles de voyage » en mix multi-choix à jauges %
         is_travel_style_field = bool(
@@ -334,7 +519,11 @@ def normalize_manifest(raw: dict[str, Any] | ComponentManifest | None) -> dict[s
         elif f_type == "weighted_mix" and len(opts) < 2:
             opts = list(TRAVEL_STYLE_OPTIONS[:6])
 
-        default_val = str(item.get("default_value") or "").strip()[:2000]
+        raw_default = item.get("default_value")
+        if f_type == "weighted_mix":
+            default_val = _clean_weighted_default_value(raw_default, extracted_weights)
+        else:
+            default_val = str(raw_default or "").strip()[:2000]
         if is_travel_style_field and f_type == "weighted_mix" and (not default_val or "%" not in default_val):
             default_val = "80% Détente & Plage, 20% Sport & Randonnée"
 
@@ -499,7 +688,49 @@ def normalize_manifest(raw: dict[str, Any] | ComponentManifest | None) -> dict[s
         initial_state=init_state,
     )
 
-    # 7. Legacy PageBricks (for custom_html compatibility)
+    # 7. Design config (thème visuel, logo SVG assaini & bannière de fond)
+    raw_design = data.get("design_config") if isinstance(data.get("design_config"), dict) else {}
+    allowed_presets = {
+        "auto", "botanical_fresh", "editorial_warm", "ocean_travel",
+        "fintech_slate", "academic_atelier", "creative_studio", "minimal_clean",
+    }
+    allowed_fonts = {
+        "editorial_serif", "modern_sans", "geometric_tech", "literary_classic", "mono_precision",
+    }
+    allowed_patterns = {
+        "none", "dots", "grid", "botanical_waves", "topography", "diagonal_soft",
+    }
+    allowed_cards = {"elevated", "bordered", "soft_tinted", "glass"}
+    allowed_heroes = {"editorial", "gradient_mesh", "photo_backdrop", "minimal"}
+
+    preset_raw = str(raw_design.get("preset_id") or "auto").strip().lower()
+    font_raw = str(raw_design.get("font_pairing") or "modern_sans").strip().lower()
+    pattern_raw = str(raw_design.get("bg_pattern") or "none").strip().lower()
+    card_raw = str(raw_design.get("card_style") or "bordered").strip().lower()
+    hero_raw = str(raw_design.get("hero_style") or "editorial").strip().lower()
+    try:
+        bg_opacity = float(raw_design.get("background_opacity", 0.24))
+    except (TypeError, ValueError):
+        bg_opacity = 0.24
+    bg_opacity = max(0.08, min(0.55, bg_opacity))
+
+    design_cfg = ComponentDesignConfig(
+        preset_id=preset_raw if preset_raw in allowed_presets else "auto",  # type: ignore[arg-type]
+        accent_color=sanitize_hex_color(str(raw_design.get("accent_color") or "")),
+        secondary_color=sanitize_hex_color(str(raw_design.get("secondary_color") or "")),
+        font_pairing=font_raw if font_raw in allowed_fonts else "modern_sans",  # type: ignore[arg-type]
+        bg_pattern=pattern_raw if pattern_raw in allowed_patterns else "none",  # type: ignore[arg-type]
+        card_style=card_raw if card_raw in allowed_cards else "bordered",  # type: ignore[arg-type]
+        hero_enabled=bool(raw_design.get("hero_enabled", True)),
+        hero_style=hero_raw if hero_raw in allowed_heroes else "editorial",  # type: ignore[arg-type]
+        hero_badge=str(raw_design.get("hero_badge") or "").strip()[:80],
+        custom_logo_svg=sanitize_custom_logo_svg(str(raw_design.get("custom_logo_svg") or "")),
+        background_image_url=sanitize_background_image_url(str(raw_design.get("background_image_url") or "")),
+        background_image_prompt=str(raw_design.get("background_image_prompt") or "").strip()[:900],
+        background_opacity=bg_opacity,
+    )
+
+    # 8. Legacy PageBricks (for custom_html compatibility)
     legacy_bricks = normalize_bricks(data.get("legacy_bricks")) if data.get("legacy_bricks") else []
 
     manifest = ComponentManifest(
@@ -510,6 +741,7 @@ def normalize_manifest(raw: dict[str, Any] | ComponentManifest | None) -> dict[s
         pipeline_steps=norm_steps,
         chat_config=chat_cfg,
         state_config=state_cfg,
+        design_config=design_cfg,
         legacy_bricks=legacy_bricks,
     )
     return manifest.model_dump()

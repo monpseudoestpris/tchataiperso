@@ -7,6 +7,10 @@ import {
   Download,
   Eye,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Pin,
   Play,
@@ -49,6 +53,7 @@ import {
   ComponentIcon,
   DynamicComponentRenderer,
 } from "./dynamic-component-renderer";
+import { ComponentCustomLogo } from "./dynamic-component-theme";
 import styles from "./dynamic-components-modal.module.css";
 
 export type StudioPosture = "library" | "use" | "design";
@@ -135,6 +140,8 @@ function DynamicComponentsModalInner({
     currentModel || models[0]?.id || "",
   );
   const [headerModelModalOpen, setHeaderModelModalOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(true);
+  const [builderCollapsed, setBuilderCollapsed] = useState(false);
   const { isFavorite } = useModelFavorites("llm");
   const headerModelInfo = useMemo(
     () => models.find((m) => m.id === selectedExecModel) ?? null,
@@ -464,7 +471,7 @@ function DynamicComponentsModalInner({
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${isFullscreen ? styles.backdropFullscreen : ""}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="dynamic-components-modal-title"
@@ -475,7 +482,10 @@ function DynamicComponentsModalInner({
         if (ev.key === "Escape" && !headerModelModalOpen) onClose();
       }}
     >
-      <div className={styles.modal} onClick={(ev) => ev.stopPropagation()}>
+      <div
+        className={`${styles.modal} ${isFullscreen ? styles.modalFullscreen : ""}`}
+        onClick={(ev) => ev.stopPropagation()}
+      >
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             {posture !== "library" && (
@@ -489,10 +499,18 @@ function DynamicComponentsModalInner({
               </button>
             )}
             <div className={styles.headerIcon}>
-              <ComponentIcon
-                icon={posture === "library" ? "puzzle" : draft.icon}
-                size={19}
-              />
+              {posture !== "library" && draft.manifest.design_config?.custom_logo_svg ? (
+                <ComponentCustomLogo
+                  svg={draft.manifest.design_config.custom_logo_svg}
+                  size={38}
+                  fallback={<ComponentIcon icon={draft.icon} size={19} />}
+                />
+              ) : (
+                <ComponentIcon
+                  icon={posture === "library" ? "puzzle" : draft.icon}
+                  size={19}
+                />
+              )}
             </div>
             <div style={{ minWidth: 0 }}>
               <h2 id="dynamic-components-modal-title" className={styles.headerTitle}>
@@ -616,6 +634,16 @@ function DynamicComponentsModalInner({
             <button
               type="button"
               className={styles.btn}
+              aria-label={isFullscreen ? "Réduire en fenêtre" : "Passer en plein écran"}
+              title={isFullscreen ? "Réduire en fenêtre" : "Passer en plein écran"}
+              onClick={() => setIsFullscreen((prev) => !prev)}
+            >
+              {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </button>
+
+            <button
+              type="button"
+              className={styles.btn}
               aria-label="Fermer Mes Composants"
               onClick={onClose}
             >
@@ -689,13 +717,31 @@ function DynamicComponentsModalInner({
               </div>
             ) : (
               <div className={styles.cardsGrid}>
-                {filteredComponents.map((comp) => (
-                  <article key={comp.id} className={styles.compCard}>
+                {filteredComponents.map((comp) => {
+                  const cardAccent =
+                    comp.design_config?.accent_color &&
+                    /^#[0-9a-fA-F]{6}$/.test(comp.design_config.accent_color)
+                      ? comp.design_config.accent_color
+                      : undefined;
+                  return (
+                  <article
+                    key={comp.id}
+                    className={styles.compCard}
+                    style={
+                      cardAccent
+                        ? { borderTop: `3px solid ${cardAccent}` }
+                        : undefined
+                    }
+                  >
                     <div>
                       <div className={styles.compCardTop}>
                         <div style={{ display: "flex", gap: 10, minWidth: 0 }}>
                           <span className={styles.compIconWrap}>
-                            <ComponentIcon icon={comp.icon} size={18} />
+                            <ComponentCustomLogo
+                              svg={comp.design_config?.custom_logo_svg}
+                              size={36}
+                              fallback={<ComponentIcon icon={comp.icon} size={18} />}
+                            />
                           </span>
                           <div style={{ minWidth: 0 }}>
                             <h4 className={styles.compName}>{comp.name}</h4>
@@ -785,7 +831,8 @@ function DynamicComponentsModalInner({
                       </div>
                     </div>
                   </article>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -884,41 +931,60 @@ function DynamicComponentsModalInner({
               onRunDeleted={(rid) =>
                 setRuns((prev) => prev.filter((r) => r.id !== rid))
               }
+              onArtifactUpdated={(updatedDetail) => {
+                setSelectedDetail(updatedDetail);
+                setDraft(detailToDraft(updatedDetail));
+              }}
               onBridgeCreated={(res) => onOpenBridgedResource?.(res)}
             />
           </div>
         ) : (
-          <div className={styles.splitWorkspace}>
-            <aside className={styles.builderPane}>
-              <DynamicComponentBuilder
-                draft={draft}
-                savedComponent={selectedDetail}
-                initialMode={builderMode}
-                initialWizardPrompt={initialPrompt}
-                reusableComponents={reusableComponents}
-                models={models}
-                currentModel={selectedExecModel || currentModel}
-                onRefreshModels={onRefreshModels}
-                saving={saving}
-                generatingUi={generatingUi}
-                onChange={setDraft}
-                onSave={handleSaveDraft}
-                onGenerateCustomUi={handleGenerateCustomUi}
-                onRestoreVersion={handleRestoreVersion}
-              />
-            </aside>
+          <div
+            className={`${styles.splitWorkspace} ${
+              builderCollapsed ? styles.splitWorkspaceCollapsed : ""
+            }`}
+          >
+            {!builderCollapsed && (
+              <aside className={styles.builderPane}>
+                <DynamicComponentBuilder
+                  draft={draft}
+                  savedComponent={selectedDetail}
+                  initialMode={builderMode}
+                  initialWizardPrompt={initialPrompt}
+                  reusableComponents={reusableComponents}
+                  models={models}
+                  currentModel={selectedExecModel || currentModel}
+                  onRefreshModels={onRefreshModels}
+                  saving={saving}
+                  generatingUi={generatingUi}
+                  onChange={setDraft}
+                  onSave={handleSaveDraft}
+                  onGenerateCustomUi={handleGenerateCustomUi}
+                  onRestoreVersion={handleRestoreVersion}
+                />
+              </aside>
+            )}
             <main className={styles.previewPane}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: 12,
-                }}
-              >
-                <span className={styles.sectionHeading} style={{ margin: 0 }}>
-                  Aperçu Interactif en Direct
-                </span>
+              <div className={styles.previewToolbar}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    style={{ minHeight: 32, padding: "4px 10px" }}
+                    onClick={() => setBuilderCollapsed((prev) => !prev)}
+                    aria-label={
+                      builderCollapsed
+                        ? "Afficher le panneau d'édition"
+                        : "Masquer le panneau d'édition"
+                    }
+                  >
+                    {builderCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+                    <span>{builderCollapsed ? "Afficher les briques" : "Agrandir l'aperçu"}</span>
+                  </button>
+                  <span className={styles.sectionHeading} style={{ margin: 0 }}>
+                    Aperçu Interactif en Direct
+                  </span>
+                </div>
                 {!selectedDetail && (
                   <span style={{ fontSize: 12, color: "var(--ink-muted)" }}>
                     Cliquez sur « Créer le composant » à gauche (ou validez le Wizard) pour activer l&apos;exécution réelle.

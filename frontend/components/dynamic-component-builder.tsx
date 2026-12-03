@@ -22,6 +22,7 @@ import {
   InputBrickCard,
   UiBrickCard,
 } from "./dynamic-component-brick-cards";
+import { DynamicComponentDesignEditor } from "./dynamic-component-design-editor";
 import { ComponentIcon } from "./dynamic-component-renderer";
 import { ModelModal } from "./model-modal";
 import { useModelFavorites } from "@/lib/model-favorites";
@@ -130,9 +131,9 @@ export function DynamicComponentBuilder({
   onRestoreVersion,
 }: DynamicComponentBuilderProps) {
   const [mode, setMode] = useState<"wizard" | "bricks">(initialMode);
-  const [legoTab, setLegoTab] = useState<"mission" | "inputs" | "caps" | "ui" | "advanced">(
-    "mission",
-  );
+  const [legoTab, setLegoTab] = useState<
+    "mission" | "inputs" | "caps" | "ui" | "design" | "advanced"
+  >("mission");
 
   // Wizard state
   const [wizardPrompt, setWizardPrompt] = useState(initialWizardPrompt);
@@ -147,6 +148,7 @@ export function DynamicComponentBuilder({
   const [wizardError, setWizardError] = useState<string | null>(null);
 
   const [designNotes, setDesignNotes] = useState("");
+  const [brickSearch, setBrickSearch] = useState("");
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const { isFavorite } = useModelFavorites("llm");
   const effectiveModelId = draft.model === "auto" ? (currentModel || models[0]?.id || "") : draft.model;
@@ -589,7 +591,7 @@ export function DynamicComponentBuilder({
         </div>
       ) : (
         <>
-          {/* Onglets des 5 zones Lego */}
+          {/* Onglets des 6 zones Lego */}
           <div className={styles.filterChips} role="tablist" aria-label="Zones de briques">
             {(
               [
@@ -597,7 +599,8 @@ export function DynamicComponentBuilder({
                 ["inputs", `2. Entrées (${draft.manifest.input_bricks.length})`],
                 ["caps", `3. Connecteurs (${draft.manifest.capability_bricks.length})`],
                 ["ui", `4. Affichage & Tchat (${draft.manifest.ui_bricks.length})`],
-                ["advanced", "5. État, UI HTML & Versions"],
+                ["design", "5. Design & Identité"],
+                ["advanced", "6. État & Versions"],
               ] as const
             ).map(([tabKey, label]) => (
               <button
@@ -868,7 +871,15 @@ export function DynamicComponentBuilder({
             <div className={styles.legoSection}>
               <div className={styles.legoSectionTitle}>
                 <span>Catalogue de Briques Visuelles & Widgets ({UI_BRICK_SPECS.length})</span>
+                <span className={styles.pill}>{draft.manifest.ui_bricks.length} actives</span>
               </div>
+              <input
+                type="search"
+                className={styles.input}
+                placeholder="Filtrer une brique (ex: radar, planning, matrice, accordéon, flashcards…)"
+                value={brickSearch}
+                onChange={(ev) => setBrickSearch(ev.target.value)}
+              />
               {(
                 [
                   "Pédagogie & Révision de Cours",
@@ -876,13 +887,25 @@ export function DynamicComponentBuilder({
                   "Cartes, Listes & Tableaux",
                   "Médias, Tchat & Sous-composants",
                 ] as const
-              ).map((groupName) => (
-                <div key={groupName} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-muted)", textTransform: "uppercase" }}>
-                    {groupName}
+              ).map((groupName) => {
+                const q = brickSearch.trim().toLowerCase();
+                const groupSpecs = UI_BRICK_SPECS.filter((sp) => {
+                  if (sp.group !== groupName) return false;
+                  if (!q) return true;
+                  return (
+                    sp.label.toLowerCase().includes(q) ||
+                    sp.hint.toLowerCase().includes(q) ||
+                    sp.kind.toLowerCase().includes(q)
+                  );
+                });
+                if (groupSpecs.length === 0) return null;
+                return (
+                <div key={groupName} className={styles.brickCatalogGroup}>
+                  <span className={styles.brickCatalogGroupTitle}>
+                    {groupName} ({groupSpecs.length})
                   </span>
                   <div className={styles.capToggleGrid}>
-                    {UI_BRICK_SPECS.filter((sp) => sp.group === groupName).map((sp) => {
+                    {groupSpecs.map((sp) => {
                       const count = draft.manifest.ui_bricks.filter(
                         (b) => b.kind === sp.kind,
                       ).length;
@@ -893,29 +916,25 @@ export function DynamicComponentBuilder({
                           className={`${styles.capToggleBtn} ${count > 0 ? styles.capToggleActive : ""}`}
                           onClick={() => addUiBrick(sp.kind)}
                         >
-                          <span
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 6,
-                              fontSize: 12.5,
-                              fontWeight: 600,
-                            }}
-                          >
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                              <ComponentIcon icon={sp.icon} size={14} />
+                          <span className={styles.brickCatalogCardTop}>
+                            <span className={styles.brickCatalogCardName}>
+                              <span className={styles.brickCatalogIcon}>
+                                <ComponentIcon icon={sp.icon} size={14} />
+                              </span>
                               <span>{sp.label}</span>
                             </span>
-                            <span className={styles.pill}>{count > 0 ? `${count} actif` : "+"}</span>
+                            <span className={`${styles.pill} ${count > 0 ? styles.pillActive : ""}`}>
+                              {count > 0 ? `${count} actif` : "+ Ajouter"}
+                            </span>
                           </span>
-                          <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>{sp.hint}</span>
+                          <span className={styles.brickCatalogHint}>{sp.hint}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
-              ))}
+                );
+              })}
 
               {draft.manifest.ui_bricks.map((ub, idx) => (
                 <UiBrickCard
@@ -942,6 +961,14 @@ export function DynamicComponentBuilder({
                 }
               />
             </div>
+          )}
+
+          {legoTab === "design" && (
+            <DynamicComponentDesignEditor
+              designConfig={draft.manifest.design_config}
+              componentId={savedComponent?.id}
+              onChange={(nextDesign) => patchManifest({ design_config: nextDesign })}
+            />
           )}
 
           {legoTab === "advanced" && (

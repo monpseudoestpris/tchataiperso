@@ -36,6 +36,11 @@ import {
 } from "lucide-react";
 import { injectSandboxStorageShim } from "@/lib/code-canvas";
 import {
+  injectArtifactInspectorHtml,
+  type PickedArtifactElement,
+} from "@/lib/artifacts";
+import { ArtifactPreviewToolbar, type ArtifactViewport } from "./artifact-toolbar";
+import {
   createWebPage,
   deleteWebPage,
   errorMessage,
@@ -604,7 +609,9 @@ export function WebPageModal({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [refineBarCollapsed, setRefineBarCollapsed] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
-  const [deviceMode, setDeviceMode] = useState<"desktop" | "mobile">("desktop");
+  const [deviceMode, setDeviceMode] = useState<ArtifactViewport>("desktop");
+  const [inspectorActive, setInspectorActive] = useState(false);
+  const [pickedElement, setPickedElement] = useState<PickedArtifactElement | null>(null);
   const [viewMode, setViewMode] = useState<"preview" | "code">("preview");
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -661,10 +668,19 @@ export function WebPageModal({
         requestId?: string;
         brickId?: string;
         inputs?: Record<string, unknown>;
+        payload?: PickedArtifactElement;
       } | null;
-      if (!data || data.type !== "CLAIR_BRICK_CALL" || !data.requestId) return;
+      if (!data) return;
       const iframeWin = iframeRef.current?.contentWindow;
       if (!iframeWin || event.source !== iframeWin) return;
+
+      if (data.type === "CLAIR_ARTIFACT_PICK" && data.payload) {
+        setInspectorActive(false);
+        setPickedElement(data.payload);
+        return;
+      }
+
+      if (data.type !== "CLAIR_BRICK_CALL" || !data.requestId) return;
       if (!selectedPage) return;
 
       void executePageBrick({
@@ -2746,21 +2762,44 @@ export function WebPageModal({
                   )}
 
                   {viewMode === "preview" ? (
-                    <div
-                      className={
-                        deviceMode === "desktop"
-                          ? styles.stageFrameDesktop
-                          : styles.stageFrameMobile
-                      }
-                    >
-                      <iframe
-                        ref={iframeRef}
-                        key={`${selectedPage.id}-${selectedVersionId}-${previewNonce}`}
-                        className={styles.iframe}
-                        title={selectedPage.title}
-                        sandbox="allow-scripts allow-forms allow-modals allow-downloads"
-                        srcDoc={injectSandboxStorageShim(activeHtml)}
+                    <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%" }}>
+                      <ArtifactPreviewToolbar
+                        viewport={deviceMode}
+                        onChangeViewport={setDeviceMode}
+                        inspectorActive={inspectorActive}
+                        onToggleInspector={setInspectorActive}
+                        pickedElement={pickedElement}
+                        onClearPickedElement={() => setPickedElement(null)}
+                        onSubmitElementEdit={(instruction, el) => {
+                          const targeted =
+                            `Modifie précisément l'élément ciblé \`${el.selector}\` (${el.textPreview ? `« ${el.textPreview.slice(0, 80)} »` : el.tag}) :\n` +
+                            `${instruction}\n` +
+                            `Extrait HTML ciblé :\n${el.htmlSnippet.slice(0, 900)}`;
+                          void handleRefine(targeted);
+                        }}
+                        iframeRef={iframeRef}
                       />
+                      <div
+                        className={
+                          deviceMode === "desktop"
+                            ? styles.stageFrameDesktop
+                            : styles.stageFrameMobile
+                        }
+                        style={
+                          deviceMode === "tablet"
+                            ? { width: 768, maxWidth: "100%", margin: "0 auto", flex: 1 }
+                            : { flex: 1 }
+                        }
+                      >
+                        <iframe
+                          ref={iframeRef}
+                          key={`${selectedPage.id}-${selectedVersionId}-${previewNonce}`}
+                          className={styles.iframe}
+                          title={selectedPage.title}
+                          sandbox="allow-scripts allow-forms allow-modals allow-downloads"
+                          srcDoc={injectArtifactInspectorHtml(injectSandboxStorageShim(activeHtml))}
+                        />
+                      </div>
                     </div>
                   ) : (
                     <div style={{ width: "100%", height: "100%", position: "relative" }}>

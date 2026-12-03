@@ -6,6 +6,7 @@ import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import sessionmaker
@@ -13,6 +14,8 @@ from sqlalchemy.orm import sessionmaker
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings, get_upload_dir
 from ..documents import extract_document
+from ..dynamic_component_artifact_stream import stream_component_artifact_ui_events
+from ..dynamic_component_design import generate_component_design_background_image
 from ..dynamic_component_engine import (
     execute_dynamic_component,
     generate_component_custom_html,
@@ -89,6 +92,11 @@ def component_summary_json(comp: DynamicComponent) -> dict[str, Any]:
         ],
         "chat_enabled": bool((manifest.get("chat_config") or {}).get("enabled")),
         "state_enabled": bool((manifest.get("state_config") or {}).get("enabled")),
+        "design_config": (
+            manifest.get("design_config")
+            if isinstance(manifest.get("design_config"), dict)
+            else None
+        ),
         "created_at": comp.created_at.isoformat() if comp.created_at else None,
         "updated_at": comp.updated_at.isoformat() if comp.updated_at else None,
     }
@@ -536,6 +544,7 @@ async def wizard_interview_component_endpoint(
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
     sessions: sessionmaker = Depends(get_sessions),
+    upload_dir=Depends(get_upload_dir),
 ) -> dict[str, Any]:
     current_comp_dict: dict[str, Any] | None = body.current_draft
     reusable_cards: list[dict[str, str]] = []
@@ -568,7 +577,7 @@ async def wizard_interview_component_endpoint(
             if s.id != body.component_id
         ]
 
-    return await interview_component_wizard(
+    result = await interview_component_wizard(
         settings=settings,
         prompt=body.prompt,
         messages=body.messages,
@@ -577,6 +586,112 @@ async def wizard_interview_component_endpoint(
         model=body.model,
         force_finalize=body.force_finalize,
     )
+
+    # Génération automatique de l'image de fond IA dès la finalisation du Wizard
+    if result.get("status") == "ready":
+        draft_manifest = (result.get("draft_component") or {}).get("manifest")
+        if isinstance(draft_manifest, dict):
+            dc = draft_manifest.get("design_config")
+            if (
+                isinstance(dc, dict)
+                and not dc.get("background_image_url")
+                and str(dc.get("background_image_prompt") or "").strip()
+            ):
+                bg_url = await generate_component_design_background_image(
+                    settings=settings,
+                    sessions=sessions,
+                    user_id=user.id,
+                    upload_dir=upload_dir,
+                    prompt=str(dc["background_image_prompt"]),
+                )
+                if bg_url:
+                    dc["background_image_url"] = bg_url
+                    if dc.get("hero_style") in ("editorial", "minimal"):
+                        dc["hero_style"] = "photo_backdrop"
+
+    return result
+
+
+class GenerateDesignBackgroundRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    prompt: str = Field(min_length=3, max_length=900)
+
+
+@router.post("/api/components/design/generate-background")
+async def generate_draft_design_background_endpoint(
+    body: GenerateDesignBackgroundRequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+    upload_dir=Depends(get_upload_dir),
+) -> dict[str, str]:
+    bg_url = await generate_component_design_background_image(
+        settings=settings,
+        sessions=sessions,
+        user_id=user.id,
+        upload_dir=upload_dir,
+        prompt=body.prompt,
+    )
+    if not bg_url:
+        raise HTTPException(
+            503,
+            "La génération d'image IA n'est pas disponible sur cette instance (mode démo ou fournisseur image non configuré).",
+        )
+    return {"background_image_url": bg_url}
+
+
+@router.post("/api/components/{component_id}/generate-design-background")
+async def generate_component_design_background_endpoint(
+    component_id: str,
+    body: GenerateDesignBackgroundRequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+    upload_dir=Depends(get_upload_dir),
+) -> dict[str, Any]:
+    with sessions() as db:
+        comp = db.scalar(
+            select(DynamicComponent).where(
+                DynamicComponent.id == component_id,
+                DynamicComponent.user_id == user.id,
+            )
+        )
+        if not comp:
+            raise HTTPException(404, "Composant introuvable.")
+
+    bg_url = await generate_component_design_background_image(
+        settings=settings,
+        sessions=sessions,
+        user_id=user.id,
+        upload_dir=upload_dir,
+        prompt=body.prompt,
+    )
+    if not bg_url:
+        raise HTTPException(
+            503,
+            "La génération d'image IA n'est pas disponible sur cette instance (mode démo ou fournisseur image non configuré).",
+        )
+
+    with sessions() as db:
+        comp_db = db.scalar(
+            select(DynamicComponent).where(
+                DynamicComponent.id == component_id,
+                DynamicComponent.user_id == user.id,
+            )
+        )
+        if not comp_db:
+            raise HTTPException(404, "Composant introuvable.")
+        norm_manifest = normalize_manifest(comp_db.manifest_json)
+        dc = norm_manifest.get("design_config") or {}
+        dc["background_image_url"] = bg_url
+        dc["background_image_prompt"] = body.prompt.strip()[:900]
+        dc["hero_style"] = "photo_backdrop"
+        norm_manifest["design_config"] = dc
+        comp_db.manifest_json = normalize_manifest(norm_manifest)
+        db.commit()
+        db.refresh(comp_db)
+        return component_detail_json(comp_db)
 
 
 @router.get("/api/components/{component_id}")
@@ -729,6 +844,44 @@ def delete_component_endpoint(
 # ---------------------------------------------------------------------------
 # Exécution, Sessions (`runs`), État persistant, UI sur-mesure & Ponts
 # ---------------------------------------------------------------------------
+
+
+class StreamArtifactUiRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    design_notes: str = Field(default="", max_length=3000)
+    picked_selector: str = Field(default="", max_length=240)
+    picked_html: str = Field(default="", max_length=2500)
+    model: str | None = Field(default=None, max_length=160)
+
+
+@router.post("/api/components/{component_id}/artifact-ui/stream")
+async def stream_component_artifact_ui_endpoint(
+    component_id: str,
+    body: StreamArtifactUiRequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+) -> StreamingResponse:
+    return StreamingResponse(
+        stream_component_artifact_ui_events(
+            settings=settings,
+            sessions=sessions,
+            component_id=component_id,
+            user_id=user.id,
+            design_notes=body.design_notes,
+            picked_selector=body.picked_selector,
+            picked_html=body.picked_html,
+            model_override=body.model,
+            snapshot_fn=_snapshot_version,
+            detail_json_fn=component_detail_json,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/api/components/{component_id}/generate-ui")

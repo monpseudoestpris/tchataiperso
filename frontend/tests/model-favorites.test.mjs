@@ -107,3 +107,35 @@ test("handles corrupted storage gracefully", () => {
   storageValues.set(mod.FAVORITE_LLM_MODELS_KEY, "12345");
   assert.deepEqual(mod.readFavoriteModels("llm"), []);
 });
+
+test("persists default model preference and prefers Hydrogen over Flash Lite by default", () => {
+  const catalog = [
+    { id: "google/gemini-3.5-flash-lite", name: "Flash Lite" },
+    { id: "google/gemini-3.8-flash", name: "Flash 3.8" },
+    { id: "google/gemini-4-hydrogen", name: "Hydrogen" },
+    { id: "google/gemini-4-argon", name: "Argon" },
+    { id: "google/gemini-4-carbon", name: "Carbon" },
+  ];
+
+  // Sans préférence mémorisée, Hydrogen prime sur Flash Lite
+  mod.saveDefaultModelPreference(null);
+  assert.equal(
+    mod.resolveStartupDefaultModel(catalog, "google/gemini-3.5-flash-lite"),
+    "google/gemini-4-hydrogen",
+  );
+
+  // Avec préférence mémorisée, celle-ci est reprise automatiquement
+  mod.saveDefaultModelPreference("google/gemini-4-argon");
+  assert.equal(mod.readDefaultModelPreference(), "google/gemini-4-argon");
+  assert.equal(
+    mod.resolveStartupDefaultModel(catalog, "google/gemini-3.5-flash-lite"),
+    "google/gemini-4-argon",
+  );
+
+  // Extraction ordonnée des modèles Google en accès rapide
+  const quick = mod.selectQuickGoogleModels(catalog);
+  assert.deepEqual(
+    quick.map((m) => m.shortLabel),
+    ["Flash Lite", "Flash 3.8", "Hydrogen", "Argon", "Carbon"],
+  );
+});

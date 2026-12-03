@@ -169,3 +169,138 @@ export function useModelFavorites(category: ModelCategory = "llm") {
     setFavorites,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Persistance du modèle par défaut utilisateur & sélection rapide Google
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_LLM_MODEL_STORAGE_NAME = "clair_default_llm_model";
+export const DEFAULT_LLM_MODEL_EVENT = "clair-default-llm-model-changed";
+export const PREFERRED_DEFAULT_GOOGLE_MODEL = "google/gemini-4-hydrogen";
+
+export function readDefaultModelPreference(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DEFAULT_LLM_MODEL_STORAGE_NAME);
+    const cleaned = (raw || "").trim();
+    return cleaned.length > 0 ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDefaultModelPreference(modelId: string | null): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const cleaned = (modelId || "").trim();
+    if (cleaned) {
+      window.localStorage.setItem(DEFAULT_LLM_MODEL_STORAGE_NAME, cleaned);
+    } else {
+      window.localStorage.removeItem(DEFAULT_LLM_MODEL_STORAGE_NAME);
+    }
+  } catch {
+    return false;
+  }
+  try {
+    window.dispatchEvent(
+      new CustomEvent(DEFAULT_LLM_MODEL_EVENT, { detail: { modelId: modelId || null } }),
+    );
+  } catch {
+    // Non-fatal
+  }
+  return true;
+}
+
+export function useDefaultModelPreference() {
+  const savedDefaultModel = useSyncExternalStore(
+    (onStoreChange) => {
+      const handleEvent = () => onStoreChange();
+      window.addEventListener(DEFAULT_LLM_MODEL_EVENT, handleEvent);
+      window.addEventListener("storage", handleEvent);
+      return () => {
+        window.removeEventListener(DEFAULT_LLM_MODEL_EVENT, handleEvent);
+        window.removeEventListener("storage", handleEvent);
+      };
+    },
+    () => readDefaultModelPreference(),
+    () => null,
+  );
+
+  return {
+    savedDefaultModel,
+    setDefaultModel: (modelId: string) => saveDefaultModelPreference(modelId),
+    clearDefaultModel: () => saveDefaultModelPreference(null),
+  };
+}
+
+/**
+ * Détermine le modèle actif au démarrage ou lors d'un nouveau tchat :
+ * 1. Préférence mémorisée par l'utilisateur (si présente dans le catalogue)
+ * 2. `google/gemini-4-hydrogen` si présent et que le défaut serveur est vide ou un `flash-lite`
+ * 3. Défaut renvoyé par le serveur (ou 1er modèle disponible)
+ */
+export function resolveStartupDefaultModel<T extends { id: string }>(
+  models: T[],
+  serverDefaultModel?: string | null,
+  savedPreference?: string | null,
+): string {
+  const idSet = new Set(models.map((m) => m.id));
+  const pref = (savedPreference ?? readDefaultModelPreference() ?? "").trim();
+  if (pref && (idSet.size === 0 || idSet.has(pref))) {
+    return pref;
+  }
+  const srv = (serverDefaultModel || "").trim();
+  if (
+    idSet.has(PREFERRED_DEFAULT_GOOGLE_MODEL) &&
+    (!srv || /flash-lite/i.test(srv))
+  ) {
+    return PREFERRED_DEFAULT_GOOGLE_MODEL;
+  }
+  if (srv && (idSet.size === 0 || idSet.has(srv))) {
+    return srv;
+  }
+  if (idSet.has(PREFERRED_DEFAULT_GOOGLE_MODEL)) {
+    return PREFERRED_DEFAULT_GOOGLE_MODEL;
+  }
+  return models[0]?.id ?? srv;
+}
+
+export interface QuickGoogleModelItem {
+  id: string;
+  shortLabel: string;
+  fullName: string;
+  tier: "lite" | "fast" | "balanced" | "pro";
+}
+
+const GOOGLE_QUICK_SPECS: {
+  match: RegExp;
+  shortLabel: string;
+  tier: QuickGoogleModelItem["tier"];
+}[] = [
+  { match: /^google\/gemini-3\.5-flash-lite$/i, shortLabel: "Flash Lite", tier: "lite" },
+  { match: /^google\/gemini-3\.8-flash$/i, shortLabel: "Flash 3.8", tier: "fast" },
+  { match: /^google\/gemini-4-hydrogen$/i, shortLabel: "Hydrogen", tier: "balanced" },
+  { match: /^google\/gemini-4-argon$/i, shortLabel: "Argon", tier: "pro" },
+  { match: /^google\/gemini-4-carbon$/i, shortLabel: "Carbon", tier: "pro" },
+  { match: /^google\/gemini-4-neon$/i, shortLabel: "Neon", tier: "pro" },
+];
+
+export function selectQuickGoogleModels<T extends { id: string; name?: string }>(
+  models: T[],
+): QuickGoogleModelItem[] {
+  const picked: QuickGoogleModelItem[] = [];
+  const usedIds = new Set<string>();
+  for (const spec of GOOGLE_QUICK_SPECS) {
+    const found = models.find((m) => spec.match.test(m.id) && !usedIds.has(m.id));
+    if (found) {
+      usedIds.add(found.id);
+      picked.push({
+        id: found.id,
+        shortLabel: spec.shortLabel,
+        fullName: found.name || found.id,
+        tier: spec.tier,
+      });
+    }
+  }
+  return picked;
+}

@@ -11,6 +11,7 @@ import {
   Coins,
   Cpu,
   Eye,
+  Pin,
   RefreshCw,
   Search,
   Sparkles,
@@ -27,7 +28,11 @@ import {
   type RefreshReconcileOutcome,
   useModelCatalogTracker,
 } from "@/lib/model-catalog-diff";
-import { useModelFavorites } from "@/lib/model-favorites";
+import {
+  resolveStartupDefaultModel,
+  useDefaultModelPreference,
+  useModelFavorites,
+} from "@/lib/model-favorites";
 import {
   getEffectiveModelProfile,
   ModelProfileCardSection,
@@ -39,6 +44,7 @@ import updateStyles from "./model-modal-updates.module.css";
 type ModelModalProps = {
   currentModel: string;
   models: Model[];
+  serverDefaultModel?: string;
   onSelectModel: (modelId: string) => void | Promise<void>;
   onClose: () => void;
   onRefreshModels?: () => Promise<void>;
@@ -122,10 +128,20 @@ function providerColor(provider?: string): string {
 export function ModelModal({
   currentModel,
   models,
+  serverDefaultModel,
   onSelectModel,
   onClose,
   onRefreshModels,
 }: ModelModalProps) {
+  const { savedDefaultModel, setDefaultModel } = useDefaultModelPreference();
+  const effectiveDefaultModelId = useMemo(
+    () => resolveStartupDefaultModel(models, serverDefaultModel, savedDefaultModel),
+    [models, serverDefaultModel, savedDefaultModel],
+  );
+  const effectiveDefaultModelInfo = useMemo(
+    () => models.find((m) => m.id === effectiveDefaultModelId) ?? null,
+    [models, effectiveDefaultModelId],
+  );
   const { favoritesSet, isFavorite, toggleFavorite } = useModelFavorites("llm");
   const { referenceNowMs, newModelIdsSet, recentModelIdsSet, isNewModel, isRecentModel } =
     useModelCatalogTracker("llm", models);
@@ -499,6 +515,28 @@ export function ModelModal({
           );
         })()}
 
+        {/* Default model startup bar */}
+        {effectiveDefaultModelId && (
+          <div className={updateStyles.defaultStartupBar}>
+            <div className={updateStyles.defaultStartupLeft}>
+              <Pin size={13} />
+              <span>
+                Modèle par défaut au démarrage :{" "}
+                <strong>{effectiveDefaultModelInfo?.name || effectiveDefaultModelId}</strong>
+              </span>
+            </div>
+            {currentModel && currentModel !== effectiveDefaultModelId && (
+              <button
+                type="button"
+                className={updateStyles.bannerActionBtn}
+                onClick={() => setDefaultModel(currentModel)}
+              >
+                Définir le modèle actif par défaut
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Current model reminder banner */}
         {activeModelObj && (
           <div className="model-active-banner">
@@ -650,6 +688,7 @@ export function ModelModal({
             <div className="model-grid">
               {displayedModels.map((item) => {
                 const isSelected = item.id === currentModel;
+                const isDefault = item.id === effectiveDefaultModelId;
                 const isFav = isFavorite(item.id);
                 const isNew = isNewModel(item.id);
                 const isRecent = isRecentModel(item.id);
@@ -691,6 +730,28 @@ export function ModelModal({
                         </h4>
                       </div>
                       <div className="model-card-actions">
+                        <button
+                          type="button"
+                          className={`${updateStyles.defaultModelBtn} ${isDefault ? updateStyles.defaultModelBtnActive : ""}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDefaultModel(item.id);
+                            void onSelectModel(item.id);
+                          }}
+                          title={
+                            isDefault
+                              ? "Modèle par défaut au démarrage (mémorisé)"
+                              : "Définir comme modèle par défaut au démarrage de l'app"
+                          }
+                          aria-label={
+                            isDefault
+                              ? `${item.name} est le modèle par défaut`
+                              : `Définir ${item.name} comme modèle par défaut`
+                          }
+                        >
+                          <Pin size={12} />
+                          <span>{isDefault ? "Par défaut" : "Défaut"}</span>
+                        </button>
                         <button
                           type="button"
                           className={`model-favorite-btn ${isFav ? "is-favorite" : ""}`}

@@ -1,9 +1,187 @@
 .rendererRoot {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   min-width: 0;
   color: var(--ink-primary);
+  font-family: var(--comp-body-font, var(--font-sans));
+  padding: 6px;
+  border-radius: var(--radius-lg, 16px);
+}
+
+.rendererRoot[data-bg-pattern="dots"] {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--comp-accent, var(--ink-muted)) 16%, transparent) 1.1px,
+    transparent 1.1px
+  );
+  background-size: 20px 20px;
+}
+
+.rendererRoot[data-bg-pattern="grid"] {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--comp-accent, var(--border-subtle)) 9%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--comp-accent, var(--border-subtle)) 9%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 28px 28px;
+}
+
+.rendererRoot[data-bg-pattern="botanical_waves"] {
+  background-image: radial-gradient(
+    ellipse 80% 45% at 92% 4%,
+    color-mix(in srgb, var(--comp-accent, var(--action-bg)) 10%, transparent),
+    transparent 70%
+  ),
+  radial-gradient(
+    ellipse 60% 40% at 8% 96%,
+    color-mix(in srgb, var(--comp-secondary, var(--action-bg)) 8%, transparent),
+    transparent 70%
+  );
+}
+
+.rendererRoot[data-bg-pattern="topography"] {
+  background-image: repeating-radial-gradient(
+    circle at 85% 15%,
+    transparent 0,
+    transparent 24px,
+    color-mix(in srgb, var(--comp-accent, var(--border-subtle)) 8%, transparent) 24px,
+    color-mix(in srgb, var(--comp-accent, var(--border-subtle)) 8%, transparent) 25px
+  );
+}
+
+.rendererRoot[data-bg-pattern="diagonal_soft"] {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 16px,
+    color-mix(in srgb, var(--comp-accent, var(--border-subtle)) 6%, transparent) 16px,
+    color-mix(in srgb, var(--comp-accent, var(--border-subtle)) 6%, transparent) 17px
+  );
+}
+
+/* Bannière Hero personnalisée */
+.heroBanner {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid var(--comp-accent-border, var(--border-subtle));
+  background: var(--comp-accent-soft, var(--bg-surface));
+  padding: 24px 28px;
+}
+
+.heroBanner[data-hero-style="gradient_mesh"] {
+  background:
+    radial-gradient(
+      ellipse 70% 120% at 88% 12%,
+      color-mix(in srgb, var(--comp-secondary, var(--action-bg)) 18%, transparent),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 65% 120% at 10% 90%,
+      color-mix(in srgb, var(--comp-accent, var(--action-bg)) 18%, transparent),
+      transparent 65%
+    ),
+    var(--bg-surface);
+}
+
+.heroBanner[data-hero-style="minimal"] {
+  background: var(--bg-surface);
+  padding: 18px 22px;
+}
+
+.heroBanner[data-has-photo="true"] {
+  background: var(--bg-surface);
+}
+
+.heroBanner[data-has-photo="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    95deg,
+    color-mix(in srgb, var(--bg-surface) 92%, transparent) 0%,
+    color-mix(in srgb, var(--bg-surface) 74%, transparent) 55%,
+    color-mix(in srgb, var(--bg-surface) 38%, transparent) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.heroPhotoLayer {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.heroContent {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.heroLogoBox {
+  width: 58px;
+  height: 58px;
+  border-radius: 15px;
+  background: var(--bg-surface);
+  border: 1px solid var(--comp-accent-border, var(--border-subtle));
+  box-shadow: var(--shadow-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--comp-accent, var(--ink-primary));
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.heroTextCol {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.heroBadge {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--comp-accent-soft, var(--bg-subtle));
+  border: 1px solid var(--comp-accent-border, var(--border-subtle));
+  color: var(--comp-accent, var(--ink-primary));
+}
+
+.heroTitle {
+  margin: 0;
+  font-family: var(--comp-heading-font, var(--font-sans));
+  font-size: clamp(20px, 2.2vw, 27px);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink-primary);
+  text-wrap: balance;
+}
+
+.heroSubtitle {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary, var(--ink-muted));
+  max-width: 68ch;
 }
 
 .topBar {
@@ -81,31 +259,37 @@
 }
 
 .btnPrimary {
-  background: var(--action-bg);
+  background: var(--comp-accent, var(--action-bg));
   color: var(--action-ink);
   border-color: transparent;
   font-weight: 600;
 }
 
 .btnPrimary:hover:not(:disabled) {
-  background: var(--action-bg);
+  background: var(--comp-accent, var(--action-bg));
   opacity: 0.92;
 }
 
 .layoutGrid {
   display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(300px, 370px) minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
 }
 
 .layoutSingle {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
-@media (max-width: 920px) {
+@container (max-width: 860px) {
+  .layoutGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
   .layoutGrid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -114,43 +298,62 @@
 .panelCard {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md, 12px);
-  padding: 16px;
+  border-radius: var(--radius-lg, 14px);
+  padding: 20px 22px;
   min-width: 0;
+}
+
+.rendererRoot[data-card-style="soft_tinted"] .panelCard {
+  background: color-mix(in srgb, var(--comp-accent, var(--bg-surface)) 3.5%, var(--bg-surface));
+  border-color: var(--comp-accent-border, var(--border-subtle));
+}
+
+.rendererRoot[data-card-style="elevated"] .panelCard {
+  box-shadow: var(--shadow-sm);
+}
+
+.rendererRoot[data-card-style="glass"] .panelCard {
+  background: color-mix(in srgb, var(--bg-surface) 84%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-color: var(--comp-accent-border, var(--border-subtle));
 }
 
 .panelHeader {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
 .panelTitle {
   margin: 0;
-  font-size: 13.5px;
+  font-family: var(--comp-heading-font, var(--font-sans));
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--ink-primary);
   text-wrap: balance;
 }
 
 .panelSub {
-  margin: 2px 0 0;
-  font-size: 12px;
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
   color: var(--ink-muted);
 }
 
 .formStack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 .fieldGroup {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -194,22 +397,32 @@
 .chipRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .chip {
-  padding: 5px 10px;
-  min-height: 32px;
+  padding: 6px 12px;
+  min-height: 34px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
   color: var(--ink-muted);
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    border-color var(--dur-fast, 130ms) var(--ease-out, ease-out),
+    color var(--dur-fast, 130ms) var(--ease-out, ease-out);
+}
+
+.chip:hover {
+  border-color: var(--action-bg);
+  color: var(--ink-primary);
 }
 
 .chipActive {
-  background: var(--action-bg);
+  background: var(--comp-accent, var(--action-bg));
   color: var(--action-ink);
   border-color: transparent;
   font-weight: 600;
@@ -218,7 +431,7 @@
 .outputsColumn {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
   min-width: 0;
 }
 
@@ -724,19 +937,19 @@
 }
 
 .weightedMixCard {
-  padding: 12px;
-  border-radius: var(--radius-sm, 10px);
+  padding: 14px 16px;
+  border-radius: var(--radius-md, 12px);
   border: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .weightedBar {
   display: flex;
   width: 100%;
-  height: 8px;
+  height: 9px;
   border-radius: 999px;
   overflow: hidden;
   background: var(--bg-canvas);
@@ -745,14 +958,14 @@
 
 .weightedBarSegment {
   height: 100%;
-  background: var(--action-bg);
+  background: var(--comp-accent, var(--action-bg));
 }
 
 .weightedRow {
   display: grid;
-  grid-template-columns: minmax(110px, 1.2fr) minmax(90px, 1.5fr) 54px 28px;
+  grid-template-columns: minmax(105px, 1.15fr) minmax(90px, 1.5fr) 54px 28px;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -864,6 +1077,368 @@
   gap: 10px;
 }
 
+/* Nouveaux widgets Sprout : Radar, Progress Bars, Schedule Grid, Matrix 2x2, Accordion */
+.radarLayout {
+  display: grid;
+  grid-template-columns: minmax(220px, 310px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+
+@container (max-width: 640px) {
+  .radarLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.radarLegendList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.radarAxisRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm, 9px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.radarAxisRowActive {
+  border-color: var(--action-bg);
+  background: var(--bg-subtle);
+}
+
+.radarAxisLabel {
+  font-weight: 600;
+  color: var(--ink-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progressList {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.progressItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm, 10px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.progressTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.progressLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.progressMetrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.progressVal {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.progressTrack {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width var(--dur-base, 220ms) var(--ease-out, ease-out);
+}
+
+.progressDetail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.scheduleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.scheduleDayCard {
+  padding: 14px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.scheduleDayHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13.5px;
+  color: var(--ink-primary);
+}
+
+.scheduleSlotList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scheduleSlot {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 9px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scheduleSlotTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scheduleSlotTime {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.scheduleSlotTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  line-height: 1.35;
+}
+
+.scheduleSlotDetail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.matrixGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@container (max-width: 640px) {
+  .matrixGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.matrixQuadrant {
+  padding: 16px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.matrixQuadrantHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.matrixQuadrantTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.matrixItemList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.matrixItem {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 9px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.matrixItemTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-primary);
+}
+
+.matrixItemDetail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.accordionSearchWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm, 9px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.accordionSearchInput {
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-family: inherit;
+  width: 100%;
+  outline: none;
+}
+
+.accordionList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.accordionItem {
+  border-radius: var(--radius-md, 11px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.accordionTrigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accordionTrigger:hover {
+  background: var(--bg-subtle);
+}
+
+.accordionTriggerLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.accordionTitleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.accordionSummary {
+  margin: 0;
+  padding: 0 14px 12px 37px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.accordionBody {
+  padding: 0 16px 14px 37px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.accordionLead {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  line-height: 1.5;
+}
+
+.accordionContent {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.accordionBullets {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink-primary);
+  line-height: 1.5;
+}
+
 .spin {
   animation: compSpin 0.9s linear infinite;
 }
@@ -875,7 +1450,9 @@
 @media (prefers-reduced-motion: reduce) {
   .gaugeFill,
   .mapMarkerPin,
-  .btn {
+  .progressFill,
+  .btn,
+  .chip {
     transition: none;
   }
   .spin {

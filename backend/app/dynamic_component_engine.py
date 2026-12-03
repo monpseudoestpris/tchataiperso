@@ -462,6 +462,11 @@ _UI_KIND_CONTRACTS: dict[str, str] = {
     "chart": '`{"label": "Unité / Série", "unit": "", "items": [{"name": "Catégorie", "value": 42.5}]} ` (valeurs numériques).',
     "histogram": '`{"label": "Distribution / Fréquence", "unit": "", "items": [{"name": "Classe / Période", "value": 42.5}]} ` (4 à 12 barres numériques verticales).',
     "line_chart": '`{"unit": "", "labels": ["T1", "T2", "T3", "T4"], "series": [{"name": "Série A", "values": [12, 18, 25, 31]}, {"name": "Série B", "values": [10, 14, 19, 24]}]} ` (1 à 4 courbes numériques alignées sur `labels`).',
+    "radar_chart": '`{"max_value": 100, "axes": ["Axe 1", "Axe 2", "Axe 3", "Axe 4", "Axe 5"], "series": [{"name": "Profil actuel", "values": [82, 68, 90, 74, 65]}, {"name": "Cible", "values": [85, 80, 85, 80, 80]}]} ` (4 à 8 axes, 1 à 2 séries).',
+    "progress_bars": '`{"summary": "Synthèse globale", "items": [{"label": "Protéines", "value": 135, "target": 150, "unit": "g", "pct": 90, "tone": "positive"|"warning"|"negative"|"neutral", "detail": "90% de l\'objectif"}]} ` (3 à 8 jauges horizontales).',
+    "schedule_grid": '`{"days": [{"day": "Lundi", "subtitle": "Équilibré", "slots": [{"time": "Matin", "title": "...", "detail": "...", "badge": "450 kcal"}]}]} ` (3 à 7 jours avec 2 à 5 créneaux chacun).',
+    "decision_matrix": '`{"subtitle": "Matrice 2×2", "quadrants": [{"title": "Forces / Impact Fort", "tone": "positive"|"warning"|"negative"|"info", "items": [{"title": "...", "detail": "...", "badge": "Prioritaire"}]}]} ` (exactement 4 quadrants).',
+    "accordion": 'liste de 3 à 8 sections dépliables `[{"title": "...", "badge": "15 min", "summary": "Aperçu court", "content": "Contenu détaillé en Markdown ou étapes", "bullets": ["Étape 1", "Étape 2"]}]`.',
     "gauge": '`{"score": 78, "label": "Conviction /100", "verdict": "Solide", "rationale": "..."}` (`score` entier de 0 à 100).',
     "quiz": 'liste de 4 à 8 questions QCM `[{"question": "...", "options": ["A", "B", "C", "D"], "answer_index": 0, "explanation": "Justification pédagogique détaillée"}]`.',
     "cloze": 'liste de 3 à 6 phrases à trous `[{"text_with_blanks": "L\'énergie interne $U$ vérifie $\\Delta U =$ [...] + [...].", "missing_words": ["W", "Q"], "hints": ["Travail", "Chaleur"], "options": ["W", "Q", "P", "S"], "explanation": "Premier principe de la thermodynamique."}]` (utilise exactement `[...]` pour chaque trou dans `text_with_blanks`, dans l\'ordre de `missing_words`).',
@@ -883,6 +888,72 @@ def _build_deterministic_demo_outputs(
                     "Exemples concrets & cas limites",
                 ],
             }
+    if "radar_chart" in ui_kinds:
+        out["radar_chart"] = {
+            "max_value": 100,
+            "axes": ["Qualité", "Équilibre", "Faisabilité", "Impact", "Rapidité"],
+            "series": [
+                {"name": "Profil analysé", "values": [82, 74, 88, 79, 70]},
+                {"name": "Cible idéale", "values": [85, 85, 85, 85, 80]},
+            ],
+        }
+    if "progress_bars" in ui_kinds:
+        out["progress_bars"] = {
+            "summary": f"Avancement synthétique sur « {subject[:50]} ».",
+            "items": [
+                {"label": "Critère principal", "value": 80, "target": 100, "unit": "%", "pct": 80, "tone": "positive", "detail": "Objectif en bonne voie"},
+                {"label": "Critère secondaire", "value": 55, "target": 100, "unit": "%", "pct": 55, "tone": "warning", "detail": "À consolider"},
+                {"label": "Point d'attention", "value": 35, "target": 100, "unit": "%", "pct": 35, "tone": "neutral", "detail": "Marge de progression"},
+            ],
+        }
+    if "schedule_grid" in ui_kinds:
+        out["schedule_grid"] = {
+            "days": [
+                {
+                    "day": "Jour 1",
+                    "subtitle": "Lancement",
+                    "slots": [
+                        {"time": "Matin", "title": f"Cadrage — {subject[:36]}", "detail": "Mise en place des bases et priorités.", "badge": "Essentiel"},
+                        {"time": "Après-midi", "title": "Mise en pratique", "detail": "Première séquence concrète.", "badge": "Action"},
+                    ],
+                },
+                {
+                    "day": "Jour 2",
+                    "subtitle": "Consolidation",
+                    "slots": [
+                        {"time": "Matin", "title": "Approfondissement", "detail": "Optimisation et ajustements.", "badge": "Focus"},
+                        {"time": "Soir", "title": "Bilan rapide", "detail": "Vérification des résultats obtenus.", "badge": "Suivi"},
+                    ],
+                },
+            ],
+        }
+    if "decision_matrix" in ui_kinds:
+        out["decision_matrix"] = {
+            "subtitle": f"Matrice 2×2 — {subject[:45]}",
+            "quadrants": [
+                {"title": "Forces / Fort impact", "tone": "positive", "items": [{"title": "Levier prioritaire", "detail": "Action à rendement immédiat.", "badge": "P1"}]},
+                {"title": "Opportunités / Long terme", "tone": "info", "items": [{"title": "Axe de développement", "detail": "Potentiel à planifier.", "badge": "P2"}]},
+                {"title": "Points de vigilance", "tone": "warning", "items": [{"title": "Contrainte à encadrer", "detail": "Surveiller les dérives.", "badge": "Vigilance"}]},
+                {"title": "Risques / À éviter", "tone": "negative", "items": [{"title": "Piège classique", "detail": "Prévoir un garde-fou.", "badge": "Risque"}]},
+            ],
+        }
+    if "accordion" in ui_kinds:
+        out["accordion"] = [
+            {
+                "title": f"Étapes détaillées — {subject[:42]}",
+                "badge": "Guide",
+                "summary": "Déroulé pas-à-pas structuré.",
+                "content": "Suivez les étapes clés dans l'ordre pour un résultat reproductible.",
+                "bullets": ["Préparer les éléments de base", "Appliquer la méthode recommandée", "Contrôler le résultat final"],
+            },
+            {
+                "title": "Questions fréquentes & variantes",
+                "badge": "FAQ",
+                "summary": "Adaptations selon vos contraintes.",
+                "content": "Ajustez les paramètres d'entrée pour explorer d'autres variantes.",
+                "bullets": ["Variante rapide", "Variante approfondie"],
+            },
+        ]
     if (manifest.get("chat_config") or {}).get("enabled") or "chat" in ui_kinds or chat_message:
         out["assistant_reply"] = (
             f"J'ai analysé votre demande « {subject} » avec les briques de **{component_name}**. "
@@ -905,10 +976,15 @@ def _build_deterministic_demo_outputs(
         "chart": "chart",
         "histogram": "histogram",
         "line_chart": "line_chart",
+        "radar_chart": "radar_chart",
+        "progress_bars": "progress_bars",
         "gauge": "gauge",
         "map": "map",
         "mind_map": "mind_map",
         "timeline": "timeline",
+        "schedule_grid": "schedule_grid",
+        "decision_matrix": "decision_matrix",
+        "accordion": "accordion",
         "kanban": "kanban",
         "comparison": "comparison",
         "quiz": "quiz",
