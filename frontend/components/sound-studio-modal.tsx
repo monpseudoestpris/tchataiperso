@@ -10,6 +10,7 @@ import {
   api, errorMessage, type Config, type GeneratedSound,
   createGeneratedSound, fetchGeneratedSounds, improveSoundPrompt, translateSoundPrompt, deleteGeneratedSound
 } from "@/lib/api";
+import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 
 type SoundStudioModalProps = {
   config: Config | null;
@@ -418,6 +419,7 @@ export function SoundStudioModal({
   onClose,
   onSendToChat,
 }: SoundStudioModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [tab, setTab] = useState<"effects" | "music" | "library">(initialTab);
   const [sounds, setSounds] = useState<GeneratedSound[]>([]);
   const [loadingSounds, setLoadingSounds] = useState(false);
@@ -679,9 +681,14 @@ export function SoundStudioModal({
   const musicCount = sounds.filter(s => s.sound_type === "music").length;
 
   return (
-    <div className="sound-studio-backdrop" onClick={onClose}>
+    <div
+      className="sound-studio-backdrop"
+      data-studio-backdrop-fullscreen={backdropFsAttr}
+      onClick={onClose}
+    >
       <div
         className="sound-studio-dialog"
+        data-studio-modal-fullscreen={modalFsAttr}
         role="dialog"
         aria-modal="true"
         aria-label="Studio Audio & Musique ElevenLabs"
@@ -715,6 +722,12 @@ export function SoundStudioModal({
             </div>
           </div>
           <div className="sound-studio-header-actions">
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className="sound-studio-close-btn"
+              size={16}
+            />
             <button
               type="button"
               className="sound-studio-close-btn"

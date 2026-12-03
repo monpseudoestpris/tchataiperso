@@ -27,6 +27,7 @@ import type {
 } from "@/lib/api";
 import { api, generateAiPersona } from "@/lib/api";
 import { useModelFavorites } from "@/lib/model-favorites";
+import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 
 type MultiAgentModalProps = {
   isOpen: boolean;
@@ -152,6 +153,7 @@ export function MultiAgentModal({
   activeConfig,
   onApplyConfig,
 }: MultiAgentModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const { favoritesSet, isFavorite, toggleFavorite } = useModelFavorites("llm");
   const resolvedDefaultModel = defaultModel || models[0]?.id || "openai/gpt-4o";
   const [useSelectedModel, setUseSelectedModel] = useState<boolean>(
@@ -534,9 +536,15 @@ export function MultiAgentModal({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="presentation">
+    <div
+      className="modal-backdrop"
+      data-studio-backdrop-fullscreen={backdropFsAttr}
+      onClick={onClose}
+      role="presentation"
+    >
       <div
         className="modal multi-agent-modal"
+        data-studio-modal-fullscreen={modalFsAttr}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -558,14 +566,22 @@ export function MultiAgentModal({
               <h2 id="multi-agent-modal-title">Délibération collaborative & Mixture of Personas</h2>
             </div>
           </div>
-          <button
-            type="button"
-            className="modal-close"
-            onClick={onClose}
-            aria-label="Fermer la modale"
-          >
-            <X size={18} />
-          </button>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className="modal-close"
+              size={16}
+            />
+            <button
+              type="button"
+              className="modal-close"
+              onClick={onClose}
+              aria-label="Fermer la modale"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
 
         {/* Mode Selector Card */}

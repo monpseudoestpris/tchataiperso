@@ -55,6 +55,7 @@ import { FinanceTvChart } from "@/components/finance-tv-chart";
 import { FinanceWatchlistTable } from "@/components/finance-watchlist-table";
 import { loadSavedWatchlistColumns, saveWatchlistColumns } from "@/lib/finance-watchlist-columns";
 import { buildStandaloneStudioHref } from "@/lib/studio-standalone-registry";
+import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -440,6 +441,12 @@ export function FinanceModal({
   const [chartFullscreen, setChartFullscreen] = useState(false);
   const [adjustPrices, setAdjustPrices] = useState(true);
   const [fullscreenTickerOpen, setFullscreenTickerOpen] = useState(false);
+  const {
+    isFullscreen: isModalFullscreen,
+    toggleFullscreen: toggleModalFullscreen,
+    backdropFsAttr: modalBackdropFsAttr,
+    modalFsAttr: modalContainerFsAttr,
+  } = useStudioFullscreen(false);
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
   const [dividendsBySymbol, setDividendsBySymbol] = useState<
     Record<string, { items: StockDividendItem[]; currency: string }>
@@ -1814,6 +1821,7 @@ export function FinanceModal({
   return (
     <div
       className="modal-backdrop finance-modal-backdrop"
+      data-studio-backdrop-fullscreen={modalBackdropFsAttr}
       onClick={e => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -1822,6 +1830,7 @@ export function FinanceModal({
     >
       <div
         className="modal-container finance-modal-container"
+        data-studio-modal-fullscreen={modalContainerFsAttr}
         onClick={e => e.stopPropagation()}
         aria-label="Tableau de bord financier & Courbe de cours"
       >
@@ -1934,17 +1943,23 @@ export function FinanceModal({
                     <ExternalLink size={14} />
                     <span>Onglet</span>
                   </a>
-                  <button
-                    type="button"
+                  <StudioFullscreenButton
+                    isFullscreen={isModalFullscreen}
+                    onToggle={toggleModalFullscreen}
                     className="finance-modal-close-btn"
-                    onClick={onClose}
-                    aria-label="Fermer la fenêtre Marchés Financiers"
-                    title="Fermer (Échap)"
-                  >
-                    <X size={20} />
-                  </button>
+                    size={17}
+                  />
                 </>
               )}
+              <button
+                type="button"
+                className="finance-modal-close-btn"
+                onClick={onClose}
+                aria-label="Fermer la fenêtre Marchés Financiers"
+                title="Fermer (Échap)"
+              >
+                <X size={20} />
+              </button>
             </div>
           </div>
 

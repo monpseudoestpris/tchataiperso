@@ -32,6 +32,7 @@ import {
   type StandaloneStudioSlug,
 } from "@/lib/studio-standalone-registry";
 import { ComponentIcon } from "./dynamic-component-renderer";
+import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
 import styles from "./tools-modal.module.css";
 
 export interface ToolsModalProps {
@@ -52,6 +53,9 @@ export interface ToolsModalProps {
   onOpenVisualDocs?: () => void;
   onOpenVideos?: () => void;
   onOpenPresentations?: () => void;
+  onOpenBrain?: () => void;
+  onOpenCode?: () => void;
+  onOpenLanguage?: () => void;
   canvasFilesCount: number;
   visualDocsCount?: number;
   savedVideosCount?: number;
@@ -105,6 +109,9 @@ export function ToolsModal({
   onOpenVisualDocs,
   onOpenVideos,
   onOpenPresentations,
+  onOpenBrain,
+  onOpenCode,
+  onOpenLanguage,
   canvasFilesCount,
   visualDocsCount = 0,
   savedVideosCount = 0,
@@ -116,6 +123,7 @@ export function ToolsModal({
   onToggleAutoMemory,
 }: ToolsModalProps) {
   const [activeTheme, setActiveTheme] = useState<ThemeId>("all");
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
 
   if (!isOpen) return null;
 
@@ -147,12 +155,12 @@ export function ToolsModal({
       title: "Deuxième Cerveau",
       desc: "Notes Markdown + YAML souveraines, audio temps réel/enregistré, fiches Bristol, flashcards SM-2 et Base de Connaissances par thèmes.",
       actionLabel: "Ouvrir le studio",
-      tooltip: "Ouvrir le Deuxième Cerveau dans un nouvel onglet",
+      tooltip: "Ouvrir le Deuxième Cerveau",
       badgeText: "Savoir",
       icon: <Brain size={19} />,
       iconToneClass: styles.toneIndigo,
-      externalOnly: true,
-      onClick: () => window.open(buildStandaloneStudioHref("notes"), "_blank", "noopener,noreferrer"),
+      newTabSlug: "notes",
+      onClick: onOpenBrain ?? (() => window.open(buildStandaloneStudioHref("notes"), "_blank", "noopener,noreferrer")),
     },
     ...(onOpenVisualDocs
       ? [
@@ -188,12 +196,12 @@ export function ToolsModal({
       title: "Studio Langues",
       desc: "15 langues : conversation vocale en situation, vocabulaire prononcé à répéter, quiz et révisions espacées.",
       actionLabel: "Ouvrir le studio",
-      tooltip: "Ouvrir le Studio Langues dans un nouvel onglet",
+      tooltip: "Ouvrir le Studio Langues",
       badgeText: "Apprentissage",
       icon: <Languages size={19} />,
       iconToneClass: styles.toneEmerald,
-      externalOnly: true,
-      onClick: () => window.open(buildStandaloneStudioHref("language"), "_blank", "noopener,noreferrer"),
+      newTabSlug: "language",
+      onClick: onOpenLanguage ?? (() => window.open(buildStandaloneStudioHref("language"), "_blank", "noopener,noreferrer")),
     },
   ];
 
@@ -331,12 +339,12 @@ export function ToolsModal({
       title: "Studio Code",
       desc: "Apprends un langage ou une techno : exercices progressifs L1→L5, éditeur avec coloration syntaxique, coach IA et flashcards SM-2.",
       actionLabel: "Ouvrir le studio",
-      tooltip: "Ouvrir le Studio Code dans un nouvel onglet",
+      tooltip: "Ouvrir le Studio Code",
       badgeText: "Apprentissage",
       icon: <Code2 size={19} />,
       iconToneClass: styles.toneIndigo,
-      externalOnly: true,
-      onClick: () => window.open(buildStandaloneStudioHref("code"), "_blank", "noopener,noreferrer"),
+      newTabSlug: "code",
+      onClick: onOpenCode ?? (() => window.open(buildStandaloneStudioHref("code"), "_blank", "noopener,noreferrer")),
     },
     {
       id: "canvas",
@@ -398,6 +406,7 @@ export function ToolsModal({
   return (
     <div
       className={styles.backdrop}
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -408,7 +417,11 @@ export function ToolsModal({
         if (e.code === "Escape") onClose();
       }}
     >
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={styles.modal}
+        data-studio-modal-fullscreen={modalFsAttr}
+        onClick={(e) => e.stopPropagation()}
+      >
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <div className={styles.headerIcon}>
@@ -423,15 +436,23 @@ export function ToolsModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            className={styles.closeButton}
-            onClick={onClose}
-            aria-label="Fermer la boîte à outils"
-            title="Fermer"
-          >
-            <X size={18} />
-          </button>
+          <div className={styles.headerControls}>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className={styles.closeButton}
+              size={16}
+            />
+            <button
+              type="button"
+              className={styles.closeButton}
+              onClick={onClose}
+              aria-label="Fermer la boîte à outils"
+              title="Fermer (Échap)"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
 
         <div className={styles.body}>
@@ -481,10 +502,10 @@ export function ToolsModal({
               <h3 className={styles.sectionTitle}>Mes Composants Épinglés</h3>
               <div className={styles.grid}>
                 {pinnedComponents.map((comp) => (
-                  <div key={comp.id} className={styles.toolCardWrap}>
+                  <article key={comp.id} className={styles.toolCard}>
                     <button
                       type="button"
-                      className={`${styles.toolCard} ${styles.hasNewTab}`}
+                      className={styles.toolCardBody}
                       onClick={() => handleSelect(() => onOpenComponentById(comp.id))}
                       title={comp.tagline || comp.mission || comp.name}
                     >
@@ -498,13 +519,19 @@ export function ToolsModal({
                       <p className={styles.toolDesc}>
                         {comp.tagline || comp.mission || "Composant dynamique personnalisé."}
                       </p>
-                      <div className={styles.toolActionRow}>
-                        <span>Ouvrir le composant</span>
-                        <ArrowRight size={14} />
-                      </div>
                     </button>
-                    {renderNewTabLink("components", comp.name, { id: comp.id, posture: "use" })}
-                  </div>
+                    <div className={styles.toolCardFooter}>
+                      <button
+                        type="button"
+                        className={styles.toolPrimaryBtn}
+                        onClick={() => handleSelect(() => onOpenComponentById(comp.id))}
+                      >
+                        <span className={styles.toolPrimaryLabel}>Ouvrir le composant</span>
+                        <ArrowRight size={14} className={styles.toolPrimaryArrow} />
+                      </button>
+                      {renderNewTabLink("components", comp.name, { id: comp.id, posture: "use" })}
+                    </div>
+                  </article>
                 ))}
               </div>
             </div>
@@ -564,11 +591,14 @@ export function ToolsModal({
 
                 <div className={styles.grid}>
                   {grp.cards.map((card) => (
-                    <div key={card.id} className={styles.toolCardWrap}>
+                    <article
+                      key={card.id}
+                      className={styles.toolCard}
+                      style={{ borderTop: `3px solid ${grp.toneVar}` }}
+                    >
                       <button
                         type="button"
-                        className={`${styles.toolCard} ${card.newTabSlug ? styles.hasNewTab : ""}`}
-                        style={{ borderTop: `3px solid ${grp.toneVar}` }}
+                        className={styles.toolCardBody}
                         onClick={() => handleSelect(card.onClick)}
                         title={card.tooltip}
                       >
@@ -580,13 +610,24 @@ export function ToolsModal({
                         </div>
                         <h4 className={styles.toolTitle}>{card.title}</h4>
                         <p className={styles.toolDesc}>{card.desc}</p>
-                        <div className={styles.toolActionRow}>
-                          <span>{card.actionLabel}</span>
-                          {card.externalOnly ? <ExternalLink size={14} /> : <ArrowRight size={14} />}
-                        </div>
                       </button>
-                      {card.newTabSlug && renderNewTabLink(card.newTabSlug, card.title)}
-                    </div>
+                      <div className={styles.toolCardFooter}>
+                        <button
+                          type="button"
+                          className={styles.toolPrimaryBtn}
+                          onClick={() => handleSelect(card.onClick)}
+                          title={card.tooltip}
+                        >
+                          <span className={styles.toolPrimaryLabel}>{card.actionLabel}</span>
+                          {card.externalOnly ? (
+                            <ExternalLink size={14} className={styles.toolPrimaryArrow} />
+                          ) : (
+                            <ArrowRight size={14} className={styles.toolPrimaryArrow} />
+                          )}
+                        </button>
+                        {card.newTabSlug && renderNewTabLink(card.newTabSlug, card.title)}
+                      </div>
+                    </article>
                   ))}
                 </div>
               </section>

@@ -37,6 +37,7 @@ import {
   type DeepSearchReport,
   type Model,
 } from "@/lib/api";
+import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 
 type DeepSearchModalProps = {
   isOpen: boolean;
@@ -118,6 +119,7 @@ export function DeepSearchModal({
   onClose,
   onLaunch,
 }: DeepSearchModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [activeTab, setActiveTab] = useState<"plan" | "reports">(initialTab);
   const [outputFormat, setOutputFormat] = useState<"html" | "pdf">("html");
   const [selectedEngineModel, setSelectedEngineModel] = useState<string>("perplexity/sonar-deep-research");
@@ -370,6 +372,7 @@ export function DeepSearchModal({
   return (
     <div
       className="deepsearch-modal-overlay"
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       role="dialog"
       aria-modal="true"
       aria-labelledby="deepsearch-modal-title"
@@ -382,7 +385,10 @@ export function DeepSearchModal({
         }
       }}
     >
-      <div className={`deepsearch-modal-container ${activeReport ? "deepsearch-modal-wide" : ""}`}>
+      <div
+        className={`deepsearch-modal-container ${activeReport ? "deepsearch-modal-wide" : ""}`}
+        data-studio-modal-fullscreen={modalFsAttr}
+      >
         {/* Top Header & Tabs */}
         <div className="deepsearch-modal-header">
           <div className="deepsearch-modal-header-left">
@@ -444,6 +450,12 @@ export function DeepSearchModal({
               </div>
             )}
 
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className="deepsearch-modal-close"
+              size={16}
+            />
             <button
               type="button"
               className="deepsearch-modal-close"

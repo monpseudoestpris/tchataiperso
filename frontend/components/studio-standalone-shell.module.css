@@ -208,6 +208,67 @@
   color: var(--ink-primary);
 }
 
+.exitBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.exitBtn:hover {
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+  color: var(--status-danger-ink);
+}
+
+.exitBtn:focus-visible,
+.floatingFsBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.floatingFsControls {
+  position: fixed;
+  top: 8px;
+  right: 10px;
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-sm);
+}
+
+.floatingFsBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.floatingFsBtn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
 .studioViewport {
   position: relative;
   flex: 1 1 auto;
@@ -358,7 +419,9 @@
 @media (prefers-reduced-motion: reduce) {
   .brandLink,
   .chatJumpLink,
-  .logoutBtn {
+  .logoutBtn,
+  .exitBtn,
+  .floatingFsBtn {
     transition: none;
   }
 }

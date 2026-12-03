@@ -49,6 +49,7 @@ import {
   type LocalTextBlock,
 } from "@/components/presentation-sources-panel";
 import { PresentationStageViewer } from "@/components/presentation-stage-viewer";
+import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 import styles from "./presentation-studio-modal.module.css";
 
 const DEFAULT_NANO_BANANA_PRO = "google/gemini-3-pro-image";
@@ -82,6 +83,7 @@ export function PresentationStudioModal({
   onRefreshModels,
   onCountChange,
 }: PresentationStudioModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [presets, setPresets] = useState<PresentationPresetCatalog | null>(null);
   const [presentations, setPresentations] = useState<PresentationSummary[]>([]);
   const [listLoading, setListLoading] = useState(false);
@@ -524,6 +526,7 @@ export function PresentationStudioModal({
   return (
     <div
       className={styles.backdrop}
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       role="dialog"
       aria-modal="true"
       aria-labelledby="presentation-studio-title"
@@ -536,7 +539,11 @@ export function PresentationStudioModal({
         }
       }}
     >
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={styles.modal}
+        data-studio-modal-fullscreen={modalFsAttr}
+        onClick={(e) => e.stopPropagation()}
+      >
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <button
@@ -572,6 +579,12 @@ export function PresentationStudioModal({
               <Plus size={14} />
               <span>Nouvelle présentation</span>
             </button>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className={styles.iconBtn}
+              size={16}
+            />
             <button
               type="button"
               className={styles.iconBtn}

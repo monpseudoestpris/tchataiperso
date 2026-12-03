@@ -61,6 +61,7 @@ import { ModelModal } from "@/components/model-modal";
 import { ThoughtAccordion } from "@/components/thought-accordion";
 import { useModelFavorites } from "@/lib/model-favorites";
 import styles from "./hermes-agent-modal.module.css";
+import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
 
 export interface HermesAgentModalProps {
   isOpen: boolean;
@@ -205,6 +206,7 @@ export function HermesAgentModal({
   onMemoryCreated,
   onRefreshModels,
 }: HermesAgentModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const { isFavorite } = useModelFavorites("llm");
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [statusData, setStatusData] = useState<HermesStatusResponse | null>(null);
@@ -525,6 +527,7 @@ export function HermesAgentModal({
     <>
       <div
         className={styles.backdrop}
+        data-studio-backdrop-fullscreen={backdropFsAttr}
         role="dialog"
         aria-modal="true"
         aria-labelledby="hermes-modal-title"
@@ -535,7 +538,11 @@ export function HermesAgentModal({
           if (e.key === "Escape" && !running && !modelModalOpen) onClose();
         }}
       >
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={styles.modal}
+        data-studio-modal-fullscreen={modalFsAttr}
+        onClick={(e) => e.stopPropagation()}
+      >
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <div className={styles.headerIcon}>
@@ -577,6 +584,12 @@ export function HermesAgentModal({
             >
               <RefreshCw size={15} className={loadingStatus ? "spin" : ""} />
             </button>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className={styles.iconBtn}
+              size={15}
+            />
             <button
               type="button"
               className={styles.iconBtn}

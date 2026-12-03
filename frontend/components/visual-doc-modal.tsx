@@ -50,6 +50,7 @@ import { VisualDocBookReader } from "./visual-doc-book-reader";
 import { VisualDocGallery } from "./visual-doc-gallery";
 import { VisualDocLinksPanel } from "./visual-doc-links-panel";
 import styles from "./visual-doc-modal.module.css";
+import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
 
 const VISUAL_DOC_MODEL_STORAGE_KEY = "clair_visual_doc_model";
 
@@ -111,6 +112,7 @@ export function VisualDocModal({
   ocrEnabled = true,
   demoMode = false,
 }: VisualDocModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [tab, setTab] = useState<"library" | "ingest">(initialTab);
   const [analysisModel, setAnalysisModel] = useState<string>(() => {
     if (typeof window !== "undefined") {
@@ -439,6 +441,7 @@ export function VisualDocModal({
   return (
     <div
       className={styles.backdrop}
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       role="dialog"
       aria-modal="true"
       aria-labelledby="visual-doc-modal-title"
@@ -446,7 +449,11 @@ export function VisualDocModal({
         if (e.target === e.currentTarget && !ingesting) onClose();
       }}
     >
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={styles.modal}
+        data-studio-modal-fullscreen={modalFsAttr}
+        onClick={(e) => e.stopPropagation()}
+      >
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <div className={styles.headerIcon}>
@@ -515,6 +522,12 @@ export function VisualDocModal({
                 <span>Ingérer un document</span>
               </button>
             </div>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className={styles.closeBtn}
+              size={16}
+            />
             <button
               type="button"
               className={styles.closeBtn}

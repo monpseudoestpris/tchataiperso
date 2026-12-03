@@ -24,6 +24,7 @@ import {
 import { ImageStudioSvgPanel } from "@/components/image-studio-svg-panel";
 import { useModelFavorites } from "@/lib/model-favorites";
 import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
+import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 import extStyles from "./image-studio-ext.module.css";
 
 const ASPECT_RATIOS = [
@@ -463,6 +464,7 @@ export function ImageStudioModal({
   initialImageId = null,
   onClose,
 }: ImageStudioModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const { isFavorite } = useModelFavorites("image");
   const [images, setImages] = useState<GeneratedImage[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialImageId);
@@ -1232,12 +1234,14 @@ export function ImageStudioModal({
   return (
     <div
       className="modal-backdrop image-studio-backdrop"
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       onMouseDown={event => {
         if (event.target === event.currentTarget && !busy) onClose();
       }}
     >
       <section
         className={`image-studio-modal ${zoomed ? "is-zoomed" : ""}`}
+        data-studio-modal-fullscreen={modalFsAttr}
         role="dialog"
         aria-modal="true"
         aria-labelledby="image-studio-title"
@@ -1263,6 +1267,12 @@ export function ImageStudioModal({
             <span className="image-studio-count">
               {images.length} image{images.length > 1 ? "s" : ""} sauvegardée{images.length > 1 ? "s" : ""}
             </span>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className="icon-button"
+              size={16}
+            />
             <button
               type="button"
               className="icon-button"

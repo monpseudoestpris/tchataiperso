@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -9,8 +10,11 @@ import {
   ExternalLink,
   LoaderCircle,
   LogOut,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   RefreshCw,
+  X,
 } from "lucide-react";
 import { AuthPanel } from "@/components/auth-panel";
 import { BlogModal } from "@/components/blog-modal";
@@ -93,10 +97,6 @@ const STUDIO_CATEGORIES: ReadonlyArray<{
   { label: "Apprentissage & Dev", accentFrom: "var(--chroma-amber, #d97706)", accentTo: "var(--chroma-indigo, #4f46e5)", slugs: ["code", "language", "components", "hermes"] },
 ];
 
-function noop(): void {
-  // En mode onglet dédié, les clics hors carte ou Échap ne ferment pas l'application.
-}
-
 export function StudioStandaloneShell({
   rawToolSlug,
   initialSymbol = null,
@@ -109,6 +109,10 @@ export function StudioStandaloneShell({
   initialMode = null,
 }: StudioStandaloneShellProps) {
   useInterfaceTheme();
+  const router = useRouter();
+  const exitStandaloneStudio = useCallback(() => {
+    router.push("/");
+  }, [router]);
 
   const spec = resolveStandaloneStudio(rawToolSlug);
   const [authState, setAuthState] = useState<"loading" | "unauthenticated" | "ready" | "error">("loading");
@@ -116,6 +120,7 @@ export function StudioStandaloneShell({
   const [config, setConfig] = useState<Config | null>(null);
   const [loadError, setLoadError] = useState<string>("");
   const [bridgeToast, setBridgeToast] = useState<string | null>(null);
+  const [ribbonHidden, setRibbonHidden] = useState<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
 
   const showBridgeToast = useCallback((text: string) => {
@@ -369,6 +374,7 @@ export function StudioStandaloneShell({
         } as React.CSSProperties
       }
     >
+      {!ribbonHidden && (
       <header className={styles.ribbon} aria-label="Barre de navigation Studio autonome">
         <div className={styles.ribbonLeft}>
           <Link href="/" target="_blank" rel="noopener noreferrer" className={styles.brandLink} title="Ouvrir l'accueil cLAIr dans un onglet">
@@ -443,14 +449,56 @@ export function StudioStandaloneShell({
           <button
             type="button"
             className={styles.logoutBtn}
+            onClick={() => setRibbonHidden(true)}
+            aria-label="Passer en plein écran"
+            title="Plein écran (masquer le bandeau)"
+          >
+            <Maximize2 size={15} />
+          </button>
+          <button
+            type="button"
+            className={styles.logoutBtn}
             onClick={() => void handleLogout()}
             aria-label="Se déconnecter de tous les onglets"
             title="Se déconnecter"
           >
             <LogOut size={15} />
           </button>
+          <button
+            type="button"
+            className={styles.exitBtn}
+            onClick={exitStandaloneStudio}
+            aria-label={`Quitter ${spec.title} et revenir au Tchat`}
+            title="Quitter le studio"
+          >
+            <X size={16} />
+          </button>
         </div>
       </header>
+      )}
+
+      {ribbonHidden && (
+        <div className={styles.floatingFsControls} role="toolbar" aria-label="Contrôles plein écran">
+          <button
+            type="button"
+            className={styles.floatingFsBtn}
+            onClick={() => setRibbonHidden(false)}
+            aria-label="Quitter le plein écran"
+            title="Afficher le bandeau Studio"
+          >
+            <Minimize2 size={14} />
+          </button>
+          <button
+            type="button"
+            className={styles.floatingFsBtn}
+            onClick={exitStandaloneStudio}
+            aria-label={`Quitter ${spec.title} et revenir au Tchat`}
+            title="Quitter le studio"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       <div className={styles.studioViewport}>
         {spec.slug === "finance" && (
@@ -458,7 +506,7 @@ export function StudioStandaloneShell({
             isOpen
             standalone
             isAdmin={Boolean(user?.is_admin)}
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             initialQuery={initialSymbol || initialQuery}
             initialMainTab={financeTab}
             models={models}
@@ -487,7 +535,7 @@ export function StudioStandaloneShell({
             defaultModel={defaultModel}
             initialVideoId={initialId}
             initialSearchQuery={initialQuery ?? ""}
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             onAttachToChat={(att) => {
               void sendToChat({
                 kind: "attach_to_chat",
@@ -502,7 +550,7 @@ export function StudioStandaloneShell({
         {spec.slug === "presentations" && (
           <PresentationStudioModal
             isOpen
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             initialPrompt={initialPrompt ?? ""}
             initialPresentationId={initialId}
             initialStylePreset={null}
@@ -519,7 +567,7 @@ export function StudioStandaloneShell({
         {spec.slug === "components" && (
           <DynamicComponentsModal
             isOpen
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             initialPosture={compPosture}
             initialComponentId={initialId}
             initialBuilderMode={initialMode === "wizard" ? "wizard" : "bricks"}
@@ -548,7 +596,7 @@ export function StudioStandaloneShell({
         {spec.slug === "visual-docs" && (
           <VisualDocModal
             isOpen
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             activeConversationId={null}
             attachedDocIds={[]}
             initialDocId={initialId}
@@ -576,7 +624,7 @@ export function StudioStandaloneShell({
         {spec.slug === "pages" && (
           <WebPageModal
             isOpen
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             initialPrompt={initialPrompt ?? undefined}
             initialTab={initialTab === "apps" ? "apps" : "pages"}
             initialPageId={initialId}
@@ -592,7 +640,7 @@ export function StudioStandaloneShell({
         {spec.slug === "hermes" && (
           <HermesAgentModal
             isOpen
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             models={models}
             currentModel={defaultModel}
             initialPrompt={initialPrompt ?? ""}
@@ -617,7 +665,7 @@ export function StudioStandaloneShell({
             initialTab={initialTab === "svg" ? "svg" : initialTab === "upscale" ? "upscale" : "create"}
             initialAspectRatio={initialRatio || "1:1"}
             initialImageId={initialId}
-            onClose={noop}
+            onClose={exitStandaloneStudio}
           />
         )}
 
@@ -626,7 +674,7 @@ export function StudioStandaloneShell({
             config={config}
             initialPrompt={initialPrompt ?? ""}
             initialTab={initialTab === "effects" || initialTab === "library" ? initialTab : "music"}
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             onSendToChat={(sound: GeneratedSound) => {
               const label = sound.sound_type === "music" ? "Musique" : "Effet sonore";
               void sendToChat({
@@ -643,7 +691,7 @@ export function StudioStandaloneShell({
           <BlogModal
             initialPrompt={initialPrompt ?? ""}
             initialBlogId={initialId}
-            onClose={noop}
+            onClose={exitStandaloneStudio}
           />
         )}
 
@@ -653,11 +701,13 @@ export function StudioStandaloneShell({
             standalone
             initialTopic={initialPrompt ?? ""}
             initialCourseText={initialPrompt ?? ""}
-            onClose={noop}
+            onClose={exitStandaloneStudio}
           />
         )}
 
-        {spec.slug === "language" && <LanguageStudio initialTab={initialTab} />}
+        {spec.slug === "language" && (
+          <LanguageStudio initialTab={initialTab} onClose={exitStandaloneStudio} />
+        )}
 
         {spec.slug === "code" && <CodeStudio initialTab={initialTab} />}
 
@@ -673,7 +723,7 @@ export function StudioStandaloneShell({
             initialReportId={initialId}
             models={models}
             onRefreshModels={refreshModels}
-            onClose={noop}
+            onClose={exitStandaloneStudio}
             onLaunch={async (finalQueries, _detailLevel, selectedModel, interactionId, planFeedback) => {
               await sendToChat({
                 kind: "launch_deep_search_or_learn",

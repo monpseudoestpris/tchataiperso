@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 import {
   ArrowUpRight,
   BookOpen,
@@ -279,6 +280,7 @@ function getBlogTheme(themeId?: string): BlogThemeDef {
 }
 
 export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }: BlogModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [blogs, setBlogs] = useState<Blog[]>([]);
   const [selectedBlogId, setSelectedBlogId] = useState<string | null>(null);
   const [activeBlog, setActiveBlog] = useState<Blog | null>(null);
@@ -902,11 +904,18 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   return (
     <div
       className="modal-backdrop"
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       onClick={e => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="blog-modal" role="dialog" aria-modal="true" aria-label="Mes Blogs et actualités thématiques">
+      <div
+        className="blog-modal"
+        data-studio-modal-fullscreen={modalFsAttr}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mes Blogs et actualités thématiques"
+      >
         {/* Top Header */}
         <header className="blog-modal-header">
           <div className="blog-modal-header-left">
@@ -918,15 +927,23 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
               <p>Recherche web d’actualités via SearXNG et synthèses générées automatiquement</p>
             </div>
           </div>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            disabled={busy === "create"}
-            aria-label="Fermer la fenêtre des blogs"
-          >
-            <X size={18} />
-          </button>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className="icon-button"
+              size={16}
+            />
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onClose}
+              disabled={busy === "create"}
+              aria-label="Fermer la fenêtre des blogs"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
 
         {/* Global Toast Notification */}

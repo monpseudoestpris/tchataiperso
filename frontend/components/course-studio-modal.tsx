@@ -61,6 +61,7 @@ import { CourseActivitiesPanel } from "./course-activities-panel";
 import { CourseTutorsPanel } from "./course-tutors-panel";
 import { CourseRecitePanel } from "./course-recite-panel";
 import { CourseExportsPanel } from "./course-exports-panel";
+import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
 import styles from "./course-studio-modal.module.css";
 
 export interface CourseStudioModalProps {
@@ -105,6 +106,7 @@ export function CourseStudioModal({
   onClose,
   onOpenPresentation,
 }: CourseStudioModalProps) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [meta, setMeta] = useState<CourseMetaResponse | null>(null);
   const [leftView, setLeftView] = useState<LeftView>("courses");
   const [allActiveCourses, setAllActiveCourses] = useState<CourseSummary[]>([]);
@@ -388,7 +390,10 @@ export function CourseStudioModal({
   }
 
   const content = (
-    <div className={`${styles.shell} ${standalone ? styles.shellStandalone : ""}`}>
+    <div
+      className={`${styles.shell} ${standalone ? styles.shellStandalone : ""}`}
+      data-studio-modal-fullscreen={standalone ? undefined : modalFsAttr}
+    >
       {/* Topbar Plein Écran Flash & Classe + Bouton X de sortie */}
       <header className={styles.topbar}>
         <div className={styles.brandRow}>
@@ -444,16 +449,24 @@ export function CourseStudioModal({
               <span className={styles.closeBtnHint}>Quitter</span>
             </Link>
           ) : (
-            <button
-              type="button"
-              className={styles.closeBtn}
-              onClick={onClose}
-              aria-label="Fermer le Studio Cours & Révision"
-              title="Fermer (Échap)"
-            >
-              <X size={18} />
-              <span className={styles.closeBtnHint}>Échap</span>
-            </button>
+            <>
+              <StudioFullscreenButton
+                isFullscreen={isFullscreen}
+                onToggle={toggleFullscreen}
+                className={styles.btn}
+                size={15}
+              />
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={onClose}
+                aria-label="Fermer le Studio Cours & Révision"
+                title="Fermer (Échap)"
+              >
+                <X size={18} />
+                <span className={styles.closeBtnHint}>Échap</span>
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -1502,6 +1515,7 @@ export function CourseStudioModal({
   return (
     <div
       className={styles.backdrop}
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       role="dialog"
       aria-modal="true"
       aria-label="Studio Cours & Révision"

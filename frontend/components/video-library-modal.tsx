@@ -53,6 +53,7 @@ import {
 import { VideoChannelsBar } from "./video-channels-bar";
 import { VideoSendToBrainBar } from "./video-send-to-brain-bar";
 import styles from "./video-library-modal.module.css";
+import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
 
 type ImportActionOption = "none" | YoutubeTranscriptAction | "custom";
 
@@ -104,6 +105,7 @@ export function VideoLibraryModal({
   onAttachToChat: (attachment: Attachment) => void;
   onCountChange?: (count: number) => void;
 }) {
+  const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [videos, setVideos] = useState<SavedVideoSummary[]>([]);
   const [channels, setChannels] = useState<YouTubeChannelSubscription[]>([]);
   const [sidebarMode, setSidebarMode] = useState<"videos" | "channels">("videos");
@@ -489,6 +491,7 @@ export function VideoLibraryModal({
   return (
     <div
       className={styles.backdrop}
+      data-studio-backdrop-fullscreen={backdropFsAttr}
       onClick={(event) => {
         if (event.target === event.currentTarget && !importing && !generatingAction) onClose();
       }}
@@ -496,7 +499,11 @@ export function VideoLibraryModal({
       aria-modal="true"
       aria-labelledby="video-library-title"
     >
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={styles.modal}
+        data-studio-modal-fullscreen={modalFsAttr}
+        onClick={(e) => e.stopPropagation()}
+      >
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <span className={styles.headerIcon}>
@@ -522,6 +529,12 @@ export function VideoLibraryModal({
               <Plus size={15} />
               <span>Importer une vidéo</span>
             </button>
+            <StudioFullscreenButton
+              isFullscreen={isFullscreen}
+              onToggle={toggleFullscreen}
+              className={styles.closeBtn}
+              size={16}
+            />
             <button
               type="button"
               className={styles.closeBtn}
