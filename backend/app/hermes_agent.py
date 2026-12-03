@@ -51,9 +51,9 @@ _LEARNING_TIMEOUT = httpx.Timeout(30.0, connect=5.0, pool=5.0)
 _GENERATION_COST_TIMEOUT = httpx.Timeout(3.0, connect=1.5, pool=1.5)
 _MAX_LLM_CALLS = 15
 _MAX_TOOL_CALLS = 10
-_MAX_STUDIO_LLM_CALLS = 24
-_MAX_STUDIO_TOOL_CALLS = 20
-_MAX_MISSION_SECONDS = 300.0
+_MAX_STUDIO_LLM_CALLS = 35
+_MAX_STUDIO_TOOL_CALLS = 40
+_MAX_MISSION_SECONDS = 480.0
 _STUDIO_PACK_IDS = frozenset(
     {"create_page", "finance", "notes", "presentations", "videos", "media", "visual_docs", "components", "workspace"}
 )
@@ -1084,9 +1084,9 @@ def _build_partial_restitution(
     tool_notes: list[str],
 ) -> str:
     labels = {
-        "max_tool_calls": "Limite maximale de 10 appels d'outils atteinte",
-        "max_llm_calls": "Limite maximale de 15 appels LLM atteinte",
-        "timeout_120s": "Délai maximal de 120 secondes atteint",
+        "max_tool_calls": "Limite maximale d'appels d'outils atteinte",
+        "max_llm_calls": "Limite maximale d'appels LLM atteinte",
+        "timeout_120s": "Délai maximal de mission atteint",
         "budget_exceeded": "Budget financier maximal dépassé",
         "repeated_call": "Appels d'outils identiques répétés détectés",
         "no_progress": "Absence de progression détectée",
@@ -1532,6 +1532,7 @@ async def stream_hermes_mission(
 
         progress_in_turn = False
         duplicates_in_turn = 0
+        executed_call_ids: set[str] = set()
         for tc in turn_calls:
             if (time.monotonic() - started_at) >= _MAX_MISSION_SECONDS:
                 stop_reason = "timeout_120s"
@@ -1553,6 +1554,7 @@ async def stream_hermes_mission(
                     "status": "error",
                     "detail": "Déjà exécuté avec les mêmes arguments",
                 }
+                executed_call_ids.add(tc["id"])
                 llm_messages.append(
                     {
                         "role": "tool",
@@ -1604,9 +1606,22 @@ async def stream_hermes_mission(
                 "status": "done" if ok else "error",
                 "detail": detail,
             }
+            executed_call_ids.add(tc["id"])
             llm_messages.append({"role": "tool", "tool_call_id": tc["id"], "content": result_text})
 
         if stop_reason != "completed":
+            # Garantit que chaque tool_call du dernier tour dispose d'une réponse tool avant synthèse
+            for tc in turn_calls:
+                if tc["id"] not in executed_call_ids:
+                    llm_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": json.dumps(
+                                {"info": "Plafond d'appels d'outils atteint ; synthétise maintenant avec les données déjà collectées."}
+                            ),
+                        }
+                    )
             break
         if not progress_in_turn and not turn_content.strip():
             no_progress_turns += 1
@@ -1618,6 +1633,55 @@ async def stream_hermes_mission(
                 break
         else:
             no_progress_turns = 0
+
+    if (
+        has_studio_pack
+        and stop_reason in {"max_tool_calls", "max_llm_calls"}
+        and total_tool_calls > 0
+        and not accumulated.strip()
+    ):
+        yield {
+            "type": "step",
+            "id": "step_final_synthesis",
+            "tool": "code_execution",
+            "title": "Synthèse finale des résultats collectés",
+            "status": "running",
+            "detail": f"Consolidation après {total_tool_calls} outil(s)",
+        }
+        llm_messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "Le budget d'appels d'outils est atteint. Ne tente plus d'appeler d'outils : "
+                    "rédige immédiatement la synthèse finale complète, structurée et actionnable "
+                    "à partir de toutes les données déjà collectées ci-dessus."
+                ),
+            }
+        )
+        try:
+            async for ev in _run_openrouter_turn(settings, llm_model, llm_messages, [], tool_choice="none"):
+                if ev["type"] == "thought":
+                    yield ev
+                elif ev["type"] == "delta":
+                    accumulated += ev["text"]
+                    yield ev
+                elif ev["type"] == "_turn_end":
+                    llm_calls += 1
+                    u = ev.get("usage") or {}
+                    prompt_tokens += int(u.get("prompt_tokens", 0) or 0)
+                    completion_tokens += int(u.get("completion_tokens", 0) or 0)
+                    total_tokens += int(u.get("total_tokens", 0) or 0)
+                    cost_usd += float(ev.get("cost_usd") or 0.0)
+            yield {
+                "type": "step",
+                "id": "step_final_synthesis",
+                "tool": "code_execution",
+                "title": "Synthèse finale terminée",
+                "status": "done",
+                "detail": f"{len(accumulated)} caractères générés",
+            }
+        except Exception as exc:
+            _logger.warning("Synthèse finale Hermes après plafond ignorée: %s", exc)
 
     if stop_reason != "completed":
         yield {
