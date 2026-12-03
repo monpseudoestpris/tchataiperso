@@ -28,6 +28,7 @@ from .routers import (
     family,
     finance as finance_router,
     finance_game as finance_game_router,
+    finance_portfolio as finance_portfolio_router,
     hermes,
     hermes_mcp,
     images,
@@ -208,6 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(jarvis.router)
     app.include_router(finance_router.router, prefix="/api/finance", tags=["finance"])
     app.include_router(finance_game_router.router, prefix="/api/finance/game", tags=["finance-game"])
+    app.include_router(finance_portfolio_router.router, prefix="/api/finance/portfolios", tags=["finance-portfolio"])
 
     return app
 

@@ -75,6 +75,7 @@ const VALID_FINANCE_TABS: readonly FinanceMainTab[] = [
   "fundamentals",
   "chart_tech",
   "screener",
+  "portfolio",
   "data_sync",
   "trading_game",
   "backtest",
@@ -340,9 +341,10 @@ export function StudioStandaloneShell({
 
   const models = config.models ?? [];
   const defaultModel = config.default_model || models[0]?.id || "";
+  const normalizedInitialTab = initialTab === "dividends" ? "portfolio" : initialTab;
   const financeTab: FinanceMainTab | null =
-    initialTab && (VALID_FINANCE_TABS as readonly string[]).includes(initialTab)
-      ? (initialTab as FinanceMainTab)
+    normalizedInitialTab && (VALID_FINANCE_TABS as readonly string[]).includes(normalizedInitialTab)
+      ? (normalizedInitialTab as FinanceMainTab)
       : null;
 
   const compPosture: StudioPosture =

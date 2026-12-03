@@ -247,6 +247,45 @@ CREATE TABLE IF NOT EXISTS finance_user_saved_screeners (
 
 CREATE INDEX IF NOT EXISTS idx_fin_user_scr_user ON finance_user_saved_screeners (user_id, is_deleted, position);
 
+CREATE TABLE IF NOT EXISTS finance_user_portfolios (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    account_type TEXT NOT NULL DEFAULT 'cto',
+    currency TEXT NOT NULL DEFAULT 'EUR',
+    cash_balance REAL NOT NULL DEFAULT 0.0,
+    notes TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT,
+    updated_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_fin_user_port_user ON finance_user_portfolios (user_id, position);
+
+CREATE TABLE IF NOT EXISTS finance_user_portfolio_holdings (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    portfolio_id TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    eod_ticker TEXT NOT NULL DEFAULT '',
+    yahoo_symbol TEXT NOT NULL DEFAULT '',
+    isin TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    asset_type TEXT NOT NULL DEFAULT 'stock',
+    quantity REAL NOT NULL DEFAULT 0.0,
+    avg_cost REAL,
+    cost_currency TEXT NOT NULL DEFAULT 'EUR',
+    purchase_date TEXT,
+    manual_price REAL,
+    manual_dividend_yield_pct REAL,
+    note TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT,
+    updated_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_fin_user_hold_port ON finance_user_portfolio_holdings (user_id, portfolio_id, position);
+
 CREATE TABLE IF NOT EXISTS finance_ai_analyses (
     id TEXT PRIMARY KEY,
     symbol TEXT NOT NULL,

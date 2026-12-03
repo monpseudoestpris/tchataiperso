@@ -25169,8 +25169,8 @@ thead .finance-stmt-sticky-col {
 
 .finance-main-tabs-nav {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 5px;
   padding: 5px;
   border-radius: 14px;
   border: 1px solid var(--fin-border, #e2e8f0);

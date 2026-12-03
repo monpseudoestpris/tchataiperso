@@ -46,6 +46,7 @@ import {
 import { FinanceMoatPanel } from "@/components/finance-moat-panel";
 import { FinanceNewsPanel } from "@/components/finance-news-panel";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
+import { FinancePortfolioPanel } from "@/components/finance-portfolio-panel";
 import { FinanceScreenerPanel } from "@/components/finance-screener-panel";
 import { FinanceCommoditiesStrip } from "@/components/finance-commodities-strip";
 import { FinanceSyncPanel } from "@/components/finance-sync-panel";
@@ -60,6 +61,7 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  Briefcase,
   Bug,
   Building2,
   Calendar,
@@ -148,6 +150,7 @@ export type FinanceMainTab =
   | "fundamentals"
   | "chart_tech"
   | "screener"
+  | "portfolio"
   | "data_sync"
   | "trading_game"
   | "backtest";
@@ -1956,13 +1959,10 @@ export function FinanceModal({
               aria-selected={mainTab === "search_indices"}
               className={`finance-main-tab-btn ${mainTab === "search_indices" ? "active" : ""}`}
               onClick={() => switchMainTab("search_indices")}
+              title="Recherche & Indices boursiers"
             >
-              <span className="finance-main-tab-num">1</span>
-              <Search size={15} />
-              <span className="finance-main-tab-label">Recherche &amp; Indices</span>
-              <span className="finance-main-tab-meta">
-                {activeIndexCode || (indices.length > 0 ? `${indices.length} indices` : "Actions · Fonds")}
-              </span>
+              <Search size={14} />
+              <span className="finance-main-tab-label">Indices</span>
             </button>
             <button
               type="button"
@@ -1970,10 +1970,10 @@ export function FinanceModal({
               aria-selected={mainTab === "fundamentals"}
               className={`finance-main-tab-btn ${mainTab === "fundamentals" ? "active" : ""}`}
               onClick={() => switchMainTab("fundamentals")}
+              title="Fondamentaux & Ratios"
             >
-              <span className="finance-main-tab-num">2</span>
-              <ClipboardList size={15} />
-              <span className="finance-main-tab-label">Fondamentaux &amp; Ratios</span>
+              <ClipboardList size={14} />
+              <span className="finance-main-tab-label">Fondamentaux</span>
               {data?.symbol && (
                 <span className="finance-main-tab-meta">{data.symbol}</span>
               )}
@@ -1984,15 +1984,10 @@ export function FinanceModal({
               aria-selected={mainTab === "chart_tech"}
               className={`finance-main-tab-btn ${mainTab === "chart_tech" ? "active" : ""}`}
               onClick={() => switchMainTab("chart_tech")}
+              title="Cours & Indicateurs techniques"
             >
-              <span className="finance-main-tab-num">3</span>
-              <LineChart size={15} />
-              <span className="finance-main-tab-label">Cours &amp; Indicateurs techniques</span>
-              {data?.price != null && (
-                <span className="finance-main-tab-meta">
-                  {data.price.toFixed(2)} {data.currency}
-                </span>
-              )}
+              <LineChart size={14} />
+              <span className="finance-main-tab-label">Graphique</span>
             </button>
             <button
               type="button"
@@ -2000,11 +1995,21 @@ export function FinanceModal({
               aria-selected={mainTab === "screener"}
               className={`finance-main-tab-btn ${mainTab === "screener" ? "active" : ""}`}
               onClick={() => switchMainTab("screener")}
+              title="Screener Fondamental & Technique"
             >
-              <span className="finance-main-tab-num">4</span>
-              <SlidersHorizontal size={15} />
+              <SlidersHorizontal size={14} />
               <span className="finance-main-tab-label">Screener</span>
-              <span className="finance-main-tab-meta">Fondamental · Tech</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mainTab === "portfolio"}
+              className={`finance-main-tab-btn ${mainTab === "portfolio" ? "active" : ""}`}
+              onClick={() => switchMainTab("portfolio")}
+              title="Portefeuille unifié, Dividendes & Architecte IA (Gemini 4 Neon)"
+            >
+              <Briefcase size={14} />
+              <span className="finance-main-tab-label">Portefeuille</span>
             </button>
             <button
               type="button"
@@ -2012,13 +2017,13 @@ export function FinanceModal({
               aria-selected={mainTab === "data_sync"}
               className={`finance-main-tab-btn ${mainTab === "data_sync" ? "active" : ""}`}
               onClick={() => switchMainTab("data_sync")}
+              title="Données EODHD & Synchronisations"
             >
-              <span className="finance-main-tab-num">5</span>
-              <Database size={15} />
-              <span className="finance-main-tab-label">Données &amp; Synchro</span>
-              <span className="finance-main-tab-meta">
-                {syncProgress?.is_running ? `En cours ${syncProgress.percent}%` : "EODHD · Auto 24h"}
-              </span>
+              <Database size={14} />
+              <span className="finance-main-tab-label">Synchro</span>
+              {syncProgress?.is_running && (
+                <span className="finance-main-tab-meta">{syncProgress.percent}%</span>
+              )}
             </button>
             <button
               type="button"
@@ -2026,11 +2031,10 @@ export function FinanceModal({
               aria-selected={mainTab === "trading_game"}
               className={`finance-main-tab-btn ${mainTab === "trading_game" ? "active" : ""}`}
               onClick={() => switchMainTab("trading_game")}
+              title="Défi Replay Trading"
             >
-              <span className="finance-main-tab-num">6</span>
-              <Trophy size={15} />
-              <span className="finance-main-tab-label">Défi Replay</span>
-              <span className="finance-main-tab-meta">Jeu · Aveugle</span>
+              <Trophy size={14} />
+              <span className="finance-main-tab-label">Replay</span>
             </button>
             <button
               type="button"
@@ -2038,11 +2042,10 @@ export function FinanceModal({
               aria-selected={mainTab === "backtest"}
               className={`finance-main-tab-btn ${mainTab === "backtest" ? "active" : ""}`}
               onClick={() => switchMainTab("backtest")}
+              title="Backtest VectorBT PRO"
             >
-              <span className="finance-main-tab-num">7</span>
-              <FlaskConical size={15} />
+              <FlaskConical size={14} />
               <span className="finance-main-tab-label">Backtest</span>
-              <span className="finance-main-tab-meta">VectorBT PRO</span>
             </button>
           </nav>
         </div>
@@ -2249,7 +2252,7 @@ export function FinanceModal({
               </div>
             )}
 
-            {mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
+            {mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
               <div className="finance-modal-loading">
                 <LoaderCircle size={36} className="spin text-emerald" />
                 <p>Téléchargement des cours live et des états financiers (EOD Historical Data)…</p>
@@ -2285,7 +2288,28 @@ export function FinanceModal({
               </div>
             )}
 
-            {/* ONGLET 5 : Gestion des données, EODHD & Synchronisations */}
+            {/* ONGLET 5 : Portefeuille Unifié (Mon Portefeuille + Architecte & Croissance IA) */}
+            {(mainTab === "portfolio" || mountedMainTabs.portfolio) && (
+              <div hidden={mainTab !== "portfolio"}>
+                <FinancePortfolioPanel
+                  models={availableModels}
+                  onRefreshModels={refreshModelsForFinance}
+                  selectedModel={resolvedExpertModel}
+                  selectedModelInfo={resolvedExpertModelInfo}
+                  onOpenModelModal={() => setModelModalOpen(true)}
+                  onOpenStock={async (target, displayName, openTab) => {
+                    setQuery(displayName || target);
+                    setMainTab(openTab);
+                    await loadDetails(target);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                />
+              </div>
+            )}
+
+            {/* ONGLET 7 : Gestion des données, EODHD & Synchronisations */}
             {(mainTab === "data_sync" || mountedMainTabs.data_sync) && (
               <div hidden={mainTab !== "data_sync"}>
                 <FinanceSyncPanel

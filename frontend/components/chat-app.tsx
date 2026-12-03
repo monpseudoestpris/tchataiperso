@@ -2465,6 +2465,7 @@ export function ChatApp() {
           "fundamentals",
           "chart_tech",
           "screener",
+          "portfolio",
           "data_sync",
           "trading_game",
           "backtest",
@@ -2474,7 +2475,9 @@ export function ChatApp() {
             ? "chart_tech"
             : action.tab === "watchlist"
               ? "search_indices"
-              : action.tab;
+              : action.tab === "dividends"
+                ? "portfolio"
+                : action.tab;
         const fTab = validTabs.includes(mappedTab as FinanceMainTab)
           ? (mappedTab as FinanceMainTab)
           : null;
