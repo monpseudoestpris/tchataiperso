@@ -36,6 +36,29 @@ from .finance_screener_metrics import (
     ensure_extended_metrics_backfill_async,
     load_fx_to_eur_map,
 )
+from .finance_currency import (
+    conversion_factor,
+    extract_eodhd_reporting_currency,
+    major_currency_and_unit_factor,
+    scale_bars_prices,
+)
+from .finance_ratio_guards import (
+    dec_to_pct,
+    first_not_none,
+    resolve_eod_dividend_yield_pct,
+    safe_margin_pct,
+    safe_positive_denom_ratio,
+    sanitize_analyst_upside_pct,
+    sanitize_beta,
+    sanitize_dividend_yield_pct,
+    sanitize_positive_multiple,
+)
+from .finance_statements import (
+    compute_accounting_pe_ttm,
+    compute_ttm_flow,
+    latest_interim_balance_date,
+    latest_interim_value,
+)
 from .finance_screener_presets import (
     PRESET_ID_ALIASES,
     SCREENER_PRESET_FAMILIES,
@@ -459,11 +482,23 @@ def build_screener_snapshot_from_dossier(
     tech = compute_technical_snapshot(bars or [], interval="day")
     price = _num(cap.get("price")) or tech["price"]
     market_cap = _num(cap.get("market_cap")) or _num(hdr.get("market_cap"))
+    currency_val = str(dossier.get("currency") or (meta or {}).get("currency") or "")
+    rep_cur_val = (
+        extract_eodhd_reporting_currency(eod_fund, fallback=str(dossier.get("reporting_currency") or ""))
+        or major_currency_and_unit_factor(currency_val)[0]
+        or currency_val
+    )
+    mc_factor_d = conversion_factor(currency_val, rep_cur_val, from_is_per_share_price=False, fx_map=fx_map)
+    mcap_rep_val = (
+        market_cap * mc_factor_d
+        if (market_cap is not None and mc_factor_d is not None)
+        else None
+    )
 
     latest_fcf = _find_table_latest(ann.get("distribution"), "fcf")
     fcf_yield_pct = (
-        round((latest_fcf / market_cap) * 100.0, 2)
-        if (latest_fcf is not None and market_cap and market_cap > 0)
+        round((latest_fcf / mcap_rep_val) * 100.0, 2)
+        if (latest_fcf is not None and mcap_rep_val and mcap_rep_val > 0)
         else None
     )
 
@@ -484,11 +519,7 @@ def build_screener_snapshot_from_dossier(
     eps_cagr_3y = _cagr_list((eps_row or {}).get("values"), 3)
 
     target_price = _num((stk.get("analysts") or {}).get("target_price")) or _num(cap.get("target_price"))
-    analyst_upside = (
-        round(((target_price - price) / price) * 100.0, 2)
-        if (target_price and price and price > 0)
-        else None
-    )
+    analyst_upside = sanitize_analyst_upside_pct(target_price, price)
 
     intr_sum = intr.get("summary") or {}
     mos_pct = _num((intr_sum.get("corrected") or {}).get("margin_of_safety_pct"))
@@ -508,7 +539,8 @@ def build_screener_snapshot_from_dossier(
     if net_margin is None:
         net_margin = _find_table_latest(ann.get("profitability"), "net_m")
 
-    div_yield_pct = _round_opt(_num(cap.get("dividend_yield_pct")) or _num(hdr.get("dividend_yield_pct")), 2)
+    raw_div_y = first_not_none(_num(cap.get("dividend_yield_pct")), _num(hdr.get("dividend_yield_pct")))
+    div_yield_pct = sanitize_dividend_yield_pct(raw_div_y, already_pct=True)
     pio_latest = _round_opt(_num((ann.get("piotroski") or {}).get("latest_score")), 0)
     currency_val = str(dossier.get("currency") or (meta or {}).get("currency") or "")
 
@@ -529,10 +561,12 @@ def build_screener_snapshot_from_dossier(
 
     eff_eod_fund = eod_fund
     if eff_eod_fund is None and cap:
+        rg_pct = _num(cap.get("rev_growth_q_yoy"))
+        eg_pct = _num(cap.get("eps_growth_q_yoy"))
         eff_eod_fund = {
             "Highlights": {
-                "QuarterlyRevenueGrowthYOY": cap.get("rev_growth_q_yoy"),
-                "QuarterlyEarningsGrowthYOY": cap.get("eps_growth_q_yoy"),
+                "QuarterlyRevenueGrowthYOY": (rg_pct / 100.0) if rg_pct is not None else None,
+                "QuarterlyEarningsGrowthYOY": (eg_pct / 100.0) if eg_pct is not None else None,
             },
             "SharesStats": {
                 "PercentInsiders": cap.get("insiders_pct"),
@@ -543,9 +577,40 @@ def build_screener_snapshot_from_dossier(
     sec_hdr = str(hdr.get("sector") or (meta or {}).get("sector") or "")
     ind_hdr = str(hdr.get("industry") or (meta or {}).get("industry") or "")
     alt_latest = _round_opt(_num((ann.get("altman") or {}).get("latest_score")), 2)
+    px_factor_d = conversion_factor(currency_val, rep_cur_val, from_is_per_share_price=True, fx_map=fx_map)
+    px_rep_val = (
+        price * px_factor_d
+        if (price is not None and px_factor_d is not None)
+        else None
+    )
+    last_ann_d = eff_ann_dates[-1] if eff_ann_dates else None
+    pe_ttm_val = compute_accounting_pe_ttm(
+        px_rep_val,
+        eff_ann_series,
+        eff_qtr_series,
+        ann_dates=eff_ann_dates,
+        fallback_pe=_num(cap.get("pe_ttm")),
+    )
+    ttm_fcf_d = compute_ttm_flow(eff_qtr_series, "FreeCashFlow", ann_series=eff_ann_series, not_before=last_ann_d, strictly_after=True, round_digits=2)
+    if ttm_fcf_d is None:
+        ttm_cfo_d = compute_ttm_flow(eff_qtr_series, "OperatingCashFlow", ann_series=eff_ann_series, not_before=last_ann_d, strictly_after=True, round_digits=2)
+        ttm_cap_d = compute_ttm_flow(eff_qtr_series, "CapitalExpenditure", ann_series=eff_ann_series, not_before=last_ann_d, strictly_after=True, round_digits=2)
+        if ttm_cfo_d is not None and ttm_cap_d is not None:
+            ttm_fcf_d = round(ttm_cfo_d - abs(ttm_cap_d), 2)
+    if ttm_fcf_d is not None and mcap_rep_val and mcap_rep_val > 0:
+        fcf_yield_pct = round((ttm_fcf_d / mcap_rep_val) * 100.0, 2)
+    interim_b_dt = latest_interim_balance_date(eff_qtr_series, after_date=last_ann_d)
+    q_ca_d = latest_interim_value(eff_qtr_series, "CurrentAssets", target_date=interim_b_dt)
+    q_cl_d = latest_interim_value(eff_qtr_series, "CurrentLiabilities", target_date=interim_b_dt)
+    curr_r_val = (
+        (q_ca_d / q_cl_d)
+        if (q_ca_d is not None and q_cl_d is not None and q_cl_d > 0)
+        else _find_table_latest(ann.get("solvency"), "curr_r")
+    )
     metrics_payload = compute_extended_screener_metrics(
         symbol=canonical,
         currency=currency_val,
+        reporting_currency=rep_cur_val,
         sector=sec_hdr,
         industry=ind_hdr,
         price=price,
@@ -625,11 +690,11 @@ def build_screener_snapshot_from_dossier(
         "change_1y_pct": tech["change_1y_pct"],
         "dist_52w_high_pct": tech["dist_52w_high_pct"],
         "dist_52w_low_pct": tech["dist_52w_low_pct"],
-        "pe_ttm": _round_opt(_num(cap.get("pe_ttm")), 2),
-        "pe_forward": _round_opt(_num(cap.get("pe_forward")), 2),
-        "peg_ratio": _round_opt(_num(cap.get("peg")), 2),
-        "ev_ebitda": _round_opt(_num(cap.get("ev_ebitda")), 2),
-        "pb_ratio": _round_opt(_num(cap.get("pb")), 2),
+        "pe_ttm": sanitize_positive_multiple(pe_ttm_val, digits=2),
+        "pe_forward": sanitize_positive_multiple(cap.get("pe_forward"), digits=2),
+        "peg_ratio": sanitize_positive_multiple(cap.get("peg"), digits=2, max_val=500.0),
+        "ev_ebitda": sanitize_positive_multiple(cap.get("ev_ebitda"), digits=2),
+        "pb_ratio": sanitize_positive_multiple(cap.get("pb"), digits=2, max_val=2_500.0),
         "fcf_yield_pct": fcf_yield_pct,
         "dividend_yield_pct": div_yield_pct,
         "roic_pct": _round_opt(roic_val, 2),
@@ -638,10 +703,10 @@ def build_screener_snapshot_from_dossier(
         "net_margin_pct": _round_opt(net_margin, 2),
         "net_debt_ebitda": _round_opt(_find_table_latest(ann.get("solvency"), "nd_ebitda"), 2),
         "debt_to_equity_pct": _round_opt(_find_table_latest(ann.get("solvency"), "debt_eq"), 2),
-        "current_ratio": _round_opt(_find_table_latest(ann.get("solvency"), "curr_r"), 2),
+        "current_ratio": sanitize_positive_multiple(curr_r_val, digits=2, max_val=500.0),
         "rev_cagr_3y_pct": rev_cagr_3y,
         "eps_cagr_3y_pct": eps_cagr_3y,
-        "beta": _round_opt(_num(hdr.get("beta")), 2),
+        "beta": sanitize_beta(hdr.get("beta"), digits=2),
         "analyst_upside_pct": analyst_upside,
         "ih_score": _round_opt(_num((ann.get("ih_score") or {}).get("latest_score")), 1),
         "piotroski_f": pio_latest,
@@ -779,17 +844,12 @@ def build_screener_snapshot_from_warehouse(
 
     price = tech["price"] or _num(y_price.get("regularMarketPrice"))
     market_cap = _num(hl.get("MarketCapitalization")) or _num(y_price.get("marketCap"))
-    div_yield_raw = (
-        _num(hl.get("DividendYield"))
-        or _num(divs_meta.get("ForwardAnnualDividendYield"))
-        or _num(y_det.get("dividendYield"))
+    div_yield_pct = resolve_eod_dividend_yield_pct(
+        eod_fund,
+        y_det,
+        market_cap=market_cap,
     )
-    div_yield_pct = (
-        round(div_yield_raw * 100.0, 2)
-        if (div_yield_raw is not None and abs(div_yield_raw) < 1.0)
-        else _round_opt(div_yield_raw, 2)
-    )
-    beta_val = _num(eod_tech.get("Beta")) or _num(y_stat.get("beta")) or _num(y_det.get("beta"))
+    beta_val = sanitize_beta(first_not_none(_num(eod_tech.get("Beta")), _num(y_stat.get("beta")), _num(y_det.get("beta"))))
     currency = str(
         gen.get("CurrencyCode")
         or y_price.get("currency")
@@ -798,20 +858,16 @@ def build_screener_snapshot_from_warehouse(
         or ""
     ).strip().upper()
 
-    pe_ttm = _num(val.get("TrailingPE") or hl.get("PERatio") or y_stat.get("trailingPE"))
-    pe_forward = _num(val.get("ForwardPE") or y_stat.get("forwardPE"))
-    peg_ratio = _num(hl.get("PEGRatio") or y_stat.get("pegRatio"))
-    ev_ebitda = _num(val.get("EnterpriseValueEbitda") or y_stat.get("enterpriseToEbitda"))
-    pb_ratio = _num(val.get("PriceBookMRQ") or y_stat.get("priceToBook"))
-    op_margin = _pct_norm(hl.get("OperatingMarginTTM") or y_fin.get("operatingMargins"))
-    net_margin = _pct_norm(hl.get("ProfitMargin") or y_fin.get("profitMargins"))
-    roe_pct = _pct_norm(hl.get("ReturnOnEquityTTM") or y_fin.get("returnOnEquity"))
+    pe_ttm = sanitize_positive_multiple(first_not_none(val.get("TrailingPE"), hl.get("PERatio"), y_stat.get("trailingPE")))
+    pe_forward = sanitize_positive_multiple(first_not_none(val.get("ForwardPE"), y_stat.get("forwardPE")))
+    peg_ratio = sanitize_positive_multiple(first_not_none(hl.get("PEGRatio"), y_stat.get("pegRatio")), max_val=500.0)
+    ev_ebitda = sanitize_positive_multiple(first_not_none(val.get("EnterpriseValueEbitda"), y_stat.get("enterpriseToEbitda")))
+    pb_ratio = sanitize_positive_multiple(first_not_none(val.get("PriceBookMRQ"), y_stat.get("priceToBook")), max_val=2_500.0)
+    op_margin = dec_to_pct(first_not_none(hl.get("OperatingMarginTTM"), y_fin.get("operatingMargins")), max_abs_pct=1_000.0)
+    net_margin = dec_to_pct(first_not_none(hl.get("ProfitMargin"), y_fin.get("profitMargins")), max_abs_pct=1_000.0)
+    roe_pct = dec_to_pct(first_not_none(hl.get("ReturnOnEquityTTM"), y_fin.get("returnOnEquity")), max_abs_pct=2_500.0)
     target_price = _num(hl.get("WallStreetTargetPrice") or y_fin.get("targetMeanPrice"))
-    analyst_upside = (
-        round(((target_price - price) / price) * 100.0, 2)
-        if (target_price and price and price > 0)
-        else None
-    )
+    analyst_upside = sanitize_analyst_upside_pct(target_price, price)
 
     roic_pct: float | None = None
     net_debt_ebitda: float | None = None
@@ -831,10 +887,23 @@ def build_screener_snapshot_from_warehouse(
     intr_val: dict[str, Any] | None = None
     us_scores: dict[str, Any] | None = None
 
+    eff_fx = fx_map if fx_map is not None else load_fx_to_eur_map(db_path)
+    rep_cur = (
+        extract_eodhd_reporting_currency(eod_fund, fallback=str(ann_curr or ""))
+        or major_currency_and_unit_factor(currency)[0]
+        or currency
+    )
+    px_to_rep = conversion_factor(currency, rep_cur, from_is_per_share_price=True, fx_map=eff_fx)
+    mc_to_rep = conversion_factor(currency, rep_cur, from_is_per_share_price=False, fx_map=eff_fx)
+    price_rep = (price * px_to_rep) if (price is not None and px_to_rep is not None) else None
+    mcap_rep = (market_cap * mc_to_rep) if (market_cap is not None and mc_to_rep is not None) else None
+    target_price_rep = (target_price * px_to_rep) if (target_price is not None and px_to_rep is not None) else None
+    bars_rep = scale_bars_prices(bars, px_to_rep)
+
     if ann_series:
         from .finance_scores import compute_uncle_stock_scores
 
-        annual_tables = _compute_annual_dossier_tables(ann_series, bars, beta_val)
+        annual_tables = _compute_annual_dossier_tables(ann_series, bars_rep, beta_val)
         roic_pct = _find_table_latest(annual_tables.get("profitability"), "roic")
         if roe_pct is None:
             roe_pct = _find_table_latest(annual_tables.get("profitability"), "roe")
@@ -850,28 +919,129 @@ def build_screener_snapshot_from_warehouse(
         altman_z = _num((annual_tables.get("altman") or {}).get("latest_score"))
 
         latest_fcf = _find_table_latest(annual_tables.get("distribution"), "fcf")
-        if latest_fcf is not None and market_cap and market_cap > 0:
-            fcf_yield_pct = round((latest_fcf / market_cap) * 100.0, 2)
+        if latest_fcf is not None and mcap_rep and mcap_rep > 0:
+            fcf_yield_pct = round((latest_fcf / mcap_rep) * 100.0, 2)
 
         deduped_ann, deduped_dates = _dedupe_annual_series_by_year(ann_series)
+        last_ann_w = deduped_dates[-1] if deduped_dates else None
+        pe_ttm = compute_accounting_pe_ttm(
+            price_rep,
+            deduped_ann,
+            qtr_series,
+            ann_dates=deduped_dates,
+            fallback_pe=pe_ttm,
+        )
+        ttm_fcf_w = compute_ttm_flow(qtr_series, "FreeCashFlow", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+        if ttm_fcf_w is None:
+            ttm_cfo_w = compute_ttm_flow(qtr_series, "OperatingCashFlow", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+            ttm_cap_w = compute_ttm_flow(qtr_series, "CapitalExpenditure", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+            if ttm_cfo_w is not None and ttm_cap_w is not None:
+                ttm_fcf_w = round(ttm_cfo_w - abs(ttm_cap_w), 2)
+        eff_fcf_w = ttm_fcf_w if ttm_fcf_w is not None else latest_fcf
+        if eff_fcf_w is not None and mcap_rep and mcap_rep > 0:
+            fcf_yield_pct = safe_positive_denom_ratio(eff_fcf_w, mcap_rep, scale=100.0, digits=2, min_denom=1.0, max_abs=1_000.0)
+        interim_w_dt = latest_interim_balance_date(qtr_series, after_date=last_ann_w)
+        q_ca_w = latest_interim_value(qtr_series, "CurrentAssets", target_date=interim_w_dt)
+        q_cl_w = latest_interim_value(qtr_series, "CurrentLiabilities", target_date=interim_w_dt)
+        if q_ca_w is not None and q_cl_w is not None:
+            curr_ratio = safe_positive_denom_ratio(q_ca_w, q_cl_w, digits=2, min_denom=1.0, max_abs=500.0)
+
+        # Harmonisation TTM & bilan intermédiaire des ratios top-level (évite les ROE/ROIC/EV÷EBITDA/P÷B désynchronisés ou négatifs)
+        ttm_rev_w = compute_ttm_flow(qtr_series, "TotalRevenue", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+        ttm_opinc_w = compute_ttm_flow(qtr_series, "OperatingIncome", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+        ttm_ebit_w = compute_ttm_flow(qtr_series, "EBIT", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+        if ttm_ebit_w is None:
+            ttm_ebit_w = ttm_opinc_w
+        ttm_ebitda_w = compute_ttm_flow(qtr_series, "EBITDA", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+        ttm_ni_w = compute_ttm_flow(qtr_series, "NetIncome", ann_series=deduped_ann, not_before=last_ann_w, strictly_after=True, round_digits=2)
+
+        def _latest_ann_w(k: str) -> float | None:
+            return _num((deduped_ann.get(k) or {}).get(last_ann_w)) if last_ann_w else None
+
+        ann_eq_w = _latest_ann_w("StockholdersEquity")
+        cur_eq_w = first_not_none(latest_interim_value(qtr_series, "StockholdersEquity", target_date=interim_w_dt), ann_eq_w)
+        cur_assets_w = first_not_none(latest_interim_value(qtr_series, "TotalAssets", target_date=interim_w_dt), _latest_ann_w("TotalAssets"))
+        cur_debt_w = first_not_none(latest_interim_value(qtr_series, "TotalDebt", target_date=interim_w_dt), _latest_ann_w("TotalDebt"))
+        cur_pure_cash_w = first_not_none(
+            latest_interim_value(qtr_series, "CashAndCashEquivalents", target_date=interim_w_dt),
+            _latest_ann_w("CashAndCashEquivalents"),
+        )
+        cur_cash_w = first_not_none(
+            latest_interim_value(qtr_series, "CashCashEquivalentsAndShortTermInvestments", target_date=interim_w_dt),
+            cur_pure_cash_w,
+            _latest_ann_w("CashCashEquivalentsAndShortTermInvestments"),
+        )
+        cur_nd_w = first_not_none(
+            latest_interim_value(qtr_series, "NetDebt", target_date=interim_w_dt),
+            _latest_ann_w("NetDebt"),
+            ((cur_debt_w or 0.0) - (cur_cash_w or 0.0)) if (cur_debt_w is not None or cur_cash_w is not None) else None,
+        )
+        eff_rev_w = first_not_none(ttm_rev_w, _latest_ann_w("TotalRevenue"))
+        eff_opinc_w = first_not_none(ttm_opinc_w, _latest_ann_w("OperatingIncome"), ttm_ebit_w, _latest_ann_w("EBIT"))
+        eff_ebit_w = first_not_none(ttm_ebit_w, _latest_ann_w("EBIT"), _latest_ann_w("OperatingIncome"))
+        eff_ebitda_w = first_not_none(ttm_ebitda_w, _latest_ann_w("EBITDA"))
+        eff_ni_w = first_not_none(ttm_ni_w, _latest_ann_w("NetIncome"))
+
+        pb_eod_mrq = pb_ratio
+        if mcap_rep is not None and cur_eq_w is not None:
+            pb_calc = sanitize_positive_multiple(mcap_rep / cur_eq_w, max_val=2_500.0) if cur_eq_w > 0 else None
+            # Structures dual-class / Up-C (ex. FOXA, IBKR) : si mcap_rep inclut des classes non cotées ou
+            # minoritaires qui gonflent mcap/Equity de >30 % par rapport à PriceBookMRQ par action, garder PriceBookMRQ.
+            if pb_calc is not None and pb_eod_mrq is not None and pb_calc > pb_eod_mrq * 1.30:
+                pb_ratio = pb_eod_mrq
+            else:
+                pb_ratio = pb_calc
+        if mcap_rep is not None and eff_ebitda_w is not None:
+            ev_eod_raw = _num(val.get("EnterpriseValue"))
+            ev_eod_rep = (ev_eod_raw * mc_to_rep) if (ev_eod_raw is not None and ev_eod_raw > 0 and mc_to_rep is not None) else None
+            ev_w = (mcap_rep + cur_nd_w) if cur_nd_w is not None else ev_eod_rep
+            sector_w = gen.get("Sector") or y_prof.get("sector") or meta.get("sector") or ""
+            is_fin_sector = str(sector_w).strip().lower() in ("financial services", "financials", "financial")
+            # Assureurs & financières (ex. WRB) : les placements CT des assurés écrasent mcap + NetDebt près de 0.
+            if ev_eod_rep is not None and (
+                is_fin_sector or (ev_w is not None and ev_w < 0.25 * mcap_rep and ev_eod_rep >= 0.50 * mcap_rep)
+            ):
+                ev_w = ev_eod_rep
+            elif is_fin_sector and cur_debt_w is not None and cur_pure_cash_w is not None:
+                ev_w = mcap_rep + cur_debt_w - cur_pure_cash_w
+            ev_ebitda = sanitize_positive_multiple(ev_w / eff_ebitda_w) if (ev_w is not None and ev_w > 0 and eff_ebitda_w > 0) else None
+        if cur_nd_w is not None and eff_ebitda_w is not None:
+            net_debt_ebitda = safe_positive_denom_ratio(cur_nd_w, eff_ebitda_w, digits=2, min_denom=1.0, max_abs=250.0)
+        if cur_debt_w is not None and cur_eq_w is not None:
+            debt_eq_pct = safe_positive_denom_ratio(cur_debt_w, cur_eq_w, scale=100.0, digits=2, min_denom=1.0, max_abs=5_000.0)
+        if eff_rev_w is not None:
+            op_margin = safe_margin_pct(eff_opinc_w, eff_rev_w, total_assets=cur_assets_w, digits=2, max_abs_pct=1_000.0) if eff_opinc_w is not None else None
+            net_margin = safe_margin_pct(eff_ni_w, eff_rev_w, total_assets=cur_assets_w, digits=2, max_abs_pct=1_000.0) if eff_ni_w is not None else None
+        if eff_ni_w is not None and cur_eq_w is not None:
+            prev_eq_w = _num((deduped_ann.get("StockholdersEquity") or {}).get(deduped_dates[-2])) if (not interim_w_dt and deduped_dates and len(deduped_dates) >= 2) else ann_eq_w
+            avg_eq_w = ((cur_eq_w + prev_eq_w) / 2.0) if (prev_eq_w is not None and interim_w_dt is not None or prev_eq_w is not None) else cur_eq_w
+            # Si les capitaux propres actuels sont négatifs, interdire tout ROE trompeur
+            roe_pct = safe_positive_denom_ratio(eff_ni_w, avg_eq_w, scale=100.0, digits=2, min_denom=1.0, max_abs=2_500.0) if cur_eq_w > 0 else None
+        if ttm_ebit_w is not None and cur_eq_w is not None:
+            ci_w = cur_eq_w + (cur_debt_w or 0.0)
+            if q_ca_w is not None and q_cl_w is not None and cur_cash_w is not None and cur_cash_w > 0:
+                ci_w -= max(0.0, cur_cash_w - max(0.0, q_cl_w - (q_ca_w - cur_cash_w)))
+            roic_pct = safe_positive_denom_ratio(ttm_ebit_w * 0.79, ci_w, scale=100.0, digits=2, min_denom=1.0, max_abs=1_000.0)
+
         rev_cagr_3y = _cagr_from_series(deduped_ann.get("TotalRevenue"), 3)
         eps_cagr_3y = _cagr_from_series(deduped_ann.get("DilutedEPS"), 3)
 
         shares_out = _num(shares_st.get("SharesOutstanding")) or _num(y_stat.get("sharesOutstanding"))
-        eff_shares = shares_out or ((market_cap / price) if (market_cap and price and price > 0) else None)
-        if price and price > 0 and deduped_dates:
+        eff_shares = shares_out or ((mcap_rep / price_rep) if (mcap_rep and price_rep and price_rep > 0) else None)
+        if price_rep and price_rep > 0 and deduped_dates:
             try:
                 intr_val = compute_intrinsic_valuations(
                     ann_series=deduped_ann,
                     dates=deduped_dates,
-                    current_price=price,
-                    currency=currency or "USD",
+                    current_price=price_rep,
+                    currency=rep_cur or "USD",
                     country_iso3=resolve_country_iso3(eod_fund, canonical),
                     beta=beta_val,
                     shares_override=eff_shares,
                     dividend_yield_pct=div_yield_pct,
                     piotroski_score=int(piotroski_f) if piotroski_f is not None else None,
-                    bars=bars,
+                    bars=bars_rep,
+                    qtr_series=qtr_series,
                 )
                 intr_sum_v = intr_val.get("summary") or {}
                 mos_pct = _num((intr_sum_v.get("corrected") or {}).get("margin_of_safety_pct"))
@@ -887,7 +1057,7 @@ def build_screener_snapshot_from_warehouse(
                 us_scores = compute_uncle_stock_scores(
                     ann_series=deduped_ann,
                     dates=deduped_dates,
-                    current_price=price,
+                    current_price=price_rep,
                     shares_override=eff_shares,
                     eod_fund=eod_fund,
                     capital_valuation={
@@ -899,14 +1069,16 @@ def build_screener_snapshot_from_warehouse(
                         "op_margin_ttm": op_margin,
                         "net_margin_ttm": net_margin,
                         "roe_ttm": roe_pct,
-                        "market_cap": market_cap,
+                        "market_cap": mcap_rep,
                         "dividend_yield_pct": div_yield_pct,
-                        "price": price,
-                        "target_price": target_price,
+                        "price": price_rep,
+                        "target_price": target_price_rep,
                     },
                     intrinsic_valuation=intr_val,
                     piotroski_score=int(piotroski_f) if piotroski_f is not None else None,
-                    bars=bars,
+                    bars=bars_rep,
+                    currency=rep_cur,
+                    fx_map=eff_fx,
                 )
                 scores_compact = _extract_scores_compact(us_scores)
             except Exception as exc:
@@ -976,6 +1148,7 @@ def build_screener_snapshot_from_warehouse(
     metrics_payload = compute_extended_screener_metrics(
         symbol=canonical,
         currency=currency,
+        reporting_currency=rep_cur,
         sector=sec_resolved,
         industry=ind_resolved,
         price=price,
@@ -1018,7 +1191,7 @@ def build_screener_snapshot_from_warehouse(
         "currency": currency,
         "sector": str(gen.get("Sector") or y_prof.get("sector") or meta.get("sector") or ""),
         "industry": str(gen.get("Industry") or y_prof.get("industry") or meta.get("industry") or ""),
-        "cap_category": _cap_category(market_cap) if market_cap is not None else "",
+        "cap_category": _cap_category(market_cap, currency=currency, fx_map=eff_fx) if market_cap is not None else "",
         "indices_csv": _format_indices_csv(indices),
         "market_cap": _round_opt(market_cap, 0),
         "price": _round_opt(price, 4),
@@ -1121,6 +1294,9 @@ def rebuild_screener_snapshots_from_warehouse(
         upsert_screener_technicals(db_path, tech_rows, batch_size=80)
     if symbols is None:
         seed_screener_from_exchange_catalogs(db_path)
+        from .finance_universe_dedup import reconcile_screener_primary_listings
+
+        reconcile_screener_primary_listings(db_path)
     try:
         from .finance_annual_store import ensure_annual_computed_backfill_async
 
@@ -1627,6 +1803,9 @@ def query_screener(
 
     u_type = (universe_type or "all").strip().lower()
     u_val = _norm_sym(universe_value or "")
+    clean_search_raw = (search or "").strip()
+    if clean_asset != "etf" and u_type not in ("watchlist", "index") and "." not in clean_search_raw:
+        clauses.append("(s.asset_type = 'etf' OR COALESCE(s.is_primary_listing, 1) = 1)")
     if u_type == "index" and u_val:
         clauses.append("s.indices_csv LIKE ?")
         params.append(f"%,{u_val},%")

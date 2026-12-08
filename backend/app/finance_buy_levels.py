@@ -17,6 +17,7 @@ from .finance_technicals import (
     atr,
     bollinger,
     ema,
+    normalize_split_adjusted_bars,
     rsi,
     sma,
     supertrend,
@@ -34,31 +35,7 @@ def _r(val: float | None, digits: int = 2) -> float | None:
 
 
 def _norm_clean_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    clean: list[dict[str, Any]] = []
-    for b in bars:
-        try:
-            close = float(b.get("adjusted_close") or b.get("close") or 0.0)
-            raw_close = float(b.get("close") or close)
-            high = float(b.get("high") or raw_close)
-            low = float(b.get("low") or raw_close)
-            open_p = float(b.get("open") or raw_close)
-            vol = float(b.get("volume") or 0.0)
-        except (TypeError, ValueError):
-            continue
-        if close <= 0 or raw_close <= 0:
-            continue
-        ratio = close / raw_close if raw_close > 0 else 1.0
-        clean.append(
-            {
-                "date": str(b.get("date") or ""),
-                "open": open_p * ratio,
-                "high": max(high * ratio, close),
-                "low": min(low * ratio, close),
-                "close": close,
-                "volume": max(vol, 0.0),
-            }
-        )
-    return clean
+    return normalize_split_adjusted_bars(bars)
 
 
 def _find_swing_pivots(

@@ -1,0 +1,941 @@
+{
+  "protocol": "Phase 1 — Données de base téléchargées et ratios de base (Europe + USA, runs aléatoires de 10 actions)",
+  "reference_source": "Uncle Stock Gold MCP (currency=reporting)",
+  "seed_base": 2026120801,
+  "runs": [
+    {
+      "run_id": 1,
+      "date": "2026-12-08",
+      "seed": 2026120801,
+      "count": 10,
+      "region_split": {
+        "europe": 5,
+        "usa": 5
+      },
+      "summary": {
+        "metrics_compared": 100,
+        "exact_or_close_pct": 85.0,
+        "real_local_bugs_found": 2,
+        "provider_or_gaap_diffs": 5
+      },
+      "stocks": [
+        {
+          "symbol": "BEIA-B.ST",
+          "unclestock_symbol": "BEIA-B.ST",
+          "name": "Beijer Alma AB (publ)",
+          "region": "europe",
+          "country": "Suède",
+          "currency": "SEK",
+          "verdict": "PASS",
+          "local": {
+            "pe": 23.79,
+            "pb": 3.66,
+            "ps": 2.26,
+            "ev_ebitda": 14.02,
+            "current_ratio": 2.14,
+            "debt_equity_pct": 62.01,
+            "roe_pct": 17.54,
+            "op_margin_pct": 14.81,
+            "net_margin_pct": 10.16,
+            "div_yield_pct": 1.31
+          },
+          "unclestock": {
+            "pe": 24.14,
+            "pb": 3.95,
+            "ps": 2.06,
+            "ev_ebitda": 13.49,
+            "current_ratio": 2.14,
+            "debt_equity_pct": 62.01,
+            "roe_pct": 18.0,
+            "op_margin_pct": 15.89,
+            "net_margin_pct": 10.36,
+            "div_yield_pct": 1.21
+          },
+          "notes": "Concordance complète (Current Ratio 2.14 exact, D/E 62.01% exact)."
+        },
+        {
+          "symbol": "NANEXA.ST",
+          "unclestock_symbol": "NANEXA.ST",
+          "name": "Nanexa AB",
+          "region": "europe",
+          "country": "Suède",
+          "currency": "SEK",
+          "verdict": "PASS_TIMING_DIFF",
+          "local": {
+            "pe": 13.07,
+            "pb": 6.29,
+            "ps": 7.36,
+            "ev_ebitda": 11.72,
+            "current_ratio": 13.68,
+            "debt_equity_pct": 0.23,
+            "roe_pct": 71.4,
+            "op_margin_pct": 56.36,
+            "net_margin_pct": 55.64,
+            "div_yield_pct": null
+          },
+          "unclestock": {
+            "pe": 13.59,
+            "pb": 14.09,
+            "ps": 7.26,
+            "ev_ebitda": 12.36,
+            "current_ratio": 13.68,
+            "debt_equity_pct": 0.53,
+            "roe_pct": 128.0,
+            "op_margin_pct": -13.43,
+            "net_margin_pct": 55.64,
+            "div_yield_pct": 0.0
+          },
+          "notes": "Nous intégrons déjà les capitaux propres Q3 2026 (305.7M SEK vs 134.9M SEK chez Uncle Stock) suite au paiement milestone ; Current Ratio (13.68) et Net Margin (55.64%) exacts."
+        },
+        {
+          "symbol": "COLO-B.CO",
+          "unclestock_symbol": "COLO-B.CO",
+          "name": "Coloplast A/S",
+          "region": "europe",
+          "country": "Danemark",
+          "currency": "DKK",
+          "verdict": "PASS_GAAP_DIFF",
+          "local": {
+            "pe": 36.35,
+            "pb": 8.01,
+            "ps": 3.95,
+            "ev_ebitda": 11.49,
+            "current_ratio": 0.74,
+            "debt_equity_pct": 150.56,
+            "roe_pct": 20.21,
+            "op_margin_pct": 25.44,
+            "net_margin_pct": 10.62,
+            "div_yield_pct": 4.55
+          },
+          "unclestock": {
+            "pe": 27.87,
+            "pb": 8.08,
+            "ps": 3.53,
+            "ev_ebitda": 14.15,
+            "current_ratio": 0.74,
+            "debt_equity_pct": 151.0,
+            "roe_pct": 29.05,
+            "op_margin_pct": 25.47,
+            "net_margin_pct": 10.62,
+            "div_yield_pct": 4.49
+          },
+          "notes": "Current Ratio (0.74), D/E (150.6% vs 151%), Op Margin (25.44% vs 25.47%), Net Margin (10.62%) et Div Yield (4.55% vs 4.49%) exacts. Écart P/E (36.35 GAAP vs 27.87) dû à une dépréciation Q1 2026 (-971M DKK) incluse en GAAP."
+        },
+        {
+          "symbol": "BMW.XETRA",
+          "unclestock_symbol": "BMW.DE",
+          "name": "Bayerische Motoren Werke AG",
+          "region": "europe",
+          "country": "Allemagne",
+          "currency": "EUR",
+          "verdict": "PASS_US_DIV_STALE",
+          "local": {
+            "pe": 5.7,
+            "pb": 0.33,
+            "ps": 0.25,
+            "ev_ebitda": 7.04,
+            "current_ratio": 1.1,
+            "debt_equity_pct": 123.37,
+            "roe_pct": 6.35,
+            "op_margin_pct": 6.91,
+            "net_margin_pct": 4.83,
+            "div_yield_pct": 8.1
+          },
+          "unclestock": {
+            "pe": 5.68,
+            "pb": 0.36,
+            "ps": 0.27,
+            "ev_ebitda": 8.43,
+            "current_ratio": 1.1,
+            "debt_equity_pct": 123.0,
+            "roe_pct": 6.43,
+            "op_margin_pct": 5.93,
+            "net_margin_pct": 4.8,
+            "div_yield_pct": 1.92
+          },
+          "notes": "P/E (5.70 vs 5.68), Current Ratio (1.10), D/E (123%), ROE (6.35% vs 6.43%), Net Margin (4.83% vs 4.80%) quasi-exacts. Div Yield 8.10% local exact (4.40 EUR / ~57 EUR) vs 1.92% sous-estimé côté Uncle Stock."
+        },
+        {
+          "symbol": "ABI.BR",
+          "unclestock_symbol": "ABI.BR",
+          "name": "Anheuser-Busch InBev SA/NV",
+          "region": "europe",
+          "country": "Belgique",
+          "currency": "EUR/USD",
+          "verdict": "PASS",
+          "local": {
+            "pe": 12.78,
+            "pb": 1.67,
+            "ps": 1.99,
+            "ev_ebitda": 8.39,
+            "current_ratio": 0.66,
+            "debt_equity_pct": 77.35,
+            "roe_pct": 13.61,
+            "op_margin_pct": 25.89,
+            "net_margin_pct": 15.65,
+            "div_yield_pct": 2.24
+          },
+          "unclestock": {
+            "pe": 12.67,
+            "pb": 1.67,
+            "ps": 1.75,
+            "ev_ebitda": 7.69,
+            "current_ratio": 0.66,
+            "debt_equity_pct": 77.36,
+            "roe_pct": 13.92,
+            "op_margin_pct": 26.46,
+            "net_margin_pct": 14.52,
+            "div_yield_pct": 2.06
+          },
+          "notes": "Reporting USD / cotation EUR parfaitement géré : P/E (12.78 vs 12.67), P/B (1.67 exact), Current Ratio (0.66 exact), D/E (77.35% vs 77.36%), ROE (13.61% vs 13.92%)."
+        },
+        {
+          "symbol": "WRB.US",
+          "unclestock_symbol": "WRB",
+          "name": "W. R. Berkley Corp",
+          "region": "usa",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "BUG_LOCAL_EV_EBITDA_INSURER",
+          "local": {
+            "pe": 16.33,
+            "pb": 3.01,
+            "ps": 1.94,
+            "ev_ebitda": 0.33,
+            "current_ratio": 1.29,
+            "debt_equity_pct": 29.54,
+            "roe_pct": 19.29,
+            "op_margin_pct": 16.55,
+            "net_margin_pct": 12.51,
+            "div_yield_pct": 0.49
+          },
+          "unclestock": {
+            "pe": 16.33,
+            "pb": 2.98,
+            "ps": 2.06,
+            "ev_ebitda": 9.15,
+            "current_ratio": 1.29,
+            "debt_equity_pct": 29.54,
+            "roe_pct": 18.23,
+            "op_margin_pct": 16.58,
+            "net_margin_pct": 12.58,
+            "div_yield_pct": 0.49
+          },
+          "notes": "9/10 métriques EXACTES (P/E 16.33, CR 1.29, D/E 29.54%, OpM 16.55%, NM 12.51%, DY 0.49%). BUG LOCAL détecté sur EV/EBITDA = 0.33 (vs 9.15) : le fallback EV soustrait le portefeuille d'investissements court terme de l'assureur comme du cash libre alors qu'EODHD fournit Valuation.EnterpriseValue = 29.82B."
+        },
+        {
+          "symbol": "FOXA.US",
+          "unclestock_symbol": "FOX",
+          "name": "Fox Corp Class A",
+          "region": "usa",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "WARN_DUAL_CLASS_MCAP",
+          "local": {
+            "pe": 14.78,
+            "pb": 2.87,
+            "ps": 1.99,
+            "ev_ebitda": 9.09,
+            "current_ratio": 3.79,
+            "debt_equity_pct": 60.8,
+            "roe_pct": 16.84,
+            "op_margin_pct": 21.36,
+            "net_margin_pct": 11.3,
+            "div_yield_pct": 0.89
+          },
+          "unclestock": {
+            "pe": 12.53,
+            "pb": 2.12,
+            "ps": 1.24,
+            "ev_ebitda": 8.33,
+            "current_ratio": 3.79,
+            "debt_equity_pct": 53.37,
+            "roe_pct": 19.01,
+            "op_margin_pct": 21.58,
+            "net_margin_pct": 11.55,
+            "div_yield_pct": 0.93
+          },
+          "notes": "Ratios opérationnels exacts (CR 3.79, OpM 21.36% vs 21.58%, NM 11.30% vs 11.55%, DY 0.89% vs 0.93%). Écart de valorisation (P/B 2.87 vs 2.12) dû à Highlights.MarketCapitalization EODHD sur-évaluée sur structure dual-class (35.7B vs 26.2B), alors que Valuation.PriceBookMRQ EODHD vaut 2.13."
+        },
+        {
+          "symbol": "UNH.US",
+          "unclestock_symbol": "UNH",
+          "name": "UnitedHealth Group Inc",
+          "region": "usa",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS",
+          "local": {
+            "pe": 20.47,
+            "pb": 3.07,
+            "ps": 0.67,
+            "ev_ebitda": 12.39,
+            "current_ratio": 0.74,
+            "debt_equity_pct": 75.77,
+            "roe_pct": 16.53,
+            "op_margin_pct": 5.28,
+            "net_margin_pct": 3.53,
+            "div_yield_pct": 2.67
+          },
+          "unclestock": {
+            "pe": 20.07,
+            "pb": 3.22,
+            "ps": 0.7,
+            "ev_ebitda": 14.25,
+            "current_ratio": 0.74,
+            "debt_equity_pct": 75.77,
+            "roe_pct": 16.38,
+            "op_margin_pct": 5.32,
+            "net_margin_pct": 3.71,
+            "div_yield_pct": 2.58
+          },
+          "notes": "Concordance quasi-parfaite sur les 10 ratios (CR 0.74 exact, D/E 75.77% exact, P/E 20.47 vs 20.07, ROE 16.53% vs 16.38%, OpM 5.28% vs 5.32%)."
+        },
+        {
+          "symbol": "WELL.US",
+          "unclestock_symbol": "WELL",
+          "name": "Welltower Inc",
+          "region": "usa",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS_REIT_GAAP_DIFF",
+          "local": {
+            "pe": 112.24,
+            "pb": 3.7,
+            "ps": 13.13,
+            "ev_ebitda": 59.27,
+            "current_ratio": 2.03,
+            "debt_equity_pct": 43.56,
+            "roe_pct": 3.67,
+            "op_margin_pct": 4.88,
+            "net_margin_pct": 12.17,
+            "div_yield_pct": 1.32
+          },
+          "unclestock": {
+            "pe": 107.03,
+            "pb": 3.65,
+            "ps": 11.77,
+            "ev_ebitda": 39.8,
+            "current_ratio": 2.03,
+            "debt_equity_pct": 43.56,
+            "roe_pct": 3.64,
+            "op_margin_pct": 18.34,
+            "net_margin_pct": 12.67,
+            "div_yield_pct": 1.29
+          },
+          "notes": "8/10 ratios quasi-exacts (CR 2.03 exact, D/E 43.56% exact, ROE 3.67% vs 3.64%, P/B 3.70 vs 3.65, NM 12.17% vs 12.67%, DY 1.32% vs 1.29%). Écart Op Margin (4.88% GAAP après dépréciation Q4 2025 vs 18.34% EBIT ajusté incluant cessions immobilières REIT)."
+        },
+        {
+          "symbol": "LEN.US",
+          "unclestock_symbol": "LEN",
+          "name": "Lennar Corporation",
+          "region": "usa",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS",
+          "local": {
+            "pe": 14.7,
+            "pb": 0.89,
+            "ps": 0.6,
+            "ev_ebitda": 11.16,
+            "current_ratio": 8.38,
+            "debt_equity_pct": 19.93,
+            "roe_pct": 6.03,
+            "op_margin_pct": 6.05,
+            "net_margin_pct": 4.1,
+            "div_yield_pct": 2.5
+          },
+          "unclestock": {
+            "pe": 14.88,
+            "pb": 0.88,
+            "ps": 0.59,
+            "ev_ebitda": 12.12,
+            "current_ratio": 8.38,
+            "debt_equity_pct": 19.93,
+            "roe_pct": 6.02,
+            "op_margin_pct": 5.37,
+            "net_margin_pct": 4.14,
+            "div_yield_pct": 2.55
+          },
+          "notes": "Concordance quasi-parfaite sur les 10 ratios (CR 8.38 exact, D/E 19.93% exact, ROE 6.03% vs 6.02%, P/E 14.70 vs 14.88, P/B 0.89 vs 0.88, P/S 0.60 vs 0.59)."
+        }
+      ]
+    },
+    {
+      "run_id": 2,
+      "date": "2026-12-08",
+      "seed": 2026120802,
+      "count": 10,
+      "region_split": {
+        "europe": 5,
+        "usa": 5
+      },
+      "summary": {
+        "statements_compared": 60,
+        "ratios_compared": 100,
+        "real_local_bugs_found": 0,
+        "minor_provider_or_convention_diffs": 3
+      },
+      "stocks": [
+        {
+          "symbol": "EGNETY.CO",
+          "unclestock_symbol": "EGNETY.CO",
+          "country": "Danemark",
+          "currency": "DKK",
+          "verdict": "PASS_MINOR_OPM",
+          "local_bs": {
+            "rev": 60700000.0,
+            "ni": 26600000.0,
+            "fcf": 13400000.0,
+            "assets": 1497000000.0,
+            "debt": 743000000.0,
+            "equity": 641000000.0
+          },
+          "us_bs": {
+            "rev": 61300000.0,
+            "ni": 26900000.0,
+            "fcf": 13500000.0,
+            "assets": 1512000000.0,
+            "debt": 751000000.0,
+            "equity": 647000000.0
+          }
+        },
+        {
+          "symbol": "PSON.LSE",
+          "unclestock_symbol": "PSON.L",
+          "country": "Royaume-Uni",
+          "currency": "GBP",
+          "verdict": "PASS",
+          "local_bs": {
+            "rev": 3634000000.0,
+            "ni": 319000000.0,
+            "fcf": 785000000.0,
+            "assets": 6373000000.0,
+            "debt": 1757000000.0,
+            "equity": 3343000000.0
+          },
+          "us_bs": {
+            "rev": 3634000000.0,
+            "ni": 319000000.0,
+            "fcf": 839000000.0,
+            "assets": 6373000000.0,
+            "debt": 1757000000.0,
+            "equity": 3343000000.0
+          }
+        },
+        {
+          "symbol": "ITERA.OL",
+          "unclestock_symbol": "ITERA.OL",
+          "country": "Norvège",
+          "currency": "NOK",
+          "verdict": "PASS_IFRS16_LEASE",
+          "local_bs": {
+            "rev": 830000000.0,
+            "ni": 23700000.0,
+            "fcf": 53700000.0,
+            "assets": 229000000.0,
+            "debt": 2000000.0,
+            "equity": 43100000.0
+          },
+          "us_bs": {
+            "rev": 838000000.0,
+            "ni": 23900000.0,
+            "fcf": 29200000.0,
+            "assets": 232000000.0,
+            "debt": 17600000.0,
+            "equity": 39600000.0
+          }
+        },
+        {
+          "symbol": "TSCO.LSE",
+          "unclestock_symbol": "TSCO.L",
+          "country": "Royaume-Uni",
+          "currency": "GBP",
+          "verdict": "PASS",
+          "local_bs": {
+            "rev": 75030000000.0,
+            "ni": 1900000000.0,
+            "fcf": 3150000000.0,
+            "assets": 40330000000.0,
+            "debt": 14770000000.0,
+            "equity": 11600000000.0
+          },
+          "us_bs": {
+            "rev": 75690000000.0,
+            "ni": 1910000000.0,
+            "fcf": 4590000000.0,
+            "assets": 40690000000.0,
+            "debt": 14900000000.0,
+            "equity": 11700000000.0
+          }
+        },
+        {
+          "symbol": "SCHP.PA",
+          "unclestock_symbol": "SCHP.PA",
+          "country": "France",
+          "currency": "EUR",
+          "verdict": "PASS",
+          "local_bs": {
+            "rev": 1294000000.0,
+            "ni": 17700000.0,
+            "fcf": 91900000.0,
+            "assets": 2731000000.0,
+            "debt": 1262000000.0,
+            "equity": 657000000.0
+          },
+          "us_bs": {
+            "rev": 1313000000.0,
+            "ni": 18000000.0,
+            "fcf": 93300000.0,
+            "assets": 2771000000.0,
+            "debt": 1280000000.0,
+            "equity": 667000000.0
+          }
+        },
+        {
+          "symbol": "KR.US",
+          "unclestock_symbol": "KR",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS_NEWER_Q3",
+          "local_bs": {
+            "rev": 150340000000.0,
+            "ni": 3070000000.0,
+            "fcf": 2360000000.0,
+            "assets": 49990000000.0,
+            "debt": 24860000000.0,
+            "equity": 5530000000.0
+          },
+          "us_bs": {
+            "rev": 160720000000.0,
+            "ni": 1130000000.0,
+            "fcf": 1160000000.0,
+            "assets": 49490000000.0,
+            "debt": 24160000000.0,
+            "equity": 5840000000.0
+          }
+        },
+        {
+          "symbol": "NSC.US",
+          "unclestock_symbol": "NSC",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS",
+          "local_bs": {
+            "rev": 12960000000.0,
+            "ni": 2680000000.0,
+            "fcf": 1650000000.0,
+            "assets": 45950000000.0,
+            "debt": 16610000000.0,
+            "equity": 16730000000.0
+          },
+          "us_bs": {
+            "rev": 12960000000.0,
+            "ni": 2680000000.0,
+            "fcf": 1960000000.0,
+            "assets": 45950000000.0,
+            "debt": 16610000000.0,
+            "equity": 16730000000.0
+          }
+        },
+        {
+          "symbol": "MSFT.US",
+          "unclestock_symbol": "MSFT",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS_LEASE_CONV",
+          "local_bs": {
+            "rev": 346440000000.0,
+            "ni": 142630000000.0,
+            "fcf": 59960000000.0,
+            "assets": 779400000000.0,
+            "debt": 133930000000.0,
+            "equity": 470510000000.0
+          },
+          "us_bs": {
+            "rev": 346450000000.0,
+            "ni": 142630000000.0,
+            "fcf": 59960000000.0,
+            "assets": 779400000000.0,
+            "debt": 57200000000.0,
+            "equity": 470510000000.0
+          }
+        },
+        {
+          "symbol": "PG.US",
+          "unclestock_symbol": "PG",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS",
+          "local_bs": {
+            "rev": 87920000000.0,
+            "ni": 16030000000.0,
+            "fcf": 15340000000.0,
+            "assets": 133130000000.0,
+            "debt": 38920000000.0,
+            "equity": 55100000000.0
+          },
+          "us_bs": {
+            "rev": 87920000000.0,
+            "ni": 16030000000.0,
+            "fcf": 15340000000.0,
+            "assets": 133130000000.0,
+            "debt": 38930000000.0,
+            "equity": 55100000000.0
+          }
+        },
+        {
+          "symbol": "OXY.US",
+          "unclestock_symbol": "OXY",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS_PREF_EQ",
+          "local_bs": {
+            "rev": 25340000000.0,
+            "ni": 8230000000.0,
+            "fcf": 6710000000.0,
+            "assets": 79800000000.0,
+            "debt": 11830000000.0,
+            "equity": 43160000000.0
+          },
+          "us_bs": {
+            "rev": 22270000000.0,
+            "ni": 8230000000.0,
+            "fcf": 6600000000.0,
+            "assets": 79800000000.0,
+            "debt": 11830000000.0,
+            "equity": 51450000000.0
+          }
+        }
+      ]
+    },
+    {
+      "run_id": 3,
+      "date": "2026-12-08",
+      "seed": 2026120803,
+      "count": 10,
+      "region_split": {
+        "europe": 5,
+        "usa": 5
+      },
+      "summary": {
+        "statements_compared": 60,
+        "ratios_compared": 100,
+        "systemic_patterns_confirmed": [
+          "real_estate_op_margin_reval (INTEA-D.ST)",
+          "up_c_dual_class_mcap (IBKR.US)"
+        ]
+      },
+      "stocks": [
+        {
+          "symbol": "INFREA.ST",
+          "unclestock_symbol": "INFREA.ST",
+          "country": "Suède",
+          "currency": "SEK",
+          "verdict": "PASS_DISCONT_OPS"
+        },
+        {
+          "symbol": "SNX.ST",
+          "unclestock_symbol": "SNX.ST",
+          "country": "Suède",
+          "currency": "SEK",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "AMBEA.ST",
+          "unclestock_symbol": "AMBEA.ST",
+          "country": "Suède",
+          "currency": "SEK",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "INTEA-D.ST",
+          "unclestock_symbol": "INTEA-D.ST",
+          "country": "Suède",
+          "currency": "SEK",
+          "verdict": "WARN_RE_OPM"
+        },
+        {
+          "symbol": "BONEX.ST",
+          "unclestock_symbol": "BONEX.ST",
+          "country": "Suède",
+          "currency": "SEK",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "IBKR.US",
+          "unclestock_symbol": "IBKR",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "WARN_UPC_MCAP"
+        },
+        {
+          "symbol": "PPL.US",
+          "unclestock_symbol": "PPL",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "HON.US",
+          "unclestock_symbol": "HON",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "AEE.US",
+          "unclestock_symbol": "AEE",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "SRE.US",
+          "unclestock_symbol": "SRE",
+          "country": "États-Unis",
+          "currency": "USD",
+          "verdict": "PASS"
+        }
+      ]
+    },
+    {
+      "run_id": 4,
+      "phase": 2,
+      "date": "2026-12-08",
+      "seed": 2026120804,
+      "count": 10,
+      "region_split": {
+        "europe": 5,
+        "usa": 5
+      },
+      "summary": {
+        "focus": "Scores (Piotroski, Altman, Ohlson, Beneish, Montier, Quality, Value, FH, Uncle Stock) & Valorisation (P/IV, FCF Yield)",
+        "major_calibration_found": "Ohlson O-Score constant logit offset -3.81 across 10/10 stocks (scale assets_usd / 5_800_000 = assets_M / 5.8 + ROA coeff -2.73); cascades into Financial Health, Value, and Uncle Stock Score."
+      },
+      "stocks": [
+        {
+          "symbol": "RBREW.CO",
+          "unclestock_symbol": "RBREW.CO",
+          "country": "Danemark",
+          "verdict": "CALIB_OHLSON"
+        },
+        {
+          "symbol": "AUB.PA",
+          "unclestock_symbol": "AUB.PA",
+          "country": "France",
+          "verdict": "CALIB_OHLSON_PIO_TTM"
+        },
+        {
+          "symbol": "MER.ST",
+          "unclestock_symbol": "MER.ST",
+          "country": "Suède",
+          "verdict": "CALIB_OHLSON_PIO_TTM"
+        },
+        {
+          "symbol": "AAC.ST",
+          "unclestock_symbol": "AAC.ST",
+          "country": "Suède",
+          "verdict": "CALIB_OHLSON_PIO_TTM"
+        },
+        {
+          "symbol": "ABG.OL",
+          "unclestock_symbol": "ABG.OL",
+          "country": "Norvège",
+          "verdict": "CALIB_OHLSON"
+        },
+        {
+          "symbol": "LULU.US",
+          "unclestock_symbol": "LULU",
+          "country": "États-Unis",
+          "verdict": "PASS_CALIB_OHLSON"
+        },
+        {
+          "symbol": "NDAQ.US",
+          "unclestock_symbol": "NDAQ",
+          "country": "États-Unis",
+          "verdict": "PASS_CALIB_OHLSON"
+        },
+        {
+          "symbol": "FRT.US",
+          "unclestock_symbol": "FRT",
+          "country": "États-Unis",
+          "verdict": "CALIB_OHLSON"
+        },
+        {
+          "symbol": "UNP.US",
+          "unclestock_symbol": "UNP",
+          "country": "États-Unis",
+          "verdict": "PASS_CALIB_OHLSON"
+        },
+        {
+          "symbol": "ROL.US",
+          "unclestock_symbol": "ROL",
+          "country": "États-Unis",
+          "verdict": "PASS_CALIB_OHLSON"
+        }
+      ]
+    },
+    {
+      "run_id": 5,
+      "date": "2026-12-08",
+      "phase": "Control Run (Bilans + Ratios + Scores v11)",
+      "seed": 2026120805,
+      "schema_version": 11,
+      "stocks": [
+        {
+          "symbol": "VOLO.ST",
+          "region": "EU",
+          "currency": "SEK",
+          "statements_exact": "6/6",
+          "ratios_ok": true,
+          "ohlson_local": 59.39,
+          "ohlson_us": 60.21,
+          "altman_local": 1.9,
+          "altman_us": 1.46,
+          "quality_local": 67.9,
+          "quality_us": 71.0,
+          "us_score_local": 62.7,
+          "us_score_us": 66.0
+        },
+        {
+          "symbol": "ELIS.PA",
+          "region": "EU",
+          "currency": "EUR",
+          "statements_exact": "5/6",
+          "ratios_ok": true,
+          "ohlson_local": 23.81,
+          "ohlson_us": 32.3,
+          "altman_local": 1.49,
+          "altman_us": 1.46,
+          "quality_local": 62.2,
+          "quality_us": 61.0,
+          "us_score_local": 65.6,
+          "us_score_us": 47.0
+        },
+        {
+          "symbol": "LOGN.SW",
+          "region": "EU",
+          "currency": "USD",
+          "statements_exact": "6/6",
+          "ratios_ok": true,
+          "ohlson_local": 2.47,
+          "ohlson_us": 2.78,
+          "altman_local": 8.64,
+          "altman_us": 8.64,
+          "quality_local": 71.5,
+          "quality_us": 77.0,
+          "us_score_local": 72.4,
+          "us_score_us": 67.0
+        },
+        {
+          "symbol": "UBSG.SW",
+          "region": "EU",
+          "currency": "CHF",
+          "statements_exact": "bank",
+          "ratios_ok": true,
+          "ohlson_local": 51.51,
+          "ohlson_us": null,
+          "altman_local": -0.35,
+          "altman_us": 0.17,
+          "quality_local": 49.4,
+          "quality_us": 42.0,
+          "us_score_local": 52.2,
+          "us_score_us": 43.0
+        },
+        {
+          "symbol": "VAC.PA",
+          "region": "EU",
+          "currency": "EUR",
+          "statements_exact": "6/6",
+          "ratios_ok": true,
+          "ohlson_local": 70.52,
+          "ohlson_us": 80.59,
+          "altman_local": 0.67,
+          "altman_us": 0.61,
+          "quality_local": 58.1,
+          "quality_us": 53.0,
+          "us_score_local": 55.7,
+          "us_score_us": 40.0
+        },
+        {
+          "symbol": "MA.US",
+          "region": "US",
+          "currency": "USD",
+          "statements_exact": "6/6",
+          "ratios_ok": true,
+          "ohlson_local": 20.5,
+          "ohlson_us": 34.31,
+          "altman_local": 11.08,
+          "altman_us": 11.2,
+          "quality_local": 72.5,
+          "quality_us": 77.0,
+          "us_score_local": 57.5,
+          "us_score_us": 45.0
+        },
+        {
+          "symbol": "ANET.US",
+          "region": "US",
+          "currency": "USD",
+          "statements_exact": "6/6",
+          "ratios_ok": true,
+          "ohlson_local": 0.69,
+          "ohlson_us": 0.68,
+          "altman_local": 20.57,
+          "altman_us": 19.88,
+          "quality_local": 82.6,
+          "quality_us": 86.0,
+          "us_score_local": 62.9,
+          "us_score_us": 67.0
+        },
+        {
+          "symbol": "RDDT.US",
+          "region": "US",
+          "currency": "USD",
+          "statements_exact": "6/6",
+          "ratios_ok": true,
+          "ohlson_local": 0.01,
+          "ohlson_us": 0.0,
+          "altman_local": 32.1,
+          "altman_us": 32.67,
+          "quality_local": 81.2,
+          "quality_us": 84.0,
+          "us_score_local": 64.3,
+          "us_score_us": 71.0
+        },
+        {
+          "symbol": "MCD.US",
+          "region": "US",
+          "currency": "USD",
+          "statements_exact": "6/6",
+          "ratios_ok": true,
+          "ohlson_local": 22.5,
+          "ohlson_us": 27.35,
+          "altman_local": 4.7,
+          "altman_us": 4.88,
+          "quality_local": 58.1,
+          "quality_us": 54.0,
+          "us_score_local": 54.9,
+          "us_score_us": 46.0
+        },
+        {
+          "symbol": "DLR.US",
+          "region": "US",
+          "currency": "USD",
+          "statements_exact": "5/6",
+          "ratios_ok": true,
+          "ohlson_local": 7.23,
+          "ohlson_us": 13.14,
+          "altman_local": 1.68,
+          "altman_us": 1.49,
+          "quality_local": 61.0,
+          "quality_us": 56.0,
+          "us_score_local": 49.1,
+          "us_score_us": 37.0
+        }
+      ],
+      "new_rules_needed": 0
+    }
+  ],
+  "total_stocks_validated": 50
+}

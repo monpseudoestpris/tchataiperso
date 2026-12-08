@@ -21,7 +21,13 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-from .finance_technicals import adx, aggregate_bars, atr, bollinger, ema, sma
+from .finance_ratio_guards import (
+    recent_vec_value,
+    safe_margin_pct,
+    safe_positive_denom_ratio,
+    sanitize_positive_multiple,
+)
+from .finance_technicals import adx, aggregate_bars, atr, bollinger, ema, normalize_split_adjusted_bars, sma
 
 
 def _num(val: Any) -> float | None:
@@ -56,11 +62,7 @@ def _clean_vec(series_or_map: Any, dates: list[str] | None = None) -> list[float
 
 
 def _last_valid(vec: list[float | None], back: int = 0) -> float | None:
-    valid = [v for v in vec if v is not None]
-    idx = len(valid) - 1 - back
-    if 0 <= idx < len(valid):
-        return valid[idx]
-    return None
+    return recent_vec_value(vec, back=back, max_stale=1)
 
 
 def _vec_at(vec: list[float | None], idx: int) -> float | None:
@@ -675,33 +677,13 @@ def _compute_bars_quant_and_tech(
     if not bars:
         return res
 
-    clean: list[dict[str, Any]] = []
-    for b in bars:
-        c_raw = _num(b.get("close")) or _num(b.get("adjusted_close"))
-        if c_raw is None or c_raw <= 0:
-            continue
-        c_adj = _num(b.get("adjusted_close")) or c_raw
-        o = _num(b.get("open")) or c_raw
-        h = _num(b.get("high")) or max(o, c_raw)
-        l = _num(b.get("low")) or min(o, c_raw)
-        v = _num(b.get("volume"))
-        clean.append(
-            {
-                "date": str(b.get("date") or "")[:10],
-                "open": o,
-                "high": max(h, o, c_raw),
-                "low": min(l, o, c_raw),
-                "close": c_raw,
-                "adjusted_close": c_adj if c_adj > 0 else c_raw,
-                "volume": v if (v is not None and v >= 0) else 0.0,
-            }
-        )
-    clean.sort(key=lambda r: r["date"])
+    clean = normalize_split_adjusted_bars(bars)
     n = len(clean)
     if n < 15:
         return res
 
     closes = [float(b["close"]) for b in clean]
+    raw_closes = [float(b.get("raw_close") or b["close"]) for b in clean]
     adj_closes = [float(b["adjusted_close"]) for b in clean]
     opens = [float(b["open"]) for b in clean]
     highs = [float(b["high"]) for b in clean]
@@ -722,7 +704,7 @@ def _compute_bars_quant_and_tech(
             if prev_c <= 0:
                 continue
             abs_ret_pct = abs((adj_closes[i] / prev_c) - 1.0) * 100.0
-            turn_eur = convert_to_eur_fn(closes[i] * v_i, currency, is_per_share_price=True, fx_map=fx_map)
+            turn_eur = convert_to_eur_fn(raw_closes[i] * v_i, currency, is_per_share_price=True, fx_map=fx_map)
             if turn_eur and turn_eur > 100.0:
                 illiq_terms.append(abs_ret_pct / (turn_eur / 1e6))
         res["zero_vol_days_pct"] = _round_opt((zero_days / float(win_63)) * 100.0, 1)
@@ -767,13 +749,21 @@ def _compute_bars_quant_and_tech(
     m_bars = aggregate_bars(clean, "month")
     m_closes = [float(b["adjusted_close"]) for b in m_bars if _num(b.get("adjusted_close"))]
     if len(m_closes) >= 13:
-        m_Slice = m_closes[-37:]  # jusqu'à 36 rendements mensuels
-        m_rets = [(m_Slice[i] / m_Slice[i - 1]) - 1.0 for i in range(1, len(m_Slice)) if m_Slice[i - 1] > 0]
+        m_Slice = m_closes[-37:]  # jusqu'à 36 rendements mensuels (winsorisés [-95 %, +300 %] anti-artefact RTO)
+        m_rets = [
+            max(-0.95, min(3.0, (m_Slice[i] / m_Slice[i - 1]) - 1.0))
+            for i in range(1, len(m_Slice))
+            if m_Slice[i - 1] > 0
+        ]
         if len(m_rets) >= 12:
             vol_ann = statistics.stdev(m_rets) * math.sqrt(12.0) * 100.0
             res["vol_36m_pct"] = _round_opt(vol_ann, 2)
     elif n >= 126:
-        d_rets = [(adj_closes[i] / adj_closes[i - 1]) - 1.0 for i in range(max(1, n - 252), n) if adj_closes[i - 1] > 0]
+        d_rets = [
+            max(-0.80, min(2.0, (adj_closes[i] / adj_closes[i - 1]) - 1.0))
+            for i in range(max(1, n - 252), n)
+            if adj_closes[i - 1] > 0
+        ]
         if len(d_rets) >= 60:
             vol_ann = statistics.stdev(d_rets) * math.sqrt(252.0) * 100.0
             res["vol_36m_pct"] = _round_opt(vol_ann, 2)
@@ -1123,7 +1113,9 @@ def compute_quant_algo_screener_metrics(
 
     # 2. TATA Accruals = (Résultat net - CFO) / Actifs totaux (%)
     if cur_ni is not None and cur_cfo is not None and cur_assets and cur_assets > 0:
-        out["tata_accruals_pct"] = _round_opt(((cur_ni - cur_cfo) / cur_assets) * 100.0, 2)
+        out["tata_accruals_pct"] = safe_positive_denom_ratio(
+            cur_ni - cur_cfo, cur_assets, scale=100.0, max_abs=500.0
+        )
     else:
         out["tata_accruals_pct"] = None
 
@@ -1153,10 +1145,11 @@ def compute_quant_algo_screener_metrics(
 
         cur_rep = _last_valid(repurch_l)
         cur_iss = _last_valid(stock_iss_l)
+        # salePurchaseOfStock / RepurchaseOfCapitalStock : < 0 = rachat net ; > 0 = émission dilutive !
         net_buyback_pos = bool(
             (cur_sh is not None and prev_sh is not None and prev_sh > 0 and cur_sh < 0.995 * prev_sh)
             or (cur_iss is not None and cur_iss < 0)
-            or (cur_rep is not None and abs(cur_rep) > 0 and (cur_iss is None or abs(cur_rep) > cur_iss))
+            or (cur_rep is not None and cur_rep < 0 and (cur_iss is None or (-cur_rep) > cur_iss))
         )
         no_eq_issuance = bool(
             (cur_sh is not None and prev_sh is not None and cur_sh <= 1.005 * prev_sh)
@@ -1247,9 +1240,12 @@ def compute_quant_algo_screener_metrics(
             # Dans EODHD, netIssuanceOfCommonStock < 0 signifie rachat net ; > 0 signifie émission nette
             net_bb_cash = -cur_iss_v
         elif cur_rep_v is not None:
-            net_bb_cash = abs(cur_rep_v)
+            # Dans EODHD, salePurchaseOfStock < 0 signifie rachat net ; > 0 signifie émission dilutive !
+            net_bb_cash = -cur_rep_v
         if has_payout_data:
-            out["net_payout_yield_pct"] = _round_opt(((div_abs + net_bb_cash) / market_cap) * 100.0, 2)
+            out["net_payout_yield_pct"] = safe_positive_denom_ratio(
+                div_abs + net_bb_cash, market_cap, scale=100.0, max_abs=500.0
+            )
         else:
             out["net_payout_yield_pct"] = None
     else:
@@ -1258,7 +1254,7 @@ def compute_quant_algo_screener_metrics(
     # 6. Routage sectoriel : REITs (P/FFO, LTV), Banques (ROTCE), SaaS (Rule of 40 hors SBC)
     if cur_ni is not None and cur_da is not None and market_cap and market_cap > 0:
         ffo_est = cur_ni + abs(cur_da)
-        out["p_ffo"] = _round_opt(market_cap / ffo_est, 2) if ffo_est > 0 else None
+        out["p_ffo"] = sanitize_positive_multiple(market_cap / ffo_est, max_val=2_500.0, digits=2) if ffo_est > 0 else None
     else:
         out["p_ffo"] = None
 
@@ -1278,15 +1274,20 @@ def compute_quant_algo_screener_metrics(
     pref_v = _last_valid(_clean_vec(ann.get("eod_balance_preferredStockTotalEquity"), dates)) or 0.0
     tbv = tbv_direct if tbv_direct is not None else ((cur_eq - (gw_int or 0.0)) if cur_eq is not None else None)
     ctbv = (tbv - max(0.0, pref_v)) if tbv is not None else None
-    if cur_ni is not None and ctbv and ctbv > 0:
-        out["rotce_pct"] = _round_opt((cur_ni / ctbv) * 100.0, 2)
+    ctbv_floor = max(1_000.0, 0.005 * cur_assets) if (cur_assets and cur_assets > 100_000.0) else 0.0
+    if cur_ni is not None and ctbv and ctbv > ctbv_floor:
+        out["rotce_pct"] = safe_positive_denom_ratio(cur_ni, ctbv, scale=100.0, max_abs=1_000.0)
     else:
         out["rotce_pct"] = None
 
     if rev_yoy_pct is not None and cur_fcf is not None and cur_rev and cur_rev > 0:
         sbc_v = _extract_sbc(ann, dates, eod_fund) or 0.0
-        fcf_ex_sbc_margin = ((cur_fcf - sbc_v) / cur_rev) * 100.0
-        out["rule_of_40_sbc_adj_pct"] = _round_opt(rev_yoy_pct + fcf_ex_sbc_margin, 2)
+        fcf_ex_sbc_margin = safe_margin_pct(
+            cur_fcf - sbc_v, cur_rev, total_assets=cur_assets, max_abs_pct=1_000.0
+        )
+        out["rule_of_40_sbc_adj_pct"] = (
+            _round_opt(rev_yoy_pct + fcf_ex_sbc_margin, 2) if fcf_ex_sbc_margin is not None else None
+        )
     else:
         out["rule_of_40_sbc_adj_pct"] = None
 

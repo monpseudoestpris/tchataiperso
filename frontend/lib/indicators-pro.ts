@@ -97,19 +97,19 @@ function rollingMean(values: readonly number[], length: number): Num[] {
   const out: Num[] = new Array(n).fill(null);
   if (length <= 0 || n < length) return out;
 
-  let sum = 0;
-  let invalid = 0;
-  for (let i = 0; i < n; i++) {
-    const cur = values[i];
-    if (Number.isFinite(cur)) sum += cur;
-    else invalid += 1;
-
-    if (i >= length) {
-      const old = values[i - length];
-      if (Number.isFinite(old)) sum -= old;
-      else invalid -= 1;
+  // Somme directe par fenêtre (évite l'annulation catastrophique IEEE-754 d'une somme glissante).
+  for (let i = length - 1; i < n; i++) {
+    let sum = 0;
+    let ok = true;
+    for (let j = i - length + 1; j <= i; j++) {
+      const v = values[j];
+      if (!Number.isFinite(v)) {
+        ok = false;
+        break;
+      }
+      sum += v;
     }
-    if (i >= length - 1 && invalid === 0) {
+    if (ok) {
       out[i] = sum / length;
     }
   }

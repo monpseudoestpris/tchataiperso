@@ -17,7 +17,10 @@ import math
 import statistics
 from typing import Any
 
+from .finance_currency import conversion_factor, extract_eodhd_reporting_currency
 from .finance_intrinsic import _ols_linear, compute_rcagr_67
+from .finance_ratio_guards import recent_vec_value
+from .finance_technicals import normalize_split_adjusted_bars
 
 _SOURCE_VERSION = "unclestock-scores-v1"
 
@@ -90,20 +93,15 @@ def _series_vals(
 
 
 def _latest(vals: list[float | None], back: int = 0) -> float | None:
-    """Retourne la dernière valeur non nulle (ou `back` crans valides en arrière)."""
-    valid = [v for v in vals if v is not None]
-    idx = len(valid) - 1 - back
-    if idx < 0 or idx >= len(valid):
-        return None
-    return valid[idx]
+    """Retourne la dernière valeur récente non périmée (`max_stale=1` exercice)."""
+    return recent_vec_value(vals, back=back, max_stale=1)
 
 
 def _pair_latest(vals: list[float | None]) -> tuple[float | None, float | None]:
-    """Retourne (valeur N-1, valeur N) sur les deux derniers points connus."""
-    valid = [v for v in vals if v is not None]
-    if len(valid) < 2:
-        return None, (valid[-1] if valid else None)
-    return valid[-2], valid[-1]
+    """Retourne (valeur N-1, valeur N) alignée sur les deux derniers exercices consécutifs."""
+    if len(vals) < 2:
+        return None, (vals[-1] if vals else None)
+    return vals[-2], vals[-1]
 
 
 def _avg_last(vals: list[float | None], n: int) -> float | None:
@@ -272,7 +270,12 @@ def _compute_price_metrics(bars: list[dict[str, Any]] | None, current_price: flo
     }
     if not bars:
         return out
-    closes = [float(b.get("adjusted_close") or b.get("close")) for b in bars if (b.get("adjusted_close") or b.get("close")) is not None]
+    norm_bars = normalize_split_adjusted_bars(bars)
+    closes = [
+        float(b["adjusted_close"])
+        for b in norm_bars
+        if b.get("adjusted_close") is not None and float(b["adjusted_close"]) > 0
+    ]
     if len(closes) < 20:
         return out
     cur = current_price if (current_price and current_price > 0) else closes[-1]
@@ -319,6 +322,8 @@ def _extract_fundamental_bundle(
     intrinsic_valuation: dict[str, Any] | None,
     piotroski_latest: int | None,
     bars: list[dict[str, Any]] | None,
+    currency: str | None = None,
+    fx_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Construit l'ensemble des ratios intermédiaires normalisés utilisés par les 31 scores."""
     n = len(dates)
@@ -563,6 +568,7 @@ def _extract_fundamental_bundle(
     cur_cfo = _latest(cfo)
     cur_fcf = _latest(fcf_l)
     cur_nopat = _latest(nopat_l)
+    cur_cash_nopat = _latest(cash_nopat_l)
     cur_assets = _latest(assets)
     cur_ca = _latest(ca)
     cur_cl = _latest(cl)
@@ -576,18 +582,31 @@ def _extract_fundamental_bundle(
         -cur_repurch if cur_repurch is not None else None
     )
 
-    # Rendements & multiples
-    pe = _num(cv.get("pe_ttm")) or (_div(current_price, cur_eps) if (current_price and cur_eps and cur_eps > 0) else None)
-    pb = _num(cv.get("pb")) or (_div(mcap, cur_eq) if (mcap and cur_eq and cur_eq > 0) else None)
-    peg = _num(cv.get("peg"))
+    # Rendements & multiples (uniquement multiples > 0 valides)
+    pe_cv = _num(cv.get("pe_ttm"))
+    pe_calc = _div(current_price, cur_eps) if (current_price and cur_eps and cur_eps > 0) else None
+    pe = pe_cv if (pe_cv is not None and pe_cv > 0) else (pe_calc if (pe_calc is not None and pe_calc > 0) else None)
+    pb_cv = _num(cv.get("pb"))
+    pb_calc = _div(mcap, cur_eq) if (mcap and cur_eq and cur_eq > 0) else None
+    pb = pb_cv if (pb_cv is not None and pb_cv > 0) else (pb_calc if (pb_calc is not None and pb_calc > 0) else None)
+    peg_cv = _num(cv.get("peg"))
+    peg = peg_cv if (peg_cv is not None and peg_cv > 0) else None
     book_to_market = (1.0 / pb) if (pb and pb > 0) else (_div(cur_eq, mcap) if (mcap and mcap > 0 and cur_eq is not None) else None)
 
     div_yield = _pct_already_to_dec(cv.get("dividend_yield_pct"))
     if div_yield is None:
-        div_yield = _pct_to_dec(hl.get("DividendYield"))
-    if div_yield is None and cur_div is not None and mcap and mcap > 0:
-        div_yield = cur_div / mcap
-    buyback_yield = _div(buyback_pos, mcap) if (buyback_pos is not None and mcap and mcap > 0) else None
+        from .finance_ratio_guards import resolve_eod_dividend_yield_pct
+
+        dy_pct = resolve_eod_dividend_yield_pct(
+            eod_fund,
+            cash_dividends_paid=cur_div,
+            market_cap=mcap,
+            max_pct=35.0,
+        )
+        if dy_pct is not None:
+            div_yield = dy_pct / 100.0
+    buyback_yield_raw = _div(buyback_pos, mcap) if (buyback_pos is not None and mcap and mcap > 0) else None
+    buyback_yield = _clamp(buyback_yield_raw, -1.0, 0.35) if buyback_yield_raw is not None else None
     net_payout_yield = (
         (div_yield or 0.0) + (buyback_yield or 0.0)
         if (div_yield is not None or buyback_yield is not None)
@@ -602,7 +621,8 @@ def _extract_fundamental_bundle(
     rev_yield_price = _div(cur_rev, mcap) if (mcap and mcap > 0) else None
     fcf_yield = _div(cur_fcf, mcap) if (mcap and mcap > 0) else None
     cfo_yield = _div(cur_cfo, mcap) if (mcap and mcap > 0) else None
-    cash_nopat_yield = _div(cur_nopat, ev) if (ev and ev > 0) else _div(cur_nopat, mcap)
+    cn_yield_num = cur_cash_nopat if cur_cash_nopat is not None else cur_nopat
+    cash_nopat_yield = _div(cn_yield_num, ev) if (ev and ev > 0) else _div(cn_yield_num, mcap)
     payout_ratio = _div(cur_div, cur_ni) if (cur_div is not None and cur_ni and cur_ni > 0) else None
 
     # Actifs nets (NCAV / NNWC / Non-cash / Fixed)
@@ -613,9 +633,9 @@ def _extract_fundamental_bundle(
     non_cash_assets = (cur_assets - cur_cash) if cur_assets is not None else None
     cur_ppe = _latest(ppe)
 
-    # Estimations analystes / révisions
+    # Estimations analystes / révisions (Highlights.QuarterlyRevenueGrowthYOY est toujours décimal chez EODHD)
     rec_val = _num(((eod_fund or {}).get("AnalystRatings") or {}).get("Rating"))
-    fwd_rev_g = _pct_to_dec(hl.get("QuarterlyRevenueGrowthYOY"))
+    fwd_rev_g = _num(hl.get("QuarterlyRevenueGrowthYOY"))
     fwd_eps_g = _pct_already_to_dec(cv.get("eps_growth_q_yoy"))
     eps_rev_ratio: float | None = None
     if isinstance(est, dict):
@@ -656,14 +676,31 @@ def _extract_fundamental_bundle(
 
     country = str(gen.get("CountryName") or gen.get("CountryISO") or "").upper()
     sector = str(gen.get("Sector") or "").lower()
+    eff_cur = str(
+        currency
+        or extract_eodhd_reporting_currency(eod_fund, fallback="USD")
+        or "USD"
+    ).strip()
+    to_usd = (
+        1.0
+        if eff_cur.upper() in ("", "USD")
+        else (conversion_factor(eff_cur, "USD", from_is_per_share_price=False, fx_map=fx_map) or 1.0)
+    )
+    mcap_usd = (mcap * to_usd) if mcap is not None else None
+    cur_assets_usd = (cur_assets * to_usd) if cur_assets is not None else None
+    ev_eb_cv = _num(cv.get("ev_ebitda"))
+    ev_eb_calc = _div(ev, cur_ebitda) if (ev and ev > 0 and cur_ebitda and cur_ebitda > 0) else None
+    ev_ebitda_val = ev_eb_cv if (ev_eb_cv is not None and ev_eb_cv > 0) else ev_eb_calc
 
     return {
         "n": n,
         "dates": dates,
         "sector": sector,
         "country": country,
-        "currency_mcap_usd": mcap,  # proxy si USD/EUR
+        "currency_mcap_usd": mcap_usd,
         "mcap": mcap,
+        "mcap_usd": mcap_usd,
+        "cur_assets_usd": cur_assets_usd,
         "ev": ev,
         "price": current_price,
         "shares": shares,
@@ -677,7 +714,7 @@ def _extract_fundamental_bundle(
         "pb": pb,
         "peg": peg,
         "book_to_market": book_to_market,
-        "ev_ebitda": _num(cv.get("ev_ebitda")) or _div(ev, cur_ebitda),
+        "ev_ebitda": ev_ebitda_val,
         "p_tbv": _div(mcap, cur_tbv) if (mcap and cur_tbv and cur_tbv > 0) else None,
         "p_non_cash": _div(mcap, non_cash_assets) if (mcap and non_cash_assets and non_cash_assets > 0) else None,
         "p_nnwc": _div(mcap, nnwc) if (mcap and nnwc and nnwc > 0) else None,
@@ -803,6 +840,7 @@ def _extract_fundamental_bundle(
         "sga_pair": _pair_latest(sga),
         "liab_pair": _pair_latest(liab),
         "cash_pair": _pair_latest(cash_l),
+        "ar_prev2": ar[-3] if len(ar) >= 3 else None,
         "rnd_to_assets": _div(_latest(rnd), cur_assets) if (cur_assets and cur_assets > 0) else None,
         "capex_to_assets": _div(abs(_latest(capex)) if _latest(capex) is not None else None, cur_assets) if (cur_assets and cur_assets > 0) else None,
         "roa_vals": [v for v in roa_l if v is not None],
@@ -823,10 +861,10 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     verified = mode == "verified"
     results: dict[str, dict[str, Any]] = {}
 
-    # 1. Is undervalued
+    # 1. Is undervalued (exige P/B > 0 ou P/IV > 0 pour ne jamais classer des fonds propres négatifs en « décoté »)
     pb = d["pb"]
     p_iv = d["p_iv"]
-    is_undervalued = bool((pb is not None and pb < 1.0) or (p_iv is not None and p_iv < 1.0))
+    is_undervalued = bool((pb is not None and 0 < pb < 1.0) or (p_iv is not None and 0 < p_iv < 1.0))
     results["is_undervalued"] = _score_result(
         score_id="is_undervalued",
         name="Is undervalued",
@@ -836,21 +874,22 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         final_score=(1.0 if is_undervalued else 0.0),
         display_value="Oui (Sous-évaluée)" if is_undervalued else "Non",
         components=[
-            _comp("Price / Book < 1", pb, None, 1.0, 1.0 if (pb is not None and pb < 1.0) else 0.0),
-            _comp("Price / Intrinsic Value < 1", p_iv, None, 1.0, 1.0 if (p_iv is not None and p_iv < 1.0) else 0.0),
+            _comp("Price / Book < 1", pb, None, 1.0, 1.0 if (pb is not None and 0 < pb < 1.0) else 0.0),
+            _comp("Price / Intrinsic Value < 1", p_iv, None, 1.0, 1.0 if (p_iv is not None and 0 < p_iv < 1.0) else 0.0),
         ],
-        summary="Vrai si P/B < 1 ou Cours/VI < 1.",
+        summary="Vrai si 0 < P/B < 1 ou 0 < Cours/VI < 1.",
     )
 
-    # 2. Altman Z-Score
+    # 2. Altman Z-Score (X4 plafonné à 50 et Z borné [-50, 50] contre les holdings sans passif)
     x1 = d["cur_nwc_assets"]
     x2 = _div(d["cur_ret_earn"], d["cur_assets"]) if (d["cur_assets"] and d["cur_assets"] > 0) else None
     x3 = _div(d["cur_ebit"], d["cur_assets"]) if (d["cur_assets"] and d["cur_assets"] > 0) else None
-    x4 = d["price_to_liab"]
+    x4 = _clamp(float(d["price_to_liab"]), 0.0, 50.0) if d["price_to_liab"] is not None else None
     x5 = d["asset_turnover"]
     z_terms = [(1.2, "X1 NWC/Assets", x1), (1.4, "X2 Retained/Assets", x2), (3.3, "X3 EBIT/Assets", x3), (0.6, "X4 Capi./Passifs", x4), (0.999, "X5 Rotation actifs", x5)]
     if all(t[2] is not None for t in z_terms):
-        z_val = sum(w * float(v) for w, _, v in z_terms)
+        z_raw = sum(w * float(v) for w, _, v in z_terms)
+        z_val = _clamp(z_raw, -50.0, 50.0)
         z_zone = "Sain (> 3,0)" if z_val > 3.0 else ("Zone grise" if z_val >= 1.8 else "Tension (< 1,8)")
         results["altman_z_score"] = _score_result(
             score_id="altman_z_score",
@@ -858,7 +897,8 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
             category="Santé & Faillite",
             unit="score",
             available=True,
-            raw_score=z_val,
+            raw_score=z_raw,
+            clamped_score=z_val,
             final_score=z_val,
             display_value=f"{z_val:.2f} · {z_zone}",
             components=[_comp(lbl, v, v, w, w * float(v)) for w, lbl, v in z_terms],
@@ -866,21 +906,22 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     else:
         results["altman_z_score"] = _score_result(score_id="altman_z_score", name="Altman Z-Score", category="Santé & Faillite", unit="score", available=False, warnings=["Postes bilan/EBIT manquants."])
 
-    # 3. Ohlson O-Score
-    cur_assets_m = (d["cur_assets"] / 1e6) if d["cur_assets"] else None
+    # 3. Ohlson O-Score (échelle Compustat Ohlson 1980 : Actifs M$ / déflateur PNB ≈ 5,8, soit Actifs USD / 5 800 000)
+    assets_ref_usd = d.get("cur_assets_usd") if d.get("cur_assets_usd") is not None else d["cur_assets"]
     debt_r = d["debt_ratio"]
     curr_r = d["cur_current"]
     roa = d["roa"]
     cf_cov = d["cf_coverage"]
-    if all(v is not None for v in (cur_assets_m, debt_r, x1, curr_r, roa, cf_cov)) and cur_assets_m > 0 and curr_r > 0:
+    if all(v is not None for v in (assets_ref_usd, debt_r, x1, curr_r, roa, cf_cov)) and assets_ref_usd > 0 and curr_r > 0:
+        size_ratio = max(1e-3, float(assets_ref_usd) / 5_800_000.0)
         o_lin = (
             -1.32
-            - 0.407 * math.log(max(1e-3, cur_assets_m / 500.0))
+            - 0.407 * math.log(size_ratio)
             + 6.03 * float(debt_r)
             - 1.43 * float(x1)
             + 0.0757 / float(curr_r)
             - 1.72 * (1.0 if float(debt_r) > 1.0 else 0.0)
-            - 2.37 * float(roa)
+            - 2.73 * float(roa)
             - 1.83 * float(cf_cov)
             + 0.285 * (1.0 if d["ni_2y_neg"] else 0.0)
             - 0.521 * float(d["ni_rel_diff"] or 0.0)
@@ -896,13 +937,12 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
             normalized_score=o_prob * 100.0,
             final_score=o_prob * 100.0,
             display_value=f"{o_prob * 100.0:.1f}%",
-            warnings=["Hypothèse d'échelle : Total Assets exprimé en M$ / 500."],
             components=[
                 _comp("Constante", None, None, 1.0, -1.32),
-                _comp("log(Actifs_M / 500)", cur_assets_m / 500.0, math.log(max(1e-3, cur_assets_m / 500.0)), -0.407, -0.407 * math.log(max(1e-3, cur_assets_m / 500.0))),
+                _comp("log(Actifs_M$ / 5.8)", size_ratio, math.log(size_ratio), -0.407, -0.407 * math.log(size_ratio)),
                 _comp("Debt Ratio", debt_r, debt_r, 6.03, 6.03 * float(debt_r)),
                 _comp("NWC / Assets", x1, x1, -1.43, -1.43 * float(x1)),
-                _comp("ROA", roa, roa, -2.37, -2.37 * float(roa)),
+                _comp("ROA", roa, roa, -2.73, -2.73 * float(roa)),
                 _comp("CFO / Debt", cf_cov, cf_cov, -1.83, -1.83 * float(cf_cov)),
             ],
         )
@@ -910,7 +950,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         o_prob = None
         results["ohlson_o_score"] = _score_result(score_id="ohlson_o_score", name="Ohlson O-Score", category="Santé & Faillite", unit="pct", available=False, warnings=["Variables bilan/liquidité insuffisantes."])
 
-    # 4. Beneish M-Score
+    # 4. Beneish M-Score (aligné sur les deux derniers exercices consécutifs, avec seuil de matérialité CA et bornes anti-coquille)
     rev0, rev1 = d["rev_pair"]
     gp0, gp1 = d["gp_pair"]
     ar0, ar1 = d["ar_pair"]
@@ -920,19 +960,29 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     da0, da1 = d["da_pair"]
     sga0, sga1 = d["sga_pair"]
     l0, l1 = d["liab_pair"]
-    if all(v is not None and v > 0 for v in (rev0, rev1, a0, a1)) and d["accruals_assets"] is not None:
-        dsri = ((ar1 / rev1) / (ar0 / rev0)) if (ar0 and ar1 and ar0 > 0) else 1.0
-        gmi = ((gp0 / rev0) / (gp1 / rev1)) if (gp0 and gp1 and gp1 > 0) else 1.0
+    rev_floor_ben = (
+        max(1_000.0, 0.005 * max(float(a0), float(a1)))
+        if (a0 is not None and a1 is not None and max(float(a0), float(a1)) > 100_000.0)
+        else 0.0
+    )
+    if (
+        all(v is not None and v > 0 for v in (rev0, rev1, a0, a1))
+        and float(rev0) > rev_floor_ben
+        and float(rev1) > rev_floor_ben
+        and d["accruals_assets"] is not None
+    ):
+        dsri = _clamp(((ar1 / rev1) / (ar0 / rev0)) if (ar0 and ar1 and ar0 > 0) else 1.0, 0.05, 20.0)
+        gmi = _clamp(((gp0 / rev0) / (gp1 / rev1)) if (gp0 and gp1 and gp1 > 0) else 1.0, 0.05, 20.0)
         aq0 = 1.0 - ((ca0 or 0.0) + (ppe0 or 0.0)) / a0 if (ca0 is not None and ppe0 is not None) else None
         aq1 = 1.0 - ((ca1 or 0.0) + (ppe1 or 0.0)) / a1 if (ca1 is not None and ppe1 is not None) else None
-        aqi = (aq1 / aq0) if (aq0 and aq1 and aq0 > 0) else 1.0
-        sgi = rev1 / rev0
+        aqi = _clamp((aq1 / aq0) if (aq0 and aq1 and aq0 > 0) else 1.0, 0.05, 20.0)
+        sgi = _clamp(rev1 / rev0, 0.05, 20.0)
         dr0 = (da0 / (da0 + ppe0)) if (da0 is not None and ppe0 is not None and (da0 + ppe0) > 0) else None
         dr1 = (da1 / (da1 + ppe1)) if (da1 is not None and ppe1 is not None and (da1 + ppe1) > 0) else None
-        depi = (dr0 / dr1) if (dr0 and dr1 and dr1 > 0) else 1.0
-        sgai = ((abs(sga1) / rev1) / (abs(sga0) / rev0)) if (sga0 and sga1 and sga0 != 0) else 1.0
-        tata = float(d["accruals_assets"])
-        lvgi = ((l1 / a1) / (l0 / a0)) if (l0 and l1 and l0 > 0) else 1.0
+        depi = _clamp((dr0 / dr1) if (dr0 and dr1 and dr1 > 0) else 1.0, 0.05, 20.0)
+        sgai = _clamp(((abs(sga1) / rev1) / (abs(sga0) / rev0)) if (sga0 and sga1 and sga0 != 0) else 1.0, 0.05, 20.0)
+        tata = _clamp(float(d["accruals_assets"]), -2.0, 2.0)
+        lvgi = _clamp(((l1 / a1) / (l0 / a0)) if (l0 and l1 and l0 > 0) else 1.0, 0.05, 20.0)
         m_val = -4.84 + 0.920 * dsri + 0.528 * gmi + 0.404 * aqi + 0.892 * sgi + 0.115 * depi - 0.172 * sgai + 4.679 * tata - 0.327 * lvgi
         m_bad = m_val > -2.22
         results["beneish_m_score"] = _score_result(
@@ -957,20 +1007,29 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         )
     else:
         m_val = None
-        results["beneish_m_score"] = _score_result(score_id="beneish_m_score", name="Beneish M-Score", category="Manipulation comptable", unit="score", available=False, warnings=["Deux exercices complets requis."])
+        results["beneish_m_score"] = _score_result(score_id="beneish_m_score", name="Beneish M-Score", category="Manipulation comptable", unit="score", available=False, warnings=["Deux exercices complets à CA significatif requis."])
 
-    # 5. Dechow F-Score
+    # 5. Dechow F-Score (Cash Sales cs0 = rev0 - ΔAR_0 avec ar_{t-2}, repli sur croissance CA si t-2 absent)
     cash0, cash1 = d["cash_pair"]
     inv0, inv1 = d["inv_pair"]
-    if all(v is not None and v > 0 for v in (a0, a1, rev0, rev1)) and d["accruals_assets"] is not None:
-        rsst = float(d["accruals_assets"])
-        d_ar = ((ar1 / a1) - (ar0 / a0)) if (ar0 is not None and ar1 is not None) else 0.0
-        d_inv = ((inv1 / a1) - (inv0 / a0)) if (inv0 is not None and inv1 is not None) else 0.0
-        soft_assets = (a1 - (ppe1 or 0.0) - (cash1 or 0.0)) / a1
-        cs0 = rev0 - ((ar0 or 0.0) - 0.0)
-        cs1 = rev1 - ((ar1 or 0.0) - (ar0 or 0.0))
-        cs_g = ((cs1 - cs0) / abs(cs0)) if cs0 > 0 else 0.0
-        d_roa = float(d["roa_diff"] or 0.0)
+    ar_prev2 = d.get("ar_prev2")
+    if (
+        all(v is not None and v > 0 for v in (a0, a1, rev0, rev1))
+        and float(rev0) > rev_floor_ben
+        and float(rev1) > rev_floor_ben
+        and d["accruals_assets"] is not None
+    ):
+        rsst = _clamp(float(d["accruals_assets"]), -2.0, 2.0)
+        d_ar = _clamp(((ar1 / a1) - (ar0 / a0)) if (ar0 is not None and ar1 is not None) else 0.0, -2.0, 2.0)
+        d_inv = _clamp(((inv1 / a1) - (inv0 / a0)) if (inv0 is not None and inv1 is not None) else 0.0, -2.0, 2.0)
+        soft_assets = _clamp((a1 - (ppe1 or 0.0) - (cash1 or 0.0)) / a1, -1.0, 2.0)
+        if ar_prev2 is not None and ar0 is not None and ar1 is not None:
+            cs0 = rev0 - (ar0 - ar_prev2)
+            cs1 = rev1 - (ar1 - ar0)
+            cs_g = _clamp(((cs1 - cs0) / abs(cs0)), -2.0, 5.0) if cs0 > 0 else 0.0
+        else:
+            cs_g = _clamp(((rev1 - rev0) / abs(rev0)), -2.0, 5.0) if rev0 > 0 else 0.0
+        d_roa = _clamp(float(d["roa_diff"] or 0.0), -2.0, 2.0)
         iss = 1.0 if d["debt_or_stock_issued"] else 0.0
         pv = -7.893 + 0.790 * rsst + 2.518 * d_ar + 1.191 * d_inv + 1.979 * soft_assets + 0.171 * cs_g + 0.932 * d_roa + 1.029 * iss
         f_dechow = (_logistic(pv) if verified else _logistic(-pv)) / 0.0037
@@ -1038,7 +1097,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         ("TBV 15y rCAGR", d["tbv_rcagr_15"]),
         ("Net Owner Return 5y", d["nor_5y_cagr"]),
     ]
-    g_valid = [v for _, v in g_candidates if v is not None]
+    g_valid = [_clamp(float(v), -0.95, 2.0) for _, v in g_candidates if v is not None]
     growth_med = statistics.median(g_valid) if g_valid else None
     results["growth_rate"] = _score_result(
         score_id="growth_rate",
@@ -1095,7 +1154,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         ("Gross Margin", 3.0, d["gross_margin_w5"], -0.90, 0.90),
         ("Operating Margin", 5.0, d["op_margin_w5"], -0.90, 0.90),
         ("Inventory 1y growth", -2.0, d["inv_1y_growth"], 0.0, 0.90),
-        ("Size (3 * Assets / 1B)", -1.3, (3.0 * d["cur_assets"] / 1e9) if d["cur_assets"] else None, 0.0, None),
+        ("Size (3 * Assets / 1B)", -1.3, (3.0 * assets_ref_usd / 1e9) if assets_ref_usd else None, 0.0, None),
     ]
     q_raw, q_comps, q_used = _compute_log_weighted_score(q_terms)
     q_clamped = _clamp(q_raw, -47.0, 45.0)
@@ -1617,8 +1676,9 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         components=erp_comps,
     )
 
-    # 24. Slater Score (inclut EPS.inc et Traditional Gross Dividend.inc)
-    mcap_scale = (3.0 * d["mcap"] / 1e9) if (verified and d["mcap"]) else ((3.0 / 109.0 * d["mcap"] / 1e6) if d["mcap"] else None)
+    # 24. Slater Score (inclut EPS.inc et Traditional Gross Dividend.inc ; MCap normalisée en USD)
+    mcap_ref_usd = d.get("mcap_usd") if d.get("mcap_usd") is not None else d["mcap"]
+    mcap_scale = (3.0 * mcap_ref_usd / 1e9) if (verified and mcap_ref_usd) else ((3.0 / 109.0 * mcap_ref_usd / 1e6) if mcap_ref_usd else None)
     sl_raw, sl_comps, sl_used = _compute_log_weighted_score([
         ("EPS yield", 0.75, d["eps_yield"], -1.0, 1.0),
         ("EPS rCAGR 67%", 0.75, d["eps_rcagr_67"], -0.66, 2.0),
@@ -1662,7 +1722,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     is_ind = any(k in d["sector"] for k in ("industr", "material", "energy", "util"))
     is_srv = not is_fin and not is_ind
     trap_rules = [
-        ("P/E < 10", d["pe"] is not None and d["pe"] < 10.0),
+        ("P/E < 10", d["pe"] is not None and 0 < d["pe"] < 10.0),
         ("Revenue 5y rCAGR < -10%", d["rev_rcagr_67"] is not None and d["rev_rcagr_67"] < -0.10),
         ("Quick ratio < 0.5", d["cur_quick"] is not None and d["cur_quick"] < 0.5),
         ("Capitaux propres < 0", d["cur_eq"] is not None and d["cur_eq"] < 0),
@@ -1674,11 +1734,11 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         ("EPV / Assets < 75%", d["epv_to_assets"] is not None and d["epv_to_assets"] < 0.75),
     ]
     if not verified or is_ind:
-        trap_rules.append(("Secteur Industriel : P/E < 10", d["pe"] is not None and d["pe"] < 10.0))
+        trap_rules.append(("Secteur Industriel : P/E < 10", d["pe"] is not None and 0 < d["pe"] < 10.0))
     if not verified or is_srv:
-        trap_rules.append(("Secteur Services : EV/EBITDA < 8", d["ev_ebitda"] is not None and d["ev_ebitda"] < 8.0))
+        trap_rules.append(("Secteur Services : EV/EBITDA < 8", d["ev_ebitda"] is not None and 0 < d["ev_ebitda"] < 8.0))
     if not verified or is_fin:
-        trap_rules.append(("Secteur Financier : P/B < 0.75", d["pb"] is not None and d["pb"] < 0.75))
+        trap_rules.append(("Secteur Financier : P/B < 0.75", d["pb"] is not None and 0 < d["pb"] < 0.75))
     trap_val = sum(1 for _, ok in trap_rules if ok)
     results["trap_score"] = _score_result(
         score_id="trap_score",
@@ -1812,6 +1872,8 @@ def compute_uncle_stock_scores(
     intrinsic_valuation: dict[str, Any] | None = None,
     piotroski_score: int | None = None,
     bars: list[dict[str, Any]] | None = None,
+    currency: str | None = None,
+    fx_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Calcule les 31 scores et indicateurs Uncle Stock en deux modes (`verified` et `documented`)."""
     if not dates:
@@ -1827,6 +1889,8 @@ def compute_uncle_stock_scores(
         intrinsic_valuation=intrinsic_valuation,
         piotroski_latest=piotroski_score,
         bars=bars,
+        currency=currency,
+        fx_map=fx_map,
     )
 
     doc_map = _compute_for_mode(bundle, "documented")

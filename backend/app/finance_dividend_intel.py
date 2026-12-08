@@ -689,11 +689,9 @@ def compute_dividend_intel_metrics(
 
     splits_div = (eod_fund or {}).get("SplitsDividends") if isinstance(eod_fund, dict) else None
     fwd_raw = _num(splits_div.get("ForwardAnnualDividendYield")) if isinstance(splits_div, dict) else None
-    fwd_yield_pct = (
-        round(fwd_raw * 100.0, 2)
-        if (fwd_raw is not None and abs(fwd_raw) <= 1.5)
-        else (round(fwd_raw, 2) if fwd_raw is not None else None)
-    )
+    from .finance_ratio_guards import sanitize_dividend_yield_pct
+
+    fwd_yield_pct = sanitize_dividend_yield_pct(fwd_raw, max_pct=35.0)
     ex_date_raw = str(splits_div.get("ExDividendDate") or "").strip()[:10] if isinstance(splits_div, dict) else ""
     div_ex_date = ex_date_raw if len(ex_date_raw) == 10 and ex_date_raw[0].isdigit() else None
 

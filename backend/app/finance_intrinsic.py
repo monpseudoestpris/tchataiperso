@@ -19,8 +19,16 @@ Implémente l'ensemble des modèles de valorisation et métriques de coût du ca
 
 from __future__ import annotations
 
+import datetime
 import math
 from typing import Any
+
+from .finance_statements import (
+    compute_ttm_eps,
+    compute_ttm_flow,
+    latest_interim_balance_date,
+    latest_interim_value,
+)
 
 _ERP_DAMODARAN = 0.046  # Prime de risque actions baseline Damodaran (4,6 %)
 
@@ -134,6 +142,15 @@ def _ols_quadratic(xs: list[float], ys: list[float]) -> tuple[float, float, floa
     return a, b, c
 
 
+def _date_ordinal(date_str: str | None) -> float | None:
+    if not date_str:
+        return None
+    try:
+        return float(datetime.date.fromisoformat(str(date_str)[:10]).toordinal())
+    except (TypeError, ValueError):
+        return None
+
+
 def compute_rcagr_67(
     values: list[float | None],
     *,
@@ -141,17 +158,39 @@ def compute_rcagr_67(
     min_positive_ratio: float = 0.67,
     cap_min: float = -0.25,
     cap_max: float = 0.30,
+    dates: list[str] | None = None,
+    ttm_point: tuple[str, float | None] | None = None,
 ) -> tuple[float | None, float | None]:
     """Calcule `(rCAGR_67, rCAGR_brut)` via régression log-linéaire prudente.
 
     - Requiert au moins `min_positive_ratio` de valeurs strictement positives sur la fenêtre.
     - Déplace la pente vers le bas de `0.44 * erreur_standard` (~67e percentile conservateur)
       afin de pénaliser les séries irrégulières tout en restant fidèle à la tendance OLS.
+    - Si `dates` et `ttm_point=(ttm_date, ttm_val)` sont fournis (avec `ttm_date` >= 45 jours après
+      le dernier exercice clos), ajoute le point TTM à son abscisse exacte en années (cf. Uncle Stock 20/08/2026).
     """
-    window = [v for v in values[-max_years:] if v is not None]
+    v_slice = list(values[-max_years:])
+    pts_raw: list[tuple[float, float | None]] = []
+    if dates is not None and len(dates) == len(values) and v_slice:
+        d_slice = list(dates[-max_years:])
+        clean_ords = [o for o in (_date_ordinal(d) for d in d_slice) if o is not None]
+        if len(clean_ords) == len(d_slice):
+            base_ord = clean_ords[0]
+            pts_raw = [((o - base_ord) / 365.25, v) for o, v in zip(clean_ords, v_slice)]
+            if ttm_point is not None:
+                ttm_dt, ttm_raw = ttm_point
+                ttm_v = _num(ttm_raw)
+                ttm_ord = _date_ordinal(ttm_dt)
+                last_ord = clean_ords[-1]
+                if ttm_v is not None and ttm_ord is not None and (ttm_ord - last_ord) >= 45.0:
+                    pts_raw.append(((ttm_ord - base_ord) / 365.25, ttm_v))
+    if not pts_raw:
+        pts_raw = [(float(i), v) for i, v in enumerate(v_slice)]
+
+    window = [v for _, v in pts_raw if v is not None]
     if len(window) < 2:
         return None, None
-    pos_pts = [(float(i), math.log(v)) for i, v in enumerate(values[-max_years:]) if v is not None and v > 0]
+    pos_pts = [(x, math.log(v)) for x, v in pts_raw if v is not None and v > 0]
     if len(pos_pts) < max(2, math.ceil(len(window) * min_positive_ratio)):
         return None, None
 
@@ -348,6 +387,7 @@ def compute_intrinsic_valuations(
     macro_context: dict[str, Any] | None = None,
     piotroski_score: int | None = None,
     bars: list[dict[str, Any]] | None = None,
+    qtr_series: dict[str, dict[str, float | None]] | None = None,
     payback_years: int = 5,
 ) -> dict[str, Any]:
     """Calcule toutes les valeurs intrinsèques (Uncle Stock + mode corrigé) à partir des séries normalisées."""
@@ -428,6 +468,7 @@ def compute_intrinsic_valuations(
     cash_nopat_v: list[float | None] = []
     nopat_v: list[float | None] = []
     cbv_v: list[float | None] = []
+    cbv_ps_v: list[float | None] = []
     tcbv_v: list[float | None] = []
     adj_oiai_v: list[float | None] = []
     adj_op_margin_v: list[float | None] = []
@@ -466,13 +507,19 @@ def compute_intrinsic_valuations(
         nopat_i = (opinc_i * (1.0 - eff_tax)) if opinc_i is not None else ni_v[i]
         nopat_v.append(nopat_i)
 
-        # Cash-NOPAT : CFO après ajustement intérêts ou EBITDA*(1-T) / CFO
-        cn_i = (ocf_i + int_i * (1.0 - eff_tax)) if ocf_i is not None else nopat_i
+        # Uncle Stock Cash-NOPAT = Firm Earnings' - ΔWC = CFO - D&A + Int*(1-T) - ΔWC (repli CFO + Int*(1-T) ou NOPAT)
+        if ocf_i is not None and da_v[i] is not None:
+            cn_i = ocf_i - abs(da_v[i]) + int_i * (1.0 - eff_tax) - (dwc_v[i] or 0.0)
+        elif ocf_i is not None:
+            cn_i = ocf_i + int_i * (1.0 - eff_tax)
+        else:
+            cn_i = nopat_i
         cash_nopat_v.append(cn_i)
 
         eq_i = eq_v[i]
         cbv_i = (eq_i - pref) if eq_i is not None else None
         cbv_v.append(cbv_i)
+        cbv_ps_v.append((cbv_i / sh_i) if (cbv_i is not None and sh_i > 0) else None)
         gw_i = abs(gw_int_v[i]) if gw_int_v[i] is not None else 0.0
         tcbv_v.append((cbv_i - gw_i) if cbv_i is not None else None)
 
@@ -522,7 +569,8 @@ def compute_intrinsic_valuations(
             eps_i = ni_v[i] / sh_i
         eff_eps_v.append(eps_i)
 
-    # Valeurs courantes (dernier exercice disponible)
+    # Valeurs courantes (dernier exercice disponible, enrichies par TTM / bilan intermédiaire si plus récent)
+    last_ann_dt = dates[-1] if dates else None
     latest_fcff = _last(fcff_v)
     latest_oe = _last(oe_v)
     latest_fcf = _last(fcf_v)
@@ -533,9 +581,6 @@ def compute_intrinsic_valuations(
     latest_eps = _last(eff_eps_v)
     latest_cbv = _last(cbv_v)
     latest_tcbv = _last(tcbv_v)
-    latest_cbv_ps = (latest_cbv / shares_latest) if (latest_cbv is not None and shares_latest > 0) else None
-    latest_tcbv_ps = (latest_tcbv / shares_latest) if (latest_tcbv is not None and shares_latest > 0) else None
-
     latest_div_ps = _last(div_ps_v) or 0.0
     if latest_div_ps == 0.0 and dividend_yield_pct and current_price:
         latest_div_ps = current_price * (dividend_yield_pct / 100.0)
@@ -545,6 +590,88 @@ def compute_intrinsic_valuations(
     latest_net_debt = _last(net_debt_v)
     if latest_net_debt is None:
         latest_net_debt = latest_tot_debt - latest_cash
+
+    ttm_flow_dt: str | None = None
+    interim_bal_dt: str | None = None
+    ttm_fcff_pt: tuple[str, float | None] | None = None
+    ttm_oe_pt: tuple[str, float | None] | None = None
+    ttm_ebitda_pt: tuple[str, float | None] | None = None
+    ttm_eps_pt: tuple[str, float | None] | None = None
+    ttm_cbv_ps_pt: tuple[str, float | None] | None = None
+    ttm_div_ps_pt: tuple[str, float | None] | None = None
+    ttm_rev_override: float | None = None
+
+    if qtr_series and last_ann_dt:
+        q_flow_dates = sorted(
+            str(d)
+            for m_key in ("TotalRevenue", "NetIncome", "OperatingCashFlow", "FreeCashFlow", "DilutedEPS")
+            for d, v in (qtr_series.get(m_key) or {}).items()
+            if _num(v) is not None and str(d) > last_ann_dt
+        )
+        ttm_flow_dt = q_flow_dates[-1] if q_flow_dates else None
+        if ttm_flow_dt:
+            q_fcf = compute_ttm_flow(qtr_series, "FreeCashFlow", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_ocf = compute_ttm_flow(qtr_series, "OperatingCashFlow", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_capex = compute_ttm_flow(qtr_series, "CapitalExpenditure", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            if q_fcf is None and q_ocf is not None and q_capex is not None:
+                q_fcf = q_ocf - abs(q_capex)
+            q_int = compute_ttm_flow(qtr_series, "InterestExpense", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_sbc = compute_ttm_flow(qtr_series, "StockBasedCompensation", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_ebitda = compute_ttm_flow(qtr_series, "EBITDA", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_opinc = compute_ttm_flow(qtr_series, "OperatingIncome", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            if q_opinc is None:
+                q_opinc = compute_ttm_flow(qtr_series, "EBIT", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_rev = compute_ttm_flow(qtr_series, "TotalRevenue", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_eps = compute_ttm_eps(qtr_series, ann_series=ann_series, not_before=last_ann_dt)
+            q_div_paid = compute_ttm_flow(qtr_series, "CashDividendsPaid", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+
+            eff_t_last = _last(eff_tax_v) if _last(eff_tax_v) is not None else marginal_tax
+            int_ttm = abs(q_int) if q_int is not None else (abs(_last(int_exp_v) or 0.0))
+            if q_fcf is not None:
+                latest_fcf = q_fcf
+                latest_fcff = q_fcf + int_ttm * (1.0 - eff_t_last)
+                ttm_fcff_pt = (ttm_flow_dt, latest_fcff)
+                sbc_ttm = abs(q_sbc) if q_sbc is not None else (abs(_last(sbc_v) or 0.0))
+                latest_oe = q_fcf - sbc_ttm
+                ttm_oe_pt = (ttm_flow_dt, latest_oe)
+            if q_ocf is not None:
+                latest_cn = q_ocf + int_ttm * (1.0 - eff_t_last)
+            if q_ebitda is not None:
+                latest_ebitda = q_ebitda
+                ttm_ebitda_pt = (ttm_flow_dt, q_ebitda)
+            if q_opinc is not None:
+                latest_opinc = q_opinc
+                latest_nopat = q_opinc * (1.0 - eff_t_last)
+            if q_rev is not None and q_rev > 0:
+                ttm_rev_override = q_rev
+            if q_eps is not None:
+                latest_eps = q_eps
+                ttm_eps_pt = (ttm_flow_dt, q_eps)
+            if q_div_paid is not None and shares_latest > 0:
+                latest_div_ps = abs(q_div_paid) / shares_latest
+                ttm_div_ps_pt = (ttm_flow_dt, latest_div_ps)
+            elif dividend_yield_pct is not None and dividend_yield_pct <= 0.0:
+                latest_div_ps = 0.0
+
+        interim_bal_dt = latest_interim_balance_date(qtr_series, after_date=last_ann_dt)
+        if interim_bal_dt:
+            q_eq = latest_interim_value(qtr_series, "StockholdersEquity", target_date=interim_bal_dt)
+            if q_eq is not None:
+                latest_cbv = q_eq - pref
+                gw_q = latest_interim_value(qtr_series, "GoodwillAndIntangibleAssets", target_date=interim_bal_dt)
+                gw_eff = abs(gw_q) if gw_q is not None else (abs(_last(gw_int_v) or 0.0))
+                latest_tcbv = latest_cbv - gw_eff
+                if shares_latest > 0:
+                    ttm_cbv_ps_pt = (interim_bal_dt, latest_cbv / shares_latest)
+            q_td = latest_interim_value(qtr_series, "TotalDebt", target_date=interim_bal_dt)
+            if q_td is not None:
+                latest_tot_debt = q_td
+            q_nd = latest_interim_value(qtr_series, "NetDebt", target_date=interim_bal_dt)
+            if q_nd is not None:
+                latest_net_debt = q_nd
+
+    latest_cbv_ps = (latest_cbv / shares_latest) if (latest_cbv is not None and shares_latest > 0) else None
+    latest_tcbv_ps = (latest_tcbv / shares_latest) if (latest_tcbv is not None and shares_latest > 0) else None
     deductions = latest_net_debt + nci + pref
 
     # 2. Coût des capitaux propres, Coût de la dette, WACC
@@ -566,13 +693,13 @@ def compute_intrinsic_valuations(
     wacc_raw = eq_ratio * ke_capm + debt_ratio * kd_after_tax
     wacc = max(wacc_floor, wacc_raw)
 
-    # Taux de croissance prudents rCAGR 67%
-    g_fcff, g_fcff_raw = compute_rcagr_67(fcff_v)
-    g_oe, g_oe_raw = compute_rcagr_67(oe_v)
-    g_ebitda, g_ebitda_raw = compute_rcagr_67(ebitda_v)
-    g_eps, g_eps_raw = compute_rcagr_67(eff_eps_v)
-    g_cbv, _ = compute_rcagr_67(cbv_v)
-    g_div, _ = compute_rcagr_67(div_ps_v)
+    # Taux de croissance prudents rCAGR 67% (ancrés sur les dates exactes + point TTM si disponible)
+    g_fcff, g_fcff_raw = compute_rcagr_67(fcff_v, dates=dates, ttm_point=ttm_fcff_pt)
+    g_oe, g_oe_raw = compute_rcagr_67(oe_v, dates=dates, ttm_point=ttm_oe_pt)
+    g_ebitda, g_ebitda_raw = compute_rcagr_67(ebitda_v, dates=dates, ttm_point=ttm_ebitda_pt)
+    g_eps, g_eps_raw = compute_rcagr_67(eff_eps_v, dates=dates, ttm_point=ttm_eps_pt)
+    g_cbv, _ = compute_rcagr_67(cbv_ps_v, dates=dates, ttm_point=ttm_cbv_ps_pt)
+    g_div, _ = compute_rcagr_67(div_ps_v, dates=dates, ttm_point=ttm_div_ps_pt)
     if g_div is None:
         g_div = 0.0
 
@@ -585,8 +712,13 @@ def compute_intrinsic_valuations(
             ri_ps_v.append(eff_eps_v[i] - ke_capm * bv_ps_i)
         else:
             ri_ps_v.append(None)
-    latest_ri_ps = _last(ri_ps_v)
-    g_ri, _ = compute_rcagr_67(ri_ps_v)
+    latest_ri_ps = (
+        (latest_eps - ke_capm * latest_cbv_ps)
+        if (latest_eps is not None and latest_cbv_ps is not None)
+        else _last(ri_ps_v)
+    )
+    ttm_ri_pt = (ttm_flow_dt, latest_ri_ps) if (ttm_flow_dt and latest_ri_ps is not None) else None
+    g_ri, _ = compute_rcagr_67(ri_ps_v, dates=dates, ttm_point=ttm_ri_pt)
 
     equity_charge_ps = (ke_capm * latest_cbv_ps) if latest_cbv_ps is not None else None
     equity_charge_total = (ke_capm * latest_cbv) if latest_cbv is not None else None
@@ -617,10 +749,13 @@ def compute_intrinsic_valuations(
         pts = [v for v in vec[-k:] if v is not None]
         return (sum(pts) / len(pts)) if pts else None
 
-    latest_rev = _last(rev_v)
+    latest_rev = ttm_rev_override if ttm_rev_override is not None else _last(rev_v)
     latest_eff_tax = _last(eff_tax_v)
-    adj_m_10y = _avg_last(adj_op_margin_v, 10)
-    adj_m_count = sum(1 for v in adj_op_margin_v[-10:] if v is not None)
+    adj_m_series = list(adj_op_margin_v)
+    if ttm_rev_override and ttm_rev_override > 0 and latest_opinc is not None and ttm_flow_dt:
+        adj_m_series.append(latest_opinc / ttm_rev_override)
+    adj_m_10y = _avg_last(adj_m_series, 10)
+    adj_m_count = sum(1 for v in adj_m_series[-10:] if v is not None)
     used_us_norm_oi = False
     if adj_m_count >= 3 and adj_m_10y is not None and latest_rev is not None and latest_rev > 0:
         norm_opinc = latest_rev * adj_m_10y
@@ -628,8 +763,10 @@ def compute_intrinsic_valuations(
         norm_nopat = norm_opinc * (1.0 - eff_t)
         used_us_norm_oi = True
     else:
-        norm_opinc = _avg_last(opinc_v, 5) or latest_opinc
-        norm_nopat = _avg_last(nopat_v, 5) or latest_nopat
+        op_hist = list(opinc_v) + ([latest_opinc] if (ttm_flow_dt and latest_opinc is not None) else [])
+        nop_hist = list(nopat_v) + ([latest_nopat] if (ttm_flow_dt and latest_nopat is not None) else [])
+        norm_opinc = _avg_last(op_hist, 5) if op_hist else latest_opinc
+        norm_nopat = _avg_last(nop_hist, 5) if nop_hist else latest_nopat
     croic_5y = _avg_last(croic_v, 5)
     reinvest_5y = _avg_last(reinvest_v, 5)
 
@@ -655,7 +792,7 @@ def compute_intrinsic_valuations(
                 unclestock_val=iv_dcf,
                 corrected_val=iv_dcf if iv_dcf > 0 else None,
                 current_price=current_price,
-                status_unclestock="valid",
+                status_unclestock=st,
                 status_corrected=st,
                 exclusion_reason="Valeur des fonds propres négative après déduction de la dette nette" if st == "excluded" else None,
                 assumptions=[
@@ -676,17 +813,23 @@ def compute_intrinsic_valuations(
         else:
             methods.append(_method_entry("dcf_fcf", "DCF FCF (Unlevered)", "weighted", 5, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="unavailable", status_corrected="unavailable", exclusion_reason="WACC invalide"))
     else:
+        st_fcff = "unavailable" if latest_fcff is None else "excluded"
         methods.append(_method_entry(
             "dcf_fcf", "DCF FCF (Unlevered)", "weighted", 5,
             unclestock_val=None, corrected_val=None, current_price=current_price,
-            status_unclestock="excluded", status_corrected="excluded",
-            exclusion_reason="FCFF négatif ou indisponible — perpétuité DCF non pertinente",
+            status_unclestock=st_fcff, status_corrected=st_fcff,
+            exclusion_reason="FCFF négatif ou nul — perpétuité DCF nulle" if st_fcff == "excluded" else "FCFF indisponible",
         ))
 
     # 2. Buffett (poids: 4)
     if latest_cbv_ps is not None and latest_cbv_ps > 0:
         g_b = g_cbv if g_cbv is not None else 0.04
-        res_b = _buffett_ddm_bv(latest_div_ps, g_div, latest_cbv_ps, g_b, ke_capm)
+        g_div_eff = g_div
+        if latest_eps is not None and latest_eps <= 0:
+            # Une société déficitaire détruit ses fonds propres courants : pas de capitalisation positive à 10 ans
+            g_b = min(0.0, g_b)
+            g_div_eff = min(0.0, g_div_eff)
+        res_b = _buffett_ddm_bv(latest_div_ps, g_div_eff, latest_cbv_ps, g_b, ke_capm)
         if res_b:
             iv_b, pv_divs, pv_bv10 = res_b
             methods.append(_method_entry(
@@ -698,8 +841,8 @@ def compute_intrinsic_valuations(
                 corrected_val=iv_b,
                 current_price=current_price,
                 assumptions=[
-                    f"Dividende/action = {latest_div_ps:.2f} {cur_upper} (g = {g_div * 100:.2f}%)",
-                    f"BVPS = {latest_cbv_ps:.2f} {cur_upper} (g = {g_b * 100:.2f}%)",
+                    f"Dividende/action = {latest_div_ps:.2f} {cur_upper} (g = {g_div_eff * 100:.2f}%)",
+                    f"BVPS = {latest_cbv_ps:.2f} {cur_upper} (g/action = {g_b * 100:.2f}%)",
                     f"Ke CAPM = {ke_capm * 100:.2f}% sur 10 ans",
                 ],
                 intermediates={
@@ -708,10 +851,11 @@ def compute_intrinsic_valuations(
                 },
             ))
     else:
+        st_bv = "unavailable" if latest_cbv_ps is None else "excluded"
         methods.append(_method_entry(
             "buffett", "Intrinsic Value (Buffett)", "weighted", 4,
             unclestock_val=None, corrected_val=None, current_price=current_price,
-            status_unclestock="excluded", status_corrected="excluded",
+            status_unclestock=st_bv, status_corrected=st_bv,
             exclusion_reason="Valeur comptable commune négative ou indisponible",
         ))
 
@@ -728,9 +872,10 @@ def compute_intrinsic_valuations(
                 "Residual Income Model",
                 "weighted",
                 3,
-                unclestock_val=iv_ri,
+                unclestock_val=iv_ri if iv_ri > 0 else None,
                 corrected_val=iv_ri if iv_ri > 0 else None,
                 current_price=current_price,
+                status_unclestock=st_c,
                 status_corrected=st_c,
                 exclusion_reason="Revenu résiduel total négatif" if st_c == "excluded" else None,
                 assumptions=[
@@ -777,12 +922,14 @@ def compute_intrinsic_valuations(
             },
         ))
     else:
-        methods.append(_method_entry("graham_formula", "Graham Formula", "weighted", 3, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="EPS négatif ou nul"))
+        st_gf = "unavailable" if latest_eps is None else "excluded"
+        methods.append(_method_entry("graham_formula", "Graham Formula", "weighted", 3, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_gf, status_corrected=st_gf, exclusion_reason="EPS négatif ou nul" if st_gf == "excluded" else "EPS indisponible"))
 
     # 5. Earnings Power Value of Equity (poids: 3) — littéral (pré-impôts) vs corrigé (NOPAT après impôts)
     if norm_opinc is not None and norm_opinc > 0:
         epv_firm_lit = norm_opinc / wacc
         epv_eq_lit = (epv_firm_lit - deductions) / shares_latest
+        st_u = "valid" if epv_eq_lit > 0 else "excluded"
         nopat_ref = norm_nopat if (norm_nopat is not None and norm_nopat > 0) else norm_opinc * (1.0 - marginal_tax)
         epv_firm_corr = nopat_ref / wacc
         epv_eq_corr = (epv_firm_corr - deductions) / shares_latest
@@ -792,9 +939,10 @@ def compute_intrinsic_valuations(
             "Earnings Power Value (EPV)",
             "weighted",
             3,
-            unclestock_val=epv_eq_lit,
+            unclestock_val=epv_eq_lit if epv_eq_lit > 0 else None,
             corrected_val=epv_eq_corr if epv_eq_corr > 0 else None,
             current_price=current_price,
+            status_unclestock=st_u,
             status_corrected=st_c,
             warnings=["La formule littérale Uncle Stock utilise l'Operating Income avant impôts ; le mode corrigé utilise le NOPAT normalisé après impôts."],
             exclusion_reason="EPV des fonds propres négative après dette nette" if st_c == "excluded" else None,
@@ -813,7 +961,8 @@ def compute_intrinsic_valuations(
             },
         ))
     else:
-        methods.append(_method_entry("epv", "Earnings Power Value (EPV)", "weighted", 3, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="Résultat opérationnel normalisé négatif ou absent"))
+        st_epv = "unavailable" if norm_opinc is None else "excluded"
+        methods.append(_method_entry("epv", "Earnings Power Value (EPV)", "weighted", 3, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_epv, status_corrected=st_epv, exclusion_reason="Résultat opérationnel normalisé négatif ou nul" if st_epv == "excluded" else "Résultat opérationnel absent"))
 
     # 6. Value Driver Formula McKinsey (poids: 2)
     if latest_cn is not None and latest_cn > 0 and croic_5y is not None and croic_5y > 0 and reinvest_5y is not None:
@@ -864,7 +1013,8 @@ def compute_intrinsic_valuations(
             else:
                 methods.append(_method_entry("value_driver", "Value Driver (McKinsey)", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="WACC - g ou taux de réinvestissement non exploitable"))
     else:
-        methods.append(_method_entry("value_driver", "Value Driver (McKinsey)", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="unavailable", status_corrected="unavailable", exclusion_reason="Cash-NOPAT, CROIC ou taux de réinvestissement 5A manquant"))
+        st_vd = "excluded" if ((latest_cn is not None and latest_cn <= 0) or (croic_5y is not None and croic_5y <= 0)) else "unavailable"
+        methods.append(_method_entry("value_driver", "Value Driver (McKinsey)", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_vd, status_corrected=st_vd, exclusion_reason="Cash-NOPAT ou CROIC négatif" if st_vd == "excluded" else "Cash-NOPAT, CROIC ou taux de réinvestissement 5A manquant"))
 
     # 7. Intrinsic Value (Lynch) (poids: 2)
     if latest_eps is not None and latest_eps > 0 and g_ebitda is not None and g_ebitda > 0:
@@ -888,7 +1038,8 @@ def compute_intrinsic_valuations(
             intermediates={"eps": round(latest_eps, 2), "ebitda_rcagr_pct": round(g_ebitda * 100.0, 2)},
         ))
     else:
-        methods.append(_method_entry("lynch", "Intrinsic Value (Lynch)", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="EPS ou croissance EBITDA négative/indisponible"))
+        st_ly = "unavailable" if latest_eps is None else "excluded"
+        methods.append(_method_entry("lynch", "Intrinsic Value (Lynch)", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_ly, status_corrected=st_ly, exclusion_reason="EPS ou croissance EBITDA négative/indisponible"))
 
     # 8. Graham Number (poids: 2)
     if latest_eps is not None and latest_eps > 0 and latest_tcbv_ps is not None and latest_tcbv_ps > 0:
@@ -908,7 +1059,8 @@ def compute_intrinsic_valuations(
             intermediates={"eps": round(latest_eps, 2), "tbvps": round(latest_tcbv_ps, 2)},
         ))
     else:
-        methods.append(_method_entry("graham_number", "Graham Number", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="EPS ou actif net tangible négatif (racine carrée impossible)"))
+        st_gn = "unavailable" if (latest_eps is None or latest_tcbv_ps is None) else "excluded"
+        methods.append(_method_entry("graham_number", "Graham Number", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_gn, status_corrected=st_gn, exclusion_reason="EPS ou actif net tangible négatif (racine carrée impossible)"))
 
     # 9. EBITDA 7.5x (poids: 2)
     if latest_ebitda is not None and latest_ebitda > 0:
@@ -921,16 +1073,18 @@ def compute_intrinsic_valuations(
             "Intrinsic Value (7,5× EBITDA)",
             "weighted",
             2,
-            unclestock_val=iv_eb,
+            unclestock_val=iv_eb if iv_eb > 0 else None,
             corrected_val=iv_eb if iv_eb > 0 else None,
             current_price=current_price,
+            status_unclestock=st_c,
             status_corrected=st_c,
             exclusion_reason="Valeur des fonds propres négative à 7,5× EBITDA" if st_c == "excluded" else None,
             assumptions=[f"EBITDA = {latest_ebitda / 1e6:,.1f} M · Multiple fixe EV/EBITDA = 7,5×"],
             intermediates={"enterprise_value_7_5x": round(ev_eb, 2), "deductions": round(-deductions, 2), "equity_value": round(eq_eb, 2)},
         ))
     else:
-        methods.append(_method_entry("ebitda_7_5x", "Intrinsic Value (7,5× EBITDA)", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="EBITDA négatif ou indisponible"))
+        st_eb = "unavailable" if latest_ebitda is None else "excluded"
+        methods.append(_method_entry("ebitda_7_5x", "Intrinsic Value (7,5× EBITDA)", "weighted", 2, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_eb, status_corrected=st_eb, exclusion_reason="EBITDA négatif ou indisponible"))
 
     # 10. Hold 5 Years (poids: 1)
     oe_ps = (latest_oe / shares_latest) if (latest_oe is not None and shares_latest > 0) else None
@@ -980,7 +1134,8 @@ def compute_intrinsic_valuations(
             intermediates={"predicted_price_y5": round(p5, 2), "pv_resale_y5": round(pv_p5, 2), "pv_5y_payouts": round(pv_dist, 2)},
         ))
     else:
-        methods.append(_method_entry("hold_5y", "Intrinsic Value (Hold 5 Years)", "weighted", 1, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="Owner Earnings ou rendement OE moyen sur 5A insuffisant"))
+        st_h5 = "excluded" if (oe_ps is not None and oe_ps <= 0) else ("unavailable" if (oe_ps is None or avg_oe_yield is None) else "excluded")
+        methods.append(_method_entry("hold_5y", "Intrinsic Value (Hold 5 Years)", "weighted", 1, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_h5, status_corrected=st_h5, exclusion_reason="Owner Earnings ou rendement OE moyen sur 5A insuffisant"))
 
     # 11. DCF FCF No Growth (poids: 1)
     if latest_fcff is not None and latest_fcff > 0:
@@ -993,16 +1148,18 @@ def compute_intrinsic_valuations(
             "DCF FCF (No Growth)",
             "weighted",
             1,
-            unclestock_val=iv_ng,
+            unclestock_val=iv_ng if iv_ng > 0 else None,
             corrected_val=iv_ng if iv_ng > 0 else None,
             current_price=current_price,
+            status_unclestock=st_c,
             status_corrected=st_c,
             exclusion_reason="Valeur des fonds propres négative sans croissance" if st_c == "excluded" else None,
             assumptions=[f"FCFF₀ = {latest_fcff / 1e6:,.1f} M · WACC = {wacc * 100:.2f}% · Croissance = 0%"],
             intermediates={"enterprise_value": round(ev_ng, 2), "equity_value": round(eq_ng, 2)},
         ))
     else:
-        methods.append(_method_entry("dcf_fcf_no_growth", "DCF FCF (No Growth)", "weighted", 1, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="FCFF négatif ou indisponible"))
+        st_ng = "unavailable" if latest_fcff is None else "excluded"
+        methods.append(_method_entry("dcf_fcf_no_growth", "DCF FCF (No Growth)", "weighted", 1, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_ng, status_corrected=st_ng, exclusion_reason="FCFF négatif ou indisponible"))
 
     # 12. Adjusted Lynch (poids: 1)
     if latest_eps is not None and latest_eps > 0 and g_ebitda is not None and g_ebitda > 0:
@@ -1024,7 +1181,8 @@ def compute_intrinsic_valuations(
             intermediates={"fair_peg": round(fair_peg_lit, 3)},
         ))
     else:
-        methods.append(_method_entry("adjusted_lynch", "Adjusted Intrinsic Value (Lynch)", "weighted", 1, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="excluded", status_corrected="excluded", exclusion_reason="EPS ou croissance EBITDA négative/indisponible"))
+        st_al = "unavailable" if latest_eps is None else "excluded"
+        methods.append(_method_entry("adjusted_lynch", "Adjusted Intrinsic Value (Lynch)", "weighted", 1, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_al, status_corrected=st_al, exclusion_reason="EPS ou croissance EBITDA négative/indisponible"))
 
     # 13. Prix actuel (poids: 1 — uniquement en mode Uncle Stock, exclu en mode indépendant)
     methods.append(_method_entry(
@@ -1189,8 +1347,11 @@ def compute_intrinsic_valuations(
         num_sum = 0.0
         den_sum = 0
         used_count = 0
+        zeroed_count = 0
         for m in methods:
             if m["category"] != "weighted" or m["weight"] <= 0:
+                continue
+            if mode == "corrected" and m["id"] == "current_price":
                 continue
             st = m[f"status_{mode}"]
             val = m[f"{mode}_value"]
@@ -1198,18 +1359,35 @@ def compute_intrinsic_valuations(
                 num_sum += m["weight"] * val
                 den_sum += m["weight"]
                 used_count += 1
+            elif st == "excluded" or (val is not None and val <= 0):
+                # Modèle mis en échec par des pertes, flux négatifs ou dette excédentaire :
+                # valeur économique nulle (0 €) avec conservation du poids au dénominateur (anti-Value Trap).
+                den_sum += m["weight"]
+                zeroed_count += 1
         if den_sum <= 0:
             return None
         iv_global = num_sum / den_sum
         p_to_iv = (current_price / iv_global) if (current_price and iv_global > 0) else None
-        mos = ((1.0 - p_to_iv) * 100.0) if p_to_iv is not None else None
+        mos = (
+            ((1.0 - p_to_iv) * 100.0)
+            if p_to_iv is not None
+            else (-900.0 if (current_price and current_price > 0 and iv_global <= 0) else None)
+        )
+        p_to_iv_out: float | None = None
+        if p_to_iv is not None:
+            p_to_iv_out = round(p_to_iv, 3) if p_to_iv >= 0.001 else max(0.0001, round(p_to_iv, 4))
+        mos_out: float | None = None
+        if mos is not None:
+            mos_clamped = max(-900.0, min(99.9, mos) if (current_price and current_price > 0) else mos)
+            mos_out = round(mos_clamped, 1)
         return {
             "intrinsic_value": round(iv_global, 2),
-            "price_to_iv": round(p_to_iv, 3) if p_to_iv is not None else None,
-            "margin_of_safety_pct": round(mos, 1) if mos is not None else None,
+            "price_to_iv": p_to_iv_out,
+            "margin_of_safety_pct": mos_out,
             "weight_used": den_sum,
             "weight_max": 30 if mode == "unclestock" else 29,
             "methods_used": used_count,
+            "methods_zeroed": zeroed_count,
             "methods_total": 13 if mode == "unclestock" else 12,
         }
 

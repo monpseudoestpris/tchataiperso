@@ -12,6 +12,7 @@ Module Sprout extrait pour garder `finance_screener.py` modulaire :
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import math
@@ -20,9 +21,27 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .finance_currency import (
+    DEFAULT_FX_TO_EUR,
+    SUBUNIT_TO_MAJOR,
+    conversion_factor,
+    extract_eodhd_reporting_currency,
+    is_plausible_fx_to_eur,
+    major_currency_and_unit_factor,
+    scale_bars_prices,
+)
 from .finance_dividend_intel import (
     DIVIDEND_EXTENDED_FIELDS,
     compute_dividend_intel_metrics,
+)
+from .finance_ratio_guards import (
+    dec_to_pct,
+    first_not_none,
+    recent_vec_value,
+    safe_margin_pct,
+    safe_positive_denom_ratio,
+    sanitize_ownership_pct,
+    sanitize_positive_multiple,
 )
 from .finance_screener_presets_uncle_stock import (
     UNCLE_STOCK_EXTENDED_FIELDS,
@@ -33,68 +52,29 @@ from .finance_screener_quant_algos import (
     compute_quant_algo_screener_metrics,
     load_benchmark_weekly_closes,
 )
+from .finance_statements import (
+    compute_interim_yoy_pct,
+    compute_ttm_eps,
+    compute_ttm_flow,
+    latest_interim_balance_date,
+    latest_interim_value,
+)
+from .finance_technicals import normalize_split_adjusted_bars
 
-METRICS_SCHEMA_VERSION = 6
+METRICS_SCHEMA_VERSION = 11
 _logger = logging.getLogger("uvicorn.error")
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_RUNNING_PATHS: set[str] = set()
 
-# Taux de conversion de repli vers l'euro (1 unité de devise -> EUR) hors pence (géré à part)
+# Taux de conversion de référence vers l'euro (1 unité de devise -> EUR), partagé avec `finance_currency`
 _FX_TO_EUR_FALLBACK: dict[str, float] = {
-    "EUR": 1.0,
-    "USD": 0.92,
-    "GBP": 1.18,
-    "CHF": 1.06,
-    "CAD": 0.66,
-    "AUD": 0.60,
-    "NZD": 0.55,
-    "JPY": 0.0061,
-    "SEK": 0.087,
-    "NOK": 0.085,
-    "DKK": 0.134,
-    "ISK": 0.0067,
-    "PLN": 0.232,
-    "CZK": 0.040,
-    "HUF": 0.0025,
-    "RON": 0.201,
-    "HKD": 0.118,
-    "SGD": 0.69,
-    "CNY": 0.127,
-    "CNH": 0.127,
-    "KRW": 0.00067,
-    "INR": 0.011,
-    "TWD": 0.0285,
-    "IDR": 0.000058,
-    "THB": 0.027,
-    "MYR": 0.207,
-    "VND": 0.000036,
-    "PHP": 0.016,
-    "PKR": 0.0033,
-    "BRL": 0.16,
-    "MXN": 0.046,
-    "CLP": 0.00095,
-    "COP": 0.00021,
-    "PEN": 0.245,
-    "ARS": 0.00092,
-    "ZAR": 0.051,
-    "ZAC": 0.00051,
-    "ILS": 0.25,
-    "ILA": 0.0025,
-    "SAR": 0.245,
-    "AED": 0.25,
-    "QAR": 0.252,
-    "TRY": 0.027,
-    "EGP": 0.019,
-    "MAD": 0.093,
+    **DEFAULT_FX_TO_EUR,
+    "ZAC": DEFAULT_FX_TO_EUR["ZAR"] * 0.01,
+    "ILA": DEFAULT_FX_TO_EUR["ILS"] * 0.01,
 }
 
 # Devises exprimées en centimes/pence sur le cours unitaire (mais MarketCap EODHD souvent en devise majeure)
-_SUBUNIT_FACTOR: dict[str, tuple[str, float]] = {
-    "GBX": ("GBP", 0.01),
-    "GBPENCE": ("GBP", 0.01),
-    "ZAC": ("ZAR", 0.01),
-    "ILA": ("ILS", 0.01),
-}
+_SUBUNIT_FACTOR: dict[str, tuple[str, float]] = dict(SUBUNIT_TO_MAJOR)
 
 
 def _num(val: Any) -> float | None:
@@ -139,11 +119,7 @@ def _clean_vec(series_or_map: Any, dates: list[str] | None = None) -> list[float
 
 
 def _last_valid(vec: list[float | None], back: int = 0) -> float | None:
-    valid = [v for v in vec if v is not None]
-    idx = len(valid) - 1 - back
-    if 0 <= idx < len(valid):
-        return valid[idx]
-    return None
+    return recent_vec_value(vec, back=back, max_stale=1)
 
 
 def _cagr_pct(vec: list[float | None], years: int, *, min_span: int = 2) -> float | None:
@@ -166,8 +142,11 @@ def _yoy_pct(vec: list[float | None]) -> float | None:
     return round(((valid[-1] - valid[-2]) / abs(valid[-2])) * 100.0, 2)
 
 
+_NON_CURRENCY_FOREX_BASES = {"XAU", "XAG", "XPT", "XPD", "XBR", "WTI", "BTC", "ETH"}
+
+
 def load_fx_to_eur_map(db_path: Path | None = None) -> dict[str, float]:
-    """Construit la table `devise -> EUR` en enrichissant le repli statique avec les paires `.FOREX` locales."""
+    """Construit la table `devise -> EUR` en enrichissant la référence avec toutes les paires `.FOREX` locales plausibles."""
     fx = dict(_FX_TO_EUR_FALLBACK)
     if not db_path or not db_path.exists():
         return fx
@@ -175,25 +154,82 @@ def load_fx_to_eur_map(db_path: Path | None = None) -> dict[str, float]:
         from .finance_warehouse import _connect
 
         with _connect(db_path) as conn:
-            xau_usd = conn.execute(
-                "SELECT close FROM finance_eod_bars WHERE symbol = 'XAUUSD.FOREX' ORDER BY bar_date DESC LIMIT 1"
-            ).fetchone()
-            xau_eur = conn.execute(
-                "SELECT close FROM finance_eod_bars WHERE symbol = 'XAUEUR.FOREX' ORDER BY bar_date DESC LIMIT 1"
-            ).fetchone()
-            if xau_usd and xau_eur and _num(xau_usd["close"]) and _num(xau_eur["close"]):
-                u_v, e_v = float(xau_usd["close"]), float(xau_eur["close"])
-                if u_v > 0 and e_v > 0:
-                    usd_to_eur = e_v / u_v
-                    if 0.5 < usd_to_eur < 1.5:
-                        fx["USD"] = round(usd_to_eur, 5)
-            eur_usd = conn.execute(
-                "SELECT close FROM finance_eod_bars WHERE symbol = 'EURUSD.FOREX' ORDER BY bar_date DESC LIMIT 1"
-            ).fetchone()
-            if eur_usd and _num(eur_usd["close"]) and float(eur_usd["close"]) > 0.5:
-                fx["USD"] = round(1.0 / float(eur_usd["close"]), 5)
-    except Exception:
-        pass
+            rows = conn.execute(
+                """
+                SELECT b.symbol, b.close
+                FROM finance_eod_bars b
+                JOIN (
+                    SELECT symbol, MAX(bar_date) AS max_dt
+                    FROM finance_eod_bars
+                    WHERE symbol LIKE '%.FOREX'
+                    GROUP BY symbol
+                ) latest ON latest.symbol = b.symbol AND latest.max_dt = b.bar_date
+                """
+            ).fetchall()
+
+        spot: dict[str, float] = {}
+        for r in rows:
+            sym = str(r["symbol"] or "").strip().upper()
+            c_val = _num(r["close"])
+            if sym.endswith(".FOREX") and c_val is not None and c_val > 0:
+                spot[sym[:-6]] = float(c_val)
+
+        # 1. Ancrage USD -> EUR (paire directe EURUSD / USDEUR, sinon ratio implicite Or XAUEUR / XAUUSD)
+        if "EURUSD" in spot and spot["EURUSD"] > 0:
+            cand_usd = 1.0 / spot["EURUSD"]
+            if is_plausible_fx_to_eur("USD", cand_usd):
+                fx["USD"] = round(cand_usd, 6)
+        elif "USDEUR" in spot and is_plausible_fx_to_eur("USD", spot["USDEUR"]):
+            fx["USD"] = round(spot["USDEUR"], 6)
+        elif "XAUUSD" in spot and "XAUEUR" in spot and spot["XAUUSD"] > 0:
+            cand_usd = spot["XAUEUR"] / spot["XAUUSD"]
+            if is_plausible_fx_to_eur("USD", cand_usd):
+                fx["USD"] = round(cand_usd, 6)
+
+        usd_to_eur = fx["USD"]
+        direct_eur: set[str] = set()
+
+        # 2. Paires directes EURXXX (`1 EUR = close XXX`) et XXXEUR (`1 XXX = close EUR`)
+        for pair, px in spot.items():
+            if len(pair) != 6 or px <= 0:
+                continue
+            base, quote = pair[:3], pair[3:]
+            if base in _NON_CURRENCY_FOREX_BASES or quote in _NON_CURRENCY_FOREX_BASES:
+                continue
+            if base == "EUR" and quote != "EUR":
+                cand = 1.0 / px
+                if is_plausible_fx_to_eur(quote, cand):
+                    fx[quote] = round(cand, 7)
+                    direct_eur.add(quote)
+            elif quote == "EUR" and base != "EUR":
+                if is_plausible_fx_to_eur(base, px):
+                    fx[base] = round(px, 7)
+                    direct_eur.add(base)
+
+        # 3. Paires croisées USDXXX / XXXUSD pour les devises sans paire EUR directe en base
+        for pair, px in spot.items():
+            if len(pair) != 6 or px <= 0:
+                continue
+            base, quote = pair[:3], pair[3:]
+            if base in _NON_CURRENCY_FOREX_BASES or quote in _NON_CURRENCY_FOREX_BASES:
+                continue
+            if base == "USD" and quote not in ("USD", "EUR") and quote not in direct_eur:
+                cand = usd_to_eur / px
+                if is_plausible_fx_to_eur(quote, cand):
+                    fx[quote] = round(cand, 7)
+            elif quote == "USD" and base not in ("USD", "EUR") and base not in direct_eur:
+                cand = px * usd_to_eur
+                if is_plausible_fx_to_eur(base, cand):
+                    fx[base] = round(cand, 7)
+
+        if "CNY" in direct_eur:
+            fx["CNH"] = fx["CNY"]
+        if "ZAR" in fx:
+            fx["ZAC"] = round(fx["ZAR"] * 0.01, 8)
+        if "ILS" in fx:
+            fx["ILA"] = round(fx["ILS"] * 0.01, 8)
+    except Exception as exc:
+        _logger.warning("Lecture dynamique des taux FOREX ignorée (conservation table de référence): %s", exc)
     return fx
 
 
@@ -204,22 +240,28 @@ def convert_amount_to_eur(
     is_per_share_price: bool = False,
     fx_map: dict[str, float] | None = None,
 ) -> float | None:
-    """Convertit un montant vers l'EUR (applique ÷100 sur `GBX`/`GBp` uniquement pour un cours ou `cours×volume`)."""
+    """Convertit un montant vers l'EUR (fail-closed : renvoie `None` si la devise est inconnue ou invalide)."""
     if amount is None or not math.isfinite(amount):
         return None
     raw_cur = str(currency or "").strip()
     if not raw_cur:
-        return amount
-    rates = fx_map or _FX_TO_EUR_FALLBACK
+        return None
+    rates = fx_map if fx_map is not None else _FX_TO_EUR_FALLBACK
     if raw_cur == "GBp" or raw_cur.upper() in _SUBUNIT_FACTOR:
         maj_cur, sub_f = _SUBUNIT_FACTOR.get(raw_cur.upper(), ("GBP", 0.01))
-        base_rate = rates.get(maj_cur, 1.0)
+        base_rate = rates.get(maj_cur)
+        if base_rate is None or not math.isfinite(base_rate) or base_rate <= 0:
+            _logger.warning("Conversion EUR refusée (fail-closed) : taux manquant pour %s (%s)", raw_cur, maj_cur)
+            return None
         factor = (sub_f * base_rate) if is_per_share_price else base_rate
         return amount * factor
     cur_up = raw_cur.upper()
-    rate = rates.get(cur_up)
-    if rate is None:
+    if cur_up == "EUR":
         return amount
+    rate = rates.get(cur_up)
+    if rate is None or not math.isfinite(rate) or rate <= 0:
+        _logger.warning("Conversion EUR refusée (fail-closed) : devise inconnue ou taux absent pour %s", cur_up)
+        return None
     return amount * rate
 
 
@@ -341,8 +383,22 @@ def _annual_dividends_per_share(
     ann_div_paid: list[float | None],
     ann_shares: list[float | None],
     dates: list[str] | None,
+    *,
+    trading_currency: str = "",
+    reporting_currency: str = "",
+    fx_map: dict[str, float] | None = None,
+    current_year: int | None = None,
 ) -> list[float]:
-    """Reconstruit la série annuelle chronologique de dividendes par action (exercices complets)."""
+    """Reconstruit la série annuelle chronologique dense de dividendes par action (en `reporting_currency`, avec `0.0` sur les années suspendues)."""
+    last_fy_yr = 0
+    if dates:
+        for ds_fy in reversed(dates):
+            s_fy = str(ds_fy or "")[:4]
+            if len(s_fy) == 4 and s_fy.isdigit():
+                last_fy_yr = int(s_fy)
+                break
+    cal_yr_now = current_year if current_year is not None else datetime.date.today().year
+
     if dividends_list:
         by_yr: dict[int, float] = {}
         for d in dividends_list:
@@ -353,13 +409,25 @@ def _annual_dividends_per_share(
                     yr = int(ds[:4])
                 except ValueError:
                     continue
+                d_cur = str(d.get("currency") or trading_currency or "").strip()
+                if d_cur and reporting_currency:
+                    conv = conversion_factor(d_cur, reporting_currency, from_is_per_share_price=True, fx_map=fx_map)
+                    if conv is not None and conv > 0:
+                        val = val * conv
                 by_yr[yr] = by_yr.get(yr, 0.0) + val
-        if len(by_yr) >= 2:
+        if by_yr:
             yrs_sorted = sorted(by_yr.keys())
-            # Exclure l'année civile courante potentiellement incomplète si en cours d'année
-            if len(yrs_sorted) >= 3 and by_yr[yrs_sorted[-1]] < 0.7 * by_yr[yrs_sorted[-2]]:
+            # N'exclure que l'année civile en cours non clôturée (postérieure au dernier exercice annuel publié) si partielle
+            is_unclosed_ytd = (
+                (last_fy_yr > 0 and yrs_sorted[-1] > last_fy_yr)
+                or (last_fy_yr == 0 and yrs_sorted[-1] >= cal_yr_now)
+            )
+            if len(yrs_sorted) >= 2 and is_unclosed_ytd and by_yr[yrs_sorted[-1]] < 0.7 * by_yr[yrs_sorted[-2]]:
                 yrs_sorted = yrs_sorted[:-1]
-            return [by_yr[y] for y in yrs_sorted]
+            start_yr = yrs_sorted[0]
+            end_yr = max(yrs_sorted[-1], last_fy_yr)
+            if end_yr > start_yr:
+                return [round(by_yr.get(y, 0.0), 6) for y in range(start_yr, end_yr + 1)]
 
     out: list[float] = []
     n = min(len(ann_div_paid), len(ann_shares))
@@ -368,6 +436,8 @@ def _annual_dividends_per_share(
         sh = ann_shares[i]
         if dp is not None and sh and sh > 0:
             out.append(max(0.0, abs(dp) / sh))
+        elif sh and sh > 0 and out:
+            out.append(0.0)
     return out
 
 
@@ -375,6 +445,7 @@ def compute_extended_screener_metrics(
     *,
     symbol: str = "",
     currency: str,
+    reporting_currency: str | None = None,
     sector: str = "",
     industry: str = "",
     price: float | None,
@@ -409,9 +480,10 @@ def compute_extended_screener_metrics(
     closes: list[float] = []
     turnovers_63: list[float] = []
     if bars:
-        for b in bars:
+        norm_bars = normalize_split_adjusted_bars(bars)
+        for b in norm_bars:
             c_adj = _num(b.get("adjusted_close") or b.get("close"))
-            c_raw = _num(b.get("close")) or c_adj
+            c_raw = _num(b.get("raw_close") or b.get("close")) or c_adj
             v_bar = _num(b.get("volume"))
             if c_adj is not None and c_adj > 0:
                 closes.append(c_adj)
@@ -520,10 +592,8 @@ def compute_extended_screener_metrics(
         sh_c = shares_c_l[i] if i < len(shares_c_l) else None
         shares_eff_l.append(sh_d if sh_d is not None else sh_c)
 
-        if eb_i is not None and r_i and r_i > 0:
-            op_m_series.append((eb_i / r_i) * 100.0)
-        else:
-            op_m_series.append(None)
+        a_i = assets_l[i] if i < len(assets_l) else None
+        op_m_series.append(safe_margin_pct(eb_i, r_i, total_assets=a_i, max_abs_pct=1_000.0))
 
         ni_i = ni_l[i] if i < len(ni_l) else None
         eq_i = eq_l[i] if i < len(eq_l) else None
@@ -534,37 +604,89 @@ def compute_extended_screener_metrics(
         else:
             roe_series.append(None)
 
-    cur_rev = _last_valid(rev_l) or _num(hl.get("RevenueTTM"))
-    cur_gp = _last_valid(gp_eff_l) or _num(hl.get("GrossProfitTTM"))
-    cur_ebit = _last_valid(ebit_l) or _num(hl.get("OperatingIncomeTTM"))
-    cur_ni = _last_valid(ni_l)
-    cur_cfo = _last_valid(cfo_l)
-    cur_capex = _last_valid(capex_l)
-    cur_fcf = _last_valid(fcf_l)
-    cur_assets = _last_valid(assets_l)
-    prev_assets = _last_valid(assets_l, 1)
+    last_ann_dt = dates[-1] if dates else None
+    ttm_rev = compute_ttm_flow(qtr_series, "TotalRevenue", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    ttm_gp = compute_ttm_flow(qtr_series, "GrossProfit", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    ttm_ebit = compute_ttm_flow(qtr_series, "EBIT", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    if ttm_ebit is None:
+        ttm_ebit = compute_ttm_flow(qtr_series, "OperatingIncome", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    ttm_ebitda = compute_ttm_flow(qtr_series, "EBITDA", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    ttm_ni = compute_ttm_flow(qtr_series, "NetIncome", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    ttm_cfo = compute_ttm_flow(qtr_series, "OperatingCashFlow", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    ttm_capex = compute_ttm_flow(qtr_series, "CapitalExpenditure", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    ttm_fcf = compute_ttm_flow(qtr_series, "FreeCashFlow", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+    if ttm_fcf is None and ttm_cfo is not None and ttm_capex is not None:
+        ttm_fcf = round(ttm_cfo - abs(ttm_capex), 2)
+
+    cur_rev = ttm_rev if ttm_rev is not None else (_last_valid(rev_l) or _num(hl.get("RevenueTTM")))
+    cur_gp = ttm_gp if ttm_gp is not None else (_last_valid(gp_eff_l) or _num(hl.get("GrossProfitTTM")))
+    cur_ebit = ttm_ebit if ttm_ebit is not None else (_last_valid(ebit_l) or _num(hl.get("OperatingIncomeTTM")))
+    cur_ni = ttm_ni if ttm_ni is not None else _last_valid(ni_l)
+    cur_cfo = ttm_cfo if ttm_cfo is not None else _last_valid(cfo_l)
+    cur_capex = ttm_capex if ttm_capex is not None else _last_valid(capex_l)
+    cur_fcf = ttm_fcf if ttm_fcf is not None else _last_valid(fcf_l)
+
+    interim_dt = latest_interim_balance_date(qtr_series, after_date=last_ann_dt)
+
+    def _bal(key: str, ann_fallback: float | None) -> float | None:
+        q_v = latest_interim_value(qtr_series, key, target_date=interim_dt)
+        return q_v if q_v is not None else ann_fallback
+
+    ann_cur_assets = _last_valid(assets_l)
+    cur_assets = _bal("TotalAssets", ann_cur_assets)
+    prev_assets = ann_cur_assets if (interim_dt and ann_cur_assets is not None) else _last_valid(assets_l, 1)
     avg_assets = ((cur_assets + prev_assets) / 2.0) if (cur_assets is not None and prev_assets is not None) else cur_assets
-    cur_ca = _last_valid(ca_l)
-    cur_liab = _last_valid(liab_l)
-    cur_cash = _last_valid(cash_eff_l)
-    cur_debt = _last_valid(debt_eff_l)
-    cur_nd_raw = _last_valid(net_debt_raw_l)
+    cur_ca = _bal("CurrentAssets", _last_valid(ca_l))
+    cur_liab = _bal("TotalLiabilitiesNetMinorityInterest", _last_valid(liab_l))
+    q_cash_st = latest_interim_value(qtr_series, "CashCashEquivalentsAndShortTermInvestments", target_date=interim_dt)
+    if q_cash_st is None:
+        q_cash_st = latest_interim_value(qtr_series, "CashAndCashEquivalents", target_date=interim_dt)
+    cur_cash = q_cash_st if q_cash_st is not None else _last_valid(cash_eff_l)
+    cur_debt = _bal("TotalDebt", _last_valid(debt_eff_l))
+    cur_nd_raw = _bal("NetDebt", _last_valid(net_debt_raw_l))
     cur_net_debt = cur_nd_raw if cur_nd_raw is not None else (
         ((cur_debt or 0.0) - (cur_cash or 0.0)) if (cur_debt is not None or cur_cash is not None) else None
     )
-    ev_eod = _num(val_eod.get("EnterpriseValue"))
-    ev = ev_eod if (ev_eod is not None and ev_eod > 0) else (
-        (market_cap + cur_net_debt) if (market_cap is not None and cur_net_debt is not None) else None
+    cur_eq_interim = _bal("StockholdersEquity", _last_valid(eq_l))
+    q_gw_int = latest_interim_value(qtr_series, "GoodwillAndIntangibleAssets", target_date=interim_dt)
+    ann_gw_int = _last_valid(_clean_vec(ann.get("GoodwillAndIntangibleAssets"), dates))
+    if interim_dt and cur_eq_interim is not None:
+        if q_gw_int is not None or ann_gw_int is None:
+            cur_tbv_interim = latest_interim_value(qtr_series, "eod_balance_netTangibleAssets", target_date=interim_dt)
+            if cur_tbv_interim is None:
+                cur_tbv_interim = cur_eq_interim - (q_gw_int or 0.0)
+        else:
+            cur_tbv_interim = cur_eq_interim - ann_gw_int
+    else:
+        cur_tbv_interim = None
+    cur_cash_eq_interim = latest_interim_value(qtr_series, "CashAndCashEquivalents", target_date=interim_dt)
+    cur_ar_interim = latest_interim_value(qtr_series, "AccountsReceivable", target_date=interim_dt)
+    cur_inv_interim = latest_interim_value(qtr_series, "Inventory", target_date=interim_dt)
+
+    # Alignement devise de cotation (price, market_cap) -> devise des états financiers (ann_series)
+    rep_cur = (
+        extract_eodhd_reporting_currency(eod_fund, fallback=reporting_currency or "")
+        or major_currency_and_unit_factor(currency)[0]
+        or currency
     )
+    mcap_to_rep = conversion_factor(currency, rep_cur, from_is_per_share_price=False, fx_map=rates)
+    price_to_rep = conversion_factor(currency, rep_cur, from_is_per_share_price=True, fx_map=rates)
+    mcap_rep = (market_cap * mcap_to_rep) if (market_cap is not None and mcap_to_rep is not None) else None
+    cur_p_rep = (cur_p * price_to_rep) if (cur_p is not None and price_to_rep is not None) else None
 
-    # Multiples & Actifs nets
+    ev_eod_raw = _num(val_eod.get("EnterpriseValue"))
+    ev_eod_rep = (ev_eod_raw * mcap_to_rep) if (ev_eod_raw is not None and mcap_to_rep is not None) else None
+    ev_calc_rep = (mcap_rep + cur_net_debt) if (mcap_rep is not None and cur_net_debt is not None) else None
+    ev = ev_calc_rep if ev_calc_rep is not None else (ev_eod_rep if (ev_eod_rep is not None and ev_eod_rep > 0) else None)
+
+    # Multiples & Actifs nets (en devise comptable homogène)
     ncav = (cur_ca - cur_liab) if (cur_ca is not None and cur_liab is not None) else None
-    out["p_ncav"] = _round_opt(_div(market_cap, ncav), 2) if (market_cap and market_cap > 0 and ncav and ncav > 0) else None
+    out["p_ncav"] = _round_opt(_div(mcap_rep, ncav), 2) if (mcap_rep and mcap_rep > 0 and ncav and ncav > 0) else None
 
-    fcf_eur = convert_amount_to_eur(cur_fcf, currency, is_per_share_price=False, fx_map=rates)
+    fcf_eur = convert_amount_to_eur(cur_fcf, rep_cur, is_per_share_price=False, fx_map=rates)
     out["fcf_ttm_m"] = _round_opt(fcf_eur / 1e6, 2) if fcf_eur is not None else None
 
-    nd_eur = convert_amount_to_eur(cur_net_debt, currency, is_per_share_price=False, fx_map=rates)
+    nd_eur = convert_amount_to_eur(cur_net_debt, rep_cur, is_per_share_price=False, fx_map=rates)
     out["net_debt_m"] = _round_opt(nd_eur / 1e6, 2) if nd_eur is not None else None
 
     if cur_ebit is not None and cur_ebit > 0 and ev is not None:
@@ -574,21 +696,22 @@ def compute_extended_screener_metrics(
 
     if cur_fcf is not None and cur_fcf > 0 and ev is not None:
         out["ev_fcf"] = _round_opt(max(0.01, ev / cur_fcf), 2)
-        denom_ev = ev if ev > 0 else (market_cap if (market_cap and market_cap > 0) else None)
+        denom_ev = ev if ev > 0 else (mcap_rep if (mcap_rep and mcap_rep > 0) else None)
         out["fcf_ev_yield_pct"] = _round_opt((cur_fcf / denom_ev) * 100.0, 2) if denom_ev else None
     else:
         out["ev_fcf"] = None
         out["fcf_ev_yield_pct"] = _round_opt((cur_fcf / ev) * 100.0, 2) if (cur_fcf is not None and ev and ev > 0) else None
 
-    ps_eod = _num(val_eod.get("PriceSalesTTM"))
-    out["ps_ratio"] = _round_opt(
-        ps_eod if (ps_eod is not None and ps_eod > 0) else (_div(market_cap, cur_rev) if (market_cap and cur_rev and cur_rev > 0) else None),
-        2,
-    )
+    ps_eod = sanitize_positive_multiple(val_eod.get("PriceSalesTTM"), max_val=2_500.0)
+    ps_calc = sanitize_positive_multiple(_div(mcap_rep, cur_rev), max_val=2_500.0) if (mcap_rep and cur_rev and cur_rev > 0) else None
+    if ps_calc is not None and ps_eod is not None and ps_calc > ps_eod * 1.35:
+        out["ps_ratio"] = _round_opt(ps_eod, 2)
+    else:
+        out["ps_ratio"] = _round_opt(ps_calc if ps_calc is not None else ps_eod, 2)
 
-    if cur_cash is not None and market_cap and market_cap > 0:
+    if cur_cash is not None and mcap_rep and mcap_rep > 0:
         net_cash = cur_cash - (cur_debt or 0.0)
-        out["net_cash_to_mcap_pct"] = _round_opt((net_cash / market_cap) * 100.0, 2)
+        out["net_cash_to_mcap_pct"] = _round_opt((net_cash / mcap_rep) * 100.0, 2)
     else:
         out["net_cash_to_mcap_pct"] = None
 
@@ -600,7 +723,11 @@ def compute_extended_screener_metrics(
         buyback_cash = -cur_iss
     elif cur_rep is not None:
         buyback_cash = -cur_rep
-    buyback_y_pct = _round_opt((buyback_cash / market_cap) * 100.0, 2) if (buyback_cash is not None and market_cap and market_cap > 0) else None
+    buyback_y_pct = (
+        safe_positive_denom_ratio(buyback_cash, mcap_rep, scale=100.0, max_abs=500.0)
+        if buyback_cash is not None
+        else None
+    )
     out["buyback_yield_pct"] = buyback_y_pct
     if dividend_yield_pct is not None or buyback_y_pct is not None:
         out["shareholder_yield_pct"] = _round_opt((dividend_yield_pct or 0.0) + (buyback_y_pct or 0.0), 2)
@@ -621,20 +748,20 @@ def compute_extended_screener_metrics(
     # Rentabilité, Marges & Qualité
     roe_valid_5 = [v for v in roe_series[-5:] if v is not None]
     out["roe_5y_avg_pct"] = _round_opt(sum(roe_valid_5) / len(roe_valid_5), 2) if roe_valid_5 else None
-    out["gp_to_assets_pct"] = _round_opt((cur_gp / avg_assets) * 100.0, 2) if (cur_gp is not None and avg_assets and avg_assets > 0) else None
-    out["gross_margin_pct"] = _round_opt((cur_gp / cur_rev) * 100.0, 2) if (cur_gp is not None and cur_rev and cur_rev > 0) else None
-    out["fcf_margin_pct"] = _round_opt((cur_fcf / cur_rev) * 100.0, 2) if (cur_fcf is not None and cur_rev and cur_rev > 0) else None
-    out["fcf_to_ni_pct"] = _round_opt((cur_fcf / cur_ni) * 100.0, 2) if (cur_fcf is not None and cur_ni and cur_ni > 0) else None
+    out["gp_to_assets_pct"] = safe_positive_denom_ratio(cur_gp, avg_assets, scale=100.0, max_abs=500.0)
+    out["gross_margin_pct"] = safe_margin_pct(cur_gp, cur_rev, total_assets=cur_assets, max_abs_pct=1_000.0)
+    out["fcf_margin_pct"] = safe_margin_pct(cur_fcf, cur_rev, total_assets=cur_assets, max_abs_pct=1_000.0)
+    out["fcf_to_ni_pct"] = safe_positive_denom_ratio(cur_fcf, cur_ni, scale=100.0, max_abs=1_000.0)
     out["capex_to_cfo_pct"] = (
-        _round_opt((abs(cur_capex) / cur_cfo) * 100.0, 2)
-        if (cur_capex is not None and cur_cfo and cur_cfo > 0)
+        safe_positive_denom_ratio(abs(cur_capex), cur_cfo, scale=100.0, max_abs=1_000.0)
+        if cur_capex is not None
         else None
     )
 
     cur_ie = _last_valid(int_exp_l)
     if cur_ebit is not None:
         if cur_ie is not None and abs(cur_ie) > 0:
-            out["interest_coverage"] = _round_opt(cur_ebit / abs(cur_ie), 2)
+            out["interest_coverage"] = safe_positive_denom_ratio(cur_ebit, abs(cur_ie), max_abs=1_000.0)
         elif cur_ebit > 0 and (cur_debt is None or cur_debt <= 0 or cur_ie == 0):
             out["interest_coverage"] = 99.0
         else:
@@ -654,25 +781,21 @@ def compute_extended_screener_metrics(
     out["eps_cagr_5y_pct"] = _cagr_pct(eps_l, 5, min_span=3)
     out["rev_cagr_5y_pct"] = _cagr_pct(rev_l, 5, min_span=3)
 
-    rev_yoy = _pct_norm(hl.get("QuarterlyRevenueGrowthYOY"))
-    if rev_yoy is None and qtr_series and qtr_dates and len(qtr_dates) >= 5:
-        qr0 = _num((qtr_series.get("TotalRevenue") or {}).get(qtr_dates[-5]))
-        qr1 = _num((qtr_series.get("TotalRevenue") or {}).get(qtr_dates[-1]))
-        if qr0 and qr1 is not None and qr0 > 0:
-            rev_yoy = round(((qr1 - qr0) / abs(qr0)) * 100.0, 2)
+    rev_yoy = compute_interim_yoy_pct(qtr_series, "TotalRevenue")
+    if rev_yoy is None:
+        rev_yoy = dec_to_pct(hl.get("QuarterlyRevenueGrowthYOY"))
     if rev_yoy is None:
         rev_yoy = _yoy_pct(rev_l)
     out["rev_yoy_pct"] = rev_yoy
 
-    ebit_yoy = _yoy_pct(ebit_l)
+    ebit_yoy = compute_interim_yoy_pct(qtr_series, "EBIT", "OperatingIncome")
+    if ebit_yoy is None:
+        ebit_yoy = _yoy_pct(ebit_l)
     out["ebit_yoy_pct"] = ebit_yoy
 
-    eps_q_yoy = _pct_norm(hl.get("QuarterlyEarningsGrowthYOY"))
-    if eps_q_yoy is None and qtr_series and qtr_dates and len(qtr_dates) >= 5:
-        qe0 = _num((qtr_series.get("DilutedEPS") or qtr_series.get("BasicEPS") or {}).get(qtr_dates[-5]))
-        qe1 = _num((qtr_series.get("DilutedEPS") or qtr_series.get("BasicEPS") or {}).get(qtr_dates[-1]))
-        if qe0 is not None and qe1 is not None and qe0 > 0:
-            eps_q_yoy = round(((qe1 - qe0) / abs(qe0)) * 100.0, 2)
+    eps_q_yoy = compute_interim_yoy_pct(qtr_series, "DilutedEPS", "BasicEPS")
+    if eps_q_yoy is None:
+        eps_q_yoy = dec_to_pct(hl.get("QuarterlyEarningsGrowthYOY"))
     if eps_q_yoy is None:
         eps_q_yoy = _yoy_pct(eps_l)
     out["eps_q_yoy_pct"] = eps_q_yoy
@@ -691,18 +814,18 @@ def compute_extended_screener_metrics(
     else:
         out["ebit_margin_exp_3y_pts"] = None
 
-    # Actionnariat (Initiés & Institutionnels)
-    ins_raw = (
-        _num(sh_st.get("PercentInsiders"))
-        or _pct_norm(holders_eod.get("InsidersPercentHeld"))
-        or _pct_norm(y_stat.get("heldPercentInsiders"))
-        or _pct_norm(y_hold.get("insidersPercentHeld"))
+    # Actionnariat (Initiés & Institutionnels) : borné à [0, 100 %], rejette les anomalies > 105 %
+    ins_raw = first_not_none(
+        sanitize_ownership_pct(sh_st.get("PercentInsiders"), already_pct=True),
+        sanitize_ownership_pct(holders_eod.get("InsidersPercentHeld"), already_pct=True),
+        sanitize_ownership_pct(y_stat.get("heldPercentInsiders"), already_pct=False),
+        sanitize_ownership_pct(y_hold.get("insidersPercentHeld"), already_pct=False),
     )
-    inst_raw = (
-        _num(sh_st.get("PercentInstitutions"))
-        or _pct_norm(holders_eod.get("InstitutionsPercentHeld"))
-        or _pct_norm(y_stat.get("heldPercentInstitutions"))
-        or _pct_norm(y_hold.get("institutionsPercentHeld"))
+    inst_raw = first_not_none(
+        sanitize_ownership_pct(sh_st.get("PercentInstitutions"), already_pct=True),
+        sanitize_ownership_pct(holders_eod.get("InstitutionsPercentHeld"), already_pct=True),
+        sanitize_ownership_pct(y_stat.get("heldPercentInstitutions"), already_pct=False),
+        sanitize_ownership_pct(y_hold.get("institutionsPercentHeld"), already_pct=False),
     )
     out["insiders_pct"] = _round_opt(ins_raw, 2)
     out["institutions_pct"] = _round_opt(inst_raw, 2)
@@ -717,7 +840,7 @@ def compute_extended_screener_metrics(
         out["fcf_payout_pct"] = 0.0
         out["payout_ratio_pct"] = 0.0
     else:
-        eod_payout = _pct_norm((eod_fund or {}).get("SplitsDividends", {}).get("PayoutRatio"))
+        eod_payout = dec_to_pct((eod_fund or {}).get("SplitsDividends", {}).get("PayoutRatio"))
         out["fcf_payout_pct"] = None
         out["payout_ratio_pct"] = (-100.0 if (eod_payout is not None and eod_payout < 0) else eod_payout)
 
@@ -743,7 +866,7 @@ def compute_extended_screener_metrics(
     if cur_net_debt is not None and cur_assets is not None and cur_assets > 0:
         ltv_pct = round((cur_net_debt / cur_assets) * 100.0, 2)
 
-    cur_ebitda = _last_valid(ebitda_l) or _num(hl.get("EBITDA"))
+    cur_ebitda = ttm_ebitda if ttm_ebitda is not None else (_last_valid(ebitda_l) or _num(hl.get("EBITDA")))
     ebitda_positive: bool | None = (cur_ebitda > 0) if cur_ebitda is not None else None
     nd_ebitda_calc: float | None = None
     if cur_net_debt is not None and cur_ebitda is not None:
@@ -753,14 +876,22 @@ def compute_extended_screener_metrics(
     if cur_ebitda is not None and cur_ie is not None and abs(cur_ie) > 0:
         reit_icr = round(cur_ebitda / abs(cur_ie), 2)
 
-    cur_eq = _last_valid(eq_l)
+    cur_eq = cur_eq_interim
     equity_to_assets_pct: float | None = (
         round((cur_eq / cur_assets) * 100.0, 2)
         if (cur_eq is not None and cur_assets is not None and cur_assets > 0)
         else None
     )
 
-    ann_dps = _annual_dividends_per_share(dividends_list, div_paid_l, shares_eff_l, dates)
+    ann_dps = _annual_dividends_per_share(
+        dividends_list,
+        div_paid_l,
+        shares_eff_l,
+        dates,
+        trading_currency=currency,
+        reporting_currency=rep_cur,
+        fx_map=rates,
+    )
     div_cagr_5 = _cagr_pct(ann_dps, 5, min_span=3)
     out["div_cagr_5y_pct"] = div_cagr_5
     if dividend_yield_pct is not None and div_cagr_5 is not None:
@@ -783,18 +914,18 @@ def compute_extended_screener_metrics(
     else:
         out["div_up_5y"] = None
 
-    # Estimation du rendement historique médian sur 5 ans (DPS passé / cours moyen annuel)
+    # Estimation du rendement historique médian sur 5 ans (DPS passé en rep_cur / cours moyen historique en rep_cur)
     hist_avg_yield_pct: float | None = None
     if cur_p and cur_p > 0 and len(ann_dps) >= 4:
         med_dps = sorted(d for d in ann_dps[-5:-1] if d > 0)
         if med_dps:
             mid_dps = med_dps[len(med_dps) // 2]
-            if closes and len(closes) >= 500:
-                avg_hist_px = sum(closes[-750:-250]) / max(1, len(closes[-750:-250]))
-                if avg_hist_px > 0:
-                    hist_avg_yield_pct = round((mid_dps / avg_hist_px) * 100.0, 2)
+            if closes and len(closes) >= 500 and price_to_rep and price_to_rep > 0:
+                avg_hist_px_rep = (sum(closes[-750:-250]) / max(1, len(closes[-750:-250]))) * price_to_rep
+                if avg_hist_px_rep > 0:
+                    hist_avg_yield_pct = round((mid_dps / avg_hist_px_rep) * 100.0, 2)
 
-    # Normaliser l'affichage de fcf_payout_pct / payout_ratio_pct pour le Screener (999 si déficit cash/RN)
+    # Évalue le Score de Sûreté avant d'effacer la sentinelle interne -100.0 (dividende non couvert -> None dans metrics_json)
     safety_res = compute_dividend_intel_metrics(
         symbol=symbol,
         sector=sector,
@@ -820,9 +951,9 @@ def compute_extended_screener_metrics(
         hist_avg_yield_pct=hist_avg_yield_pct,
     )
     if out.get("fcf_payout_pct") == -100.0:
-        out["fcf_payout_pct"] = 999.0
+        out["fcf_payout_pct"] = None
     if out.get("payout_ratio_pct") == -100.0:
-        out["payout_ratio_pct"] = 999.0
+        out["payout_ratio_pct"] = None
     out.update(safety_res)
 
     # Piotroski N-1
@@ -842,7 +973,7 @@ def compute_extended_screener_metrics(
     iv_corr = _num((iv_sum.get("corrected") or {}).get("intrinsic_value"))
     iv_us = _num((iv_sum.get("unclestock") or {}).get("intrinsic_value"))
     p_iv = _num((iv_sum.get("corrected") or {}).get("price_to_iv")) or (
-        _div(cur_p, iv_corr) if (cur_p and iv_corr and iv_corr > 0) else None
+        _div(cur_p_rep, iv_corr) if (cur_p_rep and iv_corr and iv_corr > 0) else None
     )
     wacc_v = _num(coc.get("wacc_pct"))
     out["iv_corrected"] = _round_opt(iv_corr, 2)
@@ -881,9 +1012,9 @@ def compute_extended_screener_metrics(
 
     out.update(
         compute_uncle_stock_extra_metrics(
-            currency=currency,
+            currency=rep_cur,
             cur_p=cur_p,
-            market_cap=market_cap,
+            market_cap=mcap_rep,
             cur_rev=cur_rev,
             cur_gp=cur_gp,
             cur_ebit=cur_ebit,
@@ -897,6 +1028,15 @@ def compute_extended_screener_metrics(
             eod_fund=eod_fund,
             convert_to_eur_fn=convert_amount_to_eur,
             fx_map=rates,
+            ttm_eps=compute_ttm_eps(qtr_series, ann_series=ann_series, not_before=dates[-1] if dates else None),
+            trading_currency=currency,
+            ev_eod_scale=mcap_to_rep,
+            cur_ebitda_override=cur_ebitda,
+            cur_eq_override=cur_eq_interim,
+            cur_tbv_override=cur_tbv_interim,
+            cur_cash_eq_override=cur_cash_eq_interim,
+            cur_ar_override=cur_ar_interim,
+            cur_inv_override=cur_inv_interim,
         )
     )
     eff_altman_z = altman_z
@@ -907,8 +1047,8 @@ def compute_extended_screener_metrics(
             currency=currency,
             sector=sector,
             industry=industry,
-            cur_p=cur_p,
-            market_cap=market_cap,
+            cur_p=cur_p_rep,
+            market_cap=mcap_rep,
             altman_z=eff_altman_z,
             bars=bars,
             ann_series=ann_series,
@@ -1042,8 +1182,8 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                     batch_updates.append((json.dumps(metrics_payload, ensure_ascii=False), existing_scores_str, sym))
                 else:
                     bars = get_stored_eod_bars(db_path, sym, limit=800)
-                    ann_series, _, _, _ = load_fundamental_series(db_path, sym, "annual")
-                    qtr_series, _, _, _ = load_fundamental_series(db_path, sym, "quarterly")
+                    ann_series, ann_curr, _, _ = load_fundamental_series(db_path, sym, "annual")
+                    qtr_series, qtr_curr, _, _ = load_fundamental_series(db_path, sym, "quarterly")
                     eod_snap = get_snapshot(db_path, sym, "fundamentals", provider="eodhd", include_raw=True)
                     eod_fund = eod_snap.get("raw") if (eod_snap and isinstance(eod_snap.get("raw"), dict)) else None
                     yahoo_snap = get_snapshot(db_path, sym, "quote_summary_ext", provider="yahoo_finance", include_raw=True)
@@ -1051,29 +1191,41 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                     div_snap = get_snapshot(db_path, sym, "dividends", include_raw=True)
                     div_list = div_snap.get("raw") if (div_snap and isinstance(div_snap.get("raw"), list)) else None
 
-                    annual_tables = _compute_annual_dossier_tables(ann_series, bars, beta_val) if ann_series else None
+                    rep_cur = (
+                        extract_eodhd_reporting_currency(eod_fund, fallback=str(ann_curr or qtr_curr or ""))
+                        or major_currency_and_unit_factor(currency)[0]
+                        or currency
+                    )
+                    px_to_rep = conversion_factor(currency, rep_cur, from_is_per_share_price=True, fx_map=fx_map)
+                    mc_to_rep = conversion_factor(currency, rep_cur, from_is_per_share_price=False, fx_map=fx_map)
+                    price_rep = (price * px_to_rep) if (price is not None and px_to_rep is not None) else None
+                    mcap_rep = (market_cap * mc_to_rep) if (market_cap is not None and mc_to_rep is not None) else None
+                    bars_rep = scale_bars_prices(bars, px_to_rep)
+
+                    annual_tables = _compute_annual_dossier_tables(ann_series, bars_rep, beta_val) if ann_series else None
                     deduped_ann, deduped_dates = _dedupe_annual_series_by_year(ann_series) if ann_series else ({}, [])
                     qtr_dates = sorted({d for m in qtr_series.values() if isinstance(m, dict) for d in m.keys()}) if qtr_series else []
 
                     sh_st = (eod_fund or {}).get("SharesStats") or {}
                     y_stat = (yahoo_sum or {}).get("defaultKeyStatistics") or {}
                     shares_out = _num(sh_st.get("SharesOutstanding")) or _num(y_stat.get("sharesOutstanding"))
-                    eff_shares = shares_out or ((market_cap / price) if (market_cap and price and price > 0) else None)
+                    eff_shares = shares_out or ((mcap_rep / price_rep) if (mcap_rep and price_rep and price_rep > 0) else None)
 
                     intr_val: dict[str, Any] | None = None
-                    if price and price > 0 and deduped_dates:
+                    if price_rep and price_rep > 0 and deduped_dates:
                         try:
                             intr_val = compute_intrinsic_valuations(
                                 ann_series=deduped_ann,
                                 dates=deduped_dates,
-                                current_price=price,
-                                currency=currency or "USD",
+                                current_price=price_rep,
+                                currency=rep_cur or "USD",
                                 country_iso3=resolve_country_iso3(eod_fund, sym),
                                 beta=beta_val,
                                 shares_override=eff_shares,
                                 dividend_yield_pct=div_yield_pct,
                                 piotroski_score=int(pio_f) if pio_f is not None else None,
-                                bars=bars,
+                                bars=bars_rep,
+                                qtr_series=qtr_series,
                             )
                         except Exception:
                             intr_val = None
@@ -1085,7 +1237,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                             us_scores = compute_uncle_stock_scores(
                                 ann_series=deduped_ann,
                                 dates=deduped_dates,
-                                current_price=price,
+                                current_price=price_rep,
                                 shares_override=eff_shares,
                                 eod_fund=eod_fund,
                                 capital_valuation={
@@ -1097,13 +1249,15 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                                     "op_margin_ttm": op_margin,
                                     "net_margin_ttm": _num(r["net_margin_pct"]),
                                     "roe_ttm": _num(r["roe_pct"]),
-                                    "market_cap": market_cap,
+                                    "market_cap": mcap_rep,
                                     "dividend_yield_pct": div_yield_pct,
-                                    "price": price,
+                                    "price": price_rep,
                                 },
                                 intrinsic_valuation=intr_val,
                                 piotroski_score=int(pio_f) if pio_f is not None else None,
-                                bars=bars,
+                                bars=bars_rep,
+                                currency=rep_cur,
+                                fx_map=fx_map,
                             )
                             compact_sc: dict[str, float] = {}
                             for item in (us_scores or {}).get("items") or []:
@@ -1121,6 +1275,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                     metrics_payload = compute_extended_screener_metrics(
                         symbol=sym,
                         currency=currency,
+                        reporting_currency=rep_cur,
                         sector=sec_str,
                         industry=ind_str,
                         price=price,

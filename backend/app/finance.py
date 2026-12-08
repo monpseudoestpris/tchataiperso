@@ -933,9 +933,12 @@ async def fetch_eodhd_historical_eod(
     ticker: str,
     api_key: str,
     limit: int = 10,
+    *,
+    from_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """Fetches historical daily bars (EOD) from EOD Historical Data."""
-    url = f"https://eodhd.com/api/eod/{urllib.parse.quote(ticker)}?order=d&fmt=json&limit={limit}&api_token={urllib.parse.quote(api_key)}"
+    from_part = f"&from={urllib.parse.quote(from_date)}" if from_date else ""
+    url = f"https://eodhd.com/api/eod/{urllib.parse.quote(ticker)}?order=d&fmt=json&limit={limit}{from_part}&api_token={urllib.parse.quote(api_key)}"
     try:
         record_eodhd_call(url)
         resp = await client.get(url, timeout=15.0)
@@ -2075,6 +2078,25 @@ async def get_financial_dashboard_data(
                             "adjusted_close": adj_bar["adjusted_close"],
                             "volume": adj_bar["volume"],
                         })
+
+    if len(chronological_bars) >= 2 and not intraday:
+        from .finance_technicals import normalize_split_adjusted_bars
+
+        norm_chart = normalize_split_adjusted_bars(warehouse_bars if warehouse_bars else chronological_bars)
+        if norm_chart:
+            chronological_bars = [
+                {
+                    "date": b["date"],
+                    "open": round(float(b["open"]), 4),
+                    "high": round(float(b["high"]), 4),
+                    "low": round(float(b["low"]), 4),
+                    "close": round(float(b["close"]), 4),
+                    "adjusted_close": round(float(b["adjusted_close"]), 4),
+                    "raw_close": round(float(b.get("raw_close") or b["close"]), 4),
+                    "volume": b.get("volume"),
+                }
+                for b in norm_chart
+            ]
 
     warehouse_stats: dict[str, Any] = {}
     if curr_price is None and chronological_bars:

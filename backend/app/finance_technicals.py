@@ -122,16 +122,13 @@ def aggregate_bars(bars: list[dict[str, Any]], interval: str) -> list[dict[str, 
 
 
 def sma(values: list[float], period: int) -> list[Num]:
-    """Moyenne mobile simple (SMA) alignée sur la longueur de `values`."""
+    """Moyenne mobile simple (SMA) alignée sur la longueur de `values` (sans annulation catastrophique float64)."""
     n = len(values)
     out: list[Num] = [None] * n
     if period < 1 or n < period:
         return out
-    window_sum = sum(values[:period])
-    out[period - 1] = window_sum / period
-    for i in range(period, n):
-        window_sum += values[i] - values[i - period]
-        out[i] = window_sum / period
+    for i in range(period - 1, n):
+        out[i] = math.fsum(values[i - period + 1 : i + 1]) / period
     return out
 
 
@@ -665,29 +662,136 @@ def _recent_cross_signal(series_a: list[Num], series_b: list[Num], lookback: int
     return 0
 
 
-def _normalize_clean_daily_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    clean_bars: list[dict[str, Any]] = []
+_EODHD_ADJ_OVERFLOW_CAP = 999_990.0
+
+
+def normalize_split_adjusted_bars(bars: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Normalise une série journalière OHLCV sur une échelle continue ajustée des splits/regroupements.
+
+    - Ancre la dernière séance sur le cours spot réel (`scale[-1] = 1.0`), afin que les SMA 20/50/150/200
+      et les bornes 52 semaines soient directement comparables au `price` courant.
+    - Propage à rebours les variations ajustées (`adjusted_close`), tout en neutralisant :
+      1. le plafond d'overflow SQL EODHD `999999.9999` sur les penny stocks multi-regroupés ;
+      2. les bascules parasites d'`adjusted_close` sans mouvement de `close` (ex. fenêtre de règlement `ALALO.PA`) ;
+      3. les regroupements (`>= 8×`) et divisions (`<= 0,125×` avec cours post-split `>= 0,50`) ajoutés par
+         `bulk-last-day` avant rétro-ajustement de l'historique par le fournisseur (ex. `ALEUP.PA` `1:10 000`),
+         sans masquer les vrais effondrements de liquidation judiciaire vers `< 0,50` (ex. `ALREE.PA`).
+    - Préserve `raw_close` pour le calcul exact des capitaux échangés (`raw_close * volume`).
+    """
+    if not bars:
+        return []
+    parsed: list[dict[str, Any]] = []
     for b in bars:
+        if not isinstance(b, dict):
+            continue
+        if b.get("_split_normalized"):
+            parsed.append(b)
+            continue
         c = _num(b.get("close")) or _num(b.get("adjusted_close"))
         if c is None or c <= 0:
             continue
         o = _num(b.get("open")) or c
         h = _num(b.get("high")) or max(o, c)
         l = _num(b.get("low")) or min(o, c)
+        adj = _num(b.get("adjusted_close"))
         v = _num(b.get("volume"))
-        clean_bars.append(
+        parsed.append(
             {
-                "date": str(b.get("date") or "")[:10],
+                "date": str(b.get("date") or b.get("bar_date") or "")[:10],
                 "open": o,
                 "high": max(h, o, c),
                 "low": min(l, o, c),
                 "close": c,
-                "adjusted_close": _num(b.get("adjusted_close")) or c,
+                "raw_close": _num(b.get("raw_close")) or c,
+                "adjusted_close": adj if (adj is not None and adj > 0) else c,
                 "volume": v if (v is not None and v >= 0) else 0.0,
             }
         )
-    clean_bars.sort(key=lambda r: r["date"])
+    if not parsed:
+        return []
+    parsed.sort(key=lambda r: r["date"])
+    if all(b.get("_split_normalized") for b in parsed):
+        return parsed
+
+    n = len(parsed)
+    # Neutralisation des glitches isolés sur 1 séance (ex. quantification 0.0001 EODHD sur FLERIE.ST
+    # où close et adjusted_close plongent > 8× puis rebondissent immédiatement au niveau précédent).
+    if n >= 3:
+        for i in range(1, n - 1):
+            a_prev = float(parsed[i - 1]["adjusted_close"])
+            a_cur = float(parsed[i]["adjusted_close"])
+            a_next = float(parsed[i + 1]["adjusted_close"])
+            if a_prev > 0 and a_cur > 0 and a_next > 0 and 0.5 <= (a_next / a_prev) <= 2.0:
+                if (a_cur <= a_prev * 0.125 and a_cur <= a_next * 0.125) or (
+                    a_cur >= a_prev * 8.0 and a_cur >= a_next * 8.0
+                ):
+                    c_rep = float(parsed[i - 1]["close"])
+                    a_rep = a_prev
+                    parsed[i] = {
+                        **parsed[i],
+                        "open": c_rep,
+                        "high": c_rep,
+                        "low": c_rep,
+                        "close": c_rep,
+                        "adjusted_close": a_rep,
+                    }
+
+    norm_closes = [0.0] * n
+    norm_closes[-1] = float(parsed[-1]["close"])
+
+    for i in range(n - 1, 0, -1):
+        c1, c0 = float(parsed[i]["close"]), float(parsed[i - 1]["close"])
+        a1, a0 = float(parsed[i]["adjusted_close"]), float(parsed[i - 1]["adjusted_close"])
+        r_raw = (c1 / c0) if c0 > 0 else 1.0
+        adj_usable = (0.0 < a0 < _EODHD_ADJ_OVERFLOW_CAP) and (0.0 < a1 < _EODHD_ADJ_OVERFLOW_CAP)
+        r_adj = (a1 / a0) if adj_usable else r_raw
+
+        eff_ret = r_adj
+        if r_adj >= 8.0 or r_adj <= 0.125:
+            # En zone de quantification 4 décimales (c0 <= 0.005, ex. 0.0001), l'arrondi élargit r_adj / r_raw.
+            tol_lo, tol_hi = (0.45, 2.2) if c0 <= 0.005 else (0.75, 1.33)
+            if 0.25 <= r_raw <= 4.0:
+                # Glitch isolé sur adjusted_close alors que close n'a pas sauté
+                eff_ret = r_raw
+            elif r_adj >= 8.0 and r_raw >= 8.0 and tol_lo <= (r_adj / r_raw) <= tol_hi:
+                # Regroupement d'actions (reverse split / RTO) non rétro-ajusté dans adjusted_close
+                eff_ret = 1.0
+            elif r_adj <= 0.125 and r_raw <= 0.125 and tol_lo <= (r_adj / r_raw) <= tol_hi and c1 >= 0.50:
+                inv_split = 1.0 / r_raw
+                nearest_int = round(inv_split)
+                if nearest_int >= 8 and abs(inv_split - nearest_int) / nearest_int <= 0.15:
+                    eff_ret = 1.0
+
+        if not math.isfinite(eff_ret) or eff_ret <= 0:
+            eff_ret = 1.0
+        norm_closes[i - 1] = norm_closes[i] / eff_ret
+
+    clean_bars: list[dict[str, Any]] = []
+    for i, b in enumerate(parsed):
+        c_raw = float(b["close"])
+        c_norm = norm_closes[i]
+        scale = (c_norm / c_raw) if c_raw > 0 else 1.0
+        o_norm = float(b["open"]) * scale
+        h_norm = max(float(b["high"]) * scale, o_norm, c_norm)
+        l_norm = min(float(b["low"]) * scale, o_norm, c_norm)
+        clean_bars.append(
+            {
+                "date": b["date"],
+                "open": o_norm,
+                "high": h_norm,
+                "low": l_norm,
+                "close": c_norm,
+                "raw_close": float(b["raw_close"]),
+                "adjusted_close": c_norm,
+                "volume": float(b["volume"]),
+                "_split_normalized": True,
+            }
+        )
     return clean_bars
+
+
+def _normalize_clean_daily_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return normalize_split_adjusted_bars(bars)
 
 
 def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dict[str, Any]:
