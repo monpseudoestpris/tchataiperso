@@ -6,6 +6,7 @@ import {
   BookOpen,
   ExternalLink,
   FileSpreadsheet,
+  GitCompareArrows,
   History,
   Layers,
   Newspaper,
@@ -273,10 +274,14 @@ export function FinanceDossierPanel({
   symbol,
   onInsertIntoChat,
   onOpenHelp,
+  onOpenInsiders,
+  onOpenPeers,
 }: {
   symbol: string;
   onInsertIntoChat?: (text: string) => void;
   onOpenHelp?: (guide?: FinanceHelpGuideId) => void;
+  onOpenInsiders?: (symbol: string) => void;
+  onOpenPeers?: () => void;
 }) {
   const [state, setState] = useState<{ symbol: string; data: FinancialDossier | null; error: string | null }>({
     symbol: "",
@@ -435,7 +440,8 @@ export function FinanceDossierPanel({
   const cap = dossier.capital_valuation;
   const stk = dossier.stakeholders;
   const an = stk.analysts;
-  const unitLabel = `(en Mlns ${dossier.currency})`;
+  const reportingCurrency = dossier.reporting_currency || dossier.currency;
+  const unitLabel = `(en Mlns ${reportingCurrency})`;
   const show = (tab: DossierSubTab) => subTab === "all" || subTab === tab;
 
   const usSummary = dossier.uncle_stock_scores?.summary;
@@ -505,6 +511,17 @@ export function FinanceDossierPanel({
               </button>
             ))}
           </div>
+          {onOpenPeers && (
+            <button
+              type="button"
+              className="finance-tf-btn finance-help-inline-btn"
+              onClick={onOpenPeers}
+              title="Comparer cette action avec ses concurrents directs et son secteur"
+            >
+              <GitCompareArrows size={12} />
+              <span>Concurrents</span>
+            </button>
+          )}
           {dossier.uncle_stock_catalog && (
             <button
               type="button"
@@ -689,7 +706,7 @@ export function FinanceDossierPanel({
       {subTab === "catalog" && (
         <FinanceRatiosCatalogPanel
           catalog={dossier.uncle_stock_catalog}
-          currency={dossier.currency}
+          currency={reportingCurrency}
           onOpenHelp={onOpenHelp}
           expanded
         />
@@ -1130,7 +1147,7 @@ export function FinanceDossierPanel({
       {show("intrinsic") && (dossier.intrinsic_valuation?.available ? (
         <IntrinsicValuationSection
           data={dossier.intrinsic_valuation}
-          currency={dossier.currency}
+          currency={dossier.intrinsic_valuation.currency || reportingCurrency}
           dossier={dossier}
           onOpenHelp={onOpenHelp ? () => onOpenHelp("intrinsic") : undefined}
         />
@@ -1393,12 +1410,24 @@ export function FinanceDossierPanel({
       <section id="dossier-inities" className="finance-dossier-section">
         <div className="finance-dossier-sec-head">
           <h4>Opérations d’initiés &amp; Top actionnaires</h4>
-          {stk.insiders_net_amount != null && (
-            <strong className={stk.insiders_net_amount >= 0 ? "text-emerald" : "text-rose"}>
-              Cumul initiés : {stk.insiders_net_amount >= 0 ? "+" : ""}
-              {Math.round(stk.insiders_net_amount).toLocaleString("fr-FR")} {dossier.currency}
-            </strong>
-          )}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            {stk.insiders_net_amount != null && (
+              <strong className={stk.insiders_net_amount >= 0 ? "text-emerald" : "text-rose"}>
+                Cumul initiés : {stk.insiders_net_amount >= 0 ? "+" : ""}
+                {Math.round(stk.insiders_net_amount).toLocaleString("fr-FR")} {dossier.currency}
+              </strong>
+            )}
+            {onOpenInsiders && (
+              <button
+                type="button"
+                className="finance-tf-btn"
+                onClick={() => onOpenInsiders(symbol)}
+                title="Ouvrir l'onglet Insiders filtré sur ce titre"
+              >
+                Voir tout dans Insiders
+              </button>
+            )}
+          </div>
         </div>
 
         {stk.insiders.length > 0 && (
@@ -1413,6 +1442,7 @@ export function FinanceDossierPanel({
                   <th>Quantité</th>
                   <th>Cours</th>
                   <th>Montant</th>
+                  <th>SEC</th>
                 </tr>
               </thead>
               <tbody>
@@ -1422,11 +1452,24 @@ export function FinanceDossierPanel({
                     <td><strong>{tr.name}</strong></td>
                     <td>{tr.relation || "—"}</td>
                     <td className={tr.action === "Achat" ? "text-emerald" : tr.action === "Vente" ? "text-rose" : undefined}>
-                      {tr.action}
+                      {tr.transaction_code ? `[${tr.transaction_code}] ` : ""}{tr.action}
                     </td>
                     <td>{fmtInt(tr.shares)}</td>
                     <td>{tr.price != null ? `${tr.price.toFixed(2)}` : "—"}</td>
                     <td>{tr.amount != null ? `${Math.round(tr.amount).toLocaleString("fr-FR")}` : "—"}</td>
+                    <td>
+                      {tr.sec_link && tr.sec_link.startsWith("https://") ? (
+                        <a
+                          href={tr.sec_link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Ouvrir le dépôt officiel SEC Form 4"
+                          style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                        >
+                          Form 4 <ExternalLink size={11} />
+                        </a>
+                      ) : "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1536,7 +1579,7 @@ export function FinanceDossierPanel({
         />
         <FinanceRatiosCatalogPanel
           catalog={dossier.uncle_stock_catalog}
-          currency={dossier.currency}
+          currency={reportingCurrency}
           onOpenHelp={onOpenHelp}
           expanded={catalogExpanded}
           onToggleExpanded={() => setCatalogExpanded(prev => !prev)}

@@ -1015,6 +1015,19 @@ def compute_portfolio_snapshot(
         by_asset_type["cash"] = cash_eur
         by_currency["EUR"] = by_currency.get("EUR", 0.0) + cash_eur
 
+    from .finance_earnings_calendar import get_next_earnings_map
+
+    holding_syms: list[str] = []
+    for h in enriched:
+        for fld in ("symbol", "eod_ticker", "yahoo_symbol"):
+            val = str(h.get(fld) or "").strip()
+            if val:
+                holding_syms.append(val)
+    next_earn_map = get_next_earnings_map(db_path, holding_syms) if holding_syms else {}
+    for h in enriched:
+        cands = [str(h.get(fld) or "").strip().upper() for fld in ("symbol", "eod_ticker", "yahoo_symbol") if h.get(fld)]
+        h["next_earnings"] = next((next_earn_map[c] for c in cands if c in next_earn_map), None)
+
     asset_labels = {"stock": "Actions", "etf": "ETFs", "fund": "Fonds / OPCVM", "other": "Autres", "cash": "Liquidités"}
 
     return {

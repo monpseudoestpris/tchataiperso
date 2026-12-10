@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Square,
 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -29,10 +30,13 @@ import { ModelModal } from "@/components/model-modal";
 import {
   applyGeneratedPortfolio,
   chatPortfolioStrategist,
+  errorMessage,
   fetchPortfolioBuilderCatalog,
   generateCustomPortfolio,
   hydrateDividendUniverse,
+  isAbortError,
   MONTH_LABELS_FR,
+  parseFrenchNumber,
   rebalancePercentageMap,
   simulatePortfolioAllocation,
   type Model,
@@ -290,6 +294,8 @@ export function FinancePortfolioArchitect({
     return strategistModel.split("/").pop() || strategistModel;
   }, [models, strategistModel]);
 
+  const strategistAbortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     let cancelled = false;
     fetchPortfolioBuilderCatalog()
@@ -311,8 +317,15 @@ export function FinancePortfolioArchitect({
       });
     return () => {
       cancelled = true;
+      strategistAbortRef.current?.abort();
     };
   }, []);
+
+  function stopStrategistChat() {
+    strategistAbortRef.current?.abort();
+    strategistAbortRef.current = null;
+    setChatBusy(false);
+  }
 
   async function sendStrategistPrompt(promptText: string) {
     const clean = promptText.trim();
@@ -324,12 +337,18 @@ export function FinancePortfolioArchitect({
     setTurns(nextTurns);
     setInputMsg("");
     setChatBusy(true);
+    strategistAbortRef.current?.abort();
+    const controller = new AbortController();
+    strategistAbortRef.current = controller;
     try {
-      const res = await chatPortfolioStrategist({
-        portfolio_id: portfolioId,
-        model: strategistModel,
-        messages: nextTurns.map(t => ({ role: t.role, content: t.content })),
-      });
+      const res = await chatPortfolioStrategist(
+        {
+          portfolio_id: portfolioId,
+          model: strategistModel,
+          messages: nextTurns.map(t => ({ role: t.role, content: t.content })),
+        },
+        { signal: controller.signal },
+      );
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: "assistant",
@@ -364,8 +383,15 @@ export function FinancePortfolioArchitect({
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }, 60);
     } catch (err) {
-      setBannerErr(err instanceof Error ? err.message : "Le Grand Stratège IA n'a pas pu répondre.");
+      if (isAbortError(err)) {
+        setBannerInfo("Analyse du Grand Stratège IA interrompue.");
+        return;
+      }
+      setBannerErr(errorMessage(err) || "Le Grand Stratège IA n'a pas pu répondre.");
     } finally {
+      if (strategistAbortRef.current === controller) {
+        strategistAbortRef.current = null;
+      }
       setChatBusy(false);
     }
   }
@@ -383,13 +409,8 @@ export function FinancePortfolioArchitect({
     setBannerErr(null);
     setBannerInfo(null);
     try {
-      const cap = Math.max(200, Number(capitalEur.replace(",", ".")) || 5000);
-      const parseOpt = (s: string) => {
-        const t = s.trim().replace(",", ".");
-        if (!t) return null;
-        const n = Number(t);
-        return Number.isFinite(n) ? n : null;
-      };
+      const cap = Math.max(200, parseFrenchNumber(capitalEur) ?? 5000);
+      const parseOpt = (s: string) => parseFrenchNumber(s);
       const freqNum = Number(paymentFreq) || 0;
       const res = await generateCustomPortfolio({
         portfolio_id: portfolioId,
@@ -462,8 +483,10 @@ export function FinancePortfolioArchitect({
         nonZero.map(r => ({ symbol: r.symbol, pocket_id: r.pocket_id, amount_eur: r.amount_eur })),
       );
       setSimulation(sim);
-    } catch {
-      // Garde l'aperçu courant en cas d'erreur transitoire
+    } catch (err) {
+      setBannerErr(
+        `Recalcul de la simulation indisponible (${errorMessage(err)}). L'aperçu précédent reste affiché.`,
+      );
     } finally {
       setSimBusy(false);
     }
@@ -898,15 +921,27 @@ export function FinancePortfolioArchitect({
                 onChange={e => setInputMsg(e.target.value)}
                 onKeyDown={handleTextareaKeyDown}
               />
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnPrimary}`}
-                disabled={chatBusy || !inputMsg.trim()}
-                onClick={() => void sendStrategistPrompt(inputMsg)}
-              >
-                {chatBusy ? <LoaderCircle size={15} className={styles.spin} /> : <Send size={15} />}
-                Envoyer
-              </button>
+              {chatBusy ? (
+                <button
+                  type="button"
+                  className={styles.btn}
+                  onClick={stopStrategistChat}
+                  aria-label="Interrompre l'analyse du Grand Stratège IA"
+                >
+                  <Square size={14} />
+                  Interrompre
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  disabled={!inputMsg.trim()}
+                  onClick={() => void sendStrategistPrompt(inputMsg)}
+                >
+                  <Send size={15} />
+                  Envoyer
+                </button>
+              )}
             </div>
           </div>
 

@@ -823,3 +823,457 @@ export async function hydrateDividendUniverse(
     body: JSON.stringify({ universe }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Calendrier des publications de résultats (EODHD /api/calendar/earnings)
+// ---------------------------------------------------------------------------
+
+export type EarningsCalendarScope = "portfolio" | "watchlist" | "indices" | "all";
+export type EarningsCalendarStatus = "all" | "upcoming" | "reported";
+
+export type EarningsCalendarItem = {
+  symbol: string;
+  eod_code: string;
+  company_name: string;
+  exchange: string;
+  sector: string;
+  report_date: string;
+  fiscal_date: string;
+  timing: string;
+  timing_code: "before_market" | "after_market" | "";
+  currency: string;
+  eps_estimate: number | null;
+  eps_actual: number | null;
+  eps_difference: number | null;
+  surprise_pct: number | null;
+  days_until: number;
+  status: "reported" | "today" | "upcoming" | "past";
+  price: number | null;
+  change_1d_pct: number | null;
+  market_cap: number | null;
+  in_portfolio: boolean;
+  portfolio_names: string[];
+  in_watchlist: boolean;
+  indices: string[];
+};
+
+export type EarningsCalendarResponse = {
+  items: EarningsCalendarItem[];
+  count: number;
+  total_stored: number;
+  scope: EarningsCalendarScope;
+  status: EarningsCalendarStatus;
+  from_date: string;
+  to_date: string;
+  today: string;
+  scope_counts: Record<EarningsCalendarScope, number>;
+  available_indices: Array<{ code: string; name: string; flag: string }>;
+  last_synced_at: string | null;
+  synced_from: string | null;
+  synced_to: string | null;
+};
+
+export type EarningsCalendarSyncResponse = {
+  ok: boolean;
+  reason?: string;
+  from_date: string;
+  to_date: string;
+  rows_upserted: number;
+  credits_used: number;
+  synced_at?: string;
+};
+
+export async function fetchEarningsCalendar(params: {
+  scope?: EarningsCalendarScope;
+  from_date?: string;
+  to_date?: string;
+  status?: EarningsCalendarStatus;
+  search?: string;
+  index_code?: string;
+  limit?: number;
+  signal?: AbortSignal;
+}): Promise<EarningsCalendarResponse> {
+  const qs = new URLSearchParams();
+  if (params.scope) qs.set("scope", params.scope);
+  if (params.from_date) qs.set("from_date", params.from_date);
+  if (params.to_date) qs.set("to_date", params.to_date);
+  if (params.status) qs.set("status", params.status);
+  if (params.search?.trim()) qs.set("search", params.search.trim());
+  if (params.index_code?.trim()) qs.set("index_code", params.index_code.trim());
+  if (params.limit) qs.set("limit", String(params.limit));
+  return api<EarningsCalendarResponse>(`/finance/earnings-calendar?${qs.toString()}`, {
+    signal: params.signal,
+  });
+}
+
+export async function syncEarningsCalendar(payload?: {
+  days_back?: number;
+  days_ahead?: number;
+  symbols?: string[];
+}): Promise<EarningsCalendarSyncResponse> {
+  return api<EarningsCalendarSyncResponse>("/finance/earnings-calendar/sync", {
+    method: "POST",
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export function formatEarningsDateShort(isoDate: string | null | undefined): string {
+  if (!isoDate || isoDate.length < 10) return "—";
+  const [y, m, d] = isoDate.slice(0, 10).split("-");
+  if (!y || !m || !d) return isoDate;
+  return `${d}/${m}`;
+}
+
+export function formatEarningsCountdown(daysUntil: number | null | undefined): string {
+  if (daysUntil == null || !Number.isFinite(daysUntil)) return "";
+  if (daysUntil === 0) return "Aujourd'hui";
+  if (daysUntil === 1) return "Demain";
+  if (daysUntil > 1) return `J-${daysUntil}`;
+  return `Il y a ${Math.abs(daysUntil)}j`;
+}
+
+export function formatEarningsTimingShort(
+  timingCode: string | null | undefined,
+): string {
+  if (timingCode === "before_market") return "Avant ouv.";
+  if (timingCode === "after_market") return "Après clôt.";
+  return "";
+}
+
+// ── Transactions d'Initiés (SEC Form 4 — EODHD) ─────────────────────────────
+
+export type InsiderTransactionScope = "all" | "portfolio" | "watchlist" | "indices" | "symbol";
+export type InsiderTransactionAction = "all" | "buy" | "sell" | "other";
+
+export type InsiderTransactionItem = {
+  tx_uid: string;
+  symbol: string;
+  canonical_symbol: string;
+  company_name: string;
+  sector: string;
+  exchange: string;
+  transaction_date: string;
+  report_date: string;
+  owner_name: string;
+  owner_title: string;
+  transaction_code: string;
+  transaction_code_label: string;
+  acquired_disposed: string;
+  action: "buy" | "sell" | "other";
+  action_label: string;
+  shares: number | null;
+  price: number | null;
+  amount: number | null;
+  signed_amount: number | null;
+  post_shares: number | null;
+  sec_link: string;
+  in_portfolio: boolean;
+  portfolio_names: string[];
+  in_watchlist: boolean;
+  indices: string[];
+};
+
+export type InsiderSymbolSummary = {
+  symbol: string;
+  canonical_symbol: string;
+  company_name: string;
+  sector: string;
+  in_portfolio: boolean;
+  portfolio_names: string[];
+  in_watchlist: boolean;
+  tx_count: number;
+  buy_count: number;
+  sell_count: number;
+  distinct_buyers: number;
+  distinct_sellers: number;
+  buy_volume: number;
+  sell_volume: number;
+  net_volume: number;
+  is_cluster_buy: boolean;
+  last_date: string;
+};
+
+export type InsiderTransactionsSummary = {
+  total_count: number;
+  buy_count: number;
+  sell_count: number;
+  other_count: number;
+  buy_volume: number;
+  sell_volume: number;
+  net_volume: number;
+  buy_sell_ratio: number | null;
+  unique_symbols: number;
+  cluster_buy_count: number;
+};
+
+export type InsiderTransactionsResponse = {
+  items: InsiderTransactionItem[];
+  by_symbol: InsiderSymbolSummary[];
+  cluster_buys: InsiderSymbolSummary[];
+  summary: InsiderTransactionsSummary;
+  scope_counts: {
+    all: number;
+    portfolio: number;
+    watchlist: number;
+    indices: number;
+  };
+  available_indices: Array<{ code: string; name: string; flag: string }>;
+  last_synced_at: string | null;
+  total_stored: number;
+  applied_filters: {
+    scope: InsiderTransactionScope;
+    action: InsiderTransactionAction;
+    only_open_market: boolean;
+    from_date: string;
+    to_date: string;
+    min_amount: number | null;
+    search: string;
+    symbol: string;
+    index_code: string;
+  };
+};
+
+export type InsiderSyncResponse = {
+  ok: boolean;
+  reason?: string;
+  code: string | null;
+  from_date: string;
+  to_date: string;
+  rows_upserted: number;
+  credits_used: number;
+  synced_at?: string;
+};
+
+export async function fetchInsiderTransactions(
+  params: {
+    scope?: InsiderTransactionScope;
+    action?: InsiderTransactionAction;
+    only_open_market?: boolean;
+    from_date?: string;
+    to_date?: string;
+    min_amount?: number | null;
+    search?: string;
+    symbol?: string;
+    index_code?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<InsiderTransactionsResponse> {
+  const qs = new URLSearchParams();
+  if (params.scope) qs.set("scope", params.scope);
+  if (params.action) qs.set("action", params.action);
+  if (params.only_open_market !== undefined) {
+    qs.set("only_open_market", params.only_open_market ? "true" : "false");
+  }
+  if (params.from_date) qs.set("from_date", params.from_date);
+  if (params.to_date) qs.set("to_date", params.to_date);
+  if (params.min_amount != null && params.min_amount > 0) {
+    qs.set("min_amount", String(params.min_amount));
+  }
+  if (params.search) qs.set("search", params.search);
+  if (params.symbol) qs.set("symbol", params.symbol);
+  if (params.index_code) qs.set("index_code", params.index_code);
+  if (params.limit) qs.set("limit", String(params.limit));
+  return api<InsiderTransactionsResponse>(`/finance/insiders?${qs.toString()}`, {
+    signal: params.signal,
+  });
+}
+
+export async function syncInsiderTransactions(
+  payload: { code?: string; days_back?: number; limit?: number } = {},
+): Promise<InsiderSyncResponse> {
+  return api<InsiderSyncResponse>("/finance/insiders/sync", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function isSafeSecUrl(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function formatInsiderMoneyUsd(value: number | null | undefined, signed = false): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  const sign = signed ? (value > 0 ? "+" : value < 0 ? "−" : "") : (value < 0 ? "−" : "");
+  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(2).replace(".", ",")} Md$`;
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(2).replace(".", ",")} M$`;
+  if (abs >= 1_000) return `${sign}${Math.round(abs / 1_000).toLocaleString("fr-FR")} k$`;
+  return `${sign}${Math.round(abs).toLocaleString("fr-FR")} $`;
+}
+
+// ── Concurrents & Pairs Sectoriels (entrepôt SQLite local, 0 crédit API) ───
+
+export type FinancePeerScope = "auto" | "industry" | "sector";
+export type FinancePeerGeo = "all" | "zone" | "country";
+
+export type FinancePeerItem = {
+  symbol: string;
+  eod_ticker: string;
+  yahoo_symbol?: string | null;
+  name: string;
+  exchange: string;
+  country: string;
+  market_zone: string;
+  currency: string;
+  sector: string;
+  canonical_sector: string;
+  sector_label: string;
+  industry: string;
+  cap_category: string;
+  market_cap: number | null;
+  price: number | null;
+  change_1d_pct: number | null;
+  change_1m_pct: number | null;
+  change_ytd_pct: number | null;
+  change_1y_pct: number | null;
+  pe_ttm: number | null;
+  pe_forward: number | null;
+  peg_ratio: number | null;
+  ev_ebitda: number | null;
+  pb_ratio: number | null;
+  fcf_yield_pct: number | null;
+  dividend_yield_pct: number | null;
+  roic_pct: number | null;
+  roe_pct: number | null;
+  gross_margin_pct: number | null;
+  op_margin_pct: number | null;
+  net_margin_pct: number | null;
+  net_debt_ebitda: number | null;
+  debt_to_equity_pct: number | null;
+  rev_cagr_3y_pct: number | null;
+  eps_cagr_3y_pct: number | null;
+  beta: number | null;
+  analyst_upside_pct: number | null;
+  ih_score: number | null;
+  piotroski_f: number | null;
+  mos_intrinsic_pct: number | null;
+  div_safety_score: number | null;
+  has_fundamentals: boolean;
+  match_level?: "industry" | "sector";
+  similarity_score?: number;
+};
+
+export type FinancePeersMedians = {
+  market_cap: number | null;
+  pe_ttm: number | null;
+  pe_forward: number | null;
+  ev_ebitda: number | null;
+  pb_ratio: number | null;
+  fcf_yield_pct: number | null;
+  dividend_yield_pct: number | null;
+  op_margin_pct: number | null;
+  net_margin_pct: number | null;
+  roe_pct: number | null;
+  roic_pct: number | null;
+  rev_cagr_3y_pct: number | null;
+  eps_cagr_3y_pct: number | null;
+  net_debt_ebitda: number | null;
+  change_1y_pct: number | null;
+  ih_score: number | null;
+  mos_intrinsic_pct: number | null;
+  div_safety_score: number | null;
+};
+
+export type FinancePeerRank = {
+  rank: number;
+  total: number;
+} | null;
+
+export type FinancePeersPositioning = {
+  valuation: {
+    verdict: "discount" | "inline" | "premium" | "na";
+    pe_delta_pct: number | null;
+    ev_ebitda_delta_pct: number | null;
+    pe_rank: FinancePeerRank;
+  };
+  profitability: {
+    op_margin_delta_pts: number | null;
+    roe_delta_pts: number | null;
+    op_margin_rank: FinancePeerRank;
+  };
+  growth: {
+    rev_cagr_3y_delta_pts: number | null;
+    rev_cagr_3y_rank: FinancePeerRank;
+  };
+  quality: {
+    ih_score_delta_pts: number | null;
+    ih_score_rank: FinancePeerRank;
+  };
+};
+
+export type FinancePeersResponse = {
+  symbol: string;
+  target: FinancePeerItem;
+  scope_requested: FinancePeerScope;
+  scope_used: "industry" | "sector" | "mixed" | "none";
+  geo_filter: FinancePeerGeo;
+  counts: {
+    industry_total: number;
+    sector_total: number;
+    returned: number;
+  };
+  medians: FinancePeersMedians;
+  positioning: FinancePeersPositioning;
+  peers: FinancePeerItem[];
+};
+
+export async function fetchStockPeers(
+  symbol: string,
+  opts: {
+    scope?: FinancePeerScope;
+    geo?: FinancePeerGeo;
+    limit?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<FinancePeersResponse> {
+  const qs = new URLSearchParams();
+  qs.set("symbol", symbol.trim());
+  if (opts.scope) qs.set("scope", opts.scope);
+  if (opts.geo) qs.set("geo", opts.geo);
+  if (opts.limit) qs.set("limit", String(opts.limit));
+  return api<FinancePeersResponse>(`/finance/peers?${qs.toString()}`, {
+    signal: opts.signal,
+  });
+}
+
+export function formatPeerMarketCap(value: number | null | undefined, currency?: string): string {
+  if (value == null || !Number.isFinite(value) || value <= 0) return "—";
+  const cur = currency === "EUR" ? "€" : currency === "GBP" ? "£" : currency === "USD" ? "$" : "";
+  if (value >= 1e12) return `${(value / 1e12).toFixed(2).replace(".", ",")} T${cur}`;
+  if (value >= 1e9) return `${(value / 1e9).toFixed(1).replace(".", ",")} Md${cur}`;
+  if (value >= 1e6) return `${Math.round(value / 1e6).toLocaleString("fr-FR")} M${cur}`;
+  return `${Math.round(value).toLocaleString("fr-FR")}${cur ? ` ${cur}` : ""}`;
+}
+
+export function formatPeerDelta(
+  value: number | null | undefined,
+  unit: "%" | "pts" = "%",
+): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  const formatted = Math.abs(value).toFixed(1).replace(".", ",");
+  return `${sign}${formatted} ${unit}`;
+}
+
+export function filterPeersLocally(
+  peers: readonly FinancePeerItem[],
+  query: string,
+): FinancePeerItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...peers];
+  return peers.filter(p =>
+    p.symbol.toLowerCase().includes(q)
+    || p.eod_ticker.toLowerCase().includes(q)
+    || p.name.toLowerCase().includes(q)
+    || p.industry.toLowerCase().includes(q)
+    || p.country.toLowerCase().includes(q)
+    || p.exchange.toLowerCase().includes(q),
+  );
+}

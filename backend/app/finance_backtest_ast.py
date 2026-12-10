@@ -321,6 +321,23 @@ def _williams_r(highs: list[float], lows: list[float], closes: list[float], peri
     return out
 
 
+def extract_formula_identifiers(formula: str) -> set[str]:
+    """Retourne l'ensemble des identifiants variables (hors appels de fonctions) référencés par une formule."""
+    try:
+        tokens = _tokenize(formula)
+    except ValueError:
+        return set()
+    names: set[str] = set()
+    for idx, tok in enumerate(tokens):
+        if tok.kind != "ident":
+            continue
+        # Ignorer les noms de fonctions suivis de '('
+        if idx + 1 < len(tokens) and tokens[idx + 1].kind == "lparen":
+            continue
+        names.add(tok.value)
+    return names
+
+
 def evaluate_custom_formula_on_bars(
     formula: str,
     opens: list[float],
@@ -328,8 +345,9 @@ def evaluate_custom_formula_on_bars(
     lows: list[float],
     closes: list[float],
     volumes: list[float],
+    extra_series: dict[str, list[Num]] | None = None,
 ) -> list[Num]:
-    """Évalue une formule d'indicateur personnalisé sur des vecteurs OHLCV alignés."""
+    """Évalue une formule d'indicateur personnalisé sur des vecteurs OHLCV (et séries fondamentales PIT optionnelles)."""
     n = len(closes)
     if n == 0:
         return []
@@ -349,6 +367,11 @@ def evaluate_custom_formula_on_bars(
         "true": [1.0] * n,
         "false": [0.0] * n,
     }
+    if extra_series:
+        for k, vec in extra_series.items():
+            norm_k = k.strip().lower()
+            if norm_k and norm_k not in sources and len(vec) == n:
+                sources[norm_k] = vec
 
     def eval_node(node: dict[str, Any]) -> list[Num]:
         kind = node["kind"]
@@ -358,7 +381,7 @@ def evaluate_custom_formula_on_bars(
             name = node["name"]
             if name not in sources:
                 raise ValueError(
-                    f"Série inconnue « {name} ». Utilisez close, open, high, low, volume, hl2, hlc3 ou ohlc4."
+                    f"Série inconnue « {name} ». Utilisez close, open, high, low, volume, hl2, hlc3, ohlc4 ou un champ fondamental PIT."
                 )
             return sources[name]
         if kind == "index":

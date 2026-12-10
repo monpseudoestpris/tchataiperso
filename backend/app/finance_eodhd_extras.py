@@ -272,27 +272,179 @@ async def fetch_eodhd_earnings_calendar(
     return out[:12]
 
 
-async def fetch_eodhd_insider_transactions(
-    ticker: str,
+async def fetch_eodhd_earnings_calendar_range(
+    from_date: str,
+    to_date: str,
     api_key: str,
-    limit: int = 40,
+    *,
+    symbols: list[str] | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Récupère les transactions d'initiés SEC Form 4 (`/api/insider-transactions`)."""
-    if not ticker or not api_key:
+    """Récupère le calendrier global (`/api/calendar/earnings`) sur une plage de dates (1 crédit API)."""
+    if not api_key or not from_date or not to_date:
         return None
-    url = (
-        f"https://eodhd.com/api/insider-transactions?code={urllib.parse.quote(ticker)}"
-        f"&limit={max(1, min(limit, 100))}&api_token={urllib.parse.quote(api_key)}&fmt=json"
-    )
+    clean_syms = [str(s or "").strip().upper() for s in (symbols or []) if str(s or "").strip()]
+    if clean_syms:
+        joined = ",".join(dict.fromkeys(clean_syms))
+        url = (
+            f"https://eodhd.com/api/calendar/earnings?symbols={urllib.parse.quote(joined)}"
+            f"&from={urllib.parse.quote(from_date)}&to={urllib.parse.quote(to_date)}"
+            f"&api_token={urllib.parse.quote(api_key)}&fmt=json"
+        )
+    else:
+        url = (
+            "https://eodhd.com/api/calendar/earnings"
+            f"?from={urllib.parse.quote(from_date)}&to={urllib.parse.quote(to_date)}"
+            f"&api_token={urllib.parse.quote(api_key)}&fmt=json"
+        )
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=8.0), follow_redirects=False) as client:
             record_eodhd_call(url)
             resp = await client.get(url)
             if resp.status_code != 200:
                 return None
             raw = resp.json()
-    except Exception as exc:
-        _logger.debug("Erreur insider-transactions EODHD (%s): %s", ticker, exc)
+    except (httpx.HTTPError, ValueError) as exc:
+        _logger.debug("Erreur calendar/earnings range EODHD (%s..%s): %s", from_date, to_date, exc)
+        return None
+
+    entries = raw.get("earnings") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    if not isinstance(entries, list):
+        return None
+    return [item for item in entries if isinstance(item, dict)]
+
+
+def _sanitize_sec_link(raw: Any) -> str:
+    """Valide un lien SEC Form 4 : autorise uniquement http(s):// (normalisé en https://)."""
+    url = str(raw or "").strip()
+    if not url:
+        return ""
+    if url.startswith("http://"):
+        url = "https://" + url[len("http://"):]
+    if not url.startswith("https://"):
+        return ""
+    parsed = urllib.parse.urlparse(url)
+    if not parsed.netloc:
+        return ""
+    return url
+
+
+def _normalize_eodhd_insider_item(item: dict[str, Any], *, fallback_symbol: str = "") -> dict[str, Any] | None:
+    """Normalise une entrée brute EODHD `/api/insider-transactions` (SEC Form 4)."""
+    if not isinstance(item, dict):
+        return None
+    dt = str(item.get("transactionDate") or item.get("date") or "").strip()[:10]
+    report_dt = str(item.get("reportDate") or item.get("date") or "").strip()[:10]
+    name = str(item.get("ownerName") or "").strip()
+    if not name or not dt:
+        return None
+
+    raw_code = str(item.get("code") or "").strip().upper()
+    raw_exch = str(item.get("exchange") or "").strip().upper() or "US"
+    if raw_code:
+        symbol = raw_code if "." in raw_code else f"{raw_code}.{raw_exch}"
+    else:
+        symbol = str(fallback_symbol or "").strip().upper()
+        if symbol and "." not in symbol:
+            symbol = f"{symbol}.{raw_exch}"
+
+    tx_code = str(item.get("transactionCode") or "").strip().upper()[:4]
+    acq_disp = str(item.get("transactionAcquiredDisposed") or "").strip().upper()[:1]
+    is_sale = tx_code == "S" or (tx_code == "" and acq_disp == "D")
+    is_buy = tx_code == "P" or (tx_code == "" and acq_disp == "A")
+    # Pour les codes non-marché ouvert (M, A, F, G...), on conserve la distinction via action_code
+    if tx_code == "S" or (not tx_code and acq_disp == "D"):
+        action_fr = "Vente"
+        action_code = "sell"
+    elif tx_code == "P" or (not tx_code and acq_disp == "A"):
+        action_fr = "Achat"
+        action_code = "buy"
+    elif acq_disp == "D":
+        action_fr = "Vente"
+        action_code = "other"
+    elif acq_disp == "A":
+        action_fr = "Achat"
+        action_code = "other"
+    else:
+        action_fr = tx_code or "Opération"
+        action_code = "other"
+
+    shares = _fnum(item.get("transactionAmount"))
+    price_tx = _fnum(item.get("transactionPrice"))
+    post_shares = _fnum(item.get("postTransactionAmount"))
+    amount = (abs(shares) * price_tx) if (shares is not None and price_tx is not None and price_tx > 0) else None
+    if amount is not None and (is_sale or is_buy or acq_disp in {"A", "D"}):
+        signed = -abs(amount) if (is_sale or acq_disp == "D") else abs(amount)
+    else:
+        signed = None
+
+    title_parts = [
+        str(item.get("officerTitle") or "").strip(),
+        str(item.get("ownerTitle") or "").strip(),
+        str(item.get("ownerRelationship") or "").strip(),
+    ]
+    relation = next((p for p in title_parts if p), "")
+    if not relation:
+        flags: list[str] = []
+        if item.get("isOfficer"):
+            flags.append("Dirigeant")
+        if item.get("isDirector"):
+            flags.append("Administrateur")
+        if item.get("isTenPercentOwner"):
+            flags.append("Actionnaire >10%")
+        relation = ", ".join(flags)
+
+    sec_link = _sanitize_sec_link(item.get("secLink") or item.get("link"))
+    return {
+        "symbol": symbol,
+        "exchange": raw_exch,
+        "date": dt,
+        "report_date": report_dt,
+        "owner_cik": str(item.get("ownerCik") or "").strip()[:32],
+        "name": name,
+        "relation": relation,
+        "transaction_code": tx_code,
+        "acquired_disposed": acq_disp,
+        "action": action_fr,
+        "action_code": action_code,
+        "shares": abs(shares) if shares is not None else None,
+        "price": price_tx,
+        "amount": round(amount, 2) if amount is not None else None,
+        "signed_amount": round(signed, 2) if signed is not None else None,
+        "post_shares": post_shares,
+        "sec_link": sec_link,
+    }
+
+
+async def fetch_eodhd_insider_transactions_feed(
+    api_key: str,
+    *,
+    code: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    limit: int = 1000,
+) -> list[dict[str, Any]] | None:
+    """Récupère un flux global ou ciblé de transactions d'initiés SEC Form 4 (`/api/insider-transactions`, 10 crédits)."""
+    if not api_key:
+        return None
+    params = [f"limit={max(1, min(int(limit or 1000), 1000))}", "fmt=json"]
+    clean_code = str(code or "").strip().upper()
+    if clean_code:
+        params.append(f"code={urllib.parse.quote(clean_code)}")
+    if from_date:
+        params.append(f"from={urllib.parse.quote(str(from_date).strip()[:10])}")
+    if to_date:
+        params.append(f"to={urllib.parse.quote(str(to_date).strip()[:10])}")
+    params.append(f"api_token={urllib.parse.quote(api_key)}")
+    url = f"https://eodhd.com/api/insider-transactions?{'&'.join(params)}"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=8.0), follow_redirects=False) as client:
+            record_eodhd_call(url)
+            resp = await client.get(url)
+            if resp.status_code != 200:
+                return None
+            raw = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        _logger.debug("Erreur insider-transactions feed EODHD (%s): %s", clean_code or "GLOBAL", exc)
         return None
 
     if not isinstance(raw, list):
@@ -300,34 +452,29 @@ async def fetch_eodhd_insider_transactions(
 
     out: list[dict[str, Any]] = []
     for item in raw:
-        if not isinstance(item, dict):
-            continue
-        dt = str(item.get("transactionDate") or item.get("date") or "").strip()[:10]
-        name = str(item.get("ownerName") or "").strip()
-        if not name:
-            continue
-        tx_code = str(item.get("transactionCode") or "").strip().upper()
-        acq_disp = str(item.get("transactionAcquiredDisposed") or "").strip().upper()
-        is_sale = tx_code == "S" or acq_disp == "D"
-        is_buy = tx_code == "P" or acq_disp == "A"
-        shares = _fnum(item.get("transactionAmount"))
-        price_tx = _fnum(item.get("transactionPrice"))
-        amount = (shares * price_tx) if (shares is not None and price_tx is not None) else None
-        signed = (-abs(amount) if is_sale else abs(amount)) if (amount is not None and (is_sale or is_buy)) else None
-        action = "Vente" if is_sale else ("Achat" if is_buy else (tx_code or "Opération"))
-        out.append({
-            "date": dt,
-            "name": name,
-            "relation": str(item.get("ownerTitle") or item.get("ownerRelationship") or "").strip(),
-            "action": action,
-            "shares": shares,
-            "price": price_tx,
-            "amount": amount,
-            "signed_amount": signed,
-        })
+        parsed = _normalize_eodhd_insider_item(item, fallback_symbol=clean_code)
+        if parsed is not None:
+            out.append(parsed)
+    out.sort(key=lambda r: (r.get("date") or "", r.get("report_date") or ""), reverse=True)
+    return out
 
-    out.sort(key=lambda r: r.get("date") or "", reverse=True)
-    return out[:30]
+
+async def fetch_eodhd_insider_transactions(
+    ticker: str,
+    api_key: str,
+    limit: int = 40,
+) -> list[dict[str, Any]] | None:
+    """Récupère les transactions d'initiés SEC Form 4 (`/api/insider-transactions`) pour un titre."""
+    if not ticker or not api_key:
+        return None
+    rows = await fetch_eodhd_insider_transactions_feed(
+        api_key,
+        code=ticker,
+        limit=max(1, min(limit, 100)),
+    )
+    if rows is None:
+        return None
+    return rows[:30]
 
 
 async def fetch_eodhd_macro_context(

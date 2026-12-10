@@ -91,6 +91,35 @@ export type FinanceDebugFundamentalsResponse = {
   categories: FinanceDebugCategory[];
 };
 
+export type UncleStockCheckEntry = {
+  metric_id: string;
+  period_key: string;
+  uncle_stock_raw: string;
+  uncle_stock_num: number | null;
+  note: string;
+  updated_at: string;
+};
+
+export type UncleStockChecksResponse = {
+  symbol: string;
+  checks: UncleStockCheckEntry[];
+};
+
+export type UncleStockUpsertInput = {
+  metric_id: string;
+  period_key: string;
+  uncle_stock_raw: string;
+  uncle_stock_num: number | null;
+  note?: string;
+};
+
+export type UncleStockUpsertResponse = {
+  symbol: string;
+  saved_count: number;
+  deleted_count: number;
+  checks: UncleStockCheckEntry[];
+};
+
 export async function fetchFinanceDebugFundamentals(
   symbol: string,
   refresh = false,
@@ -103,10 +132,41 @@ export async function fetchFinanceDebugFundamentals(
   });
 }
 
+export async function fetchFinanceDebugUncleStock(
+  symbol: string,
+  signal?: AbortSignal,
+): Promise<UncleStockChecksResponse> {
+  const qs = new URLSearchParams({ symbol: symbol.trim() });
+  return api<UncleStockChecksResponse>(`/finance/debug/uncle-stock?${qs.toString()}`, {
+    signal,
+  });
+}
+
+export async function saveFinanceDebugUncleStock(
+  symbol: string,
+  entries: UncleStockUpsertInput[],
+): Promise<UncleStockUpsertResponse> {
+  return api<UncleStockUpsertResponse>("/finance/debug/uncle-stock", {
+    method: "PUT",
+    body: JSON.stringify({ symbol: symbol.trim(), entries }),
+  });
+}
+
+export async function deleteFinanceDebugUncleStock(
+  symbol: string,
+): Promise<{ symbol: string; deleted_count: number }> {
+  const qs = new URLSearchParams({ symbol: symbol.trim() });
+  return api<{ symbol: string; deleted_count: number }>(`/finance/debug/uncle-stock?${qs.toString()}`, {
+    method: "DELETE",
+  });
+}
+
 export function formatDebugReportMarkdown(
   data: FinanceDebugFundamentalsResponse,
   categories: FinanceDebugCategory[],
+  checksMap?: Record<string, UncleStockCheckEntry>,
 ): string {
+  const hasUs = Boolean(checksMap && Object.values(checksMap).some((c) => c.uncle_stock_raw.trim()));
   const lines: string[] = [
     `# Audit Fondamentaux — ${data.name} (${data.symbol})`,
     `- **Devise** : ${data.currency} · **Source** : ${data.source_label || data.source_provider || "—"} · **Dernier exercice** : ${data.latest_fiscal_year || "—"}`,
@@ -116,8 +176,13 @@ export function formatDebugReportMarkdown(
   for (const cat of categories) {
     if (cat.metrics.length === 0) continue;
     lines.push(`## ${cat.order}. ${cat.label} (${cat.metrics.length})`);
-    lines.push("| Métrique | ID | Valeur | Screener | Formule | Substitution |");
-    lines.push("|---|---|---|---|---|---|");
+    if (hasUs) {
+      lines.push("| Métrique | ID | Valeur | Uncle Stock (Actuel) | Screener | Formule | Substitution |");
+      lines.push("|---|---|---|---|---|---|---|");
+    } else {
+      lines.push("| Métrique | ID | Valeur | Screener | Formule | Substitution |");
+      lines.push("|---|---|---|---|---|---|");
+    }
     for (const m of cat.metrics) {
       const esc = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
       const scr = m.screener_formatted
@@ -125,9 +190,16 @@ export function formatDebugReportMarkdown(
           ? `${m.screener_formatted} (${m.screener_delta_pct > 0 ? "+" : ""}${m.screener_delta_pct}%)`
           : m.screener_formatted
         : "—";
-      lines.push(
-        `| ${esc(m.label)} | \`${esc(m.metric_id)}\` | ${esc(m.formatted_value)} | ${esc(scr)} | ${esc(m.formula || "—")} | ${esc(m.substitution || "—")} |`,
-      );
+      if (hasUs) {
+        const usCur = checksMap?.[`${m.metric_id}::current`]?.uncle_stock_raw?.trim() || "—";
+        lines.push(
+          `| ${esc(m.label)} | \`${esc(m.metric_id)}\` | ${esc(m.formatted_value)} | ${esc(usCur)} | ${esc(scr)} | ${esc(m.formula || "—")} | ${esc(m.substitution || "—")} |`,
+        );
+      } else {
+        lines.push(
+          `| ${esc(m.label)} | \`${esc(m.metric_id)}\` | ${esc(m.formatted_value)} | ${esc(scr)} | ${esc(m.formula || "—")} | ${esc(m.substitution || "—")} |`,
+        );
+      }
     }
     lines.push("");
   }

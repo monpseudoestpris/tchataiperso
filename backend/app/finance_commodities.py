@@ -40,6 +40,7 @@ from .finance_warehouse import (
     upsert_instrument,
     warehouse_db_path,
 )
+from .finance_watchlist import compute_period_returns
 
 _logger = logging.getLogger("uvicorn.error")
 _COMMODITY_QUOTE_TTL_SEC = 15 * 60.0
@@ -435,6 +436,54 @@ async def list_commodities(
             for defn, q in zip(COMMODITY_DEFINITIONS, results):
                 quotes_by_code[defn["code"]] = q
 
+    if include_quotes and not settings.demo_mode:
+        # Hydrate sur 1 an les matières premières qui n'ont pas encore d'historique local
+        from .finance_indices import _yahoo_chart_to_eod_bars
+
+        missing_defs = [
+            d
+            for d in COMMODITY_DEFINITIONS
+            if refresh or len(get_stored_eod_bars(db_path, str(d["eod_ticker"]).upper(), limit=200)) < 180
+        ]
+        if missing_defs:
+            from_date = (datetime.date.today() - datetime.timedelta(days=400)).isoformat()
+            sem_h = asyncio.Semaphore(6)
+
+            async def _hydrate_com(defn: dict[str, Any], client: httpx.AsyncClient) -> None:
+                eod_t = str(defn["eod_ticker"]).upper()
+                y_sym = str(defn["yahoo_symbol"])
+                fetched: list[dict[str, Any]] = []
+                src = "EODHD"
+                async with sem_h:
+                    try:
+                        if eod_key:
+                            rows = await fetch_eodhd_historical_eod(
+                                client, eod_t, eod_key, limit=300, from_date=from_date
+                            )
+                            if rows:
+                                fetched = list(reversed(rows))
+                                src = "EODHD"
+                        if len(fetched) < 30 and y_sym:
+                            chart = await fetch_yahoo_chart(client, y_sym, range_period="1y", interval="1d")
+                            y_bars = _yahoo_chart_to_eod_bars(chart)
+                            if len(y_bars) > len(fetched):
+                                fetched = y_bars
+                                src = "Yahoo Finance"
+                    except Exception as exc:
+                        _logger.warning("Commodity 1Y hydration failed (%s): %s", eod_t, exc)
+                if fetched:
+                    try:
+                        upsert_eod_bars(db_path, eod_t, fetched, src, requested_limit=300)
+                    except Exception as exc:
+                        _logger.warning("Commodity EOD upsert failed (%s): %s", eod_t, exc)
+
+            async with httpx.AsyncClient(
+                headers={"User-Agent": DEFAULT_USER_AGENT},
+                follow_redirects=True,
+                timeout=12.0,
+            ) as h_client:
+                await asyncio.gather(*[_hydrate_com(d, h_client) for d in missing_defs])
+
     stored_set: set[str] = set()
     if db_path.exists():
         with _connect(db_path) as conn:
@@ -452,6 +501,22 @@ async def list_commodities(
             snap = get_snapshot(db_path, eod_ticker, "commodity_quote", max_age_seconds=_COMMODITY_QUOTE_TTL_SEC)
             if snap and isinstance(snap.get("normalized"), dict):
                 q = snap["normalized"]
+
+        bars = get_stored_eod_bars(db_path, eod_ticker, limit=275) if db_path.exists() else []
+        period_returns = compute_period_returns(
+            bars,
+            current_price=_safe_float(q.get("last_price")),
+            rt_change_pct=_safe_float(q.get("change_pct")),
+        )
+        sparkline: list[float] = []
+        for bar in bars[-63:]:
+            c_val = _safe_float(bar.get("adjusted_close") or bar.get("close"))
+            if c_val is not None and c_val > 0:
+                sparkline.append(round(c_val, 4))
+
+        resolved_price = q.get("last_price") if q.get("last_price") is not None else period_returns.get("price")
+        resolved_1d = q.get("change_pct") if q.get("change_pct") is not None else period_returns.get("change_1d_pct")
+
         items.append(
             {
                 "code": code,
@@ -465,10 +530,16 @@ async def list_commodities(
                 "category": defn["category"],
                 "kind": defn["kind"],
                 "description": defn["description"],
-                "cached": eod_ticker in stored_set,
-                "last_price": q.get("last_price"),
-                "change_pct": q.get("change_pct"),
-                "as_of": q.get("as_of"),
+                "cached": eod_ticker in stored_set or bool(bars),
+                "last_price": resolved_price,
+                "change_pct": resolved_1d,
+                "perf_1d": resolved_1d,
+                "perf_1w": period_returns.get("change_1w_pct"),
+                "perf_1m": period_returns.get("change_1m_pct"),
+                "perf_6m": period_returns.get("change_6m_pct"),
+                "perf_1y": period_returns.get("change_1y_pct"),
+                "sparkline": sparkline,
+                "as_of": q.get("as_of") or (str(bars[-1].get("date") or "") if bars else None),
                 "source": q.get("source") or "none",
             }
         )

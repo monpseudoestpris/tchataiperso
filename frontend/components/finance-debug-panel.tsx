@@ -8,26 +8,41 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   LoaderCircle,
   RefreshCw,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FocusEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 
 import {
   fetchFinanceDebugFundamentals,
+  fetchFinanceDebugUncleStock,
   formatDebugReportMarkdown,
+  saveFinanceDebugUncleStock,
   type FinanceDebugCategory,
   type FinanceDebugFundamentalsResponse,
   type FinanceDebugHistoryPoint,
   type FinanceDebugMetric,
   type FinanceDebugMetricSource,
+  type UncleStockCheckEntry,
+  type UncleStockUpsertInput,
 } from "@/lib/finance-debug-api";
+import {
+  buildDebugValidationExportCsv,
+  buildDebugValidationExportJson,
+  compareWithUncleStock,
+  parseUncleStockInput,
+  rowHasUncleStockFlag,
+  summarizeUncleStockChecks,
+  triggerFileDownload,
+  uncleStockCellKey,
+} from "@/lib/finance-debug-validation";
 
 import { FinanceDebugCalcModal } from "./finance-debug-calc-modal";
 import styles from "./finance-debug-panel.module.css";
 
-type StatusFilter = "all" | "ok" | "missing" | "mismatch";
+type StatusFilter = "all" | "ok" | "missing" | "mismatch" | "us_entered" | "us_mismatch";
 
 type HoveredCalcState = {
   label: string;
@@ -56,6 +71,94 @@ function formatRawNumeric(val: FinanceDebugMetric["raw_value"]): string | null {
   return String(val);
 }
 
+function UncleStockCellInput({
+  metricId,
+  metricLabel,
+  periodKey,
+  periodLabel,
+  ourRaw,
+  unit,
+  value,
+  onChange,
+  onFlush,
+}: {
+  metricId: string;
+  metricLabel: string;
+  periodKey: string;
+  periodLabel: string;
+  ourRaw: number | string | boolean | null | undefined;
+  unit: string;
+  value: string;
+  onChange: (metricId: string, periodKey: string, nextRaw: string) => void;
+  onFlush: () => void;
+}) {
+  const cmp = useMemo(() => compareWithUncleStock(ourRaw, unit, value), [ourRaw, unit, value]);
+  const inputCls =
+    cmp.status === "match"
+      ? `${styles.usInput} ${styles.usInputMatch}`
+      : cmp.status === "close"
+        ? `${styles.usInput} ${styles.usInputClose}`
+        : cmp.status === "mismatch"
+          ? `${styles.usInput} ${styles.usInputMismatch}`
+          : cmp.status === "missing_ours"
+            ? `${styles.usInput} ${styles.usInputMissingOurs}`
+            : styles.usInput;
+
+  const badgeLabel =
+    cmp.status === "match"
+      ? "✓"
+      : cmp.status === "close"
+        ? `≈ ${cmp.deltaPct != null ? `${cmp.deltaPct > 0 ? "+" : ""}${cmp.deltaPct.toFixed(1)}%` : ""}`
+        : cmp.status === "mismatch"
+          ? `≠ ${cmp.deltaPct != null ? `${cmp.deltaPct > 0 ? "+" : ""}${cmp.deltaPct.toFixed(1)}%` : ""}`
+          : cmp.status === "missing_ours"
+            ? "US seul"
+            : null;
+
+  const badgeCls =
+    cmp.status === "match"
+      ? `${styles.usBadge} ${styles.usBadgeMatch}`
+      : cmp.status === "close"
+        ? `${styles.usBadge} ${styles.usBadgeClose}`
+        : `${styles.usBadge} ${styles.usBadgeMismatch}`;
+
+  return (
+    <div className={styles.usCellWrap}>
+      <div className={styles.usInputRow}>
+        <input
+          type="text"
+          className={inputCls}
+          value={value}
+          placeholder="US…"
+          aria-label={`Uncle Stock ${metricLabel} (${periodLabel})`}
+          title={`Saisir la valeur Uncle Stock pour ${metricLabel} (${periodLabel})`}
+          onChange={(e) => onChange(metricId, periodKey, e.target.value)}
+          onBlur={onFlush}
+          onKeyDown={(e) => {
+            if (e.code === "Enter") {
+              e.currentTarget.blur();
+            }
+          }}
+        />
+        {badgeLabel && (
+          <span
+            className={badgeCls}
+            title={
+              cmp.deltaPct != null
+                ? `Écart cLAIr vs Uncle Stock : ${cmp.deltaPct > 0 ? "+" : ""}${cmp.deltaPct}%`
+                : cmp.status === "missing_ours"
+                  ? "Valeur présente sur Uncle Stock mais manquante dans cLAIr"
+                  : "Correspondance Uncle Stock"
+            }
+          >
+            {badgeLabel}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function FinanceDebugPanel({
   symbol,
   isActive,
@@ -74,11 +177,93 @@ export function FinanceDebugPanel({
   const [includeCatalog508, setIncludeCatalog508] = useState(false);
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
   const [copiedMode, setCopiedMode] = useState<"md" | "json" | null>(null);
+  const [checksMap, setChecksMap] = useState<Record<string, UncleStockCheckEntry>>({});
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [hoveredCalc, setHoveredCalc] = useState<HoveredCalcState | null>(null);
   const [modalTarget, setModalTarget] = useState<{
     metric: FinanceDebugMetric;
     year: string | null;
   } | null>(null);
+
+  const pendingSavesRef = useRef<Record<string, UncleStockUpsertInput>>({});
+  const saveTimerRef = useRef<number | null>(null);
+  const activeSymbolRef = useRef<string>(symbol);
+
+  useEffect(() => {
+    activeSymbolRef.current = symbol;
+  }, [symbol]);
+
+  const flushPendingSaves = useCallback(async (targetSymbol?: string) => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const sym = (targetSymbol || activeSymbolRef.current || "").trim();
+    const pendingEntries = Object.values(pendingSavesRef.current);
+    if (!sym || pendingEntries.length === 0) return;
+    pendingSavesRef.current = {};
+    setSaveState("saving");
+    try {
+      await saveFinanceDebugUncleStock(sym, pendingEntries);
+      setSaveState("saved");
+      setLastSavedAt(
+        new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      );
+    } catch {
+      // Remet les entrées en attente pour permettre une nouvelle tentative
+      for (const item of pendingEntries) {
+        pendingSavesRef.current[uncleStockCellKey(item.metric_id, item.period_key)] = item;
+      }
+      setSaveState("error");
+    }
+  }, []);
+
+  const handleUncleStockChange = useCallback(
+    (metricId: string, periodKey: string, nextRaw: string) => {
+      const key = uncleStockCellKey(metricId, periodKey);
+      const parsed = parseUncleStockInput(nextRaw);
+      const nowIso = new Date().toISOString();
+      setChecksMap((prev) => {
+        const existing = prev[key];
+        return {
+          ...prev,
+          [key]: {
+            metric_id: metricId,
+            period_key: periodKey,
+            uncle_stock_raw: nextRaw,
+            uncle_stock_num: parsed.num,
+            note: existing?.note ?? "",
+            updated_at: nowIso,
+          },
+        };
+      });
+      pendingSavesRef.current[key] = {
+        metric_id: metricId,
+        period_key: periodKey,
+        uncle_stock_raw: nextRaw,
+        uncle_stock_num: parsed.num,
+      };
+      setSaveState("saving");
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      const symSnapshot = symbol;
+      saveTimerRef.current = window.setTimeout(() => {
+        void flushPendingSaves(symSnapshot);
+      }, 450);
+    },
+    [flushPendingSaves, symbol],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      void flushPendingSaves(activeSymbolRef.current);
+    };
+  }, [flushPendingSaves]);
 
   const openCalcTooltip = useCallback(
     (
@@ -111,8 +296,16 @@ export function FinanceDebugPanel({
       setRefreshing(true);
       setError(null);
       try {
-        const res = await fetchFinanceDebugFundamentals(symbol, refresh);
+        const [res, usRes] = await Promise.all([
+          fetchFinanceDebugFundamentals(symbol, refresh),
+          fetchFinanceDebugUncleStock(symbol),
+        ]);
         setData(res);
+        const nextMap: Record<string, UncleStockCheckEntry> = {};
+        for (const item of usRes.checks) {
+          nextMap[uncleStockCellKey(item.metric_id, item.period_key)] = item;
+        }
+        setChecksMap(nextMap);
         setLoadedSymbol(symbol);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Erreur lors du chargement de l'audit fondamentaux.";
@@ -128,10 +321,19 @@ export function FinanceDebugPanel({
   useEffect(() => {
     if (!isActive || !symbol) return;
     const controller = new AbortController();
-    fetchFinanceDebugFundamentals(symbol, false, controller.signal)
-      .then((res) => {
+    Promise.all([
+      fetchFinanceDebugFundamentals(symbol, false, controller.signal),
+      fetchFinanceDebugUncleStock(symbol, controller.signal),
+    ])
+      .then(([res, usRes]) => {
         if (!controller.signal.aborted) {
           setData(res);
+          const nextMap: Record<string, UncleStockCheckEntry> = {};
+          for (const item of usRes.checks) {
+            nextMap[uncleStockCellKey(item.metric_id, item.period_key)] = item;
+          }
+          setChecksMap(nextMap);
+          setSaveState("idle");
           setLoadedSymbol(symbol);
           setError(null);
         }
@@ -142,8 +344,27 @@ export function FinanceDebugPanel({
         setError(msg);
         setLoadedSymbol(symbol);
       });
-    return () => controller.abort();
-  }, [isActive, symbol]);
+    return () => {
+      controller.abort();
+      void flushPendingSaves(symbol);
+    };
+  }, [isActive, symbol, flushPendingSaves]);
+
+  const historyYears = useMemo(
+    () =>
+      (data
+        ? data.history_years && data.history_years.length > 0
+          ? data.history_years
+          : data.fiscal_years.slice(-5)
+        : []
+      ).slice(-5),
+    [data],
+  );
+
+  const usSummary = useMemo(
+    () => (data ? summarizeUncleStockChecks(data, checksMap) : { entered: 0, match: 0, close: 0, mismatch: 0, missing_ours: 0 }),
+    [data, checksMap],
+  );
 
   const visibleCategories: FinanceDebugCategory[] = useMemo(() => {
     if (!data) return [];
@@ -153,7 +374,11 @@ export function FinanceDebugPanel({
       .filter((cat) => selectedCat === "all" || cat.id === selectedCat)
       .map((cat) => {
         const filtered = cat.metrics.filter((m) => {
-          if (statusFilter !== "all" && m.status !== statusFilter) return false;
+          if (statusFilter === "us_entered" || statusFilter === "us_mismatch") {
+            if (!rowHasUncleStockFlag(m, historyYears, checksMap, statusFilter)) return false;
+          } else if (statusFilter !== "all" && m.status !== statusFilter) {
+            return false;
+          }
           if (!q) return true;
           const hay = `${m.label} ${m.metric_id} ${m.sub_category} ${m.formula} ${m.substitution} ${m.notes}`.toLowerCase();
           return hay.includes(q);
@@ -161,7 +386,7 @@ export function FinanceDebugPanel({
         return { ...cat, metrics: filtered };
       })
       .filter((cat) => cat.metrics.length > 0);
-  }, [data, includeCatalog508, selectedCat, statusFilter, query]);
+  }, [data, includeCatalog508, selectedCat, statusFilter, query, historyYears, checksMap]);
 
   const totalDisplayed = useMemo(
     () => visibleCategories.reduce((acc, c) => acc + c.metrics.length, 0),
@@ -172,14 +397,27 @@ export function FinanceDebugPanel({
     if (!data) return;
     const text =
       mode === "json"
-        ? JSON.stringify(data, null, 2)
-        : formatDebugReportMarkdown(data, visibleCategories);
+        ? buildDebugValidationExportJson(data, checksMap)
+        : formatDebugReportMarkdown(data, visibleCategories, checksMap);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedMode(mode);
       window.setTimeout(() => setCopiedMode(null), 1800);
     } catch {
       setError("Impossible de copier dans le presse-papiers.");
+    }
+  };
+
+  const handleExportFile = (format: "json" | "csv") => {
+    if (!data) return;
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const safeSym = data.symbol.replace(/[^a-zA-Z0-9._-]/g, "_");
+    if (format === "json") {
+      const content = buildDebugValidationExportJson(data, checksMap);
+      triggerFileDownload(`debug-uncle-stock-${safeSym}-${dateStamp}.json`, content, "application/json;charset=utf-8");
+    } else {
+      const content = buildDebugValidationExportCsv(data, checksMap);
+      triggerFileDownload(`debug-uncle-stock-${safeSym}-${dateStamp}.csv`, content, "text/csv;charset=utf-8");
     }
   };
 
@@ -226,10 +464,6 @@ export function FinanceDebugPanel({
 
   const allCollapsed =
     visibleCategories.length > 0 && visibleCategories.every((c) => Boolean(collapsedCats[c.id]));
-  const historyYears = (data.history_years && data.history_years.length > 0
-    ? data.history_years
-    : data.fiscal_years.slice(-5)
-  ).slice(-5);
 
   return (
     <div className={styles.root}>
@@ -256,6 +490,24 @@ export function FinanceDebugPanel({
           </div>
 
           <div className={styles.headerActions}>
+            {saveState !== "idle" && (
+              <span
+                className={`${styles.saveStatusPill} ${
+                  saveState === "saved"
+                    ? styles.saveStatusOk
+                    : saveState === "error"
+                      ? styles.saveStatusErr
+                      : ""
+                }`}
+                role="status"
+              >
+                {saveState === "saving"
+                  ? "Sauvegarde…"
+                  : saveState === "saved"
+                    ? `Enregistré ${lastSavedAt ?? ""}`
+                    : "Erreur sauvegarde"}
+              </span>
+            )}
             <button
               type="button"
               className={styles.actionBtn}
@@ -263,6 +515,24 @@ export function FinanceDebugPanel({
             >
               {allCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
               <span>{allCollapsed ? "Tout déplier" : "Tout replier"}</span>
+            </button>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => handleExportFile("csv")}
+              title="Télécharger un fichier CSV complet avec valeurs cLAIr, Uncle Stock et écarts"
+            >
+              <Download size={14} />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => handleExportFile("json")}
+              title="Télécharger un fichier JSON complet pour vérification et débogage"
+            >
+              <Download size={14} />
+              <span>Export JSON</span>
             </button>
             <button
               type="button"
@@ -327,6 +597,24 @@ export function FinanceDebugPanel({
               {data.summary.catalog_508_computed} / {data.summary.catalog_508_total}
             </span>
           </div>
+          <div className={styles.kpiBox}>
+            <span className={styles.kpiLabel}>Saisies Uncle Stock</span>
+            <span className={styles.kpiValue}>{usSummary.entered}</span>
+          </div>
+          <div className={styles.kpiBox}>
+            <span className={styles.kpiLabel}>Validées US (OK)</span>
+            <span className={`${styles.kpiValue} ${styles.kpiOk}`}>{usSummary.match}</span>
+          </div>
+          <div className={styles.kpiBox}>
+            <span className={styles.kpiLabel}>Écarts US</span>
+            <span
+              className={`${styles.kpiValue} ${
+                usSummary.mismatch + usSummary.missing_ours > 0 ? styles.kpiDanger : styles.kpiOk
+              }`}
+            >
+              {usSummary.mismatch + usSummary.missing_ours}
+            </span>
+          </div>
         </div>
       </section>
 
@@ -350,6 +638,8 @@ export function FinanceDebugPanel({
                 ["ok", "Calculées"],
                 ["missing", "Manquantes"],
                 ["mismatch", `Écarts (${data.summary.mismatch})`],
+                ["us_entered", `Saisies US (${usSummary.entered})`],
+                ["us_mismatch", `Écarts US (${usSummary.mismatch + usSummary.missing_ours})`],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -546,6 +836,17 @@ export function FinanceDebugPanel({
                                     )}
                                   </div>
                                 )}
+                                <UncleStockCellInput
+                                  metricId={m.metric_id}
+                                  metricLabel={m.label}
+                                  periodKey="current"
+                                  periodLabel="Actuel"
+                                  ourRaw={m.raw_value}
+                                  unit={m.unit}
+                                  value={checksMap[uncleStockCellKey(m.metric_id, "current")]?.uncle_stock_raw ?? ""}
+                                  onChange={handleUncleStockChange}
+                                  onFlush={() => void flushPendingSaves(symbol)}
+                                />
                               </td>
                               {historyYears.map((yr) => {
                                 const pt = histByYear.get(yr);
@@ -600,6 +901,17 @@ export function FinanceDebugPanel({
                                     ) : (
                                       "—"
                                     )}
+                                    <UncleStockCellInput
+                                      metricId={m.metric_id}
+                                      metricLabel={m.label}
+                                      periodKey={yr}
+                                      periodLabel={yr}
+                                      ourRaw={pt?.raw_value ?? null}
+                                      unit={m.unit}
+                                      value={checksMap[uncleStockCellKey(m.metric_id, yr)]?.uncle_stock_raw ?? ""}
+                                      onChange={handleUncleStockChange}
+                                      onFlush={() => void flushPendingSaves(symbol)}
+                                    />
                                   </td>
                                 );
                               })}

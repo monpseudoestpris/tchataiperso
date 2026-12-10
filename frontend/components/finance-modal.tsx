@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FinanceAiHistoryPanel } from "@/components/finance-ai-history-panel";
 import { FinanceCustomIndicatorModal } from "@/components/finance-custom-indicator-modal";
 import { FinanceDebugPanel } from "@/components/finance-debug-panel";
@@ -34,6 +34,10 @@ import {
   projectDividendsToBars,
   type ProjectedBarDividend,
 } from "@/lib/chart-dividends";
+import {
+  normalizeFundamentalConfigs,
+  type FundamentalOverlayConfig,
+} from "@/lib/chart-fundamentals";
 import type { IndicatorFillConfig } from "@/lib/chart-zone-fills";
 import {
   DEFAULT_INDICATOR_PARAMS,
@@ -44,9 +48,19 @@ import {
   type IndicatorParamsMap,
 } from "@/lib/indicator-params";
 import { FinanceMoatPanel } from "@/components/finance-moat-panel";
+import { FinancePeersPanel } from "@/components/finance-peers-panel";
 import { FinanceNewsPanel } from "@/components/finance-news-panel";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
 import { FinancePortfolioPanel } from "@/components/finance-portfolio-panel";
+import { FinanceEarningsCalendarPanel } from "@/components/finance-earnings-calendar";
+import { FinanceInsidersPanel } from "@/components/finance-insiders-panel";
+import { FinanceSectorsPanel } from "@/components/finance-sectors-panel";
+import { FinanceThematicReportsPanel } from "@/components/finance-thematic-reports-panel";
+import {
+  formatEarningsCountdown,
+  formatEarningsDateShort,
+  formatEarningsTimingShort,
+} from "@/lib/finance-api";
 import { FinanceScreenerPanel } from "@/components/finance-screener-panel";
 import { FinanceCommoditiesStrip } from "@/components/finance-commodities-strip";
 import { FinanceSyncPanel } from "@/components/finance-sync-panel";
@@ -66,7 +80,9 @@ import {
   Bug,
   Building2,
   Calendar,
+  CalendarDays,
   Check,
+  ChevronDown,
   ChevronRight,
   ClipboardList,
   Coins,
@@ -74,7 +90,10 @@ import {
   Database,
   ExternalLink,
   FileText,
+  Flame,
   FlaskConical,
+  GitCompareArrows,
+  Globe2,
   HelpCircle,
   History,
   LineChart,
@@ -83,6 +102,8 @@ import {
   MessageSquarePlus,
   Minimize2,
   Newspaper,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -95,6 +116,7 @@ import {
   Target,
   TrendingDown,
   TrendingUp,
+  UserCheck,
   Trophy,
   Wallet,
   X,
@@ -114,6 +136,8 @@ import {
   fetchFinanceSyncStatus,
   fetchIndexComposition,
   fetchPrincipalIndices,
+  fetchFinanceAnnualHistory,
+  fetchFinanceStatements,
   fetchWatchlistState,
   importIndexToWatchlist,
   loadIndexPerformances,
@@ -123,6 +147,7 @@ import {
   seedDefaultWatchlist,
   updateCustomIndicator,
   updateWatchlistItemNote,
+  type AnnualComputedHistoryResponse,
   type CatalogSearchItem,
   type Config,
   type CustomIndicator,
@@ -133,6 +158,7 @@ import {
   type FinanceSyncProgress,
   type FinanceWatchlistMeta,
   type FinancialDashboardData,
+  type FinancialStatements,
   type FinancialStats,
   type IndexCompositionResponse,
   type IndexConstituent,
@@ -147,11 +173,15 @@ import {
 } from "@/lib/api";
 
 export type FinanceMainTab =
+  | "sectors"
   | "search_indices"
   | "fundamentals"
   | "chart_tech"
   | "screener"
   | "portfolio"
+  | "earnings"
+  | "insiders"
+  | "thematic_reports"
   | "data_sync"
   | "trading_game"
   | "backtest";
@@ -182,6 +212,7 @@ type ActiveTab =
   | "analysts"
   | "profile"
   | "moat"
+  | "peers"
   | "experts"
   | "ai_history"
   | "news"
@@ -204,6 +235,7 @@ type ChartTabConfig = {
   timeframe: FinanceRange;
   chartView: "advanced" | "line";
   showDividends?: boolean;
+  fundamentals?: FundamentalOverlayConfig[];
   activeNative: IndicatorKey[];
   activeCustomIds: string[];
   indicatorParams: IndicatorParamsMap;
@@ -337,6 +369,7 @@ function loadSavedChartTabs(): ChartTabConfig[] {
         timeframe,
         chartView,
         showDividends: Boolean(obj.showDividends),
+        fundamentals: normalizeFundamentalConfigs(obj.fundamentals),
         activeNative,
         activeCustomIds,
         indicatorParams: normalizeIndicatorParams(obj.indicatorParams),
@@ -413,6 +446,30 @@ export function FinanceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mainTab, setMainTab] = useState<MainTab>("fundamentals");
+  const [navCollapsed, setNavCollapsed] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("clair_finance_nav_collapsed_v1") === "1";
+    } catch {
+      return false;
+    }
+  });
+  function toggleNavCollapsed() {
+    setNavCollapsed(prev => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("clair_finance_nav_collapsed_v1", next ? "1" : "0");
+      } catch {
+        // ignore storage errors in sandboxed frames
+      }
+      return next;
+    });
+  }
+  const [pendingScreenerSector, setPendingScreenerSector] = useState<{
+    nonce: number;
+    sector: string;
+  } | null>(null);
+  const [insidersSymbolFilter, setInsidersSymbolFilter] = useState<string>("");
   const [mountedMainTabs, setMountedMainTabs] = useState<Partial<Record<MainTab, boolean>>>({
     fundamentals: true,
   });
@@ -454,6 +511,16 @@ export function FinanceModal({
   const [dividendsLoadingSymbol, setDividendsLoadingSymbol] = useState<string | null>(null);
   const [dividendsError, setDividendsError] = useState<string | null>(null);
   const [dividendsRetryNonce, setDividendsRetryNonce] = useState(0);
+  const [statementsBySymbol, setStatementsBySymbol] = useState<Record<string, FinancialStatements>>({});
+  const [statementsLoadingSymbol, setStatementsLoadingSymbol] = useState<string | null>(null);
+  const [statementsError, setStatementsError] = useState<string | null>(null);
+  const [statementsRequested, setStatementsRequested] = useState(false);
+  const [statementsRetryNonce, setStatementsRetryNonce] = useState(0);
+  const [annualHistoryBySymbol, setAnnualHistoryBySymbol] = useState<
+    Record<string, AnnualComputedHistoryResponse>
+  >({});
+  const [annualHistoryLoadingSymbol, setAnnualHistoryLoadingSymbol] = useState<string | null>(null);
+  const [annualHistoryError, setAnnualHistoryError] = useState<string | null>(null);
   const activeChartTab = useMemo(
     () => chartTabs.find(t => t.id === activeChartTabId) ?? chartTabs[0],
     [chartTabs, activeChartTabId],
@@ -470,9 +537,33 @@ export function FinanceModal({
   const [editingIndicator, setEditingIndicator] = useState<CustomIndicator | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpGuide, setHelpGuide] = useState<FinanceHelpGuideId>("intrinsic");
+  const [guidesMenuOpen, setGuidesMenuOpen] = useState(false);
+  const guidesMenuRef = useRef<HTMLDivElement>(null);
   const [pendingBacktestImport, setPendingBacktestImport] = useState<PendingScreenerBacktestImport | null>(null);
 
+  useEffect(() => {
+    if (!guidesMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (guidesMenuRef.current && !guidesMenuRef.current.contains(ev.target as Node)) {
+        setGuidesMenuOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.code === "Escape") {
+        ev.stopPropagation();
+        setGuidesMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [guidesMenuOpen]);
+
   function openHelpGuide(guide: FinanceHelpGuideId = "intrinsic") {
+    setGuidesMenuOpen(false);
     setHelpGuide(guide);
     setHelpOpen(true);
   }
@@ -1479,6 +1570,107 @@ export function FinanceModal({
     return () => controller.abort();
   }, [showDividends, dividendSymbolTarget, dividendSymbolKey, dividendsBySymbol, dividendsRetryNonce, data?.currency]);
 
+  const activeFundamentals = useMemo(
+    () => activeChartTab.fundamentals ?? [],
+    [activeChartTab.fundamentals],
+  );
+  const needsChartStatements = activeFundamentals.length > 0 || statementsRequested;
+  const cachedStatements = dividendSymbolKey ? statementsBySymbol[dividendSymbolKey] ?? null : null;
+  const statementsLoading = Boolean(
+    needsChartStatements && dividendSymbolKey && statementsLoadingSymbol === dividendSymbolKey,
+  );
+
+  useEffect(() => {
+    if (!needsChartStatements || !dividendSymbolTarget || !dividendSymbolKey) return;
+    if (statementsBySymbol[dividendSymbolKey] && statementsRetryNonce === 0) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setStatementsLoadingSymbol(dividendSymbolKey);
+        setStatementsError(null);
+      }
+    });
+    fetchFinanceStatements(dividendSymbolTarget, statementsRetryNonce > 0)
+      .then(res => {
+        if (cancelled) return;
+        setStatementsBySymbol(prev => ({ ...prev, [dividendSymbolKey]: res }));
+        if (statementsRetryNonce > 0) setStatementsRetryNonce(0);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setStatementsError(
+          err instanceof Error ? err.message : "Impossible de charger les données fondamentales.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setStatementsLoadingSymbol(prev => (prev === dividendSymbolKey ? null : prev));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    needsChartStatements,
+    dividendSymbolTarget,
+    dividendSymbolKey,
+    statementsBySymbol,
+    statementsRetryNonce,
+  ]);
+
+  const cachedAnnualHistory = dividendSymbolKey ? annualHistoryBySymbol[dividendSymbolKey] ?? null : null;
+  const annualHistoryLoading = Boolean(
+    needsChartStatements && dividendSymbolKey && annualHistoryLoadingSymbol === dividendSymbolKey,
+  );
+
+  useEffect(() => {
+    if (!needsChartStatements || !dividendSymbolTarget || !dividendSymbolKey) return;
+    if (annualHistoryBySymbol[dividendSymbolKey] && statementsRetryNonce === 0) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setAnnualHistoryLoadingSymbol(dividendSymbolKey);
+        setAnnualHistoryError(null);
+      }
+    });
+    fetchFinanceAnnualHistory(dividendSymbolTarget, statementsRetryNonce > 0)
+      .then(res => {
+        if (cancelled) return;
+        setAnnualHistoryBySymbol(prev => ({ ...prev, [dividendSymbolKey]: res }));
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setAnnualHistoryError(
+          err instanceof Error
+            ? err.message
+            : "Impossible de charger l'historique des valorisations et scores.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAnnualHistoryLoadingSymbol(prev => (prev === dividendSymbolKey ? null : prev));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    needsChartStatements,
+    dividendSymbolTarget,
+    dividendSymbolKey,
+    annualHistoryBySymbol,
+    statementsRetryNonce,
+  ]);
+
+  const handleRequestChartStatements = useCallback(() => {
+    setStatementsRequested(true);
+    if (statementsError || annualHistoryError) {
+      setStatementsError(null);
+      setAnnualHistoryError(null);
+      setStatementsRetryNonce(n => n + 1);
+    }
+  }, [statementsError, annualHistoryError]);
+
   const projectedDividends = useMemo<ProjectedBarDividend[]>(() => {
     if (!showDividends || !cachedDividendsEntry || filteredBars.length === 0) return [];
     return projectDividendsToBars(
@@ -1611,6 +1803,38 @@ export function FinanceModal({
                   <span className="finance-isin-tag" title="Code ISIN">
                     ISIN: {data.isin}
                   </span>
+                )}
+                {data.next_earnings && (
+                  <button
+                    type="button"
+                    className="finance-isin-tag"
+                    style={{
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      borderColor: "color-mix(in srgb, var(--accent) 45%, var(--border-subtle))",
+                    }}
+                    title={`Prochaine publication de résultats : ${data.next_earnings.report_date}${data.next_earnings.timing ? ` (${data.next_earnings.timing})` : ""}${data.next_earnings.eps_estimate != null ? ` · BPA est. ${data.next_earnings.eps_estimate.toFixed(2)} ${data.next_earnings.currency}` : ""}`}
+                    onClick={() => {
+                      setMainTab("fundamentals");
+                      setActiveTab("dossier");
+                      window.requestAnimationFrame(() => {
+                        document.getElementById("dossier-calendrier")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      });
+                    }}
+                  >
+                    <CalendarDays size={12} aria-hidden="true" />
+                    <span>
+                      Résultats : {formatEarningsDateShort(data.next_earnings.report_date)}
+                      {(() => {
+                        const cd = formatEarningsCountdown(data.next_earnings.days_until);
+                        const tm = formatEarningsTimingShort(data.next_earnings.timing_code);
+                        const parts = [cd, tm].filter(Boolean);
+                        return parts.length > 0 ? ` (${parts.join(" · ")})` : "";
+                      })()}
+                    </span>
+                  </button>
                 )}
                 {(() => {
                   const targetListId = heroFollowListId || activeListId;
@@ -1892,40 +2116,63 @@ export function FinanceModal({
                 <span>Listes ({watchlist.length})</span>
               </button>
               <FinanceThemeSwitcher />
-              <div className="finance-timeframe-selector" role="group" aria-label="Guides d'aide Finance & Screening (4 pages)">
+              <div className="finance-guides-menu-wrap" ref={guidesMenuRef}>
                 <button
                   type="button"
-                  className="finance-tf-btn"
-                  onClick={() => openHelpGuide("intrinsic")}
-                  title="Guide 1/4 : Valeurs intrinsèques & WACC (20 chapitres)"
+                  className={`finance-help-btn ${guidesMenuOpen ? "active" : ""}`}
+                  onClick={() => setGuidesMenuOpen(prev => !prev)}
+                  aria-expanded={guidesMenuOpen}
+                  aria-haspopup="menu"
+                  title="Ouvrir les 4 guides méthodologiques et référentiels Finance"
                 >
-                  <HelpCircle size={13} />
-                  <span>Aide · VI</span>
+                  <HelpCircle size={14} />
+                  <span>Guides &amp; Référentiels</span>
+                  <ChevronDown size={13} />
                 </button>
-                <button
-                  type="button"
-                  className="finance-tf-btn"
-                  onClick={() => openHelpGuide("scores")}
-                  title="Guide 2/4 : Les 31 Scores Uncle Stock (36 chapitres)"
-                >
-                  <span>31 Scores</span>
-                </button>
-                <button
-                  type="button"
-                  className="finance-tf-btn"
-                  onClick={() => openHelpGuide("ratios")}
-                  title="Guide 3/4 : Référentiel complet des 508 Ratios & Calculs"
-                >
-                  <span>508 Ratios</span>
-                </button>
-                <button
-                  type="button"
-                  className="finance-tf-btn"
-                  onClick={() => openHelpGuide("quant_algos")}
-                  title="Guide 4/4 : Algorithmes & Métriques de Screening Quantitatif (14 chapitres)"
-                >
-                  <span>Algos Quant</span>
-                </button>
+                {guidesMenuOpen && (
+                  <div
+                    className="finance-guides-dropdown"
+                    role="menu"
+                    aria-label="Guides et référentiels Finance"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("intrinsic")}
+                    >
+                      <strong>Valeurs intrinsèques &amp; WACC</strong>
+                      <small>20 méthodes de valorisation et hypothèses</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("scores")}
+                    >
+                      <strong>31 Scores Uncle Stock</strong>
+                      <small>Piotroski, Altman, Beneish, MOAT &amp; qualité</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("ratios")}
+                    >
+                      <strong>508 Ratios &amp; Calculs</strong>
+                      <small>Référentiel intégral des formules fondamentales</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("quant_algos")}
+                    >
+                      <strong>Algos Quantitatifs</strong>
+                      <small>14 moteurs de screening et métriques factorielles</small>
+                    </button>
+                  </div>
+                )}
               </div>
               {!standalone && (
                 <>
@@ -1962,111 +2209,187 @@ export function FinanceModal({
               </button>
             </div>
           </div>
+        </div>
 
+        {/* Workspace : navigation verticale à gauche + contenu principal + barre rétractable des listes à droite */}
+        <div className="finance-modal-workspace">
           <nav
             className="finance-main-tabs-nav"
             role="tablist"
+            aria-orientation="vertical"
             aria-label="Sections principales Finances"
+            data-collapsed={navCollapsed ? "true" : "false"}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "search_indices"}
-              className={`finance-main-tab-btn ${mainTab === "search_indices" ? "active" : ""}`}
-              onClick={() => switchMainTab("search_indices")}
-              title="Recherche & Indices boursiers"
-            >
-              <Search size={14} />
-              <span className="finance-main-tab-label">Indices</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "fundamentals"}
-              className={`finance-main-tab-btn ${mainTab === "fundamentals" ? "active" : ""}`}
-              onClick={() => switchMainTab("fundamentals")}
-              title="Fondamentaux & Ratios"
-            >
-              <ClipboardList size={14} />
-              <span className="finance-main-tab-label">Fondamentaux</span>
-              {data?.symbol && (
-                <span className="finance-main-tab-meta">{data.symbol}</span>
+            <div className="finance-nav-top-row">
+              {!navCollapsed && (
+                <span className="finance-nav-brand-label">Navigation</span>
               )}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "chart_tech"}
-              className={`finance-main-tab-btn ${mainTab === "chart_tech" ? "active" : ""}`}
-              onClick={() => switchMainTab("chart_tech")}
-              title="Cours & Indicateurs techniques"
-            >
-              <LineChart size={14} />
-              <span className="finance-main-tab-label">Graphique</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "screener"}
-              className={`finance-main-tab-btn ${mainTab === "screener" ? "active" : ""}`}
-              onClick={() => switchMainTab("screener")}
-              title="Screener Fondamental & Technique"
-            >
-              <SlidersHorizontal size={14} />
-              <span className="finance-main-tab-label">Screener</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "portfolio"}
-              className={`finance-main-tab-btn ${mainTab === "portfolio" ? "active" : ""}`}
-              onClick={() => switchMainTab("portfolio")}
-              title="Portefeuille unifié, Dividendes & Architecte IA (Gemini 4 Neon)"
-            >
-              <Briefcase size={14} />
-              <span className="finance-main-tab-label">Portefeuille</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "data_sync"}
-              className={`finance-main-tab-btn ${mainTab === "data_sync" ? "active" : ""}`}
-              onClick={() => switchMainTab("data_sync")}
-              title="Données EODHD & Synchronisations"
-            >
-              <Database size={14} />
-              <span className="finance-main-tab-label">Synchro</span>
-              {syncProgress?.is_running && (
-                <span className="finance-main-tab-meta">{syncProgress.percent}%</span>
-              )}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "trading_game"}
-              className={`finance-main-tab-btn ${mainTab === "trading_game" ? "active" : ""}`}
-              onClick={() => switchMainTab("trading_game")}
-              title="Défi Replay Trading"
-            >
-              <Trophy size={14} />
-              <span className="finance-main-tab-label">Replay</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === "backtest"}
-              className={`finance-main-tab-btn ${mainTab === "backtest" ? "active" : ""}`}
-              onClick={() => switchMainTab("backtest")}
-              title="Backtest VectorBT PRO"
-            >
-              <FlaskConical size={14} />
-              <span className="finance-main-tab-label">Backtest</span>
-            </button>
-          </nav>
-        </div>
+              <button
+                type="button"
+                className="finance-nav-collapse-btn"
+                onClick={toggleNavCollapsed}
+                aria-label={navCollapsed ? "Déployer le menu Finances" : "Réduire le menu Finances"}
+                title={navCollapsed ? "Déployer le menu" : "Réduire le menu"}
+              >
+                {navCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+              </button>
+            </div>
 
-        {/* Workspace : contenu principal à gauche + barre rétractable des listes à droite */}
-        <div className="finance-modal-workspace">
+            <div className="finance-nav-group">
+              {!navCollapsed && <span className="finance-nav-group-label">Marchés</span>}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "search_indices"}
+                className={`finance-main-tab-btn ${mainTab === "search_indices" ? "active" : ""}`}
+                onClick={() => switchMainTab("search_indices")}
+                title="Grands Indices, Matières Premières, Recherche & Compositions"
+              >
+                <Globe2 size={15} />
+                <span className="finance-main-tab-label">Marchés &amp; Indices</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "sectors"}
+                className={`finance-main-tab-btn ${mainTab === "sectors" ? "active" : ""}`}
+                onClick={() => switchMainTab("sectors")}
+                title="Tendances moyennes & Heatmap des secteurs (1J à 1A)"
+              >
+                <Flame size={15} />
+                <span className="finance-main-tab-label">Secteurs</span>
+              </button>
+            </div>
+
+            <div className="finance-nav-group">
+              {!navCollapsed && <span className="finance-nav-group-label">Analyse</span>}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "fundamentals"}
+                className={`finance-main-tab-btn ${mainTab === "fundamentals" ? "active" : ""}`}
+                onClick={() => switchMainTab("fundamentals")}
+                title="Fondamentaux & Ratios"
+              >
+                <ClipboardList size={15} />
+                <span className="finance-main-tab-label">Fondamentaux</span>
+                {!navCollapsed && data?.symbol && (
+                  <span className="finance-main-tab-meta">{data.symbol}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "chart_tech"}
+                className={`finance-main-tab-btn ${mainTab === "chart_tech" ? "active" : ""}`}
+                onClick={() => switchMainTab("chart_tech")}
+                title="Cours & Indicateurs techniques"
+              >
+                <LineChart size={15} />
+                <span className="finance-main-tab-label">Graphique</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "screener"}
+                className={`finance-main-tab-btn ${mainTab === "screener" ? "active" : ""}`}
+                onClick={() => switchMainTab("screener")}
+                title="Screener Fondamental & Technique"
+              >
+                <SlidersHorizontal size={15} />
+                <span className="finance-main-tab-label">Screener</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "thematic_reports"}
+                className={`finance-main-tab-btn ${mainTab === "thematic_reports" ? "active" : ""}`}
+                onClick={() => switchMainTab("thematic_reports")}
+                title="Rapports Thématiques : REIT & Infrastructures, Holdings & PE, Convictions des Gérants"
+              >
+                <Sparkles size={15} />
+                <span className="finance-main-tab-label">Rapports</span>
+              </button>
+            </div>
+
+            <div className="finance-nav-group">
+              {!navCollapsed && <span className="finance-nav-group-label">Suivi</span>}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "portfolio"}
+                className={`finance-main-tab-btn ${mainTab === "portfolio" ? "active" : ""}`}
+                onClick={() => switchMainTab("portfolio")}
+                title="Portefeuille unifié, Dividendes & Architecte IA (Gemini 4 Neon)"
+              >
+                <Briefcase size={15} />
+                <span className="finance-main-tab-label">Portefeuille</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "earnings"}
+                className={`finance-main-tab-btn ${mainTab === "earnings" ? "active" : ""}`}
+                onClick={() => switchMainTab("earnings")}
+                title="Calendrier des publications de résultats (EODHD)"
+              >
+                <CalendarDays size={15} />
+                <span className="finance-main-tab-label">Résultats</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "insiders"}
+                className={`finance-main-tab-btn ${mainTab === "insiders" ? "active" : ""}`}
+                onClick={() => switchMainTab("insiders")}
+                title="Transactions d'initiés SEC Form 4 & Cluster Buys (EODHD)"
+              >
+                <UserCheck size={15} />
+                <span className="finance-main-tab-label">Insiders</span>
+              </button>
+            </div>
+
+            <div className="finance-nav-group">
+              {!navCollapsed && <span className="finance-nav-group-label">Outils</span>}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "data_sync"}
+                className={`finance-main-tab-btn ${mainTab === "data_sync" ? "active" : ""}`}
+                onClick={() => switchMainTab("data_sync")}
+                title="Données EODHD & Synchronisations"
+              >
+                <Database size={15} />
+                <span className="finance-main-tab-label">Synchro</span>
+                {!navCollapsed && syncProgress?.is_running && (
+                  <span className="finance-main-tab-meta">{syncProgress.percent}%</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "trading_game"}
+                className={`finance-main-tab-btn ${mainTab === "trading_game" ? "active" : ""}`}
+                onClick={() => switchMainTab("trading_game")}
+                title="Défi Replay Trading"
+              >
+                <Trophy size={15} />
+                <span className="finance-main-tab-label">Replay</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "backtest"}
+                className={`finance-main-tab-btn ${mainTab === "backtest" ? "active" : ""}`}
+                onClick={() => switchMainTab("backtest")}
+                title="Backtest VectorBT PRO"
+              >
+                <FlaskConical size={15} />
+                <span className="finance-main-tab-label">Backtest</span>
+              </button>
+            </div>
+          </nav>
+
           <div className="finance-modal-body" ref={modalBodyRef}>
             {error && (
               <div className="finance-modal-error" role="alert">
@@ -2075,6 +2398,27 @@ export function FinanceModal({
                 <button type="button" onClick={() => void loadDetails(query)}>
                   <RefreshCw size={14} /> Réessayer
                 </button>
+              </div>
+            )}
+
+            {/* ONGLET SECTEURS : Heatmap des tendances sectorielles */}
+            {(mainTab === "sectors" || mountedMainTabs.sectors) && (
+              <div hidden={mainTab !== "sectors"}>
+                <FinanceSectorsPanel
+                  onSelectSymbol={async symbol => {
+                    setQuery(symbol);
+                    setMainTab("fundamentals");
+                    await loadDetails(symbol);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                  onOpenScreenerSector={sector => {
+                    setPendingScreenerSector({ nonce: Date.now(), sector });
+                    switchMainTab("screener");
+                  }}
+                  onOpenDataSync={() => switchMainTab("data_sync")}
+                />
               </div>
             )}
 
@@ -2155,6 +2499,14 @@ export function FinanceModal({
                     eufundCatalogOpen={eufundCatalogOpen}
                     syncOpen={mainTab === "data_sync"}
                     onToggleIndex={code => void handleToggleIndex(code)}
+                    onOpenIndexChart={async (eodTicker, name) => {
+                      setQuery(name || eodTicker);
+                      setMainTab("chart_tech");
+                      await loadDetails(eodTicker);
+                      window.requestAnimationFrame(() => {
+                        modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                      });
+                    }}
                     onToggleCatalog={() => {
                       setEufundCatalogOpen(false);
                       setIndxCatalogOpen(prev => {
@@ -2267,7 +2619,7 @@ export function FinanceModal({
               </div>
             )}
 
-            {mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
+            {mainTab !== "sectors" && mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "earnings" && mainTab !== "insiders" && mainTab !== "thematic_reports" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
               <div className="finance-modal-loading">
                 <LoaderCircle size={36} className="spin text-emerald" />
                 <p>Téléchargement des cours live et des états financiers (EOD Historical Data)…</p>
@@ -2281,6 +2633,7 @@ export function FinanceModal({
                   indices={indices}
                   watchlists={watchlists}
                   activeListId={activeListId}
+                  externalSectorRequest={pendingScreenerSector}
                   onOpenStock={async (target, displayName, openTab) => {
                     setQuery(displayName || target);
                     setMainTab(openTab);
@@ -2314,6 +2667,59 @@ export function FinanceModal({
                   onOpenModelModal={() => setModelModalOpen(true)}
                   onOpenStock={async (target, displayName, openTab) => {
                     setQuery(displayName || target);
+                    setMainTab(openTab);
+                    await loadDetails(target);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                />
+              </div>
+            )}
+
+            {/* ONGLET 6 : Calendrier des publications de résultats (EODHD) */}
+            {(mainTab === "earnings" || mountedMainTabs.earnings) && (
+              <div hidden={mainTab !== "earnings"}>
+                <FinanceEarningsCalendarPanel
+                  isActive={isOpen && mainTab === "earnings"}
+                  onSelectSymbol={async (target, openTab = "fundamentals") => {
+                    setQuery(target);
+                    setMainTab(openTab);
+                    await loadDetails(target);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                />
+              </div>
+            )}
+
+            {/* ONGLET 6b : Transactions d'initiés SEC Form 4 (EODHD) */}
+            {(mainTab === "insiders" || mountedMainTabs.insiders) && (
+              <div hidden={mainTab !== "insiders"}>
+                <FinanceInsidersPanel
+                  isActive={isOpen && mainTab === "insiders"}
+                  initialSymbolFilter={insidersSymbolFilter}
+                  onClearInitialSymbol={() => setInsidersSymbolFilter("")}
+                  onSelectSymbol={async (target, openTab = "fundamentals") => {
+                    setQuery(target);
+                    setMainTab(openTab);
+                    await loadDetails(target);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                />
+              </div>
+            )}
+
+            {/* ONGLET 6c : Rapports Thématiques (REIT, Holdings & PE, Convictions des Gérants) */}
+            {(mainTab === "thematic_reports" || mountedMainTabs.thematic_reports) && (
+              <div hidden={mainTab !== "thematic_reports"}>
+                <FinanceThematicReportsPanel
+                  isActive={isOpen && mainTab === "thematic_reports"}
+                  onSelectSymbol={async (target, openTab = "fundamentals") => {
+                    setQuery(target);
                     setMainTab(openTab);
                     await loadDetails(target);
                     window.requestAnimationFrame(() => {
@@ -2740,6 +3146,21 @@ export function FinanceModal({
                     onDeleteCustomIndicator={id => void handleDeleteCustomIndicator(id)}
                     markers={dividendMarkers}
                     dividendByDate={showDividends ? dividendByDate : undefined}
+                    statements={cachedStatements}
+                    statementsLoading={statementsLoading}
+                    statementsError={statementsError}
+                    annualHistory={cachedAnnualHistory}
+                    annualHistoryLoading={annualHistoryLoading}
+                    annualHistoryError={annualHistoryError}
+                    onRequestStatements={handleRequestChartStatements}
+                    barInterval={activeChartTab.barInterval}
+                    activeFundamentals={activeFundamentals}
+                    onChangeActiveFundamentals={nextFundamentals =>
+                      updateChartTab(activeChartTab.id, prev => ({
+                        ...prev,
+                        fundamentals: nextFundamentals,
+                      }))
+                    }
                   />
                 )}
 
@@ -2869,6 +3290,15 @@ export function FinanceModal({
                     </button>
                     <button
                       type="button"
+                      className={`finance-tab-btn ${activeTab === "peers" ? "active" : ""}`}
+                      onClick={() => setActiveTab("peers")}
+                      title="Concurrents directs (même industrie) et sociétés du même secteur"
+                    >
+                      <GitCompareArrows size={15} />
+                      <span>Concurrents &amp; Secteur</span>
+                    </button>
+                    <button
+                      type="button"
                       className={`finance-tab-btn ${activeTab === "experts" ? "active" : ""}`}
                       onClick={() => setActiveTab("experts")}
                     >
@@ -2917,6 +3347,11 @@ export function FinanceModal({
                       symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
                       onInsertIntoChat={onInsertIntoChat}
                       onOpenHelp={openHelpGuide}
+                      onOpenInsiders={targetSym => {
+                        setInsidersSymbolFilter(targetSym);
+                        switchMainTab("insiders");
+                      }}
+                      onOpenPeers={() => setActiveTab("peers")}
                     />
                   </div>
                 )}
@@ -3269,6 +3704,21 @@ export function FinanceModal({
                       companyName={data.long_name || data.short_name || data.symbol}
                       financialStats={data.financial_stats}
                       onInsertIntoChat={onInsertIntoChat}
+                    />
+                  </div>
+                )}
+
+                {/* Tab 7b: Concurrents & Sociétés du même secteur */}
+                {(activeTab === "peers" || mountedSubTabs.peers) && (
+                  <div className="finance-tab-content" hidden={activeTab !== "peers"}>
+                    <FinancePeersPanel
+                      symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
+                      isActive={isOpen && mainTab === "fundamentals" && activeTab === "peers"}
+                      onSelectSymbol={(targetSym, openTab = "fundamentals") => {
+                        setMainTab(openTab);
+                        void loadDetails(targetSym);
+                      }}
+                      onOpenScreenerSector={() => switchMainTab("screener")}
                     />
                   </div>
                 )}

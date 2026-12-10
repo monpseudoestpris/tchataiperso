@@ -90,12 +90,49 @@ def compute_period_returns(
     à partir d'une série chronologique de barres journalières.
     """
     dated_bars: list[tuple[datetime.date, float]] = []
+    raw_items: list[tuple[datetime.date, float, float]] = []
     for bar in bars:
-        d = _parse_bar_date(str(bar.get("date") or ""))
-        c = _safe_float(bar.get("adjusted_close") or bar.get("close"))
-        if d is not None and c is not None and c > 0:
-            dated_bars.append((d, c))
-    dated_bars.sort(key=lambda item: item[0])
+        d = _parse_bar_date(str(bar.get("date") or bar.get("bar_date") or ""))
+        if d is None:
+            continue
+        if bar.get("_split_normalized"):
+            c_n = _safe_float(bar.get("adjusted_close") or bar.get("close"))
+            if c_n is not None and c_n > 0:
+                dated_bars.append((d, c_n))
+            continue
+        c_raw = _safe_float(bar.get("close")) or _safe_float(bar.get("adjusted_close"))
+        c_adj = _safe_float(bar.get("adjusted_close")) or c_raw
+        if c_raw is not None and c_raw > 0 and c_adj is not None and c_adj > 0:
+            raw_items.append((d, c_raw, c_adj))
+
+    if raw_items and not dated_bars:
+        raw_items.sort(key=lambda item: item[0])
+        m = len(raw_items)
+        norm_c = [0.0] * m
+        norm_c[-1] = raw_items[-1][1]
+        for idx in range(m - 1, 0, -1):
+            c1, a1 = raw_items[idx][1], raw_items[idx][2]
+            c0, a0 = raw_items[idx - 1][1], raw_items[idx - 1][2]
+            r_raw = (c1 / c0) if c0 > 0 else 1.0
+            adj_ok = (0.0 < a0 < 999_990.0) and (0.0 < a1 < 999_990.0)
+            r_adj = (a1 / a0) if adj_ok else r_raw
+            eff_r = r_adj
+            if r_adj >= 8.0 or r_adj <= 0.125:
+                if 0.25 <= r_raw <= 4.0:
+                    eff_r = r_raw
+                elif r_adj >= 8.0 and r_raw >= 8.0 and 0.75 <= (r_adj / r_raw) <= 1.33:
+                    eff_r = 1.0
+                elif r_adj <= 0.125 and r_raw <= 0.125 and 0.75 <= (r_adj / r_raw) <= 1.33 and c1 >= 0.50:
+                    inv_s = 1.0 / r_raw
+                    near_i = round(inv_s)
+                    if near_i >= 8 and abs(inv_s - near_i) / near_i <= 0.15:
+                        eff_r = 1.0
+            if eff_r <= 0:
+                eff_r = 1.0
+            norm_c[idx - 1] = norm_c[idx] / eff_r
+        dated_bars = [(raw_items[k][0], norm_c[k]) for k in range(m)]
+    else:
+        dated_bars.sort(key=lambda item: item[0])
 
     if not dated_bars:
         return {
@@ -104,6 +141,7 @@ def compute_period_returns(
             "change_1w_pct": None,
             "change_1m_pct": None,
             "change_3m_pct": None,
+            "change_6m_pct": None,
             "change_ytd_pct": None,
             "change_1y_pct": None,
         }
@@ -153,6 +191,7 @@ def compute_period_returns(
         "change_1w_pct": _horizon_pct(7, 5, 4),
         "change_1m_pct": _horizon_pct(30, 21, 20),
         "change_3m_pct": _horizon_pct(90, 63, 60),
+        "change_6m_pct": _horizon_pct(182, 126, 115),
         "change_ytd_pct": _pct(ytd_ref_close),
         "change_1y_pct": _horizon_pct(365, 250, 200),
     }

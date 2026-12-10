@@ -155,3 +155,84 @@ def test_custom_ast_formula_evaluation_and_safety() -> None:
 
     with pytest.raises(ValueError):
         evaluate_custom_formula_on_bars("__import__('os').system('id')", opens, highs, lows, closes, vols)
+
+
+def test_pit_intrinsic_valuations_scores_and_hybrid_ast_formula(tmp_path) -> None:
+    """Vérifie le zéro look-ahead bias des VI/scores, le repli 13 poids Uncle Stock, la décote journalière et l'AST hybride."""
+    import pandas as pd
+
+    from app.finance_annual_store import (
+        ANNUAL_COMPUTED_SCHEMA_VERSION,
+        get_annual_computed_rows_bulk,
+        upsert_annual_computed_rows,
+    )
+    from app.finance_warehouse import init_warehouse
+
+    bars = _make_daily_bars("2024-01-02", 260, base_price=100.0)
+    panel = build_ohlcv_panel({"TEST.US": bars}, {"TEST.US": {"currency": "USD", "name": "Test Corp"}})
+
+    db_path = tmp_path / "finance_warehouse.db"
+    init_warehouse(db_path)
+    upsert_annual_computed_rows(
+        db_path,
+        "TEST.US",
+        [
+            {
+                "symbol": "TEST.US",
+                "fiscal_year": "2023",
+                "period_date": "2023-12-31",
+                "currency": "USD",
+                "ref_price_date": "2024-04-01",
+                "ref_price": 100.0,  # weight 1 -> 100
+                "ratios": {},
+                "scores": {
+                    "us_uncle_stock_score": 72.5,
+                    "us_quality_score": 81.0,
+                    "ih_score": 78.0,
+                },
+                "intrinsic": {
+                    # iv_summary_unclestock omis volontairement pour tester le repli 13 poids :
+                    # (200*5 + 150*4 + 250*2 + 100*1) / 12 = 2200 / 12 = 183.33
+                    "iv_dcf_fcf": 200.0,
+                    "iv_buffett": 150.0,
+                    "iv_lynch": 250.0,
+                    "iv_summary_corrected": 190.0,
+                },
+                "schema_version": ANNUAL_COMPUTED_SCHEMA_VERSION,
+                "computed_at": "2026-12-10T00:00:00+00:00",
+            }
+        ],
+    )
+
+    bulk = get_annual_computed_rows_bulk(db_path, ["TEST.US"])
+    assert "TEST.US" in bulk and len(bulk["TEST.US"]) == 1
+
+    # Avec annual_lag_days=90, l'exercice 2023-12-31 n'est visible qu'à partir du 2024-03-30
+    populate_pit_fundamentals(
+        panel,
+        facts_by_symbol={"TEST.US": {"annual": {}, "quarterly": {}}},
+        filing_dates_by_symbol={},
+        annual_lag_days=90,
+        annual_computed_by_symbol=bulk,
+    )
+
+    iv_us = panel.get_feature("iv_summary_unclestock")["TEST.US"]
+    mos_us = panel.get_feature("mos_unclestock_pct")["TEST.US"]
+    us_score = panel.get_feature("us_uncle_stock_score")["TEST.US"]
+
+    # Avant le 2024-03-30 : NaN (zéro look-ahead bias)
+    early_mask = iv_us.index < pd.Timestamp("2024-03-30")
+    assert iv_us[early_mask].isna().all()
+    assert us_score[early_mask].isna().all()
+
+    # Après le 2024-04-01 : VI Uncle Stock = 183.33, score = 72.5, décote positive
+    late_dt = iv_us.index[iv_us.index >= pd.Timestamp("2024-04-01")][0]
+    assert math.isclose(float(iv_us.loc[late_dt]), 183.33, rel_tol=1e-4)
+    assert math.isclose(float(us_score.loc[late_dt]), 72.5, rel_tol=1e-4)
+    expected_mos = ((183.33 - float(panel.raw_close_major_df["TEST.US"].loc[late_dt])) / 183.33) * 100.0
+    assert math.isclose(float(mos_us.loc[late_dt]), expected_mos, rel_tol=1e-3)
+
+    # Formule AST hybride combinant technique (sma) ET fondamental PIT (mos_unclestock_pct + us_uncle_stock_score)
+    hybrid_df = panel.get_feature("formula:close > sma(close, 10) and mos_unclestock_pct >= 15 and us_uncle_stock_score >= 60")
+    assert float(hybrid_df["TEST.US"].loc[late_dt]) == 1.0
+    assert pd.isna(hybrid_df["TEST.US"].iloc[15])

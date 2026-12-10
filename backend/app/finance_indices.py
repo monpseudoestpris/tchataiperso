@@ -1286,6 +1286,55 @@ async def _fetch_eodhd_etf_holdings_components(
         return []
 
 
+def _yahoo_chart_to_eod_bars(chart: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Convertit un payload Yahoo Finance chart (`range_period='1y'`) en barres EOD normalisées."""
+    if not isinstance(chart, dict):
+        return []
+    timestamps = chart.get("timestamp") or []
+    indicators = chart.get("indicators") or {}
+    quote_list = indicators.get("quote") or []
+    quote = quote_list[0] if quote_list and isinstance(quote_list[0], dict) else {}
+    adj_list = indicators.get("adjclose") or []
+    adj_closes = (
+        adj_list[0].get("adjclose")
+        if adj_list and isinstance(adj_list[0], dict)
+        else None
+    ) or []
+
+    opens = quote.get("open") or []
+    highs = quote.get("high") or []
+    lows = quote.get("low") or []
+    closes = quote.get("close") or []
+    volumes = quote.get("volume") or []
+
+    bars: list[dict[str, Any]] = []
+    for idx, ts in enumerate(timestamps):
+        close_val = _safe_float(closes[idx]) if idx < len(closes) else None
+        if close_val is None or close_val <= 0:
+            continue
+        try:
+            bar_date = datetime.datetime.fromtimestamp(int(ts), datetime.timezone.utc).date().isoformat()
+        except (TypeError, ValueError, OSError):
+            continue
+        open_val = _safe_float(opens[idx]) if idx < len(opens) else close_val
+        high_val = _safe_float(highs[idx]) if idx < len(highs) else close_val
+        low_val = _safe_float(lows[idx]) if idx < len(lows) else close_val
+        adj_val = _safe_float(adj_closes[idx]) if idx < len(adj_closes) else close_val
+        vol_val = _safe_float(volumes[idx]) if idx < len(volumes) else 0.0
+        bars.append(
+            {
+                "date": bar_date,
+                "open": open_val if open_val is not None else close_val,
+                "high": high_val if high_val is not None else close_val,
+                "low": low_val if low_val is not None else close_val,
+                "close": close_val,
+                "adjusted_close": adj_val if adj_val is not None else close_val,
+                "volume": vol_val if vol_val is not None else 0.0,
+            }
+        )
+    return bars
+
+
 async def _fetch_single_index_quote(
     settings: Settings,
     defn: dict[str, Any],
@@ -1296,12 +1345,15 @@ async def _fetch_single_index_quote(
     db_path = warehouse_db_path(settings)
     code = defn["code"]
     prefer_eod = bool(eod_key and not settings.demo_mode)
+    existing_bars = get_stored_eod_bars(db_path, defn["eod_ticker"], limit=275) if db_path.exists() else []
+    has_full_history = len(existing_bars) >= 180
+
     snap = (
         get_snapshot(db_path, defn["eod_ticker"], "index_quote", provider="EODHD", max_age_seconds=_INDEX_QUOTE_TTL_SEC)
         if prefer_eod
         else get_snapshot(db_path, defn["eod_ticker"], "index_quote", max_age_seconds=_INDEX_QUOTE_TTL_SEC)
     )
-    if snap and isinstance(snap.get("normalized"), dict):
+    if has_full_history and snap and isinstance(snap.get("normalized"), dict):
         q = snap["normalized"]
         return {
             "last_price": q.get("last_price"),
@@ -1317,12 +1369,25 @@ async def _fetch_single_index_quote(
     change_pct: float | None = None
     as_of: str | None = None
     source = "cache"
+    fetched_bars: list[dict[str, Any]] = []
+    fetch_limit = 300 if not has_full_history else 10
+    from_date = (
+        (datetime.date.today() - datetime.timedelta(days=400)).isoformat()
+        if not has_full_history
+        else (datetime.date.today() - datetime.timedelta(days=20)).isoformat()
+    )
 
     async with sem:
         try:
             if eod_key:
                 for cand_idx in [defn["eod_ticker"], *defn.get("eod_alt_tickers", [])]:
-                    bars = await fetch_eodhd_historical_eod(client, cand_idx, eod_key, limit=5)
+                    bars = await fetch_eodhd_historical_eod(
+                        client,
+                        cand_idx,
+                        eod_key,
+                        limit=fetch_limit,
+                        from_date=from_date,
+                    )
                     if bars:
                         latest = bars[0]
                         prev = bars[1] if len(bars) >= 2 else None
@@ -1332,20 +1397,47 @@ async def _fetch_single_index_quote(
                         if last_price is not None and prev_close and prev_close > 0:
                             change_pct = round(((last_price - prev_close) / prev_close) * 100.0, 2)
                         source = "EODHD"
+                        fetched_bars = list(reversed(bars))
                         break
 
-            if last_price is None:
-                chart = await fetch_yahoo_chart(client, defn["yahoo_symbol"], range_period="5d", interval="1d")
+            if last_price is None or (not has_full_history and len(fetched_bars) < 30):
+                chart = await fetch_yahoo_chart(
+                    client,
+                    defn["yahoo_symbol"],
+                    range_period="1y" if not has_full_history else "5d",
+                    interval="1d",
+                )
                 if chart:
+                    y_bars = _yahoo_chart_to_eod_bars(chart)
+                    if y_bars and len(y_bars) > len(fetched_bars):
+                        fetched_bars = y_bars
                     meta = chart.get("meta") or {}
-                    last_price = _safe_float(meta.get("regularMarketPrice"))
-                    prev_close = _safe_float(meta.get("chartPreviousClose") or meta.get("previousClose"))
-                    if last_price is not None and prev_close and prev_close > 0:
-                        change_pct = round(((last_price - prev_close) / prev_close) * 100.0, 2)
-                    as_of = datetime.date.today().isoformat()
-                    source = "Yahoo Finance"
+                    y_price = _safe_float(meta.get("regularMarketPrice"))
+                    y_prev = _safe_float(meta.get("chartPreviousClose") or meta.get("previousClose"))
+                    if y_price is None and y_bars:
+                        y_price = _safe_float(y_bars[-1].get("close"))
+                    if y_prev is None and len(y_bars) >= 2:
+                        y_prev = _safe_float(y_bars[-2].get("close"))
+                    if last_price is None and y_price is not None:
+                        last_price = y_price
+                        if y_prev and y_prev > 0:
+                            change_pct = round(((last_price - y_prev) / y_prev) * 100.0, 2)
+                        as_of = (y_bars[-1]["date"] if y_bars else datetime.date.today().isoformat())
+                        source = "Yahoo Finance"
         except Exception as exc:
-            _logger.debug("Index quote fetch ignored (%s): %s", code, exc)
+            _logger.warning("Index quote fetch failed (%s): %s", code, exc)
+
+    if fetched_bars:
+        try:
+            upsert_eod_bars(
+                db_path,
+                defn["eod_ticker"],
+                fetched_bars,
+                source,
+                requested_limit=fetch_limit if len(fetched_bars) >= 30 else 0,
+            )
+        except Exception as exc:
+            _logger.warning("Index EOD bars upsert failed (%s): %s", code, exc)
 
     if last_price is not None:
         save_snapshot(
@@ -1389,7 +1481,7 @@ async def list_principal_indices(
         async with httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,
-            timeout=3.5,
+            timeout=12.0,
         ) as client:
             results = await asyncio.gather(
                 *[_fetch_single_index_quote(settings, d, eod_key, client, sem) for d in targets]
@@ -1460,14 +1552,42 @@ async def list_principal_indices(
             cached_q = snap_quotes_by_ticker.get(str(defn["eod_ticker"]).strip().upper())
             if cached_q:
                 q = cached_q
+
+        # Enrichissement local 0 crédit : performances 1J/1S/1M/6M/1A + miniature sparkline
+        bars: list[dict[str, Any]] = []
+        if db_path.exists():
+            alt_tickers = [str(t) for t in (defn.get("eod_alt_tickers") or []) if t]
+            for cand_ticker in [str(defn["eod_ticker"]), *alt_tickers]:
+                bars = get_stored_eod_bars(db_path, cand_ticker, limit=275)
+                if bars:
+                    break
+        period_returns = compute_period_returns(
+            bars,
+            current_price=_safe_float(q.get("last_price")),
+            rt_change_pct=_safe_float(q.get("change_pct")),
+        )
+        sparkline: list[float] = []
+        for bar in bars[-63:]:
+            c_val = _safe_float(bar.get("adjusted_close") or bar.get("close"))
+            if c_val is not None and c_val > 0:
+                sparkline.append(round(c_val, 2))
+        resolved_price = q.get("last_price") if q.get("last_price") is not None else period_returns.get("price")
+        resolved_1d = q.get("change_pct") if q.get("change_pct") is not None else period_returns.get("change_1d_pct")
+
         items.append(
             {
                 **defn,
                 "constituents_count": count,
                 "loaded_count": loaded_count,
-                "last_price": q.get("last_price"),
-                "change_pct": q.get("change_pct"),
-                "as_of": q.get("as_of"),
+                "last_price": resolved_price,
+                "change_pct": resolved_1d,
+                "perf_1d": resolved_1d,
+                "perf_1w": period_returns.get("change_1w_pct"),
+                "perf_1m": period_returns.get("change_1m_pct"),
+                "perf_6m": period_returns.get("change_6m_pct"),
+                "perf_1y": period_returns.get("change_1y_pct"),
+                "sparkline": sparkline,
+                "as_of": q.get("as_of") or (str(bars[-1].get("date") or "") if bars else None),
             }
         )
 

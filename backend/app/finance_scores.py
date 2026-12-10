@@ -1204,11 +1204,20 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         ("Net Debt / EBITDA", -30.0, d["net_debt_to_ebitda"], -0.66, 2.0),
         ("Debt / TBV", -20.0, d["debt_to_tbv"], 0.0, 20.0),
         ("Absolute Sloan ratio", -200.0, d["abs_sloan"], 0.0, 1.0),
-        ("Ohlson O-score prob.", -1200.0, (o_prob if "ohlson_o_score" in results and results["ohlson_o_score"]["available"] else None), 0.0, 1.0),
     ]
     h_log_tot, h_log_comps, h_log_used = _compute_log_weighted_score(h_log_terms)
     h_raw += h_log_tot
     h_comps.extend(h_log_comps)
+    # Ohlson O-Score : pénalité linéaire directe (évite l'écrasement par ln(1+p) qui plafonnait la pénalité à -831)
+    if "ohlson_o_score" in results and results["ohlson_o_score"]["available"] and o_prob is not None:
+        o_p_clamped = _clamp(o_prob, 0.0, 1.0)
+        o_w = -1800.0 if verified else -1200.0
+        o_contrib = o_w * o_p_clamped
+        h_raw += o_contrib
+        h_log_used += 1
+        h_comps.append(_comp("Ohlson O-score prob.", o_prob, o_p_clamped, o_w, o_contrib))
+    else:
+        h_comps.append(_comp("Ohlson O-score prob.", None, None, -1800.0 if verified else -1200.0, None))
     h_clamped = _clamp(h_raw, -2200.0, 840.0)
     h_norm = (h_clamped + 2200.0) / 3040.0 if verified else (h_clamped + 2150.0) / 2990.0
     h_final = _sigmoid_stretch(h_norm) if verified else h_norm
@@ -1398,7 +1407,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
 
     # Pénalités de risque
     penalties = [
-        ("Ohlson O-Score > 50%", (o_prob is not None and o_prob > 0.50), -120.0),
+        ("Ohlson O-Score > 50%", (o_prob is not None and o_prob > 0.50), -180.0 if verified else -120.0),
         ("Beneish M-Score > -2.22", (m_val is not None and m_val > -2.22), -30.0),
         ("Dechow F-Score > 1", (f_dechow is not None and f_dechow > 1.0), -30.0),
         ("Montier C-Score >= 5", c_score >= 5, -40.0),

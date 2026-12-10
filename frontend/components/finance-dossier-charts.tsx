@@ -461,7 +461,7 @@ export function ProfitsResultsChart({ dossier }: { dossier: FinancialDossier }) 
       years={tbl.years || []}
       series={series}
       unit="mln"
-      currency={dossier.currency}
+      currency={dossier.reporting_currency || dossier.currency}
     />
   );
 }
@@ -541,7 +541,7 @@ export function DividendsHistoryChart({ dossier }: { dossier: FinancialDossier }
       years={tbl.years || []}
       series={series}
       unit="mln"
-      currency={dossier.currency}
+      currency={dossier.reporting_currency || dossier.currency}
     />
   );
 }

@@ -30,7 +30,7 @@ from .finance_statements import (
     latest_interim_value,
 )
 
-_ERP_DAMODARAN = 0.046  # Prime de risque actions baseline Damodaran (4,6 %)
+_ERP_DAMODARAN = 0.051  # Prime de risque actions calibrée (5,1 %, alignée CAPM Uncle Stock)
 
 _MARGINAL_TAX_RATES = {
     "USA": 0.21,
@@ -57,7 +57,7 @@ _MARGINAL_TAX_RATES = {
 
 _CURRENCY_RF_FALLBACK = {
     "USD": 0.042,
-    "EUR": 0.030,
+    "EUR": 0.031,
     "GBP": 0.042,
     "CHF": 0.012,
     "JPY": 0.012,
@@ -372,6 +372,14 @@ def _compute_dcf_sensitivity_and_scenarios(
     return scenarios, sensitivity
 
 
+def _is_bank_entity(sector: str | None, industry: str | None) -> bool:
+    """Détecte les banques (où FCF / Cash-NOPAT sont faussés par les dépôts et prêts clients)."""
+    ind = (industry or "").strip().lower()
+    if not ind:
+        return False
+    return "bank" in ind and "software" not in ind and "equipment" not in ind
+
+
 def compute_intrinsic_valuations(
     *,
     ann_series: dict[str, dict[str, float | None]],
@@ -389,8 +397,11 @@ def compute_intrinsic_valuations(
     bars: list[dict[str, Any]] | None = None,
     qtr_series: dict[str, dict[str, float | None]] | None = None,
     payback_years: int = 5,
+    sector: str | None = None,
+    industry: str | None = None,
 ) -> dict[str, Any]:
     """Calcule toutes les valeurs intrinsèques (Uncle Stock + mode corrigé) à partir des séries normalisées."""
+    is_bank = _is_bank_entity(sector, industry)
     cur_upper = (currency or "USD").strip().upper()
     iso_upper = (country_iso3 or "USA").strip().upper()
 
@@ -399,7 +410,7 @@ def compute_intrinsic_valuations(
     rf_usd = (ust_rf_pct / 100.0) if (ust_rf_pct is not None and ust_rf_pct > 0) else _CURRENCY_RF_FALLBACK["USD"]
     rf_curr = rf_usd if cur_upper == "USD" else _CURRENCY_RF_FALLBACK.get(cur_upper, rf_usd)
     rf_30y = rf_usd + 0.004  # Proxy Treasury 30 ans (+40 bps sur courbe courte/1y)
-    bond_rate_20y = max(0.044, rf_usd + 0.011)  # Corporate A 20 ans (plancher 4,4 % historique Graham)
+    bond_rate_20y = max(0.044, rf_usd + 0.015)  # Corporate A 20 ans (spread ~150 bps sur UST, plancher 4,4 % Graham)
     bond_rate_pct = bond_rate_20y * 100.0
     marginal_tax = _MARGINAL_TAX_RATES.get(iso_upper, 0.25)
     inflation_val = _num(((macro_context or {}).get("inflation_pct") or {}).get("value"))
@@ -634,8 +645,14 @@ def compute_intrinsic_valuations(
                 sbc_ttm = abs(q_sbc) if q_sbc is not None else (abs(_last(sbc_v) or 0.0))
                 latest_oe = q_fcf - sbc_ttm
                 ttm_oe_pt = (ttm_flow_dt, latest_oe)
+            q_da = compute_ttm_flow(qtr_series, "DepreciationAndAmortization", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
+            q_dwc = compute_ttm_flow(qtr_series, "ChangeInWorkingCapital", ann_series=ann_series, not_before=last_ann_dt, strictly_after=True, round_digits=2)
             if q_ocf is not None:
-                latest_cn = q_ocf + int_ttm * (1.0 - eff_t_last)
+                da_ttm = abs(q_da) if q_da is not None else (abs(_last(da_v)) if _last(da_v) is not None else None)
+                if da_ttm is not None:
+                    latest_cn = q_ocf - da_ttm + int_ttm * (1.0 - eff_t_last) - (q_dwc or 0.0)
+                else:
+                    latest_cn = q_ocf + int_ttm * (1.0 - eff_t_last)
             if q_ebitda is not None:
                 latest_ebitda = q_ebitda
                 ttm_ebitda_pt = (ttm_flow_dt, q_ebitda)
@@ -775,9 +792,16 @@ def compute_intrinsic_valuations(
     # =========================================================================
     methods: list[dict[str, Any]] = []
 
-    # 1. DCF FCF (poids: 5)
+    # 1. DCF FCF (poids: 5) — non pertinent sur les banques (flux dépôts/prêts clients)
     g_dcf_fcf = g_fcff if g_fcff is not None else (g_ebitda if g_ebitda is not None else 0.03)
-    if latest_fcff is not None and latest_fcff > 0:
+    if is_bank:
+        methods.append(_method_entry(
+            "dcf_fcf", "DCF FCF (Unlevered)", "weighted", 5,
+            unclestock_val=None, corrected_val=None, current_price=current_price,
+            status_unclestock="unavailable", status_corrected="unavailable",
+            exclusion_reason="Modèle FCF non pertinent pour une banque (flux dépôts/prêts clients)",
+        ))
+    elif latest_fcff is not None and latest_fcff > 0:
         res = _pv_5y_plus_perpetuity(latest_fcff, g_dcf_fcf, wacc)
         if res:
             ev_dcf, pv_5y, pv_tv = res
@@ -895,20 +919,25 @@ def compute_intrinsic_valuations(
 
     # 4. Graham Formula (poids: 3) — gère explicitement l'ambiguïté de parenthèse documentée !
     if latest_eps is not None and latest_eps > 0:
-        g_graham = min(0.15, max(0.0, g_eps if g_eps is not None else 0.05))
+        g_graham = min(0.15, max(-0.15, g_eps if g_eps is not None else 0.05))
         g_term = 100.0 * math.log(1.0 + g_graham)
         bond_factor = 4.4 / bond_rate_pct
         iv_graham_literal = latest_eps * (7.0 + g_term * bond_factor)
-        iv_graham_corrected = latest_eps * (7.0 + g_term) * bond_factor
+        iv_graham_corrected = latest_eps * (6.0 + g_term) * bond_factor
+        st_u = "valid" if iv_graham_literal > 0 else "excluded"
+        st_c = "valid" if iv_graham_corrected > 0 else "excluded"
         methods.append(_method_entry(
             "graham_formula",
             "Graham Formula",
             "weighted",
             3,
-            unclestock_val=iv_graham_literal,
-            corrected_val=iv_graham_corrected,
+            unclestock_val=iv_graham_literal if iv_graham_literal > 0 else None,
+            corrected_val=iv_graham_corrected if iv_graham_corrected > 0 else None,
             current_price=current_price,
-            warnings=["Ambiguïté parenthèse Uncle Stock : facteur obligataire 4,4/Y appliqué au seul terme de croissance en mode littéral vs toute l'expression en mode corrigé."],
+            status_unclestock=st_u,
+            status_corrected=st_c,
+            exclusion_reason="Croissance BPA négative rendant la formule de Graham négative" if st_c == "excluded" else None,
+            warnings=["Ambiguïté parenthèse Uncle Stock : facteur obligataire 4,4/Y appliqué au seul terme de croissance en mode littéral vs toute l'expression (6 + 100·ln(1+g))×4,4/Y en mode corrigé."],
             assumptions=[
                 f"EPS = {latest_eps:.2f} {cur_upper} · g plafonné = {g_graham * 100:.2f}% (100×ln(1+g) = {g_term:.2f})",
                 f"Taux obligataire Corporate A 20A = {bond_rate_pct:.2f}%",
@@ -964,8 +993,15 @@ def compute_intrinsic_valuations(
         st_epv = "unavailable" if norm_opinc is None else "excluded"
         methods.append(_method_entry("epv", "Earnings Power Value (EPV)", "weighted", 3, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_epv, status_corrected=st_epv, exclusion_reason="Résultat opérationnel normalisé négatif ou nul" if st_epv == "excluded" else "Résultat opérationnel absent"))
 
-    # 6. Value Driver Formula McKinsey (poids: 2)
-    if latest_cn is not None and latest_cn > 0 and croic_5y is not None and croic_5y > 0 and reinvest_5y is not None:
+    # 6. Value Driver Formula McKinsey (poids: 2) — non pertinent sur les banques
+    if is_bank:
+        methods.append(_method_entry(
+            "value_driver", "Value Driver (McKinsey)", "weighted", 2,
+            unclestock_val=None, corrected_val=None, current_price=current_price,
+            status_unclestock="unavailable", status_corrected="unavailable",
+            exclusion_reason="Modèle Cash-NOPAT non pertinent pour une banque",
+        ))
+    elif latest_cn is not None and latest_cn > 0 and croic_5y is not None and croic_5y > 0 and reinvest_5y is not None:
         g1 = min(0.8 * wacc, croic_5y * reinvest_5y)
         if g1 < -0.03:
             methods.append(_method_entry(
@@ -977,11 +1013,11 @@ def compute_intrinsic_valuations(
         else:
             if g1 <= 0.0:
                 g_vd = 0.0
-            elif g1 <= 0.05:
+            elif g1 <= 0.035:
                 g_vd = g1
             else:
-                g_vd = max(0.05, 0.5 * (g1 + 0.04))
-            g_vd = min(g_vd, wacc * 0.85)  # assure WACC - g > 0
+                g_vd = min(0.035, 0.5 * (g1 + 0.03))
+            g_vd = min(g_vd, wacc * 0.50)  # perpétuité Gordon-McKinsey : g <= min(3.5%, 50% WACC)
             denom = wacc - g_vd
             if denom > 0.002 and (1.0 - g_vd / croic_5y) > 0:
                 v_firm_vd = (latest_cn * (1.0 + g_vd) * (1.0 - g_vd / croic_5y)) / denom
@@ -1137,8 +1173,15 @@ def compute_intrinsic_valuations(
         st_h5 = "excluded" if (oe_ps is not None and oe_ps <= 0) else ("unavailable" if (oe_ps is None or avg_oe_yield is None) else "excluded")
         methods.append(_method_entry("hold_5y", "Intrinsic Value (Hold 5 Years)", "weighted", 1, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock=st_h5, status_corrected=st_h5, exclusion_reason="Owner Earnings ou rendement OE moyen sur 5A insuffisant"))
 
-    # 11. DCF FCF No Growth (poids: 1)
-    if latest_fcff is not None and latest_fcff > 0:
+    # 11. DCF FCF No Growth (poids: 1) — non pertinent sur les banques
+    if is_bank:
+        methods.append(_method_entry(
+            "dcf_fcf_no_growth", "DCF FCF (No Growth)", "weighted", 1,
+            unclestock_val=None, corrected_val=None, current_price=current_price,
+            status_unclestock="unavailable", status_corrected="unavailable",
+            exclusion_reason="Modèle FCF non pertinent pour une banque",
+        ))
+    elif latest_fcff is not None and latest_fcff > 0:
         ev_ng = latest_fcff / wacc
         eq_ng = ev_ng - deductions
         iv_ng = eq_ng / shares_latest

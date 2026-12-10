@@ -14,9 +14,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from ..config import Settings
-from ..deps import current_user, get_sessions, get_settings, get_upload_dir
+from ..deps import current_user, get_sessions, get_settings, get_upload_dir, require_admin
 from ..finance import get_financial_dashboard_data
 from ..finance_debug_metrics import build_finance_debug_fundamentals
+from ..finance_debug_uncle_stock import (
+    delete_uncle_stock_checks,
+    list_uncle_stock_checks,
+    upsert_uncle_stock_checks,
+)
 from ..finance_dividends import get_stock_dividends
 from ..finance_dossier import generate_dossier_ai_analysis, get_financial_dossier
 from ..finance_experts import generate_finance_expert_opinion, list_finance_experts_and_cached
@@ -129,7 +134,15 @@ async def get_finance_details(
         raise HTTPException(400, "Veuillez fournir un nom d'entreprise ou un ticker financier.")
 
     try:
-        return await get_financial_dashboard_data(settings, clean_q, limit_bars=30, chart_range=range, refresh=refresh)
+        res = await get_financial_dashboard_data(settings, clean_q, limit_bars=30, chart_range=range, refresh=refresh)
+        if isinstance(res, dict):
+            from ..finance_earnings_calendar import get_next_earnings_map
+
+            cands = [str(res.get(k) or "").strip() for k in ("symbol", "eod_ticker", "yahoo_symbol") if res.get(k)]
+            if cands:
+                earn_map = get_next_earnings_map(warehouse_db_path(settings), cands)
+                res["next_earnings"] = next((earn_map[c.upper()] for c in cands if c.upper() in earn_map), None)
+        return res
     except HTTPException:
         raise
     except Exception as exc:
@@ -198,6 +211,73 @@ async def get_finance_statements(
     return await get_financial_statements(clean, settings=settings, refresh=refresh)
 
 
+@router.get("/annual-history")
+async def get_finance_annual_history(
+    symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AI.PA', 'AAPL.US')"),
+    refresh: bool = Query(False, description="Recalculer localement depuis le warehouse SQLite"),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Historique annuel des valorisations intrinsèques (Buffett, Lynch, Graham, DCF…) et scores (Piotroski, Altman, Uncle Stock…)."""
+    clean = symbol.strip()
+    if not is_valid_symbol(clean):
+        raise HTTPException(400, "Ticker invalide.")
+
+    from ..finance_annual_store import (
+        ANNUAL_COMPUTED_SCHEMA_VERSION,
+        compute_and_store_annual_for_symbol,
+        get_annual_computed_rows,
+    )
+    from ..finance_annual_ttm import (
+        build_ttm_history_row,
+        get_fundamentals_latest_timestamp,
+        is_annual_computed_stale,
+    )
+
+    db_path = warehouse_db_path(settings)
+    canonical = resolve_canonical_symbol(db_path, clean) or clean.upper()
+
+    rows = [] if refresh else await asyncio.to_thread(get_annual_computed_rows, db_path, canonical)
+    if not rows and canonical != clean.upper() and not refresh:
+        rows = await asyncio.to_thread(get_annual_computed_rows, db_path, clean.upper())
+
+    fund_ts = None if refresh else await asyncio.to_thread(get_fundamentals_latest_timestamp, db_path, canonical)
+    needs_compute = refresh or is_annual_computed_stale(
+        rows,
+        schema_version=ANNUAL_COMPUTED_SCHEMA_VERSION,
+        fundamentals_updated_at=fund_ts,
+    )
+    if needs_compute:
+        computed = await asyncio.to_thread(compute_and_store_annual_for_symbol, db_path, canonical)
+        if computed:
+            rows = computed
+
+    currency = ""
+    compact_rows: list[dict[str, Any]] = []
+    for r in rows:
+        if not currency and r.get("currency"):
+            currency = str(r["currency"])
+        compact_rows.append(
+            {
+                "fiscal_year": str(r.get("fiscal_year") or ""),
+                "period_date": str(r.get("period_date") or ""),
+                "ref_price": r.get("ref_price"),
+                "scores": r.get("scores") or {},
+                "intrinsic": r.get("intrinsic") or {},
+            }
+        )
+
+    ttm_row = await asyncio.to_thread(build_ttm_history_row, db_path, canonical)
+    if ttm_row is not None:
+        compact_rows.append(ttm_row)
+
+    return {
+        "symbol": canonical,
+        "currency": currency,
+        "rows": compact_rows,
+    }
+
+
 @router.get("/dossier")
 async def get_finance_dossier(
     symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AAPL.US', 'AI.PA', 'FR0013202132.EUFUND')"),
@@ -212,6 +292,193 @@ async def get_finance_dossier(
     return await get_financial_dossier(settings, clean, refresh=refresh)
 
 
+@router.get("/peers")
+async def get_finance_peers(
+    symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AAPL.US', 'MC.PA', 'AI.PA')"),
+    scope: str = Query("auto", pattern="^(auto|industry|sector)$", description="Portée: auto | industry | sector"),
+    geo: str = Query("all", pattern="^(all|zone|country)$", description="Filtre géographique: all | zone | country"),
+    limit: int = Query(25, ge=1, le=60, description="Nombre maximal de pairs retournés"),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Concurrents directs (même industrie) et pairs sectoriels issus de l'entrepôt local (0 crédit EODHD)."""
+    from ..finance_peers import get_stock_peers
+
+    clean = symbol.strip()
+    if not is_valid_symbol(clean):
+        raise HTTPException(400, "Ticker invalide.")
+    return await asyncio.to_thread(
+        get_stock_peers,
+        warehouse_db_path(settings),
+        clean,
+        scope=scope,
+        geo=geo,
+        limit=limit,
+    )
+
+
+@router.get("/sectors/heatmap")
+async def get_finance_sectors_heatmap(
+    mode: str = Query(
+        "cap_weighted",
+        pattern="^(cap_weighted|median|trimmed_mean)$",
+        description="Mode d'agrégation: cap_weighted | median | trimmed_mean",
+    ),
+    scope: str = Query(
+        "all",
+        pattern="^(all|US|Europe|France|Asia|CAC40|SP500|NASDAQ100|EUROSTOXX50|DAX40|FTSE100)$",
+        description="Périmètre géographique ou indice",
+    ),
+    cap: str = Query(
+        "all",
+        pattern="^(all|mega|large|mid|small)$",
+        description="Filtre taille de capitalisation",
+    ),
+    sort_horizon: str = Query(
+        "1m",
+        pattern="^(1d|1w|1m|3m|ytd|1y)$",
+        description="Horizon utilisé pour le tri par défaut et les Top/Flop",
+    ),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Heatmap des tendances sectorielles et sous-sectorielles (0 crédit EODHD)."""
+    from ..finance_sectors import get_sector_heatmap
+
+    return await asyncio.to_thread(
+        get_sector_heatmap,
+        warehouse_db_path(settings),
+        mode=mode,
+        scope=scope,
+        cap=cap,
+        sort_horizon=sort_horizon,
+    )
+
+
+@router.get("/markets/overview")
+async def get_finance_markets_overview(
+    include_minor: bool = Query(False, description="Inclure les indices secondaires"),
+    refresh: bool = Query(False, description="Forcer le rafraîchissement des séries EOD 1 an"),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Vue synthétique multi-horizons des Grands Indices & Matières Premières."""
+    from ..finance_markets_overview import get_markets_overview, hydrate_markets_history_if_needed
+
+    await hydrate_markets_history_if_needed(
+        settings,
+        include_minor_indices=include_minor,
+        force=refresh,
+    )
+    return await asyncio.to_thread(
+        get_markets_overview,
+        warehouse_db_path(settings),
+        include_minor_indices=include_minor,
+    )
+
+
+@router.get("/thematic/reits")
+async def get_thematic_reits_report(
+    typology: str = Query("", max_length=40, description="Typologie immobilière (industrial, retail, storage, ...)"),
+    geo: str = Query("all", pattern="^(all|us|europe|asia)$", description="Zone géographique"),
+    min_yield: float | None = Query(None, ge=0, le=50),
+    max_ev_ebitda: float | None = Query(None, ge=1, le=200),
+    search: str = Query("", max_length=80),
+    limit: int = Query(250, ge=1, le=400),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Rapport Thématique 1 : Foncières cotées (REIT) & Infrastructures (0 crédit API)."""
+    from ..finance_reit_report import get_reit_report
+
+    return await asyncio.to_thread(
+        get_reit_report,
+        warehouse_db_path(settings),
+        typology=typology,
+        geo=geo,
+        min_yield=min_yield,
+        max_ev_ebitda=max_ev_ebitda,
+        search=search,
+        limit=limit,
+    )
+
+
+@router.get("/thematic/holdings")
+async def get_thematic_holdings_report(
+    category: str = Query("", max_length=40, description="Catégorie (family_holding, private_equity, conglomerate, investment_trust)"),
+    geo: str = Query("all", pattern="^(all|us|europe|asia)$", description="Zone géographique"),
+    max_pb: float | None = Query(None, ge=0.1, le=50),
+    min_efficiency: float | None = Query(None, ge=0, le=100),
+    search: str = Query("", max_length=80),
+    limit: int = Query(150, ge=1, le=250),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Rapport Thématique 2 : Holdings, Conglomérats & Private Equity coté (0 crédit API)."""
+    from ..finance_holdings_report import get_holdings_report
+
+    return await asyncio.to_thread(
+        get_holdings_report,
+        warehouse_db_path(settings),
+        category=category,
+        geo=geo,
+        max_pb=max_pb,
+        min_efficiency=min_efficiency,
+        search=search,
+        limit=limit,
+    )
+
+
+@router.get("/thematic/managers")
+async def get_thematic_managers_report(
+    top_n: int = Query(25, description="Occurrences dans le Top N des gérants (5, 10, 15, 20, 25 ou 0=tous)"),
+    sector: str = Query("", max_length=60),
+    search: str = Query("", max_length=80),
+    limit: int = Query(100, ge=1, le=200),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Rapport Thématique 3 : Convictions des meilleurs gérants (SEC 13F ou repli Holders locaux)."""
+    from ..finance_managers_report import get_managers_report
+
+    return await asyncio.to_thread(
+        get_managers_report,
+        warehouse_db_path(settings),
+        top_n=top_n,
+        sector=sector,
+        search=search,
+        limit=limit,
+    )
+
+
+@router.post("/thematic/managers/sync-13f")
+async def sync_thematic_managers_13f(
+    payload: dict[str, Any] | None = None,
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Synchronise gratuitement les derniers dépôts SEC EDGAR 13F-HR (0 crédit EODHD)."""
+    from ..finance_managers_report import sync_sec_13f_managers
+
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        max_managers = max(1, min(40, int(body.get("max_managers") or 28)))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "Paramètre max_managers invalide.") from exc
+    if settings.demo_mode:
+        return {
+            "ok": False,
+            "reason": "demo_mode",
+            "managers_synced": 0,
+            "positions_upserted": 0,
+            "credits_used": 0,
+        }
+    return await sync_sec_13f_managers(
+        warehouse_db_path(settings),
+        max_managers=max_managers,
+    )
+
+
 @router.get("/debug/fundamentals")
 async def get_finance_debug_fundamentals(
     symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AAPL.US', 'AI.PA')"),
@@ -224,6 +491,64 @@ async def get_finance_debug_fundamentals(
     if not is_valid_symbol(clean):
         raise HTTPException(400, "Ticker invalide.")
     return await build_finance_debug_fundamentals(settings, clean, refresh=refresh)
+
+
+@router.get("/debug/uncle-stock")
+async def get_finance_debug_uncle_stock(
+    symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AAPL.US', 'AI.PA')"),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Retourne les valeurs de référence Uncle Stock saisies par l'utilisateur pour ce titre."""
+    clean = symbol.strip()
+    if not is_valid_symbol(clean):
+        raise HTTPException(400, "Ticker invalide.")
+    return list_uncle_stock_checks(
+        warehouse_db_path(settings),
+        user_id=str(user.id),
+        symbol=clean,
+    )
+
+
+@router.put("/debug/uncle-stock")
+async def put_finance_debug_uncle_stock(
+    body: dict[str, Any] = Body(...),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Sauvegarde (upsert ou suppression si vide) un lot de valeurs Uncle Stock pour un titre."""
+    clean = str(body.get("symbol") or "").strip()
+    if not clean or not is_valid_symbol(clean):
+        raise HTTPException(400, "Ticker invalide.")
+    entries = body.get("entries")
+    if not isinstance(entries, list):
+        raise HTTPException(400, "Champ 'entries' (liste) requis.")
+    try:
+        return upsert_uncle_stock_checks(
+            warehouse_db_path(settings),
+            user_id=str(user.id),
+            symbol=clean,
+            entries=entries,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/debug/uncle-stock")
+async def remove_finance_debug_uncle_stock(
+    symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AAPL.US', 'AI.PA')"),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Supprime toutes les valeurs Uncle Stock enregistrées par l'utilisateur pour ce titre."""
+    clean = symbol.strip()
+    if not is_valid_symbol(clean):
+        raise HTTPException(400, "Ticker invalide.")
+    return delete_uncle_stock_checks(
+        warehouse_db_path(settings),
+        user_id=str(user.id),
+        symbol=clean,
+    )
 
 
 @router.post("/dossier/analyze")
@@ -257,7 +582,7 @@ def get_finance_experts_endpoint(
     clean = (symbol or "").strip()
     if clean and not is_valid_symbol(clean):
         raise HTTPException(400, "Ticker invalide.")
-    return list_finance_experts_and_cached(settings, clean or None)
+    return list_finance_experts_and_cached(settings, clean or None, user_id=user.id)
 
 
 @router.post("/dossier/expert")
@@ -282,6 +607,7 @@ async def request_finance_expert_opinion(
             expert_id=expert_id,
             model_id=str(model_id).strip() if model_id else None,
             question=str(question).strip() if question else None,
+            user_id=user.id,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -321,7 +647,7 @@ def list_finance_ai_history(
 
     if clean_sym:
         # Déclenche l'éventuelle migration douce des anciens snapshots experts
-        list_finance_experts_and_cached(settings, clean_sym)
+        list_finance_experts_and_cached(settings, clean_sym, user_id=user.id)
 
     if clean_kind in (None, "expert", "dossier"):
         items.extend(
@@ -330,6 +656,7 @@ def list_finance_ai_history(
                 symbol=clean_sym or None,
                 kind=clean_kind,
                 expert_id=clean_expert,
+                user_id=user.id,
                 limit=limit,
             )
         )
@@ -465,7 +792,7 @@ def get_finance_ai_history_item(
 ) -> dict[str, Any]:
     """Retourne le détail d'une analyse IA archivée."""
     db_path = warehouse_db_path(settings)
-    item = get_ai_analysis_entry(db_path, analysis_id)
+    item = get_ai_analysis_entry(db_path, analysis_id, user_id=user.id)
     if not item:
         raise HTTPException(404, "Analyse archivée introuvable.")
     return item
@@ -518,11 +845,18 @@ def delete_finance_ai_history_item(
             db.delete(row)
             db.commit()
         if storage_name:
-            (settings.resolved_upload_dir / storage_name).unlink(missing_ok=True)
+            safe_name = Path(storage_name).name
+            if safe_name == storage_name:
+                (get_upload_dir(request) / safe_name).unlink(missing_ok=True)
         return Response(status_code=204)
 
     db_path = warehouse_db_path(settings)
-    deleted = delete_ai_analysis_entry(db_path, clean_id)
+    deleted = delete_ai_analysis_entry(
+        db_path,
+        clean_id,
+        user_id=user.id,
+        is_admin=bool(user.is_admin),
+    )
     if not deleted:
         raise HTTPException(404, "Analyse archivée introuvable.")
     return Response(status_code=204)
@@ -751,7 +1085,7 @@ async def sync_exchange_catalogs_endpoint(
     exchange: str = Query("ALL", max_length=12, description="Place à synchroniser (EUFUND, PA, US, XETRA, LSE, CC ou ALL)"),
     refresh: bool = Query(True, description="Forcer le téléchargement même si le cache a moins de 24h"),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Synchronise manuellement un ou tous les marchés EODHD configurés."""
     clean_exch = (exchange or "ALL").strip().upper()
@@ -788,7 +1122,7 @@ async def get_finance_sync_preferences_endpoint(
 async def update_finance_sync_preferences_endpoint(
     body: dict[str, Any] = Body(...),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Enregistre ce que l'utilisateur souhaite synchroniser quotidiennement en arrière-plan."""
     return await update_daily_sync_preferences(settings, body)
@@ -818,7 +1152,7 @@ async def run_finance_sync_now_endpoint(
     refresh: bool = Query(False, description="Forcer le re-téléchargement même si déjà sauvegardé aujourd'hui"),
     background: bool = Query(True, description="Exécuter en tâche de fond détachée (résiste aux changements d'onglet)"),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Déclenche immédiatement la synchronisation selon la sélection enregistrée."""
     if background:
@@ -832,17 +1166,23 @@ async def run_finance_sync_now_endpoint(
 async def upgrade_finance_warehouse_eodhd_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Met à jour en lot les cours EOD et états financiers de l'entrepôt local depuis EODHD."""
     from ..finance_funds import start_eodhd_upgrade_background, upgrade_warehouse_to_eodhd
+
+    try:
+        max_fund = max(1, min(500, int(body.get("max_fundamentals") or 250)))
+        max_b = max(1, min(1000, int(body.get("max_bars") or 600)))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "Bornes numériques invalides.") from exc
 
     kwargs = {
         "include_bars": bool(body.get("include_bars", True)),
         "include_fundamentals": bool(body.get("include_fundamentals", True)),
         "force_all_fundamentals": bool(body.get("force_all_fundamentals", False)),
-        "max_fundamentals": int(body.get("max_fundamentals") or 250),
-        "max_bars": int(body.get("max_bars") or 600),
+        "max_fundamentals": max_fund,
+        "max_bars": max_b,
     }
     if bool(body.get("background", True)):
         return await start_eodhd_upgrade_background(settings, **kwargs)
@@ -853,7 +1193,7 @@ async def upgrade_finance_warehouse_eodhd_endpoint(
 async def run_finance_sync_source_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Charge immédiatement les cours (ou catalogue) d'une source unique en 1 clic."""
     from ..finance_funds import run_single_sync_source_now, start_single_sync_source_background
@@ -887,7 +1227,7 @@ async def run_finance_sync_source_endpoint(
 async def ensure_finance_sync_counts_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Télécharge sans injection Screener les listes de bourses manquantes pour connaître le nombre exact de titres."""
     from ..finance_sync_sources import ensure_exchange_catalog_counts
@@ -1072,6 +1412,12 @@ def _ensure_user_watchlists(db: Any, user_id: str, settings: Settings | None = N
             item.list_id = first_id
         db.commit()
         changed = True
+    if not changed and lists and settings is not None:
+        mirror = load_user_watchlists_from_warehouse(warehouse_db_path(settings), user_id)
+        mirror_ids = {str(w["id"]) for w in (mirror.get("lists") or [])}
+        pg_ids = {str(w.id) for w in lists}
+        if mirror_ids != pg_ids:
+            changed = True
     if changed:
         _backup_user_watchlists_to_warehouse(settings, db, user_id)
     return lists
@@ -1282,17 +1628,32 @@ async def get_watchlist(
 
         items = await asyncio.to_thread(_persist_repaired_names)
 
+    from ..finance_earnings_calendar import get_next_earnings_map
+
+    def _attach_next_earnings(rows_out: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        syms: list[str] = []
+        for r in rows_out:
+            for fld in ("symbol", "eod_ticker", "yahoo_symbol"):
+                val = str(r.get(fld) or "").strip()
+                if val:
+                    syms.append(val)
+        earn_map = get_next_earnings_map(warehouse_db_path(settings), syms) if syms else {}
+        for r in rows_out:
+            cands = [str(r.get(fld) or "").strip().upper() for fld in ("symbol", "eod_ticker", "yahoo_symbol") if r.get(fld)]
+            r["next_earnings"] = next((earn_map[c] for c in cands if c in earn_map), None)
+        return rows_out
+
     if not include_quotes:
         return {
             "active_list_id": target_id,
             "lists": lists_payload,
-            "items": [watchlist_item_json(item) for item in items],
+            "items": _attach_next_earnings([watchlist_item_json(item) for item in items]),
         }
     enriched = await fetch_watchlist_quotes(settings, items, refresh=refresh, timeframe=timeframe)
     return {
         "active_list_id": target_id,
         "lists": lists_payload,
-        "items": enriched,
+        "items": _attach_next_earnings(enriched),
     }
 
 
@@ -2098,7 +2459,7 @@ def get_screener_etf_exchanges(
 async def load_screener_etf_exchange(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Compte les ETFs d'une bourse (1 call si non synchronisée) et/ou les référence dans le Screener (0 call)."""
     from ..finance_warehouse import (
@@ -2142,7 +2503,7 @@ async def load_screener_etf_exchange(
 async def hydrate_finance_screener_bars(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
     """Télécharge les cours EOD (1 call/titre) et calcule les indicateurs 4 unités pour un lot (ETFs / titres sans données)."""
@@ -2295,7 +2656,7 @@ def query_finance_screener(
 @router.post("/screener/rebuild")
 def rebuild_finance_screener(
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Reconstruit immédiatement l'index matérialisé du Screener à partir du cache local (0 appel réseau)."""
     from ..finance_screener import rebuild_screener_snapshots_from_warehouse
@@ -2307,7 +2668,7 @@ def rebuild_finance_screener(
 async def hydrate_finance_screener(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
     """Synchronise les cours EOD (et optionnellement les fondamentaux manquants) d'un univers du Screener."""
@@ -2382,7 +2743,7 @@ async def get_fundamentals_queue_endpoint(
 async def boost_fundamentals_queue_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
     """Coup de pouce : place des titres (liste ou titres sans données des filtres Screener) en tête de file."""
@@ -2416,7 +2777,7 @@ async def boost_fundamentals_queue_endpoint(
 @router.post("/fundamentals-queue/run")
 async def run_fundamentals_queue_endpoint(
     settings: Settings = Depends(get_settings),
-    user: User = Depends(current_user),
+    user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Lance immédiatement un passage de la file (dans la limite du budget du jour), en arrière-plan."""
     from ..finance_funds import start_fundamentals_run_background
@@ -2509,4 +2870,129 @@ def export_screener_to_watchlist(
         "list": wl_payload,
         "added_count": added_count,
     }
+
+
+@router.get("/earnings-calendar")
+async def get_earnings_calendar(
+    scope: str = Query("portfolio", description="Portée: portfolio | watchlist | indices | all"),
+    from_date: str | None = Query(None, description="Date de début YYYY-MM-DD"),
+    to_date: str | None = Query(None, description="Date de fin YYYY-MM-DD"),
+    status: str = Query("all", description="Statut: all | upcoming | reported"),
+    search: str = Query("", description="Filtre texte (ticker, nom, secteur)"),
+    index_code: str = Query("", description="Code indice (quand scope=indices)"),
+    limit: int = Query(300, ge=1, le=600),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Retourne le calendrier des publications de résultats stocké en local (0 crédit EODHD)."""
+    from ..finance_earnings_calendar import get_earnings_calendar_view
+
+    return await asyncio.to_thread(
+        get_earnings_calendar_view,
+        warehouse_db_path(settings),
+        user_id=user.id,
+        scope=scope,
+        from_date=from_date,
+        to_date=to_date,
+        status=status,
+        search=search,
+        index_code=index_code,
+        limit=limit,
+    )
+
+
+@router.post("/earnings-calendar/sync")
+async def sync_earnings_calendar(
+    payload: dict[str, Any] | None = None,
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Synchronise la fenêtre de publications depuis EODHD (`/api/calendar/earnings`, 1 crédit)."""
+    from ..finance_earnings_calendar import sync_earnings_calendar_window
+
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        days_back = max(0, min(90, int(body.get("days_back") or 14)))
+        days_ahead = max(1, min(180, int(body.get("days_ahead") or 90)))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "Plage de jours invalide.") from exc
+    raw_symbols = body.get("symbols")
+    symbols = [str(s) for s in raw_symbols] if isinstance(raw_symbols, list) else None
+    api_token = (
+        None
+        if settings.demo_mode or not settings.enabled(settings.eod_historical_data_key)
+        else settings.eod_historical_data_key.get_secret_value()
+    )
+    return await sync_earnings_calendar_window(
+        warehouse_db_path(settings),
+        api_token,
+        days_back=days_back,
+        days_ahead=days_ahead,
+        symbols=symbols,
+    )
+
+
+@router.get("/insiders")
+async def get_insider_transactions(
+    scope: str = Query("all", description="Portée: all | portfolio | watchlist | indices | symbol"),
+    action: str = Query("all", description="Type: all | buy | sell | other"),
+    only_open_market: bool = Query(True, description="Limiter aux achats/ventes sur le marché ouvert (codes Form 4 P/S)"),
+    from_date: str | None = Query(None, description="Date de début YYYY-MM-DD"),
+    to_date: str | None = Query(None, description="Date de fin YYYY-MM-DD"),
+    min_amount: float | None = Query(None, ge=0, description="Montant minimal en USD"),
+    search: str = Query("", description="Filtre texte (ticker, entreprise, dirigeant, fonction)"),
+    symbol: str = Query("", description="Ticker ciblé (quand scope=symbol)"),
+    index_code: str = Query("", description="Code indice (quand scope=indices)"),
+    limit: int = Query(300, ge=1, le=600),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Retourne les transactions d'initiés SEC Form 4 stockées en local (0 crédit EODHD)."""
+    from ..finance_insiders import get_insider_transactions_view
+
+    return await asyncio.to_thread(
+        get_insider_transactions_view,
+        warehouse_db_path(settings),
+        user_id=user.id,
+        scope=scope,
+        action=action,
+        only_open_market=only_open_market,
+        from_date=from_date,
+        to_date=to_date,
+        min_amount=min_amount,
+        search=search,
+        symbol=symbol,
+        index_code=index_code,
+        limit=limit,
+    )
+
+
+@router.post("/insiders/sync")
+async def sync_insider_transactions_route(
+    payload: dict[str, Any] | None = None,
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Synchronise les transactions d'initiés depuis EODHD (`/api/insider-transactions`, 10 crédits)."""
+    from ..finance_insiders import sync_insider_transactions
+
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        days_back = max(1, min(365, int(body.get("days_back") or 90)))
+        limit = max(1, min(1000, int(body.get("limit") or 1000)))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "Paramètres de synchronisation invalides.") from exc
+    raw_code = str(body.get("code") or "").strip().upper() or None
+    api_token = (
+        None
+        if settings.demo_mode or not settings.enabled(settings.eod_historical_data_key)
+        else settings.eod_historical_data_key.get_secret_value()
+    )
+    return await sync_insider_transactions(
+        warehouse_db_path(settings),
+        api_token,
+        code=raw_code,
+        days_back=days_back,
+        limit=limit,
+    )
 

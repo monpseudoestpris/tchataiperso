@@ -25,6 +25,8 @@ os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/clair_numba_cache")
 import numpy as np
 import pandas as pd
 
+from .finance_annual_store import get_annual_computed_rows_bulk
+from .finance_backtest_ast import extract_formula_identifiers
 from .finance_backtest_factors import (
     FUNDAMENTAL_PIT_FIELDS,
     BacktestMarketPanel,
@@ -85,13 +87,33 @@ def get_backtest_engine_info() -> dict[str, Any]:
     }
 
 
-def _strategy_needs_fundamentals(cfg: dict[str, Any]) -> bool:
+def _field_uses_fundamental(field_name: Any, custom_formulas: dict[str, str] | None = None) -> bool:
+    if not isinstance(field_name, str) or not field_name:
+        return False
+    if field_name in FUNDAMENTAL_FIELD_SET:
+        return True
+    formula: str | None = None
+    if field_name.startswith("formula:"):
+        formula = field_name[8:]
+    elif field_name.startswith("custom:") and custom_formulas:
+        formula = custom_formulas.get(field_name[7:])
+    if formula:
+        return bool(extract_formula_identifiers(formula) & FUNDAMENTAL_FIELD_SET)
+    return False
+
+
+def _strategy_needs_fundamentals(
+    cfg: dict[str, Any],
+    custom_formulas: dict[str, str] | None = None,
+) -> bool:
     if cfg["mode"] in {"fundamental", "hybrid"}:
         return True
-    if cfg.get("ranking_field") in FUNDAMENTAL_FIELD_SET:
+    if _field_uses_fundamental(cfg.get("ranking_field"), custom_formulas):
         return True
     for r in [*cfg.get("entry_rules", []), *cfg.get("exit_rules", [])]:
-        if r.get("left") in FUNDAMENTAL_FIELD_SET or r.get("right_field") in FUNDAMENTAL_FIELD_SET:
+        if _field_uses_fundamental(r.get("left"), custom_formulas) or _field_uses_fundamental(
+            r.get("right_field"), custom_formulas
+        ):
             return True
     return False
 
@@ -570,15 +592,17 @@ def build_panel_from_warehouse(
         panel.custom_formulas.update(custom_formulas)
 
     norm_cfg = normalize_strategy_config(strategy_cfg)
-    if _strategy_needs_fundamentals(norm_cfg):
+    if _strategy_needs_fundamentals(norm_cfg, panel.custom_formulas):
         facts = load_bulk_fundamental_facts(db_path, panel.symbols)
         filings = extract_pit_filing_dates_map(db_path, panel.symbols)
+        annual_computed = get_annual_computed_rows_bulk(db_path, panel.symbols)
         populate_pit_fundamentals(
             panel,
             facts,
             filings,
             annual_lag_days=annual_lag_days,
             quarterly_lag_days=quarterly_lag_days,
+            annual_computed_by_symbol=annual_computed,
         )
     return panel
 

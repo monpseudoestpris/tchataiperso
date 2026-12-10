@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .config import Settings
+from .finance_currency import extract_eodhd_reporting_currency
 from .finance_eodhd_usage import record_eodhd_call
 from .finance_statements import (
     STATEMENT_TYPE_BY_KEY,
@@ -418,15 +419,9 @@ def persist_eodhd_fundamentals_to_warehouse(
     """Normalise et enregistre un payload EODHD `/api/fundamentals` dans l'entrepôt local."""
     db_path = warehouse_db_path(settings)
     gen = fundamentals.get("General") or {}
-    currency = (
-        str(
-            gen.get("CurrencyCode")
-            or ((fundamentals.get("Financials") or {}).get("Income_Statement") or {}).get("currency_symbol")
-            or ""
-        )
-        .strip()
-        .upper()
-    )
+    trading_currency = str(gen.get("CurrencyCode") or "").strip().upper()
+    reporting_currency = extract_eodhd_reporting_currency(fundamentals, fallback=trading_currency)
+    currency = trading_currency or reporting_currency
     annual_series = parse_eodhd_fundamentals_to_series(fundamentals, "annual")
     quarterly_series = parse_eodhd_fundamentals_to_series(fundamentals, "quarterly")
     earnings_history = extract_eodhd_earnings_history(fundamentals)
@@ -463,11 +458,11 @@ def persist_eodhd_fundamentals_to_warehouse(
             pass
     if annual_series:
         upsert_fundamental_facts(
-            db_path, symbol, "annual", annual_series, build_statement_type_map(annual_series), "eodhd", currency
+            db_path, symbol, "annual", annual_series, build_statement_type_map(annual_series), "eodhd", reporting_currency
         )
     if quarterly_series:
         upsert_fundamental_facts(
-            db_path, symbol, "quarterly", quarterly_series, build_statement_type_map(quarterly_series), "eodhd", currency
+            db_path, symbol, "quarterly", quarterly_series, build_statement_type_map(quarterly_series), "eodhd", reporting_currency
         )
     save_snapshot(
         db_path,
@@ -475,7 +470,12 @@ def persist_eodhd_fundamentals_to_warehouse(
         "eodhd",
         "fundamentals",
         fundamentals,
-        {"earnings_history": earnings_history, "highlights": highlights, "currency": currency},
+        {
+            "earnings_history": earnings_history,
+            "highlights": highlights,
+            "currency": currency,
+            "reporting_currency": reporting_currency,
+        },
         currency=currency,
     )
     # Tout chargement EODHD met à jour l'échéancier intelligent (dernière période, prochain contrôle)
@@ -549,27 +549,33 @@ async def get_unified_financial_statements(
             if isinstance(raw_fund, dict) and raw_fund.get("Financials"):
                 ext_ann = parse_eodhd_fundamentals_to_series(raw_fund, "annual")
                 ext_qtr = parse_eodhd_fundamentals_to_series(raw_fund, "quarterly")
-                snap_curr = str(cached_snap.get("currency") or ann_curr or qtr_curr or "")
+                snap_curr = extract_eodhd_reporting_currency(
+                    raw_fund, fallback=str(ann_curr or qtr_curr or cached_snap.get("currency") or "")
+                )
                 if ext_ann:
                     upsert_fundamental_facts(
                         db_path, canonical, "annual", ext_ann, build_statement_type_map(ext_ann), "eodhd", snap_curr
                     )
                     ann_series = merge_statement_series(ext_ann, ann_series)
+                    ann_curr = snap_curr or ann_curr
                 if ext_qtr:
                     upsert_fundamental_facts(
                         db_path, canonical, "quarterly", ext_qtr, build_statement_type_map(ext_qtr), "eodhd", snap_curr
                     )
                     qtr_series = merge_statement_series(ext_qtr, qtr_series)
+                    qtr_curr = snap_curr or qtr_curr
         if cached_snap and (
             ("TotalRevenue" in ann_series or "TotalAssets" in ann_series)
             or ("TotalRevenue" in qtr_series or "TotalAssets" in qtr_series)
         ):
             norm_meta = cached_snap.get("normalized") or {}
             prov = cached_snap.get("provider") or ann_src or qtr_src or "eodhd"
+            out_cur = cached_snap.get("currency") or norm_meta.get("currency") or ann_curr or qtr_curr or ""
             return {
                 "symbol": clean_sym,
                 "canonical_symbol": canonical,
-                "currency": cached_snap.get("currency") or ann_curr or qtr_curr or norm_meta.get("currency") or "",
+                "currency": out_cur,
+                "reporting_currency": norm_meta.get("reporting_currency") or ann_curr or qtr_curr or out_cur,
                 "source_provider": prov,
                 "source_label": _provider_label(prov),
                 "cached": True,
@@ -679,10 +685,12 @@ async def get_unified_financial_statements(
     else:
         prov = stored_src_a or stored_src_q or "yahoo_finance"
 
+    out_cur = currency or stored_curr_a or stored_curr_q or ""
     return {
         "symbol": clean_sym,
         "canonical_symbol": canonical,
-        "currency": currency or stored_curr_a or stored_curr_q or "",
+        "currency": out_cur,
+        "reporting_currency": stored_curr_a or stored_curr_q or extract_eodhd_reporting_currency(eod_fundamentals, fallback=out_cur),
         "source_provider": prov,
         "source_label": _provider_label(prov),
         "cached": False,

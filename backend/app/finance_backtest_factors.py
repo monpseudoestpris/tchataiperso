@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .finance_backtest_ast import evaluate_custom_formula_on_bars
+from .finance_backtest_ast import evaluate_custom_formula_on_bars, extract_formula_identifiers
 from .finance_screener_metrics import _FX_TO_EUR_FALLBACK, _SUBUNIT_FACTOR
 from .finance_technicals import (
     adx,
@@ -52,12 +52,15 @@ def _safe_div(a: float | None, b: float | None) -> float | None:
     return val if math.isfinite(val) else None
 
 
-def _currency_to_major_and_eur(currency: str) -> tuple[float, float]:
+def _currency_to_major_and_eur(currency: str, fx_map: dict[str, float] | None = None) -> tuple[float, float | None]:
     curr = (currency or "EUR").strip().upper()
+    rates = fx_map if fx_map is not None else _FX_TO_EUR_FALLBACK
     if curr in _SUBUNIT_FACTOR:
         major_code, sub_factor = _SUBUNIT_FACTOR[curr]
-        return sub_factor, _FX_TO_EUR_FALLBACK.get(major_code, 1.0)
-    return 1.0, _FX_TO_EUR_FALLBACK.get(curr, 1.0)
+        return sub_factor, rates.get(major_code)
+    if curr == "EUR":
+        return 1.0, 1.0
+    return 1.0, rates.get(curr)
 
 
 @dataclass
@@ -117,7 +120,9 @@ def build_ohlcv_panel(
         rows = bars_by_symbol[sym]
         meta = meta_by_symbol.get(sym) or {}
         sub_factor, fx_eur = _currency_to_major_and_eur(meta.get("currency", "EUR"))
-        price_scale = sub_factor * (fx_eur if convert_to_eur else 1.0)
+        if convert_to_eur and fx_eur is None:
+            continue
+        price_scale = sub_factor * (fx_eur if (convert_to_eur and fx_eur is not None) else 1.0)
 
         idx = pd.to_datetime([r["date"] for r in rows], format="%Y-%m-%d")
         raw_c = np.array([float(r["close"]) for r in rows], dtype=np.float64)
@@ -248,7 +253,101 @@ FUNDAMENTAL_PIT_FIELDS: tuple[dict[str, str], ...] = (
     {"key": "revenue_growth_yoy_pct", "label": "Croissance CA YoY (%)", "unit": "pct", "group": "Croissance"},
     {"key": "eps_growth_yoy_pct", "label": "Croissance BPA YoY (%)", "unit": "pct", "group": "Croissance"},
     {"key": "market_cap_eur", "label": "Capitalisation (M€)", "unit": "meur", "group": "Taille"},
+    # Valorisations intrinsèques & Décote (Point-in-Time)
+    {"key": "iv_summary_unclestock", "label": "VI Moyenne Pondérée (Uncle Stock)", "unit": "price", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "iv_summary_corrected", "label": "VI Moyenne Pondérée (Indépendante)", "unit": "price", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "iv_buffett", "label": "VI Warren Buffett", "unit": "price", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "iv_lynch", "label": "VI Peter Lynch", "unit": "price", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "iv_graham_formula", "label": "VI Formule de Graham", "unit": "price", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "iv_dcf_fcf", "label": "VI DCF FCF", "unit": "price", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "iv_epv", "label": "VI EPV (Greenwald)", "unit": "price", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "mos_unclestock_pct", "label": "Décote % vs VI Uncle Stock", "unit": "pct", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "mos_corrected_pct", "label": "Décote % vs VI Indépendante", "unit": "pct", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "mos_buffett_pct", "label": "Décote % vs VI Buffett", "unit": "pct", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "mos_lynch_pct", "label": "Décote % vs VI Lynch", "unit": "pct", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "mos_graham_pct", "label": "Décote % vs VI Graham", "unit": "pct", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "mos_dcf_fcf_pct", "label": "Décote % vs VI DCF FCF", "unit": "pct", "group": "Valorisations intrinsèques & Décote"},
+    {"key": "price_to_iv_unclestock", "label": "Ratio Cours / VI Uncle Stock", "unit": "ratio", "group": "Valorisations intrinsèques & Décote"},
+    # Scores Uncle Stock & Santé (Point-in-Time)
+    {"key": "us_uncle_stock_score", "label": "Uncle Stock Score (/100)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_quality_score", "label": "Quality Score (/100)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_financial_health_score", "label": "Financial Health (/100)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_value_score", "label": "Value Score (/100)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_predictability_score", "label": "Predictability Score (%)", "unit": "pct", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_ohlson_o_score", "label": "Ohlson O-Score (% Faillite)", "unit": "pct", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_beneish_m_score", "label": "Beneish M-Score", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_montier_c_score", "label": "Montier C-Score (/6)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_mohanram_g_score", "label": "Mohanram G-Score (/8)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "fs_score_10", "label": "FS-Score (/10)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "ih_score", "label": "IH Score (Investir Heureux)", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_levermann_score", "label": "Levermann Score", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_greenblatt_score", "label": "Greenblatt Score", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_slater_score", "label": "Slater (Zulu) Score", "unit": "score", "group": "Scores Uncle Stock & Santé"},
+    {"key": "us_trap_score", "label": "Value Trap Score", "unit": "score", "group": "Scores Uncle Stock & Santé"},
 )
+
+_UNCLESTOCK_IV_WEIGHTS: tuple[tuple[str, float], ...] = (
+    ("iv_dcf_fcf", 5.0),
+    ("iv_buffett", 4.0),
+    ("iv_residual_income", 3.0),
+    ("iv_graham_formula", 3.0),
+    ("iv_epv", 3.0),
+    ("iv_value_driver", 2.0),
+    ("iv_lynch", 2.0),
+    ("iv_graham_number", 2.0),
+    ("iv_ebitda_7_5x", 2.0),
+    ("iv_hold_5y", 1.0),
+    ("iv_dcf_fcf_no_growth", 1.0),
+    ("iv_adjusted_lynch", 1.0),
+    ("iv_current_price", 1.0),
+)
+
+_ANNUAL_IV_KEYS: tuple[str, ...] = (
+    "iv_summary_unclestock",
+    "iv_summary_corrected",
+    "iv_buffett",
+    "iv_lynch",
+    "iv_graham_formula",
+    "iv_dcf_fcf",
+    "iv_epv",
+)
+
+_ANNUAL_SCORE_KEYS: tuple[str, ...] = (
+    "us_uncle_stock_score",
+    "us_quality_score",
+    "us_financial_health_score",
+    "us_value_score",
+    "us_predictability_score",
+    "us_ohlson_o_score",
+    "us_beneish_m_score",
+    "us_montier_c_score",
+    "us_mohanram_g_score",
+    "fs_score_10",
+    "ih_score",
+    "us_levermann_score",
+    "us_greenblatt_score",
+    "us_slater_score",
+    "us_trap_score",
+)
+
+
+def _derive_unclestock_weighted_iv(iv_bag: dict[str, Any], ref_price: float | None) -> float | None:
+    """Calcule la moyenne pondérée Uncle Stock (13 poids) si non pré-stockée dans la ligne SQLite."""
+    raw_stored = iv_bag.get("iv_summary_unclestock")
+    if isinstance(raw_stored, (int, float)) and not isinstance(raw_stored, bool) and math.isfinite(float(raw_stored)) and float(raw_stored) > 0:
+        return float(raw_stored)
+    w_sum = 0.0
+    w_tot = 0.0
+    for key_id, weight in _UNCLESTOCK_IV_WEIGHTS:
+        cand = iv_bag.get(key_id)
+        if key_id == "iv_current_price" and cand is None:
+            cand = ref_price
+        if isinstance(cand, (int, float)) and not isinstance(cand, bool):
+            fval = float(cand)
+            if math.isfinite(fval) and fval > 0:
+                w_sum += fval * weight
+                w_tot += weight
+    return round(w_sum / w_tot, 2) if w_tot > 0 else None
 
 
 def _compute_piotroski_point_in_time(curr: dict[str, float | None], prev: dict[str, float | None] | None) -> float | None:
@@ -297,6 +396,7 @@ def populate_pit_fundamentals(
     *,
     annual_lag_days: int = 90,
     quarterly_lag_days: int = 45,
+    annual_computed_by_symbol: dict[str, list[dict[str, Any]]] | None = None,
 ) -> None:
     """Calcule et attache à `panel.fundamental_cache` toutes les matrices fondamentales Point-in-Time."""
     all_keys = [f["key"] for f in FUNDAMENTAL_PIT_FIELDS]
@@ -523,7 +623,9 @@ def populate_pit_fundamentals(
         ev_s = mcap_pos + merged["net_debt"].fillna(0.0)
         ev_pos = ev_s.where(ev_s > 0)
 
-        per_metric_cols["market_cap_eur"][sym] = (mcap_pos * fx_eur) / 1e6
+        per_metric_cols["market_cap_eur"][sym] = (
+            (mcap_pos * fx_eur) / 1e6 if fx_eur is not None else pd.Series(np.nan, index=panel.dates)
+        )
         per_metric_cols["pe_ttm"][sym] = mcap_pos / merged["net_income"].where(merged["net_income"] > 0)
         per_metric_cols["pb_ratio"][sym] = mcap_pos / merged["equity"].where(merged["equity"] > 0)
         per_metric_cols["ps_ratio"][sym] = mcap_pos / merged["revenue"].where(merged["revenue"] > 0)
@@ -553,6 +655,91 @@ def populate_pit_fundamentals(
             "eps_growth_yoy_pct",
         ):
             per_metric_cols[static_k][sym] = merged[static_k]
+
+    # Aligner les valorisations intrinsèques & scores Uncle Stock précalculés (strict Point-in-Time)
+    if annual_computed_by_symbol:
+        for sym in panel.symbols:
+            comp_rows = annual_computed_by_symbol.get(sym) or []
+            if not comp_rows:
+                continue
+            sym_filings_ann = (filing_dates_by_symbol.get(sym) or {}).get("annual") or {}
+            comp_events: list[dict[str, Any]] = []
+            for row in comp_rows:
+                p_date = str(row.get("period_date") or "").strip()[:10]
+                if not p_date:
+                    fy = str(row.get("fiscal_year") or "").strip()
+                    if len(fy) == 4 and fy.isdigit():
+                        p_date = f"{fy}-12-31"
+                    else:
+                        continue
+                eff_date = sym_filings_ann.get(p_date) or _add_days_iso(p_date, annual_lag_days)
+                if eff_date < p_date:
+                    eff_date = _add_days_iso(p_date, annual_lag_days)
+                iv_bag = row.get("intrinsic") if isinstance(row.get("intrinsic"), dict) else {}
+                sc_bag = row.get("scores") if isinstance(row.get("scores"), dict) else {}
+                ref_p = row.get("ref_price")
+                ref_pf = float(ref_p) if isinstance(ref_p, (int, float)) and not isinstance(ref_p, bool) else None
+                ev_item: dict[str, Any] = {"eff_dt": pd.Timestamp(eff_date), "period_date": p_date}
+                for iv_k in _ANNUAL_IV_KEYS:
+                    if iv_k == "iv_summary_unclestock":
+                        val = _derive_unclestock_weighted_iv(iv_bag, ref_pf)
+                    else:
+                        raw_v = iv_bag.get(iv_k)
+                        val = (
+                            float(raw_v)
+                            if isinstance(raw_v, (int, float))
+                            and not isinstance(raw_v, bool)
+                            and math.isfinite(float(raw_v))
+                            and float(raw_v) > 0
+                            else None
+                        )
+                    ev_item[iv_k] = val
+                for sc_k in _ANNUAL_SCORE_KEYS:
+                    raw_s = sc_bag.get(sc_k)
+                    ev_item[sc_k] = (
+                        float(raw_s)
+                        if isinstance(raw_s, (int, float))
+                        and not isinstance(raw_s, bool)
+                        and math.isfinite(float(raw_s))
+                        else None
+                    )
+                comp_events.append(ev_item)
+
+            if not comp_events:
+                continue
+            comp_df = (
+                pd.DataFrame(comp_events)
+                .sort_values(["eff_dt", "period_date"])
+                .drop_duplicates(subset=["eff_dt"], keep="last")
+            )
+            merged_comp = pd.merge_asof(
+                dates_df,
+                comp_df.drop(columns=["period_date"]),
+                left_on="dt",
+                right_on="eff_dt",
+                direction="backward",
+            ).set_index("dt")
+
+            raw_px = panel.raw_close_major_df[sym]
+            for iv_k in _ANNUAL_IV_KEYS:
+                per_metric_cols[iv_k][sym] = merged_comp[iv_k]
+            for sc_k in _ANNUAL_SCORE_KEYS:
+                per_metric_cols[sc_k][sym] = merged_comp[sc_k]
+
+            def _mos_series(iv_series: pd.Series) -> pd.Series:
+                iv_pos = iv_series.where(iv_series > 0)
+                mos = ((iv_pos - raw_px) / iv_pos) * 100.0
+                return mos.where((mos >= -500.0) & (mos <= 100.0))
+
+            per_metric_cols["mos_unclestock_pct"][sym] = _mos_series(merged_comp["iv_summary_unclestock"])
+            per_metric_cols["mos_corrected_pct"][sym] = _mos_series(merged_comp["iv_summary_corrected"])
+            per_metric_cols["mos_buffett_pct"][sym] = _mos_series(merged_comp["iv_buffett"])
+            per_metric_cols["mos_lynch_pct"][sym] = _mos_series(merged_comp["iv_lynch"])
+            per_metric_cols["mos_graham_pct"][sym] = _mos_series(merged_comp["iv_graham_formula"])
+            per_metric_cols["mos_dcf_fcf_pct"][sym] = _mos_series(merged_comp["iv_dcf_fcf"])
+            iv_us_pos = merged_comp["iv_summary_unclestock"].where(merged_comp["iv_summary_unclestock"] > 0)
+            p_to_iv = raw_px / iv_us_pos
+            per_metric_cols["price_to_iv_unclestock"][sym] = p_to_iv.where((p_to_iv > 0) & (p_to_iv <= 50.0))
 
     for k in all_keys:
         df_m = pd.DataFrame(per_metric_cols[k], index=panel.dates).reindex(columns=panel.symbols)
@@ -667,14 +854,32 @@ def _compute_technical_feature_matrix(panel: BacktestMarketPanel, key: str) -> p
         valid_mask = vecs["valid_mask"]
 
         series_out: list[float | None]
-        if k.startswith("custom:"):
-            cid = k[7:]
-            formula = panel.custom_formulas.get(cid)
-            if not formula:
-                raise ValueError(f"Indicateur personnalisé introuvable : {cid}")
-            series_out = evaluate_custom_formula_on_bars(formula, opens, highs, lows, closes, volumes)
-        elif k.startswith("formula:"):
-            series_out = evaluate_custom_formula_on_bars(k[8:], opens, highs, lows, closes, volumes)
+        if k.startswith("custom:") or k.startswith("formula:"):
+            if k.startswith("custom:"):
+                cid = k[7:]
+                formula = panel.custom_formulas.get(cid)
+                if not formula:
+                    raise ValueError(f"Indicateur personnalisé introuvable : {cid}")
+            else:
+                formula = k[8:]
+            extra_series: dict[str, list[float | None]] = {}
+            if panel.fundamental_cache:
+                for ident in extract_formula_identifiers(formula):
+                    f_df = panel.fundamental_cache.get(ident)
+                    if f_df is not None and sym in f_df.columns:
+                        col_vals = f_df[sym].to_numpy(dtype=float)
+                        extra_series[ident] = [
+                            float(v) if math.isfinite(float(v)) else None for v in col_vals
+                        ]
+            series_out = evaluate_custom_formula_on_bars(
+                formula,
+                opens,
+                highs,
+                lows,
+                closes,
+                volumes,
+                extra_series=extra_series or None,
+            )
         elif kl.startswith("sma_") or (kl.startswith("sma") and kl[3:].isdigit()):
             per = int(kl.split("_")[1] if "_" in kl else kl[3:])
             series_out = sma(closes, max(1, min(500, per)))

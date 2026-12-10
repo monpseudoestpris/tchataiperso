@@ -1,6 +1,7 @@
 /** Types TypeScript, clients REST et helpers purs pour le Portefeuille Multi-Poches & Optimiseur. */
 
 import { api } from "./api-client";
+import type { NextEarningsInfo } from "./api";
 
 export type PortfolioAccountType = "pea" | "cto" | "assurance_vie" | "per" | "pee" | "autre";
 export type PortfolioAssetType = "stock" | "etf" | "fund" | "other";
@@ -82,6 +83,7 @@ export type PortfolioHoldingRow = {
   div_safety_score: number | null;
   div_payments_per_year: number | null;
   div_ex_date: string | null;
+  next_earnings?: NextEarningsInfo | null;
   pe_ttm: number | null;
   pe_forward: number | null;
   pb_ratio: number | null;
@@ -771,14 +773,18 @@ export type StrategistChatResponse = {
   simulation: PortfolioSimulationResult | null;
 };
 
-export async function chatPortfolioStrategist(payload: {
-  portfolio_id?: string;
-  model?: string | null;
-  messages: StrategistChatMessage[];
-}): Promise<StrategistChatResponse> {
+export async function chatPortfolioStrategist(
+  payload: {
+    portfolio_id?: string;
+    model?: string | null;
+    messages: StrategistChatMessage[];
+  },
+  options?: { signal?: AbortSignal },
+): Promise<StrategistChatResponse> {
   return api<StrategistChatResponse>("/finance/portfolios/strategist/chat", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal: options?.signal,
   });
 }
 

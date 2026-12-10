@@ -14,6 +14,12 @@ import math
 import statistics
 from typing import Any
 
+from .finance_ratio_guards import (
+    recent_vec_value,
+    safe_positive_denom_ratio,
+    sanitize_positive_multiple,
+)
+
 
 def _num(val: Any) -> float | None:
     if isinstance(val, bool) or val is None:
@@ -43,10 +49,7 @@ def _clean_vec(series_or_map: Any, dates: list[str] | None = None) -> list[float
 
 
 def _last_valid(vec: list[float | None]) -> float | None:
-    for v in reversed(vec):
-        if v is not None:
-            return v
-    return None
+    return recent_vec_value(vec, max_stale=1)
 
 
 def _cagr_pct(vec: list[float | None], years: int, *, min_span: int = 3) -> float | None:
@@ -271,6 +274,15 @@ def compute_uncle_stock_extra_metrics(
     eod_fund: dict[str, Any] | None,
     convert_to_eur_fn: Any,
     fx_map: dict[str, float] | None,
+    ttm_eps: float | None = None,
+    trading_currency: str | None = None,
+    ev_eod_scale: float = 1.0,
+    cur_ebitda_override: float | None = None,
+    cur_eq_override: float | None = None,
+    cur_tbv_override: float | None = None,
+    cur_cash_eq_override: float | None = None,
+    cur_ar_override: float | None = None,
+    cur_inv_override: float | None = None,
 ) -> dict[str, Any]:
     """Calcule localement les 17 métriques stockées dans `metrics_json` pour la famille « Autres »."""
     ann = ann_series or {}
@@ -280,11 +292,13 @@ def compute_uncle_stock_extra_metrics(
 
     out: dict[str, Any] = {}
 
-    p_eur = convert_to_eur_fn(cur_p, currency, is_per_share_price=True, fx_map=fx_map)
+    p_eur = convert_to_eur_fn(cur_p, trading_currency or currency, is_per_share_price=True, fx_map=fx_map)
     out["price_eur"] = _round_opt(p_eur, 4)
 
-    eps_l = _clean_vec(ann.get("DilutedEPS"), dates)
-    cur_eps = _last_valid(eps_l)
+    # BPA TTM comptable (somme des périodes couvrant 12 mois) > dernier BPA annuel > Highlights EODHD
+    cur_eps = ttm_eps
+    if cur_eps is None:
+        cur_eps = _last_valid(_clean_vec(ann.get("DilutedEPS"), dates))
     if cur_eps is None:
         cur_eps = _num(hl.get("DilutedEpsTTM"))
     if cur_eps is None:
@@ -293,7 +307,7 @@ def compute_uncle_stock_extra_metrics(
     out["eps_ttm_eur"] = _round_opt(eps_eur, 2)
 
     ebitda_l = _clean_vec(ann.get("EBITDA"), dates)
-    cur_ebitda = _last_valid(ebitda_l)
+    cur_ebitda = cur_ebitda_override if cur_ebitda_override is not None else _last_valid(ebitda_l)
     if cur_ebitda is None:
         cur_ebitda = _num(hl.get("EBITDA"))
 
@@ -304,13 +318,11 @@ def compute_uncle_stock_extra_metrics(
     out["ebitda_ttm_m"] = _round_opt(ebitda_eur / 1e6, 2) if ebitda_eur is not None else None
     out["cfo_ttm_m"] = _round_opt(cfo_eur / 1e6, 2) if cfo_eur is not None else None
 
-    # Valeur d'entreprise signée (préserve EV <= 0 quand la trésorerie nette dépasse la capitalisation)
-    ev_eod = _num(val_eod.get("EnterpriseValue"))
+    # Valeur d'entreprise signée en devise comptable (priorité à MCap_rep + NetDebt_rep élargie)
+    ev_eod_raw = _num(val_eod.get("EnterpriseValue"))
+    ev_eod = (ev_eod_raw * ev_eod_scale) if (ev_eod_raw is not None and ev_eod_scale is not None) else None
     ev_calc = (market_cap + cur_net_debt) if (market_cap is not None and cur_net_debt is not None) else None
-    if ev_calc is not None and ev_calc <= 0:
-        ev_signed = ev_eod if (ev_eod is not None and ev_eod < 0) else ev_calc
-    else:
-        ev_signed = ev_eod if (ev_eod is not None and ev_eod > 0) else ev_calc
+    ev_signed = ev_calc if ev_calc is not None else (ev_eod if (ev_eod is not None and ev_eod != 0) else None)
 
     ev_eur = convert_to_eur_fn(ev_signed, currency, is_per_share_price=False, fx_map=fx_map)
     out["ev_eur_m"] = _round_opt(ev_eur / 1e6, 2) if ev_eur is not None else None
@@ -320,21 +332,21 @@ def compute_uncle_stock_extra_metrics(
     cash_st_l = _clean_vec(ann.get("CashCashEquivalentsAndShortTermInvestments"), dates)
     ar_l = _clean_vec(ann.get("AccountsReceivable"), dates)
     inv_l = _clean_vec(ann.get("Inventory"), dates)
-    cur_cash_eq = _last_valid(cash_eq_l)
+    cur_cash_eq = cur_cash_eq_override if cur_cash_eq_override is not None else _last_valid(cash_eq_l)
     if cur_cash_eq is None:
         cur_cash_eq = _last_valid(cash_st_l)
-    cur_ar = _last_valid(ar_l)
-    cur_inv = _last_valid(inv_l)
+    cur_ar = cur_ar_override if cur_ar_override is not None else _last_valid(ar_l)
+    cur_inv = cur_inv_override if cur_inv_override is not None else _last_valid(inv_l)
     if cur_cash_eq is not None and cur_liab is not None and market_cap and market_cap > 0:
         nnwc = cur_cash_eq + 0.75 * (cur_ar or 0.0) + 0.50 * (cur_inv or 0.0) - cur_liab
-        out["p_nnwc"] = _round_opt(market_cap / nnwc, 2) if nnwc > 0 else None
+        out["p_nnwc"] = sanitize_positive_multiple(market_cap / nnwc, max_val=5_000.0, digits=2) if nnwc > 0 else None
     else:
         out["p_nnwc"] = None
 
     # Common Tangible Book Value (P/TBV)
     eq_l = _clean_vec(ann.get("StockholdersEquity"), dates)
-    cur_eq = _last_valid(eq_l)
-    tbv_direct = _last_valid(_clean_vec(ann.get("eod_balance_netTangibleAssets"), dates))
+    cur_eq = cur_eq_override if cur_eq_override is not None else _last_valid(eq_l)
+    tbv_direct = cur_tbv_override if cur_tbv_override is not None else _last_valid(_clean_vec(ann.get("eod_balance_netTangibleAssets"), dates))
     gw_int = _last_valid(_clean_vec(ann.get("GoodwillAndIntangibleAssets"), dates))
     if gw_int is None:
         gw_v = _last_valid(_clean_vec(ann.get("eod_balance_goodWill"), dates))
@@ -345,40 +357,45 @@ def compute_uncle_stock_extra_metrics(
     tbv = tbv_direct if tbv_direct is not None else ((cur_eq - (gw_int or 0.0)) if cur_eq is not None else None)
     ctbv = (tbv - max(0.0, pref_v)) if tbv is not None else None
     out["p_tbv"] = (
-        _round_opt(market_cap / ctbv, 2)
+        sanitize_positive_multiple(market_cap / ctbv, max_val=5_000.0, digits=2)
         if (market_cap and market_cap > 0 and ctbv is not None and ctbv > 0)
         else None
     )
 
     # Price / Gross Profit & Price / Cash Flow from Operations
     out["p_gp"] = (
-        _round_opt(market_cap / cur_gp, 2)
+        sanitize_positive_multiple(market_cap / cur_gp, max_val=5_000.0, digits=2)
         if (market_cap and market_cap > 0 and cur_gp is not None and cur_gp > 0)
         else None
     )
     out["p_cfo"] = (
-        _round_opt(market_cap / cur_cfo, 2)
+        sanitize_positive_multiple(market_cap / cur_cfo, max_val=5_000.0, digits=2)
         if (market_cap and market_cap > 0 and cur_cfo is not None and cur_cfo > 0)
         else None
     )
 
     # EV / Revenue, Allen EV / EBITDA & EBIT Yield
-    ev_rev_eod = _num(val_eod.get("EnterpriseValueRevenue"))
-    if ev_signed is not None and cur_rev is not None and cur_rev > 0:
-        out["ev_sales"] = _round_opt(ev_signed / cur_rev, 2)
-    elif ev_rev_eod is not None and ev_rev_eod > 0:
-        out["ev_sales"] = _round_opt(ev_rev_eod, 2)
+    ev_rev_eod = sanitize_positive_multiple(val_eod.get("EnterpriseValueRevenue"), max_val=2_500.0, digits=2)
+    assets_l = _clean_vec(ann.get("TotalAssets"), dates)
+    cur_assets_ref = _last_valid(assets_l)
+    rev_floor = max(1_000.0, 0.001 * cur_assets_ref) if (cur_assets_ref and cur_assets_ref > 100_000.0) else 0.0
+    if ev_signed is not None and cur_rev is not None and cur_rev > rev_floor:
+        ev_s_raw = ev_signed / cur_rev
+        out["ev_sales"] = _round_opt(ev_s_raw, 2) if abs(ev_s_raw) <= 2_500.0 else None
+    elif ev_rev_eod is not None:
+        out["ev_sales"] = ev_rev_eod
     else:
         out["ev_sales"] = None
 
     if ev_signed is not None and cur_ebitda is not None and cur_ebitda > 0:
-        out["allen_ev_ebitda"] = _round_opt(ev_signed / cur_ebitda, 2)
+        allen_raw = ev_signed / cur_ebitda
+        out["allen_ev_ebitda"] = _round_opt(allen_raw, 2) if abs(allen_raw) <= 2_500.0 else None
     else:
         out["allen_ev_ebitda"] = None
 
     if cur_ebit is not None and ev_signed is not None:
         if ev_signed > 0:
-            out["ebit_yield_pct"] = _round_opt(min(999.0, (cur_ebit / ev_signed) * 100.0), 2)
+            out["ebit_yield_pct"] = _round_opt(max(-999.0, min(999.0, (cur_ebit / ev_signed) * 100.0)), 2)
         elif ev_signed <= 0 and cur_ebit > 0:
             base_mc = market_cap if (market_cap and market_cap > 0) else cur_ebit
             out["ebit_yield_pct"] = _round_opt(min(999.0, max(100.0, (cur_ebit / base_mc) * 100.0)), 2)
@@ -390,19 +407,16 @@ def compute_uncle_stock_extra_metrics(
     # TCAM Résultat net 5A & Dette nette / Fonds propres
     ni_l = _clean_vec(ann.get("NetIncome"), dates)
     out["ni_cagr_5y_pct"] = _cagr_pct(ni_l, 5, min_span=3)
-    out["net_debt_to_equity_pct"] = (
-        _round_opt((cur_net_debt / cur_eq) * 100.0, 2)
-        if (cur_net_debt is not None and cur_eq is not None and cur_eq > 0)
-        else None
+    out["net_debt_to_equity_pct"] = safe_positive_denom_ratio(
+        cur_net_debt, cur_eq, scale=100.0, max_abs=5_000.0
     )
 
-    # FCF / Long-term Debt (moyenne 5 ans)
+    # FCF / Long-term Debt (moyenne 5 ans, immunisée contre un résidu de bail 1 € type ALCOG.PA)
     fcf_raw_l = _clean_vec(ann.get("FreeCashFlow"), dates)
     cfo_l = _clean_vec(ann.get("OperatingCashFlow"), dates)
     capex_l = _clean_vec(ann.get("CapitalExpenditure"), dates)
     lt_debt_l = _clean_vec(ann.get("LongTermDebt"), dates)
     lt_lease_l = _clean_vec(ann.get("eod_balance_capitalLeaseObligations"), dates)
-    assets_l = _clean_vec(ann.get("TotalAssets"), dates)
     n_yrs = len(dates)
     fcf_ltd_ratios: list[float] = []
     for i in range(max(0, n_yrs - 5), n_yrs):
@@ -414,12 +428,14 @@ def compute_uncle_stock_extra_metrics(
                 f_i = c_i - abs(cx_i)
         if f_i is None:
             continue
+        a_i = assets_l[i] if i < len(assets_l) else None
+        ltd_floor = max(1_000.0, 0.001 * a_i) if (a_i and a_i > 50_000.0) else 0.0
         ld_i = lt_debt_l[i] if i < len(lt_debt_l) else None
         ll_i = lt_lease_l[i] if i < len(lt_lease_l) else None
         tot_ltd = ((ld_i or 0.0) + (ll_i or 0.0)) if (ld_i is not None or ll_i is not None) else None
-        if tot_ltd is not None and tot_ltd > 0:
-            fcf_ltd_ratios.append((f_i / tot_ltd) * 100.0)
-        elif (tot_ltd == 0.0 or (tot_ltd is None and (assets_l[i] if i < len(assets_l) else None) is not None)) and f_i > 0:
+        if tot_ltd is not None and tot_ltd > ltd_floor:
+            fcf_ltd_ratios.append(max(-500.0, min(500.0, (f_i / tot_ltd) * 100.0)))
+        elif (tot_ltd is not None and tot_ltd <= ltd_floor or (tot_ltd is None and a_i is not None)) and f_i > 0:
             fcf_ltd_ratios.append(200.0)
     out["fcf_to_lt_debt_5y_pct"] = (
         _round_opt(sum(fcf_ltd_ratios) / len(fcf_ltd_ratios), 2) if fcf_ltd_ratios else None

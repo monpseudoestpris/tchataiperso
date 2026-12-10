@@ -288,6 +288,7 @@ CREATE INDEX IF NOT EXISTS idx_fin_user_hold_port ON finance_user_portfolio_hold
 
 CREATE TABLE IF NOT EXISTS finance_ai_analyses (
     id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
     symbol TEXT NOT NULL,
     company_name TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL,
@@ -393,7 +394,9 @@ CREATE TABLE IF NOT EXISTS finance_screener_snapshots (
     computed_at TEXT NOT NULL,
     scores_json TEXT NOT NULL DEFAULT '{}',
     metrics_json TEXT NOT NULL DEFAULT '{}',
-    sparkline_json TEXT NOT NULL DEFAULT '[]'
+    sparkline_json TEXT NOT NULL DEFAULT '[]',
+    isin TEXT NOT NULL DEFAULT '',
+    is_primary_listing INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_fin_scr_exch_sec ON finance_screener_snapshots (exchange, sector);
@@ -474,6 +477,50 @@ CREATE TABLE IF NOT EXISTS finance_eodhd_daily_usage (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (usage_day, endpoint)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS finance_earnings_calendar (
+    symbol TEXT NOT NULL,
+    report_date TEXT NOT NULL,
+    fiscal_date TEXT NOT NULL DEFAULT '',
+    timing TEXT NOT NULL DEFAULT '',
+    currency TEXT NOT NULL DEFAULT '',
+    eps_estimate REAL,
+    eps_actual REAL,
+    eps_difference REAL,
+    surprise_pct REAL,
+    source TEXT NOT NULL DEFAULT 'eodhd',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (symbol, report_date, fiscal_date)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_fin_earn_report_date ON finance_earnings_calendar (report_date, symbol);
+CREATE INDEX IF NOT EXISTS idx_fin_earn_symbol_date ON finance_earnings_calendar (symbol, report_date);
+
+CREATE TABLE IF NOT EXISTS finance_insider_transactions (
+    tx_uid TEXT PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    exchange TEXT NOT NULL DEFAULT 'US',
+    transaction_date TEXT NOT NULL,
+    report_date TEXT NOT NULL DEFAULT '',
+    owner_cik TEXT NOT NULL DEFAULT '',
+    owner_name TEXT NOT NULL,
+    owner_title TEXT NOT NULL DEFAULT '',
+    transaction_code TEXT NOT NULL DEFAULT '',
+    acquired_disposed TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL DEFAULT 'other',
+    shares REAL,
+    price REAL,
+    amount REAL,
+    signed_amount REAL,
+    post_shares REAL,
+    sec_link TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'eodhd',
+    updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_fin_ins_tx_date ON finance_insider_transactions (transaction_date DESC, symbol);
+CREATE INDEX IF NOT EXISTS idx_fin_ins_sym_date ON finance_insider_transactions (symbol, transaction_date DESC);
+CREATE INDEX IF NOT EXISTS idx_fin_ins_code ON finance_insider_transactions (transaction_code, transaction_date DESC);
 
 CREATE TABLE IF NOT EXISTS finance_sync_runtime_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -556,6 +603,21 @@ CREATE TABLE IF NOT EXISTS finance_annual_computed (
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_fin_ann_comp_sym_ver ON finance_annual_computed (symbol, schema_version);
+
+CREATE TABLE IF NOT EXISTS finance_debug_uncle_stock_checks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    metric_id TEXT NOT NULL,
+    period_key TEXT NOT NULL,
+    uncle_stock_raw TEXT NOT NULL DEFAULT '',
+    uncle_stock_num REAL,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, symbol, metric_id, period_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fin_dbg_us_user_sym ON finance_debug_uncle_stock_checks (user_id, symbol);
 """
 
 
@@ -635,6 +697,15 @@ def init_warehouse(db_path: Path) -> None:
             }
             if "last_fundamentals_run_at" not in sync_cols:
                 conn.execute("ALTER TABLE finance_sync_preferences ADD COLUMN last_fundamentals_run_at TEXT")
+            ai_cols = {
+                str(r[1])
+                for r in conn.execute("PRAGMA table_info(finance_ai_analyses)").fetchall()
+            }
+            if "user_id" not in ai_cols:
+                conn.execute("ALTER TABLE finance_ai_analyses ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_fin_ai_user_date ON finance_ai_analyses (user_id, created_at DESC)"
+            )
             scr_cols = {
                 str(r[1])
                 for r in conn.execute("PRAGMA table_info(finance_screener_snapshots)").fetchall()
@@ -646,6 +717,12 @@ def init_warehouse(db_path: Path) -> None:
             added_asset_type = "asset_type" not in scr_cols
             if added_asset_type:
                 conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN asset_type TEXT NOT NULL DEFAULT 'stock'")
+            if "isin" not in scr_cols:
+                conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN isin TEXT NOT NULL DEFAULT ''")
+            if "is_primary_listing" not in scr_cols:
+                conn.execute(
+                    "ALTER TABLE finance_screener_snapshots ADD COLUMN is_primary_listing INTEGER NOT NULL DEFAULT 1"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_fin_scr_geo ON finance_screener_snapshots (market_zone, country, exchange)"
             )
@@ -654,6 +731,38 @@ def init_warehouse(db_path: Path) -> None:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_fin_scr_asset_exch ON finance_screener_snapshots (asset_type, exchange)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_fin_scr_asset_sec_ind ON finance_screener_snapshots (asset_type, sector, industry)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_fin_scr_primary ON finance_screener_snapshots (is_primary_listing, asset_type)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_fin_scr_isin ON finance_screener_snapshots (isin)"
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS finance_manager_13f_holdings (
+                    manager_cik TEXT NOT NULL,
+                    manager_name TEXT NOT NULL,
+                    manager_style TEXT NOT NULL DEFAULT '',
+                    filing_date TEXT NOT NULL,
+                    report_period TEXT NOT NULL DEFAULT '',
+                    cusip TEXT NOT NULL DEFAULT '',
+                    symbol TEXT NOT NULL,
+                    issuer_name TEXT NOT NULL DEFAULT '',
+                    value_usd REAL NOT NULL DEFAULT 0,
+                    shares REAL NOT NULL DEFAULT 0,
+                    weight_pct REAL NOT NULL DEFAULT 0,
+                    position_rank INTEGER NOT NULL DEFAULT 0,
+                    synced_at TEXT NOT NULL,
+                    PRIMARY KEY (manager_cik, symbol)
+                ) WITHOUT ROWID
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_fin_13f_sym ON finance_manager_13f_holdings (symbol)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_fin_exch_sym_type ON finance_exchange_symbols (exchange_code, type)"
@@ -1889,8 +1998,10 @@ def _row_to_ai_analysis(row: sqlite3.Row) -> dict[str, Any]:
         news_articles = json.loads(row["news_articles_json"]) if row["news_articles_json"] else []
     except Exception:
         news_articles = []
+    row_map = dict(row)
     return {
         "id": row["id"],
+        "user_id": str(row_map.get("user_id") or ""),
         "symbol": row["symbol"],
         "company_name": row["company_name"] or "",
         "kind": row["kind"],
@@ -1928,11 +2039,13 @@ def save_ai_analysis_entry(
     news_articles: list[dict[str, Any]] | None = None,
     created_at: str | None = None,
     analysis_id: str | None = None,
+    user_id: str = "",
 ) -> dict[str, Any]:
     """Enregistre et date une analyse IA (avis d'expert ou synthèse dossier) dans l'historique persistant."""
     sym = _norm_sym(symbol)
     entry_id = analysis_id or str(uuid.uuid4())
     iso_date = created_at or _utc_iso()
+    clean_uid = (user_id or "").strip()
     sources_list = list(news_sources or [])
     articles_list = list(news_articles or [])
     sources_json = json.dumps(sources_list, ensure_ascii=False, separators=(",", ":"))
@@ -1942,13 +2055,14 @@ def save_ai_analysis_entry(
         conn.execute(
             """
             INSERT INTO finance_ai_analyses (
-                id, symbol, company_name, kind, expert_id, expert_name, model,
+                id, user_id, symbol, company_name, kind, expert_id, expert_name, model,
                 question, verdict, conviction, horizon, markdown, content_html,
                 news_sources_json, news_articles_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 entry_id,
+                clean_uid,
                 sym,
                 (company_name or "").strip(),
                 (kind or "dossier").strip().lower(),
@@ -1969,6 +2083,7 @@ def save_ai_analysis_entry(
 
     return {
         "id": entry_id,
+        "user_id": clean_uid,
         "symbol": sym,
         "company_name": (company_name or "").strip(),
         "kind": (kind or "dossier").strip().lower(),
@@ -1993,6 +2108,7 @@ def list_ai_analyses(
     symbol: str | None = None,
     kind: str | None = None,
     expert_id: str | None = None,
+    user_id: str | None = None,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     """Retourne l'historique daté des analyses IA sauvegardées (du plus récent au plus ancien)."""
@@ -2000,6 +2116,9 @@ def list_ai_analyses(
         return []
     clauses: list[str] = []
     params: list[Any] = []
+    if user_id is not None:
+        clauses.append("(user_id = ? OR (user_id = '' AND (question IS NULL OR trim(question) = '')))")
+        params.append(user_id.strip())
     if symbol and symbol.strip():
         sym = resolve_canonical_symbol(db_path, symbol.strip())
         clauses.append("symbol = ?")
@@ -2028,26 +2147,59 @@ def list_ai_analyses(
     return [_row_to_ai_analysis(r) for r in rows]
 
 
-def get_ai_analysis_entry(db_path: Path, analysis_id: str) -> dict[str, Any] | None:
+def get_ai_analysis_entry(
+    db_path: Path,
+    analysis_id: str,
+    *,
+    user_id: str | None = None,
+) -> dict[str, Any] | None:
     """Retourne une analyse IA archivée par son identifiant."""
     clean_id = (analysis_id or "").strip()
     if not clean_id or not db_path.exists():
         return None
     with _connect(db_path) as conn:
-        row = conn.execute(
-            "SELECT * FROM finance_ai_analyses WHERE id = ? LIMIT 1",
-            (clean_id,),
-        ).fetchone()
+        if user_id is not None:
+            row = conn.execute(
+                """
+                SELECT * FROM finance_ai_analyses
+                WHERE id = ? AND (user_id = ? OR (user_id = '' AND (question IS NULL OR trim(question) = '')))
+                LIMIT 1
+                """,
+                (clean_id, user_id.strip()),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM finance_ai_analyses WHERE id = ? LIMIT 1",
+                (clean_id,),
+            ).fetchone()
     return _row_to_ai_analysis(row) if row else None
 
 
-def delete_ai_analysis_entry(db_path: Path, analysis_id: str) -> bool:
+def delete_ai_analysis_entry(
+    db_path: Path,
+    analysis_id: str,
+    *,
+    user_id: str | None = None,
+    is_admin: bool = False,
+) -> bool:
     """Supprime une analyse IA archivée par son identifiant."""
     clean_id = (analysis_id or "").strip()
     if not clean_id or not db_path.exists():
         return False
     with _connect(db_path) as conn:
-        cur = conn.execute("DELETE FROM finance_ai_analyses WHERE id = ?", (clean_id,))
+        if user_id is not None:
+            if is_admin:
+                cur = conn.execute(
+                    "DELETE FROM finance_ai_analyses WHERE id = ? AND (user_id = ? OR user_id = '')",
+                    (clean_id, user_id.strip()),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM finance_ai_analyses WHERE id = ? AND user_id = ?",
+                    (clean_id, user_id.strip()),
+                )
+        else:
+            cur = conn.execute("DELETE FROM finance_ai_analyses WHERE id = ?", (clean_id,))
         return (cur.rowcount or 0) > 0
 
 
@@ -3354,7 +3506,7 @@ def seed_screener_from_exchange_catalogs(
     with _connect(db_path) as conn:
         rows = conn.execute(
             f"""
-            SELECT e.exchange_code, e.eod_ticker, e.name, e.country, e.currency
+            SELECT e.exchange_code, e.eod_ticker, e.isin, e.name, e.country, e.currency
             FROM finance_exchange_symbols e
             WHERE LOWER(COALESCE(e.type, '')) = 'common stock'
               AND e.exchange_code NOT IN ('EUFUND', 'CC')
@@ -3374,10 +3526,12 @@ def seed_screener_from_exchange_catalogs(
             exch = str(r["exchange_code"] or "").strip().upper()
             country = canonicalize_country(str(r["country"] or ""), exchange=exch, symbol=eod)
             zone = resolve_market_zone(country, exchange=exch, symbol=eod)
+            isin_val = str(r["isin"] or "").strip().upper()
             payload.append(
                 (
                     eod,
                     eod,
+                    isin_val,
                     str(r["name"] or eod).strip() or eod,
                     exch,
                     country,
@@ -3390,11 +3544,15 @@ def seed_screener_from_exchange_catalogs(
             conn.executemany(
                 """
                 INSERT OR IGNORE INTO finance_screener_snapshots
-                    (symbol, eod_ticker, name, exchange, country, market_zone, currency, computed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (symbol, eod_ticker, isin, name, exchange, country, market_zone, currency, computed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 payload,
             )
+    if payload:
+        from .finance_universe_dedup import reconcile_screener_primary_listings
+
+        reconcile_screener_primary_listings(db_path)
     return len(payload)
 
 
@@ -3444,7 +3602,11 @@ def get_screener_coverage(db_path: Path, *, asset_type: str = "") -> dict[str, A
     asset_sql = (
         "asset_type = 'etf'"
         if clean_asset == "etf"
-        else ("COALESCE(asset_type, 'stock') != 'etf'" if clean_asset == "stock" else "1=1")
+        else (
+            "(COALESCE(asset_type, 'stock') != 'etf' AND COALESCE(is_primary_listing, 1) = 1)"
+            if clean_asset == "stock"
+            else "(asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1)"
+        )
     )
     if not db_path.exists():
         return {
@@ -3472,10 +3634,10 @@ def get_screener_coverage(db_path: Path, *, asset_type: str = "") -> dict[str, A
             agg = conn.execute(
                 """
                 SELECT
-                    COUNT(*) AS total,
-                    SUM(CASE WHEN bars_count >= 20 THEN 1 ELSE 0 END) AS with_tech,
-                    SUM(CASE WHEN has_fundamentals = 1 THEN 1 ELSE 0 END) AS with_fund,
-                    SUM(CASE WHEN COALESCE(asset_type, 'stock') != 'etf' THEN 1 ELSE 0 END) AS stock_cnt,
+                    SUM(CASE WHEN asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1 THEN 1 ELSE 0 END) AS total,
+                    SUM(CASE WHEN (asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1) AND bars_count >= 20 THEN 1 ELSE 0 END) AS with_tech,
+                    SUM(CASE WHEN (asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1) AND has_fundamentals = 1 THEN 1 ELSE 0 END) AS with_fund,
+                    SUM(CASE WHEN COALESCE(asset_type, 'stock') != 'etf' AND COALESCE(is_primary_listing, 1) = 1 THEN 1 ELSE 0 END) AS stock_cnt,
                     SUM(CASE WHEN asset_type = 'etf' THEN 1 ELSE 0 END) AS etf_cnt,
                     MAX(computed_at) AS last_comp
                 FROM finance_screener_snapshots

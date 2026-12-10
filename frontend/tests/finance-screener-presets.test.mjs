@@ -24,9 +24,12 @@ function loadScreenerColumnsModule() {
 
 const {
   buildScreenerQueryPayload,
+  defaultSortDirForField,
   editableToApiRules,
+  ensureSortColumnVisible,
   formatScreenerCellValue,
   getPresetRulesForMode,
+  resolveSortFieldLabel,
   ruleToEditable,
   shortColumnHeader,
 } = loadScreenerColumnsModule();
@@ -273,6 +276,41 @@ test("integrates Guide 4/4 HTML, MSCI Z-Score / sector-neutral options, and inst
   assert.equal(formatScreenerCellValue(sample, "frog_in_pan_id").tone, "pos");
   assert.equal(formatScreenerCellValue(sample, "pocket_pivot_signal").text, "Pocket ↑");
 });
+
+test("resolves smart default sort direction, label, and auto-injects chosen sort column when absent", () => {
+  assert.equal(defaultSortDirForField("score:uncle_stock_score"), "desc");
+  assert.equal(defaultSortDirForField("roic_pct"), "desc");
+  assert.equal(defaultSortDirForField("pe_ttm"), "asc");
+  assert.equal(defaultSortDirForField("ev_ebitda"), "asc");
+  assert.equal(defaultSortDirForField("score:beneish_m_score"), "asc");
+  assert.equal(defaultSortDirForField("symbol"), "asc");
+
+  const metaMap = new Map([
+    ["score:uncle_stock_score", { key: "score:uncle_stock_score", label: "US · Uncle Stock Score" }],
+  ]);
+  assert.equal(resolveSortFieldLabel("score:uncle_stock_score", metaMap), "US · Uncle Stock Score");
+  assert.equal(resolveSortFieldLabel("composite_rank_score", metaMap), "Score de Rang (/100)");
+  assert.equal(resolveSortFieldLabel("symbol", metaMap), "Titre (alphabétique)");
+
+  const base = ["symbol", "price", "change_1d_pct", "change_1y_pct", "sparkline"];
+  const overview = ["market_cap", "pe_ttm", "roic_pct"];
+
+  const injected = ensureSortColumnVisible(base, overview, "score:uncle_stock_score");
+  assert.equal(injected.injectedSortCol, "score:uncle_stock_score");
+  assert.deepEqual(injected.columns, [...base, "score:uncle_stock_score", ...overview, "chart_action"]);
+
+  const alreadyThere = ensureSortColumnVisible(base, overview, "roic_pct");
+  assert.equal(alreadyThere.injectedSortCol, null);
+  assert.deepEqual(alreadyThere.columns, [...base, ...overview, "chart_action"]);
+
+  const noComposite = ensureSortColumnVisible(base, overview, "composite_rank_score", { hasCompositeRank: false });
+  assert.equal(noComposite.injectedSortCol, null);
+
+  const withComposite = ensureSortColumnVisible(base, overview, "composite_rank_score", { hasCompositeRank: true });
+  assert.equal(withComposite.injectedSortCol, "composite_rank_score");
+  assert.equal(withComposite.columns[base.length], "composite_rank_score");
+});
+
 
 
 

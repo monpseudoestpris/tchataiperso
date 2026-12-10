@@ -132,6 +132,17 @@ export const WATCHLIST_COLUMN_CATALOG: readonly WatchlistColumnDef[] = [
     align: "right",
   },
   {
+    key: "next_earnings",
+    label: "Prochains résultats",
+    shortLabel: "Résultats",
+    category: "performance",
+    format: "text",
+    description: "Date de la prochaine publication de résultats (EODHD)",
+    termKey: "next_earnings",
+    sortable: true,
+    align: "right",
+  },
+  {
     key: "change_1y_pct",
     label: "Variation 1 An (%)",
     shortLabel: "Année",
@@ -890,6 +901,9 @@ export function getWatchlistCellRawValue(
   if (key === "sector") {
     return item.sector && item.sector.trim() ? item.sector.trim() : null;
   }
+  if (key === "next_earnings") {
+    return item.next_earnings?.report_date || null;
+  }
   if (key === "price") {
     return item.price ?? item.indicators?.price ?? null;
   }
@@ -916,7 +930,23 @@ export function formatWatchlistCellValue(
   if (raw == null || raw === "") {
     return { text: "—", tone: "neutral" };
   }
-  if (col.format === "text") {
+  const { key: colId, format: colFormat } = col;
+  if (colFormat === "text") {
+    if (colId === "next_earnings") {
+      const iso = String(raw).slice(0, 10);
+      const parts = iso.split("-");
+      const label = parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
+      const targetMs = Date.parse(`${iso}T00:00:00Z`);
+      const now = new Date();
+      const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const daysUntil = Number.isFinite(targetMs) ? Math.round((targetMs - todayMs) / 86400000) : null;
+      const tone = daysUntil != null && daysUntil >= 0 && daysUntil <= 7 ? "warn" : "neutral";
+      return {
+        text: daysUntil === 0 ? `${label} (Auj.)` : daysUntil != null && daysUntil > 0 && daysUntil <= 14 ? `${label} (J-${daysUntil})` : label,
+        tone,
+        pill: tone === "warn",
+      };
+    }
     return { text: String(raw), tone: "neutral" };
   }
   const num = typeof raw === "number" ? raw : Number(raw);

@@ -138,4 +138,192 @@ def test_compute_intrinsic_valuations_excludes_negative_earnings():
     assert by_id["graham_formula"]["status_corrected"] == "excluded"
     assert by_id["graham_number"]["status_corrected"] == "excluded"
     assert by_id["ebitda_7_5x"]["status_corrected"] == "excluded"
+    # Anti-Value Trap : les méthodes en échec économique (<= 0) gardent leur poids au dénominateur (contribution 0 €)
+    corr_sum = res["summary"]["corrected"]
+    assert corr_sum["methods_zeroed"] >= 8
+    assert corr_sum["weight_used"] >= 23
+    assert corr_sum["intrinsic_value"] < 1.0
     assert res["scenarios"] == []
+
+
+def test_cyclical_loss_trap_stellantis_like_penalizes_failed_models_and_ma_book_jump():
+    """Régression STLAP.PA : fusion M&A doublant les actions + bascule en pertes (-20 Md€, FCF -14 Md€)."""
+    dates = ["2020-12-31", "2021-12-31", "2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    shares_hist = [1.5e9, 3.1e9, 3.1e9, 3.0e9, 2.95e9, 2.89e9]  # Fusion 2021 doublant le nombre d'actions
+    equity_hist = [25e9, 56e9, 72e9, 82e9, 81e9, 60e9]
+    rev_hist = [48e9, 149e9, 180e9, 190e9, 157e9, 153.5e9]
+    ni_hist = [2.2e9, 14.2e9, 16.8e9, 18.6e9, 5.5e9, -22.4e9]
+    fcf_hist = [1.5e9, 8.5e9, 10.9e9, 12.3e9, -7.1e9, -13.8e9]
+    ebitda_hist = [5.4e9, 21.7e9, 27.9e9, 30.5e9, 12.6e9, -15.3e9]
+    div_hist = [-0.5e9, -3.0e9, -3.3e9, -4.2e9, -4.6e9, -2.0e9]
+
+    ann_series = {
+        "TotalRevenue": dict(zip(dates, rev_hist)),
+        "OperatingIncome": dict(zip(dates, [2.8e9, 15.9e9, 21.1e9, 23.0e9, 5.4e9, -22.2e9])),
+        "EBITDA": dict(zip(dates, ebitda_hist)),
+        "NetIncome": dict(zip(dates, ni_hist)),
+        "DilutedEPS": {d: ni / sh for d, ni, sh in zip(dates, ni_hist, shares_hist)},
+        "CommonStockSharesOutstanding": dict(zip(dates, shares_hist)),
+        "StockholdersEquity": dict(zip(dates, equity_hist)),
+        "GoodwillAndIntangibleAssets": {d: 45e9 for d in dates},
+        "TotalDebt": dict(zip(dates, [15e9, 33e9, 29e9, 29e9, 37e9, 46e9])),
+        "NetDebt": dict(zip(dates, [-5e9, -18e9, -23e9, -19e9, 0.14e9, 14.6e9])),
+        "OperatingCashFlow": dict(zip(dates, [6e9, 18.6e9, 20.0e9, 22.5e9, 4.0e9, -4.65e9])),
+        "CapitalExpenditure": {d: -9e9 for d in dates},
+        "FreeCashFlow": dict(zip(dates, fcf_hist)),
+        "CashDividendsPaid": dict(zip(dates, div_hist)),
+    }
+    qtr_series = {
+        "TotalRevenue": {
+            "2025-06-30": 74.26e9,
+            "2025-09-30": 37.21e9,
+            "2025-12-31": 79.24e9,  # S2 2025 (6 mois : 74.26 + 79.24 = 153.50 = FY25)
+            "2026-03-31": 38.13e9,
+            "2026-06-30": 43.48e9,
+            "2026-09-30": 37.61e9,
+        },
+        "DilutedEPS": {
+            "2025-06-30": -0.78,
+            "2025-09-30": 0.0,
+            "2025-12-31": -6.96,
+            "2026-03-31": 0.13,
+            "2026-06-30": 0.09,
+            "2026-09-30": -0.16,
+        },
+        "FreeCashFlow": {
+            "2025-06-30": -3.1e9,
+            "2025-12-31": -10.7e9,
+            "2026-03-31": -4.8e9,
+            "2026-06-30": -1.9e9,
+            "2026-09-30": -2.4e9,
+        },
+        "TotalAssets": {"2026-09-30": 214.4e9},
+        "StockholdersEquity": {"2026-09-30": 61.3e9},
+        "CurrentAssets": {"2026-09-30": 73.1e9},
+        "TotalDebt": {"2026-09-30": 56.0e9},
+        "NetDebt": {"2026-09-30": 26.3e9},
+    }
+    res = compute_intrinsic_valuations(
+        ann_series=ann_series,
+        dates=dates,
+        current_price=3.18,
+        currency="EUR",
+        country_iso3="NLD",
+        beta=1.25,
+        dividend_yield_pct=0.0,
+        piotroski_score=2,
+        qtr_series=qtr_series,
+    )
+    corr = res["summary"]["corrected"]
+    # Plus jamais de VI aberrante à 52 € (+94 % MoS) sur une cyclique qui brûle 14+ Md€ de cash :
+    assert corr["methods_zeroed"] >= 9
+    assert corr["weight_used"] == 29
+    assert corr["intrinsic_value"] < 8.0
+
+
+def test_rcagr_67_incorporates_fractional_ttm_point():
+    dates = ["2021-12-31", "2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    vals = [100.0, 112.0, 125.0, 140.0, 157.0]
+    g_ann_only, _ = compute_rcagr_67(vals, dates=dates)
+    g_with_slowdown, _ = compute_rcagr_67(vals, dates=dates, ttm_point=("2026-09-30", 115.0))
+    assert g_ann_only is not None and g_with_slowdown is not None
+    assert g_with_slowdown < g_ann_only - 0.03
+    # Si le TTM bascule dans le rouge sur une série courte (2 positifs / 4 = 50 % < 67 %), rCAGR est invalidé
+    g_turned_neg, _ = compute_rcagr_67([100.0, 110.0, -5.0], dates=["2023-12-31", "2024-12-31", "2025-12-31"], ttm_point=("2026-09-30", -12.0))
+    assert g_turned_neg is None
+
+
+def test_ttm_cash_nopat_subtracts_da_and_graham_allows_negative_growth():
+    dates = ["2021-12-31", "2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    shares = 100_000_000.0
+    ann_series = {
+        "TotalRevenue": {d: 5000e6 for d in dates},
+        "OperatingIncome": {d: 500e6 for d in dates},
+        "EBITDA": {d: 900e6 for d in dates},
+        "DepreciationAndAmortization": {d: 400e6 for d in dates},
+        "InterestExpense": {d: 40e6 for d in dates},
+        "PretaxIncome": {d: 460e6 for d in dates},
+        "TaxProvision": {d: 115e6 for d in dates},
+        "NetIncome": {d: 350e6 * (0.97 ** i) for i, d in enumerate(dates)},
+        "DilutedEPS": {d: (350e6 * (0.97 ** i)) / shares for i, d in enumerate(dates)},
+        "CommonStockSharesOutstanding": {d: shares for d in dates},
+        "StockholdersEquity": {d: 2000e6 for d in dates},
+        "TotalDebt": {d: 1000e6 for d in dates},
+        "CashCashEquivalentsAndShortTermInvestments": {d: 200e6 for d in dates},
+        "OperatingCashFlow": {d: 850e6 for d in dates},
+        "CapitalExpenditure": {d: -420e6 for d in dates},
+        "FreeCashFlow": {d: 430e6 for d in dates},
+        "CashDividendsPaid": {d: -100e6 for d in dates},
+    }
+    qtr_series = {
+        "OperatingCashFlow": {
+            "2025-06-30": 212.5e6,
+            "2025-09-30": 212.5e6,
+            "2025-12-31": 212.5e6,
+            "2026-03-31": 212.5e6,
+        },
+        "DepreciationAndAmortization": {
+            "2025-06-30": 100e6,
+            "2025-09-30": 100e6,
+            "2025-12-31": 100e6,
+            "2026-03-31": 100e6,
+        },
+    }
+    res_ann = compute_intrinsic_valuations(
+        ann_series=ann_series, dates=dates, current_price=30.0, currency="EUR", country_iso3="FRA", beta=1.0
+    )
+    res_ttm = compute_intrinsic_valuations(
+        ann_series=ann_series, dates=dates, current_price=30.0, currency="EUR", country_iso3="FRA", beta=1.0, qtr_series=qtr_series
+    )
+    vd_ann = next(m for m in res_ann["methods"] if m["id"] == "value_driver")["corrected_value"]
+    vd_ttm = next(m for m in res_ttm["methods"] if m["id"] == "value_driver")["corrected_value"]
+    assert vd_ann is not None and vd_ttm is not None
+    # Avec D&A soustrait en TTM, Value Driver ne doit plus doubler dès qu'un trimestre TTM existe
+    assert abs(vd_ttm - vd_ann) / vd_ann < 0.05
+
+    # Graham Formula sur BPA décroissant (-6%/an) : ne doit pas être artificiellement planché à g=0%
+    gf = next(m for m in res_ann["methods"] if m["id"] == "graham_formula")
+    assert gf["intermediates"]["g_capped_pct"] < 0.0
+    assert gf["corrected_value"] is not None and gf["corrected_value"] < gf["intermediates"]["eps"] * 5.0
+
+
+def test_bank_excludes_fcf_based_models():
+    """Sur une banque, DCF FCF, DCF No Growth et Value Driver sont exclus (unavailable), mais Buffett & RIM restent actifs."""
+    dates = ["2021-12-31", "2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    shares = 1_000_000_000.0
+    ann_series = {
+        "TotalRevenue": {d: 50e9 for d in dates},
+        "OperatingIncome": {d: 18e9 for d in dates},
+        "EBITDA": {d: 20e9 for d in dates},
+        "DepreciationAndAmortization": {d: 2e9 for d in dates},
+        "InterestExpense": {d: 5e9 for d in dates},
+        "PretaxIncome": {d: 15e9 for d in dates},
+        "TaxProvision": {d: 3.5e9 for d in dates},
+        "NetIncome": {d: 11.5e9 for d in dates},
+        "DilutedEPS": {d: 11.5 for d in dates},
+        "CommonStockSharesOutstanding": {d: shares for d in dates},
+        "StockholdersEquity": {d: 100e9 for d in dates},
+        "TotalDebt": {d: 300e9 for d in dates},
+        "CashCashEquivalentsAndShortTermInvestments": {d: 250e9 for d in dates},
+        "OperatingCashFlow": {d: 80e9 for d in dates},
+        "CapitalExpenditure": {d: -1e9 for d in dates},
+        "FreeCashFlow": {d: 79e9 for d in dates},
+        "CashDividendsPaid": {d: -4e9 for d in dates},
+    }
+    res = compute_intrinsic_valuations(
+        ann_series=ann_series,
+        dates=dates,
+        current_price=120.0,
+        currency="SEK",
+        country_iso3="SWE",
+        beta=1.0,
+        sector="Financial Services",
+        industry="Banks - Regional",
+    )
+    by_id = {m["id"]: m for m in res["methods"]}
+    for mid in ("dcf_fcf", "dcf_fcf_no_growth", "value_driver"):
+        assert by_id[mid]["status_corrected"] == "unavailable"
+        assert by_id[mid]["corrected_value"] is None
+    assert by_id["buffett"]["corrected_value"] is not None
+    assert by_id["residual_income"]["corrected_value"] is not None
+

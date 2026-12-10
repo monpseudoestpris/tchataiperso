@@ -4,7 +4,13 @@ import { Check, Coins, Flame, Layers, LoaderCircle, Plus, RefreshCw } from "luci
 import { useEffect, useMemo, useState } from "react";
 
 import { fetchFinanceCommodities, type CommodityQuoteItem } from "@/lib/api";
+import {
+  buildSparklinePath,
+  classifyHeatmapTone,
+  type HeatmapThresholdHorizon,
+} from "@/lib/finance-market-heatmap";
 
+import cardStyles from "./finance-indices-cards.module.css";
 import styles from "./finance-commodities-strip.module.css";
 
 type CategoryFilter = "all" | "precious_metals" | "energy" | "industrial_agri";
@@ -176,55 +182,132 @@ export function FinanceCommoditiesStrip({
           <span>Aucune matière première dans cette catégorie.</span>
         </div>
       ) : (
-        <div className={styles.pillsGrid}>
+        <div className={cardStyles.cardsGrid}>
           {visibleItems.map(item => {
             const isActive =
               Boolean(selectedUpper) &&
               (selectedUpper === item.eod_ticker.toUpperCase() || selectedUpper === item.yahoo_symbol.toUpperCase());
-            const hasChg = item.change_pct != null && Number.isFinite(item.change_pct);
-            const isUp = (item.change_pct ?? 0) >= 0;
             const isAdding = addingTicker === item.eod_ticker;
             const isAdded = Boolean(addedTickers[item.eod_ticker]);
             const CategoryIcon =
               item.category === "precious_metals" ? Coins : item.category === "energy" ? Flame : Layers;
+            const sparkPath = buildSparklinePath(item.sparkline ?? [], 112, 30, 2);
+            const trendVal = item.perf_6m ?? item.perf_1m ?? item.perf_1d ?? item.change_pct ?? 0;
+            const sparkColor =
+              trendVal >= 0
+                ? "var(--status-success-ink, #16a34a)"
+                : "var(--status-danger-ink, #dc2626)";
+            const horizons: ReadonlyArray<{
+              id: HeatmapThresholdHorizon;
+              label: string;
+              val: number | null | undefined;
+            }> = [
+              { id: "1d", label: "1J", val: item.perf_1d ?? item.change_pct },
+              { id: "1w", label: "1S", val: item.perf_1w },
+              { id: "1m", label: "1M", val: item.perf_1m },
+              { id: "6m", label: "6M", val: item.perf_6m },
+              { id: "1y", label: "1A", val: item.perf_1y },
+            ];
 
             return (
               <div
                 key={item.code}
-                className={`${styles.pillWrap} ${isActive ? styles.pillWrapActive : ""}`}
+                role="button"
+                tabIndex={disabled ? -1 : 0}
+                className={`${cardStyles.card} ${isActive ? cardStyles.cardActive : ""}`}
+                onClick={() => {
+                  if (!disabled) onSelectCommodity(item.eod_ticker, item.name);
+                }}
+                onKeyDown={e => {
+                  const { key: pressed } = e;
+                  if (!disabled && (pressed === "Enter" || pressed === " ")) {
+                    e.preventDefault();
+                    onSelectCommodity(item.eod_ticker, item.name);
+                  }
+                }}
+                title={`${item.description} (${item.eod_ticker})`}
               >
-                <button
-                  type="button"
-                  className={styles.pillMainBtn}
-                  disabled={disabled}
-                  onClick={() => onSelectCommodity(item.eod_ticker, item.name)}
-                  title={`${item.description} (${item.eod_ticker})`}
-                >
-                  <CategoryIcon size={12} className={styles.pillIcon} aria-hidden="true" />
-                  <span className={styles.pillName}>{item.short_name}</span>
-                  <span className={styles.kindTag}>{item.kind === "spot" ? "FOREX" : "ETF"}</span>
-                  {item.last_price != null && (
-                    <span className={styles.price}>{formatCommodityPrice(item.last_price, item.currency)}</span>
-                  )}
-                  {hasChg && (
-                    <span className={isUp ? styles.chgUp : styles.chgDown}>
-                      {isUp ? "+" : ""}
-                      {item.change_pct!.toFixed(2)}%
+                <div className={cardStyles.cardHeader}>
+                  <span className={cardStyles.cardIdentity}>
+                    <CategoryIcon size={13} className={styles.pillIcon} aria-hidden="true" />
+                    <span className={cardStyles.cardName}>{item.short_name}</span>
+                    <span className={cardStyles.cardSubUnit}>
+                      {item.kind === "spot" ? "FOREX" : "ETF"}
                     </span>
+                  </span>
+                  <span className={cardStyles.cardRightMeta}>
+                    <span className={cardStyles.cardSubUnit}>{item.unit}</span>
+                    {onAddWatchlist && (
+                      <button
+                        type="button"
+                        className={`${cardStyles.cardActionBtn} ${isAdded ? cardStyles.cardActionBtnAdded : ""}`}
+                        disabled={disabled || isAdding}
+                        onClick={e => {
+                          e.stopPropagation();
+                          void handleAdd(item);
+                        }}
+                        aria-label={`Ajouter ${item.name} à ma liste de suivi`}
+                        title={
+                          isAdded
+                            ? "Ajouté à votre liste de suivi"
+                            : `Ajouter ${item.name} (${item.eod_ticker}) à ma liste`
+                        }
+                      >
+                        {isAdding ? (
+                          <LoaderCircle size={11} className="spin" />
+                        ) : isAdded ? (
+                          <Check size={11} />
+                        ) : (
+                          <Plus size={11} />
+                        )}
+                      </button>
+                    )}
+                  </span>
+                </div>
+
+                <div className={cardStyles.cardMiddle}>
+                  <span className={cardStyles.cardLevel}>
+                    {item.last_price != null
+                      ? formatCommodityPrice(item.last_price, item.currency)
+                      : "—"}
+                  </span>
+                  {sparkPath ? (
+                    <svg
+                      width={112}
+                      height={30}
+                      viewBox="0 0 112 30"
+                      className={cardStyles.sparkWrap}
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={sparkPath}
+                        fill="none"
+                        stroke={sparkColor}
+                        strokeWidth={1.8}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ) : (
+                    <span className={cardStyles.sparkEmpty}>Courbe —</span>
                   )}
-                </button>
-                {onAddWatchlist && (
-                  <button
-                    type="button"
-                    className={`${styles.pillAddBtn} ${isAdded ? styles.pillAdded : ""}`}
-                    disabled={disabled || isAdding}
-                    onClick={() => void handleAdd(item)}
-                    aria-label={`Ajouter ${item.name} à ma liste de suivi`}
-                    title={isAdded ? "Ajouté à votre liste de suivi" : `Ajouter ${item.name} (${item.eod_ticker}) à ma liste`}
-                  >
-                    {isAdding ? <LoaderCircle size={11} className="spin" /> : isAdded ? <Check size={11} /> : <Plus size={11} />}
-                  </button>
-                )}
+                </div>
+
+                <div className={cardStyles.perfRow}>
+                  {horizons.map(h => {
+                    const hasVal = typeof h.val === "number" && Number.isFinite(h.val);
+                    const tone = classifyHeatmapTone(h.val, h.id);
+                    const formatted = hasVal
+                      ? `${h.val! > 0 ? "+" : ""}${h.val!.toFixed(Math.abs(h.val!) >= 10 ? 1 : 2)}%`
+                      : "—";
+                    return (
+                      <span key={h.id} className={cardStyles.perfCell} data-tone={tone}>
+                        <span className={cardStyles.perfHorizon}>{h.label}</span>
+                        <span className={cardStyles.perfVal}>{formatted}</span>
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
             );
           })}

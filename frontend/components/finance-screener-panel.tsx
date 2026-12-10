@@ -23,7 +23,10 @@ import {
   FinanceResetColumnsButton,
   useTableColumnOrderAndSort,
 } from "@/components/finance-reorderable-th";
-import { FinanceScreenerColumnPicker } from "@/components/finance-screener-column-picker";
+import {
+  FinanceScreenerColumnPicker,
+  FinanceScreenerSortPicker,
+} from "@/components/finance-screener-column-picker";
 import { FinanceScreenerMultiSelect, type MultiSelectOption } from "@/components/finance-screener-multi-select";
 import { FinanceScreenerPresetsBar } from "@/components/finance-screener-presets-bar";
 import {
@@ -59,7 +62,9 @@ import {
 import type { SavedScreenerFilterConfig } from "@/lib/finance-api";
 import {
   buildScreenerQueryPayload,
+  defaultSortDirForField,
   editableToApiRules,
+  ensureSortColumnVisible,
   formatScreenerCellValue,
   getPresetRulesForMode,
   loadSavedScreenerColumns,
@@ -82,6 +87,7 @@ type FinanceScreenerPanelProps = {
   onOpenDataSync?: () => void;
   onOpenHelp?: (guide: FinanceHelpGuideId) => void;
   onBacktestFilter?: (config: SavedScreenerFilterConfig, label: string) => void;
+  externalSectorRequest?: { nonce: number; sector: string } | null;
 };
 
 type ColumnGroup = "preset" | "overview" | "valuation" | "quality" | "dividends" | "scores_iv" | "technical" | "custom";
@@ -209,6 +215,7 @@ export function FinanceScreenerPanel({
   onOpenDataSync,
   onOpenHelp,
   onBacktestFilter,
+  externalSectorRequest,
 }: FinanceScreenerPanelProps) {
   const [fields, setFields] = useState<ScreenerFieldMeta[]>([]);
   const [presetFamilies, setPresetFamilies] = useState<ScreenerPresetFamily[]>([]);
@@ -227,7 +234,19 @@ export function FinanceScreenerPanel({
   const [currencyFilter, setCurrencyFilter] = useState<string>("");
   const [capCategoryFilter, setCapCategoryFilter] = useState<string>("");
   const [searchText, setSearchText] = useState<string>("");
-  const [sectorFilter, setSectorFilter] = useState<string>("");
+  const [sectorFilter, setSectorFilter] = useState<string>(
+    () => externalSectorRequest?.sector ?? "",
+  );
+  const [lastExternalSectorNonce, setLastExternalSectorNonce] = useState<number>(
+    () => externalSectorRequest?.nonce ?? 0,
+  );
+  if (
+    externalSectorRequest &&
+    externalSectorRequest.nonce !== lastExternalSectorNonce
+  ) {
+    setLastExternalSectorNonce(externalSectorRequest.nonce);
+    setSectorFilter(externalSectorRequest.sector);
+  }
   const [onlyWithFundamentals, setOnlyWithFundamentals] = useState<boolean>(false);
 
   const [liquidityEnabled, setLiquidityEnabled] = useState<boolean>(false);
@@ -898,36 +917,19 @@ export function FinanceScreenerPanel({
 
   function handleToggleSort(column: string) {
     if (column === "us_advice" || column === "us_categories") return;
-    const ascByDefault = new Set([
-      "symbol",
-      "name",
-      "rsi_14",
-      "pe_ttm",
-      "pe_forward",
-      "peg_ratio",
-      "ev_ebit",
-      "ev_ebitda",
-      "allen_ev_ebitda",
-      "ev_fcf",
-      "ev_sales",
-      "ev_eur_m",
-      "pb_ratio",
-      "p_tbv",
-      "ps_ratio",
-      "p_gp",
-      "p_cfo",
-      "p_ncav",
-      "p_nnwc",
-      "price_to_iv",
-      "net_debt_ebitda",
-      "debt_to_equity_pct",
-      "beta",
-    ]);
     if (sortBy === column) {
       setSortDir(prev => (prev === "desc" ? "asc" : "desc"));
     } else {
       setSortBy(column);
-      setSortDir(ascByDefault.has(column) ? "asc" : "desc");
+      setSortDir(defaultSortDirForField(column));
+    }
+  }
+
+  function handleSelectSortField(column: string) {
+    if (column === "us_advice" || column === "us_categories") return;
+    if (sortBy !== column) {
+      setSortBy(column);
+      setSortDir(defaultSortDirForField(column));
     }
   }
 
@@ -990,7 +992,9 @@ export function FinanceScreenerPanel({
     return <span className={styles.muted}>—</span>;
   }
 
-  const availableScreenerCols = useMemo<string[]>(() => {
+  const hasCompositeRank = Boolean(activePreset?.ranking_weights && activePreset.ranking_weights.length > 0);
+
+  const { columns: availableScreenerCols, injectedSortCol } = useMemo(() => {
     const base = ["symbol", "price", "change_1d_pct", "change_1y_pct", "sparkline"];
     const groupCols =
       columnGroup === "overview"
@@ -1008,8 +1012,8 @@ export function FinanceScreenerPanel({
                   : columnGroup === "scores_iv"
                     ? SCORES_IV_COLUMNS
                     : customColumns;
-    return [...base, ...groupCols, "chart_action"];
-  }, [columnGroup, customColumns, presetViewColumns]);
+    return ensureSortColumnVisible(base, groupCols, sortBy, { hasCompositeRank });
+  }, [columnGroup, customColumns, presetViewColumns, sortBy, hasCompositeRank]);
 
   const {
     orderedColumns: orderedScreenerCols,
@@ -1730,6 +1734,16 @@ export function FinanceScreenerPanel({
           </div>
         </div>
 
+        <FinanceScreenerSortPicker
+          fields={fields}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          hasCompositeRank={hasCompositeRank}
+          injectedSortCol={injectedSortCol}
+          onSelectSortField={handleSelectSortField}
+          onToggleSortDir={() => setSortDir(prev => (prev === "desc" ? "asc" : "desc"))}
+        />
+
         {rules.length === 0 ? (
           <p className={styles.emptyRulesHint}>
             Aucun filtre actif : toutes les valeurs de l&apos;univers s&apos;affichent. Choisissez un preset (ex.{" "}
@@ -2243,6 +2257,7 @@ export function FinanceScreenerPanel({
           personalPresets={personalPresets}
           activePreset={activePreset}
           capturedConfig={capturedFilterConfig}
+          fieldsByKey={fieldsByKey}
           onClose={() => setSavedModalState(prev => ({ ...prev, open: false }))}
           onPersonalPresetsUpdated={handlePersonalPresetsUpdated}
           onApplyPreset={preset => handleApplyPreset(preset)}

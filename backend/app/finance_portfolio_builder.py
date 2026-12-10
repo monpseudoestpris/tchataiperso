@@ -741,6 +741,7 @@ def _load_universe_for_builder(
             LEFT JOIN finance_screener_technicals t
               ON t.symbol = s.symbol AND t.timeframe = 'day'
             WHERE s.asset_type = 'stock'
+              AND COALESCE(s.is_primary_listing, 1) = 1
               AND s.price IS NOT NULL AND s.price > 0
             LIMIT 3500
             """

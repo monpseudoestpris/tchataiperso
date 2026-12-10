@@ -105,7 +105,7 @@ export function FinanceSyncFooter({
           </button>
         </div>
 
-        {usageError && <small style={{ color: "#be123c" }}>⚠️ {usageError}</small>}
+        {usageError && <small style={{ color: "var(--status-danger-ink, #be123c)" }}>⚠️ {usageError}</small>}
 
         {report && (
           <>

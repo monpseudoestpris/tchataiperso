@@ -139,7 +139,10 @@ def _source_symbols(db_path, prefs: dict[str, Any], source: str) -> list[str]:
                 """,
                 codes,
             ).fetchall()
-        return [_norm_sym(str(r["eod_ticker"] or "")) for r in rows]
+        raw_syms = [_norm_sym(str(r["eod_ticker"] or "")) for r in rows]
+        from .finance_universe_dedup import filter_primary_hydration_symbols
+
+        return filter_primary_hydration_symbols(db_path, raw_syms)
     return []
 
 
@@ -161,15 +164,17 @@ def refresh_queue_from_preferences(settings: Settings) -> dict[str, int]:
 # Calendrier des résultats (1 call / jour)
 # ---------------------------------------------------------------------------
 
-async def apply_earnings_calendar(settings: Settings, *, days_back: int = 3) -> int:
-    """Repère les sociétés qui viennent de publier (`actual` renseigné) et les marque « à rafraîchir »."""
+async def apply_earnings_calendar(settings: Settings, *, days_back: int = 3, days_ahead: int = 90) -> int:
+    """Repère les sociétés qui viennent de publier (`actual` renseigné), les marque « à rafraîchir » et persiste le calendrier global (J-N → J+90, 1 crédit API)."""
     if settings.demo_mode or not settings.enabled(settings.eod_historical_data_key):
         return 0
     key = settings.eod_historical_data_key.get_secret_value()
     today = datetime.date.today()
+    from_iso = (today - datetime.timedelta(days=max(days_back, 14))).isoformat()
+    to_iso = (today + datetime.timedelta(days=max(0, days_ahead))).isoformat()
     url = (
         "https://eodhd.com/api/calendar/earnings"
-        f"?from={(today - datetime.timedelta(days=days_back)).isoformat()}&to={today.isoformat()}"
+        f"?from={from_iso}&to={to_iso}"
         f"&api_token={urllib.parse.quote(key)}&fmt=json"
     )
     try:
@@ -179,19 +184,46 @@ async def apply_earnings_calendar(settings: Settings, *, days_back: int = 3) -> 
         if resp.status_code != 200:
             return 0
         raw = resp.json()
-    except Exception as exc:
+    except (httpx.HTTPError, ValueError) as exc:
         _logger.debug("Calendrier des résultats EODHD indisponible: %s", exc)
         return 0
     items = raw.get("earnings") if isinstance(raw, dict) else raw
+    db_path = warehouse_db_path(settings)
+    if isinstance(items, list) and items:
+        from .finance_earnings_calendar import (
+            _META_SNAP_TYPE,
+            _META_SYMBOL,
+            parse_eodhd_calendar_entries,
+            upsert_earnings_calendar_rows,
+        )
+        from .finance_warehouse import save_snapshot
+
+        parsed = parse_eodhd_calendar_entries(items)
+        upserted = upsert_earnings_calendar_rows(db_path, parsed, source="eodhd")
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        save_snapshot(
+            db_path,
+            _META_SYMBOL,
+            "eodhd",
+            _META_SNAP_TYPE,
+            {"from_date": from_iso, "to_date": to_iso, "rows_upserted": upserted},
+            {
+                "last_synced_at": now_iso,
+                "from_date": from_iso,
+                "to_date": to_iso,
+                "rows_upserted": upserted,
+            },
+        )
     reported: dict[str, tuple[str, str | None]] = {}
+    cutoff_iso = (today - datetime.timedelta(days=days_back)).isoformat()
     for it in items or []:
         if not isinstance(it, dict) or it.get("actual") is None:
             continue
         code = _norm_sym(str(it.get("code") or ""))
         rd = str(it.get("report_date") or "")[:10]
-        if code and rd and rd <= today.isoformat():
+        if code and rd and cutoff_iso <= rd <= today.isoformat():
             reported[code] = (rd, str(it.get("date") or "")[:10] or None)
-    return mark_reported(warehouse_db_path(settings), reported)
+    return mark_reported(db_path, reported)
 
 
 # ---------------------------------------------------------------------------

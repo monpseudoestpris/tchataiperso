@@ -22,6 +22,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from .config import Settings
+from .finance_currency import (
+    conversion_factor,
+    extract_eodhd_reporting_currency,
+    major_currency_and_unit_factor,
+    scale_bars_prices,
+)
 from .finance_dossier import (
     _build_dividends_matrix,
     _cap_category,
@@ -45,7 +51,19 @@ from .finance_indices import (
     search_finance_catalog,
 )
 from .finance_intrinsic import compute_intrinsic_valuations
+from .finance_ratio_guards import (
+    dec_to_pct,
+    first_not_none,
+    resolve_eod_dividend_yield_pct,
+    safe_margin_pct,
+    sanitize_beta,
+    sanitize_dividend_yield_pct,
+    sanitize_ownership_pct,
+    sanitize_positive_multiple,
+)
 from .finance_scores import compute_uncle_stock_scores
+from .finance_screener_metrics import load_fx_to_eur_map
+from .finance_statements import compute_accounting_pe_ttm, compute_interim_yoy_pct
 from .finance_screener import (
     PRESET_ID_ALIASES,
     SCREENER_FIELDS,
@@ -813,9 +831,12 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
         .upper()
     )
     market_cap = _num(hl.get("MarketCapitalization")) or _num(y_price.get("marketCap"))
-    div_yield_raw = _num(hl.get("DividendYield")) or _num(divs_meta.get("ForwardAnnualDividendYield")) or _num(y_det.get("dividendYield"))
-    div_yield_pct = round(div_yield_raw * 100.0, 2) if (div_yield_raw is not None and abs(div_yield_raw) < 1.0) else div_yield_raw
-    beta_val = _num(tech.get("Beta")) or _num(y_stat.get("beta")) or _num(y_det.get("beta"))
+    div_yield_pct = resolve_eod_dividend_yield_pct(
+        eod_fund,
+        y_det,
+        market_cap=market_cap,
+    )
+    beta_val = sanitize_beta(first_not_none(_num(tech.get("Beta")), _num(y_stat.get("beta")), _num(y_det.get("beta"))))
 
     last_bar_price = (_num(stored_bars[-1].get("close")) or _num(stored_bars[-1].get("adjusted_close"))) if stored_bars else None
     price = last_bar_price or _num(y_price.get("regularMarketPrice"))
@@ -824,8 +845,20 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
     low_52w = _num(tech.get("52WeekLow")) or _num(y_det.get("fiftyTwoWeekLow"))
     high_52w = _num(tech.get("52WeekHigh")) or _num(y_det.get("fiftyTwoWeekHigh"))
 
+    fx_rates = load_fx_to_eur_map(db_path)
+    reporting_currency = (
+        extract_eodhd_reporting_currency(eod_fund, fallback=str(ann_curr or qtr_curr or ""))
+        or major_currency_and_unit_factor(currency)[0]
+        or currency
+    )
+    px_to_rep = conversion_factor(currency, reporting_currency, from_is_per_share_price=True, fx_map=fx_rates)
+    mc_to_rep = conversion_factor(currency, reporting_currency, from_is_per_share_price=False, fx_map=fx_rates)
+    price_rep = (price * px_to_rep) if (price is not None and px_to_rep is not None) else None
+    mcap_rep = (market_cap * mc_to_rep) if (market_cap is not None and mc_to_rep is not None) else None
+    bars_rep = scale_bars_prices(stored_bars, px_to_rep)
+
     perf_payload, risk_payload, _ = compute_price_performance_and_risk(stored_bars, currency=currency)
-    annual_tables = _compute_annual_dossier_tables(ann_series, stored_bars, beta_val)
+    annual_tables = _compute_annual_dossier_tables(ann_series, bars_rep, beta_val)
     stakeholders = _extract_stakeholders(eod_fund, yahoo_sum)
 
     div_snap = get_snapshot(db_path, canonical, "dividends", include_raw=True)
@@ -835,12 +868,6 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
     shares_out = _num(shares_st.get("SharesOutstanding")) or _num(y_stat.get("sharesOutstanding"))
     shares_float = _num(shares_st.get("SharesFloat")) or _num(y_stat.get("floatShares"))
     float_pct = _div(shares_float, shares_out, 100.0, 1)
-
-    def _pct_val(raw: Any) -> float | None:
-        v = _num(raw)
-        if v is None:
-            return None
-        return round(v * 100.0, 1) if abs(v) <= 2.5 else round(v, 1)
 
     rev_ttm = _num(hl.get("RevenueTTM")) or _num(y_fin.get("totalRevenue"))
     gp_ttm = _num(hl.get("GrossProfitTTM"))
@@ -856,7 +883,7 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
 
     deduped_ann_series, deduped_ann_dates = _dedupe_annual_series_by_year(ann_series)
     piotroski_latest = annual_tables["piotroski"].get("latest_score")
-    effective_shares = shares_out or ((market_cap / price) if (market_cap and price and price > 0) else None)
+    effective_shares = shares_out or ((mcap_rep / price_rep) if (mcap_rep and price_rep and price_rep > 0) else None)
 
     macro_snap = get_snapshot(db_path, canonical, "macro_context", include_raw=False)
     macro_ctx = macro_snap.get("normalized") if macro_snap else None
@@ -864,8 +891,8 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
     intrinsic_valuation = compute_intrinsic_valuations(
         ann_series=deduped_ann_series,
         dates=deduped_ann_dates,
-        current_price=price,
-        currency=currency,
+        current_price=price_rep,
+        currency=reporting_currency,
         country_iso3=resolve_country_iso3(eod_fund, canonical),
         beta=beta_val,
         shares_override=effective_shares,
@@ -874,29 +901,59 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
         minority_interest=minority_interest,
         macro_context=macro_ctx if isinstance(macro_ctx, dict) else None,
         piotroski_score=int(piotroski_latest) if isinstance(piotroski_latest, (int, float)) else None,
-        bars=stored_bars,
+        bars=bars_rep,
+        qtr_series=qtr_series,
     )
 
     cap_val_dict = {
         "shares_outstanding": shares_out,
-        "float_pct": float_pct,
-        "insiders_pct": _num(shares_st.get("PercentInsiders")) or _pct_val(y_stat.get("heldPercentInsiders")),
-        "institutions_pct": _num(shares_st.get("PercentInstitutions")) or _pct_val(y_stat.get("heldPercentInstitutions")),
-        "short_ratio": _num(shares_st.get("ShortRatio")) or _num(tech.get("ShortRatio")) or _num(y_stat.get("shortRatio")),
-        "short_pct_float": _pct_val(shares_st.get("ShortPercentFloat") or tech.get("ShortPercent") or y_stat.get("shortPercentOfFloat")),
-        "pe_ttm": _num(val.get("TrailingPE") or hl.get("PERatio") or y_stat.get("trailingPE")),
-        "pe_forward": _num(val.get("ForwardPE") or y_stat.get("forwardPE")),
-        "peg": _num(hl.get("PEGRatio") or y_stat.get("pegRatio")),
-        "pb": _num(val.get("PriceBookMRQ") or y_stat.get("priceToBook")),
-        "ev_ebitda": _num(val.get("EnterpriseValueEbitda") or y_stat.get("enterpriseToEbitda")),
-        "ev_revenue": _num(val.get("EnterpriseValueRevenue") or y_stat.get("enterpriseToRevenue")),
-        "op_margin_ttm": _pct_val(hl.get("OperatingMarginTTM") or y_fin.get("operatingMargins")),
-        "net_margin_ttm": _pct_val(hl.get("ProfitMargin") or y_fin.get("profitMargins")),
-        "gross_margin_ttm": _div(gp_ttm, rev_ttm, 100.0, 1) or _pct_val(y_fin.get("grossMargins")),
-        "roe_ttm": _pct_val(hl.get("ReturnOnEquityTTM") or y_fin.get("returnOnEquity")),
-        "roa_ttm": _pct_val(hl.get("ReturnOnAssetsTTM") or y_fin.get("returnOnAssets")),
-        "rev_growth_q_yoy": _pct_val(hl.get("QuarterlyRevenueGrowthYOY") or y_fin.get("revenueGrowth")),
-        "eps_growth_q_yoy": _pct_val(hl.get("QuarterlyEarningsGrowthYOY") or y_fin.get("earningsGrowth")),
+        "float_pct": sanitize_ownership_pct(float_pct, already_pct=True, digits=1),
+        "insiders_pct": first_not_none(
+            sanitize_ownership_pct(shares_st.get("PercentInsiders"), already_pct=True, digits=1),
+            sanitize_ownership_pct(y_stat.get("heldPercentInsiders"), already_pct=False, digits=1),
+        ),
+        "institutions_pct": first_not_none(
+            sanitize_ownership_pct(shares_st.get("PercentInstitutions"), already_pct=True, digits=1),
+            sanitize_ownership_pct(y_stat.get("heldPercentInstitutions"), already_pct=False, digits=1),
+        ),
+        "short_ratio": sanitize_positive_multiple(
+            first_not_none(_num(shares_st.get("ShortRatio")), _num(tech.get("ShortRatio")), _num(y_stat.get("shortRatio"))),
+            digits=2,
+            max_val=500.0,
+        ),
+        "short_pct_float": dec_to_pct(
+            first_not_none(shares_st.get("ShortPercentFloat"), tech.get("ShortPercent"), y_stat.get("shortPercentOfFloat")),
+            digits=1,
+            max_abs_pct=200.0,
+        ),
+        "pe_ttm": compute_accounting_pe_ttm(
+            price_rep,
+            deduped_ann_series,
+            qtr_series,
+            ann_dates=deduped_ann_dates,
+            fallback_pe=first_not_none(_num(val.get("TrailingPE")), _num(hl.get("PERatio")), _num(y_stat.get("trailingPE"))),
+        ),
+        "pe_forward": sanitize_positive_multiple(first_not_none(val.get("ForwardPE"), y_stat.get("forwardPE")), digits=2),
+        "peg": sanitize_positive_multiple(first_not_none(hl.get("PEGRatio"), y_stat.get("pegRatio")), digits=2, max_val=500.0),
+        "pb": sanitize_positive_multiple(first_not_none(val.get("PriceBookMRQ"), y_stat.get("priceToBook")), digits=2, max_val=2_500.0),
+        "ev_ebitda": sanitize_positive_multiple(first_not_none(val.get("EnterpriseValueEbitda"), y_stat.get("enterpriseToEbitda")), digits=2),
+        "ev_revenue": sanitize_positive_multiple(first_not_none(val.get("EnterpriseValueRevenue"), y_stat.get("enterpriseToRevenue")), digits=2),
+        "op_margin_ttm": dec_to_pct(first_not_none(hl.get("OperatingMarginTTM"), y_fin.get("operatingMargins")), digits=1, max_abs_pct=1_000.0),
+        "net_margin_ttm": dec_to_pct(first_not_none(hl.get("ProfitMargin"), y_fin.get("profitMargins")), digits=1, max_abs_pct=1_000.0),
+        "gross_margin_ttm": first_not_none(
+            safe_margin_pct(gp_ttm, rev_ttm, digits=1, max_abs_pct=1_000.0),
+            dec_to_pct(y_fin.get("grossMargins"), digits=1, max_abs_pct=1_000.0),
+        ),
+        "roe_ttm": dec_to_pct(first_not_none(hl.get("ReturnOnEquityTTM"), y_fin.get("returnOnEquity")), digits=1, max_abs_pct=2_500.0),
+        "roa_ttm": dec_to_pct(first_not_none(hl.get("ReturnOnAssetsTTM"), y_fin.get("returnOnAssets")), digits=1, max_abs_pct=1_000.0),
+        "rev_growth_q_yoy": first_not_none(
+            compute_interim_yoy_pct(qtr_series, "TotalRevenue"),
+            dec_to_pct(first_not_none(hl.get("QuarterlyRevenueGrowthYOY"), y_fin.get("revenueGrowth")), digits=1),
+        ),
+        "eps_growth_q_yoy": first_not_none(
+            compute_interim_yoy_pct(qtr_series, "DilutedEPS", "BasicEPS"),
+            dec_to_pct(first_not_none(hl.get("QuarterlyEarningsGrowthYOY"), y_fin.get("earningsGrowth")), digits=1),
+        ),
         "market_cap": market_cap,
         "dividend_yield_pct": div_yield_pct,
         "price": price,
@@ -906,17 +963,26 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
         "low_52w": low_52w,
         "high_52w": high_52w,
     }
+    target_px = _num(stakeholders["analysts"]["target_price"])
+    cap_val_for_rep = {
+        **cap_val_dict,
+        "market_cap": mcap_rep,
+        "price": price_rep,
+        "target_price": (target_px * px_to_rep) if (target_px is not None and px_to_rep is not None) else None,
+    }
 
     uncle_stock_scores = compute_uncle_stock_scores(
         ann_series=deduped_ann_series,
         dates=deduped_ann_dates,
-        current_price=price,
+        current_price=price_rep,
         shares_override=effective_shares,
         eod_fund=eod_fund,
-        capital_valuation=cap_val_dict,
+        capital_valuation=cap_val_for_rep,
         intrinsic_valuation=intrinsic_valuation,
         piotroski_score=int(piotroski_latest) if isinstance(piotroski_latest, (int, float)) else None,
-        bars=stored_bars,
+        bars=bars_rep,
+        currency=reporting_currency,
+        fx_map=fx_rates,
     )
 
     deduped_qtr_dates = sorted({d for v in qtr_series.values() for d in v.keys()})
@@ -926,16 +992,16 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
         qtr_series=qtr_series,
         dates=deduped_ann_dates,
         qtr_dates=deduped_qtr_dates,
-        current_price=price,
-        currency=currency,
+        current_price=price_rep,
+        currency=reporting_currency,
         shares_override=effective_shares,
         eod_fund=eod_fund,
-        capital_valuation=cap_val_dict,
+        capital_valuation=cap_val_for_rep,
         intrinsic_valuation=intrinsic_valuation,
         uncle_stock_scores=uncle_stock_scores,
         risk=risk_payload,
         performance=perf_payload,
-        bars=stored_bars,
+        bars=bars_rep,
         macro_context=macro_ctx if isinstance(macro_ctx, dict) else None,
         stakeholders=stakeholders,
         preferred_stock=preferred_stock,

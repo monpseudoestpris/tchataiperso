@@ -257,6 +257,7 @@ def _finalize_and_save_expert_opinion(
     question: str | None,
     news_sources: list[str],
     news_articles: list[dict[str, Any]],
+    user_id: str = "",
 ) -> dict[str, Any]:
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     hl = extract_report_highlights(markdown)
@@ -286,6 +287,7 @@ def _finalize_and_save_expert_opinion(
         news_sources=news_sources,
         news_articles=news_articles,
         created_at=now_iso,
+        user_id=user_id,
     )
     saved_snap = {
         "id": entry["id"],
@@ -311,6 +313,8 @@ def _finalize_and_save_expert_opinion(
 def list_finance_experts_and_cached(
     settings: Settings,
     symbol: str | None = None,
+    *,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     """Liste les 12 profils d'experts, leurs avis récents et l'historique daté pour `symbol`."""
     cached_opinions: dict[str, Any] = {}
@@ -357,7 +361,7 @@ def list_finance_experts_and_cached(
                         created_at=created_at or None,
                     )
 
-        history = list_ai_analyses(db_path, symbol=canonical, kind="expert", limit=200)
+        history = list_ai_analyses(db_path, symbol=canonical, kind="expert", user_id=user_id, limit=200)
         for item in history:
             exp = experts_by_id.get(item.get("expert_id") or "")
             if exp and not item.get("content_html"):
@@ -438,6 +442,8 @@ async def generate_finance_expert_opinion(
     expert_id: str,
     model_id: str | None = None,
     question: str | None = None,
+    *,
+    user_id: str = "",
 ) -> dict[str, Any]:
     """Génère et mémorise l'avis d'un expert financier célèbre basé sur les chiffres complets du dossier."""
     from .google_cloud import can_fallback_to_model, has_llm_access, post_chat_completion
@@ -520,6 +526,7 @@ async def generate_finance_expert_opinion(
             question=clean_q,
             news_sources=live_sources,
             news_articles=compact_news_cards,
+            user_id=user_id,
         )
 
     context_json = json.dumps(facts_context, ensure_ascii=False, separators=(",", ":"))
@@ -617,4 +624,5 @@ DONNÉES VÉRIFIÉES COMPLÈTES DU DOSSIER ({canonical}) :
         question=clean_q,
         news_sources=live_sources,
         news_articles=compact_news_cards,
+        user_id=user_id,
     )

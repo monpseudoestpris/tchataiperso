@@ -61,7 +61,7 @@ from .finance_statements import (
 )
 from .finance_technicals import normalize_split_adjusted_bars
 
-METRICS_SCHEMA_VERSION = 11
+METRICS_SCHEMA_VERSION = 13
 _logger = logging.getLogger("uvicorn.error")
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_RUNNING_PATHS: set[str] = set()
@@ -1214,6 +1214,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                     intr_val: dict[str, Any] | None = None
                     if price_rep and price_rep > 0 and deduped_dates:
                         try:
+                            _gen_iv = (eod_fund or {}).get("General") or {}
                             intr_val = compute_intrinsic_valuations(
                                 ann_series=deduped_ann,
                                 dates=deduped_dates,
@@ -1226,6 +1227,8 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                                 piotroski_score=int(pio_f) if pio_f is not None else None,
                                 bars=bars_rep,
                                 qtr_series=qtr_series,
+                                sector=_gen_iv.get("Sector") or r["sector"],
+                                industry=_gen_iv.get("Industry") or r["industry"],
                             )
                         except Exception:
                             intr_val = None

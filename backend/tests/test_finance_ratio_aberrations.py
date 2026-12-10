@@ -690,3 +690,40 @@ def test_pass2_flerie_quantization_glitch_and_rto_vol_36m():
     assert q["vol_36m_pct"] is not None
     assert q["vol_36m_pct"] < 100.0
 
+
+def test_ih_score_roce_semivol_zero_debt_and_7_trends():
+    """IH Score : ROCE >= 18%, Semi-vol <= 18%, dette nulle = 1.0, et 7 critères de tendance sans biais i==0."""
+    from app.finance_dossier import _compute_ih_score
+
+    years = ["2023", "2024", "2025"]
+    res = _compute_ih_score(
+        years=years,
+        rev_l=[100.0, 110.0, 125.0],
+        ebit_l=[20.0, 23.0, 27.0],
+        pretax_l=[19.0, 22.0, 26.0],
+        roic_l=[15.0, 16.0, 18.0],
+        croic_l=[12.0, 13.0, 15.0],
+        beta_val=1.2,
+        cov_ebitda_l=[None, None, None],
+        cost_debt_l=[None, None, None],
+        op_m=[20.0, 20.9, 21.6],
+        net_m=[15.0, 15.5, 16.0],
+        fcf_m=[14.0, 14.5, 15.2],
+        ebitda_l=[25.0, 28.0, 32.0],
+        roce_l=[20.0, 22.0, 24.0],
+        semi_vol_l=[14.0, 15.5, 16.0],
+        gross_m=[45.0, 46.0, 47.0],
+        tot_debt_l=[0.0, 0.0, 0.0],
+    )
+    by_k = {c["key"]: c for c in res["criteria"]}
+    assert by_k["roce_18"]["avg"] == 1.0
+    assert by_k["semi_vol_ok"]["avg"] == 1.0
+    assert by_k["cov_ok"]["avg"] == 1.0
+    assert by_k["debt_cost_ok"]["avg"] == 1.0
+    # Sur 3 ans en croissance continue, les critères de croissance ne sont plus dilués par i==0
+    assert by_k["rev_up"]["avg"] == 1.0
+    assert res["latest_score"] == 9.0
+    assert len(res["trend_criteria"]) == 7
+    assert res["trend"] == "Haussière"
+
+

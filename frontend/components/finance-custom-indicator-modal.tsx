@@ -5,6 +5,7 @@ import { Check, Code2, LoaderCircle, Maximize2, Minimize2, Plus, Sliders, Sparkl
 
 import type { CustomIndicator, CustomIndicatorGuideLine, EodBar } from "@/lib/api";
 import { CUSTOM_INDICATOR_PRESETS, validateCustomFormula } from "@/lib/custom-indicators";
+import { useModalEscape } from "./studio-modal-controls";
 
 type FinanceCustomIndicatorModalProps = {
   isOpen: boolean;
@@ -170,6 +171,7 @@ export function FinanceCustomIndicatorModal({
 
   const validation = useMemo(() => validateCustomFormula(formula, bars), [formula, bars]);
   const selectedAsstMeta = ASSISTANT_TYPES.find(t => t.id === asstType);
+  useModalEscape(isOpen, onClose, { disabled: saving });
 
   if (!isOpen) return null;
 
@@ -209,7 +211,7 @@ export function FinanceCustomIndicatorModal({
       className={`finance-submodal-backdrop${isFullscreen ? " is-fullscreen" : ""}`}
       onClick={e => {
         e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
       role="dialog"
       aria-modal="true"

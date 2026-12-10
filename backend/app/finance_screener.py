@@ -1030,6 +1030,7 @@ def build_screener_snapshot_from_warehouse(
         eff_shares = shares_out or ((mcap_rep / price_rep) if (mcap_rep and price_rep and price_rep > 0) else None)
         if price_rep and price_rep > 0 and deduped_dates:
             try:
+                _gen_iv = (eod_fund or {}).get("General") or {}
                 intr_val = compute_intrinsic_valuations(
                     ann_series=deduped_ann,
                     dates=deduped_dates,
@@ -1042,6 +1043,8 @@ def build_screener_snapshot_from_warehouse(
                     piotroski_score=int(piotroski_f) if piotroski_f is not None else None,
                     bars=bars_rep,
                     qtr_series=qtr_series,
+                    sector=_gen_iv.get("Sector"),
+                    industry=_gen_iv.get("Industry"),
                 )
                 intr_sum_v = intr_val.get("summary") or {}
                 mos_pct = _num((intr_sum_v.get("corrected") or {}).get("margin_of_safety_pct"))

@@ -917,6 +917,17 @@ class FinanceWorkspaceTests(unittest.TestCase):
                     self.assertEqual([w["name"] for w in restored_res.json()["lists"]], ["Suivi principal", "IA & Cloud"])
                     self.assertEqual(len(restored_res.json()["items"]), 1)
 
+                    # Sens inverse : vider le miroir SQLite alors que PostgreSQL/BDD principale conserve les listes -> auto-resync
+                    from app.finance_warehouse import sync_user_watchlists_to_warehouse
+
+                    sync_user_watchlists_to_warehouse(warehouse_db_path(settings), uid, [], [])
+                    self.assertEqual(load_user_watchlists_from_warehouse(warehouse_db_path(settings), uid)["lists"], [])
+                    resync_res = client.get("/api/finance/watchlists")
+                    self.assertEqual(resync_res.status_code, 200)
+                    wh_resynced = load_user_watchlists_from_warehouse(warehouse_db_path(settings), uid)
+                    self.assertEqual([w["name"] for w in wh_resynced["lists"]], ["Suivi principal", "IA & Cloud"])
+                    self.assertTrue(any(it["list_id"] == tech_wl["id"] for it in wh_resynced["items"]))
+
                     del_custom = client.delete(f"/api/finance/watchlists/{tech_wl['id']}")
                     self.assertEqual(del_custom.status_code, 204)
                     del_last = client.delete(f"/api/finance/watchlists/{default_wl['id']}")
@@ -1229,6 +1240,44 @@ class FinanceWorkspaceTests(unittest.TestCase):
             self.assertFalse(wl_refreshed[0]["loaded_from_cache"])
             self.assertEqual(mock_rt_ref.await_count, 1)
             self.assertEqual(mock_hist_ref.await_count, 1)
+
+    def test_non_admin_blocked_from_warehouse_sync_and_mutation_routes(self) -> None:
+        from tempfile import TemporaryDirectory
+        from fastapi.testclient import TestClient
+        from app.auth import hash_password
+        from app.main import create_app
+        from app.models import Base, User
+
+        with TemporaryDirectory() as tmp:
+            settings = Settings(_env_file=None, app_data_dir=Path(tmp), demo_mode=True)
+            app = create_app(settings)
+            origin = settings.origins[0]
+            Base.metadata.create_all(app.state.engine)
+            with app.state.sessions() as db:
+                db.add(User(username="admin_seed", password_hash=hash_password("admin_pass_123"), is_admin=True))
+                db.add(User(username="member_std", password_hash=hash_password("member_pass_123"), is_admin=False))
+                db.commit()
+
+            admin_only_routes = [
+                ("/api/finance/thematic/managers/sync-13f", {"max_managers": 1}),
+                ("/api/finance/sync-preferences/ensure-counts", {"codes": ["PA"]}),
+                ("/api/finance/screener/etf-exchanges/load", {"exchange": "PA"}),
+                ("/api/finance/screener/hydrate-bars", {"symbols": ["AI.PA"]}),
+                ("/api/finance/screener/rebuild", {}),
+                ("/api/finance/screener/hydrate", {"universe_type": "index"}),
+                ("/api/finance/fundamentals-queue/boost", {"symbols": ["AI.PA"]}),
+                ("/api/finance/fundamentals-queue/run", {}),
+                ("/api/finance/insiders/sync", {"days_back": 7}),
+            ]
+            with TestClient(app, base_url=origin, headers={"Origin": origin}) as std_client:
+                login_res = std_client.post(
+                    "/api/auth/login",
+                    json={"username": "member_std", "password": "member_pass_123"},
+                )
+                self.assertEqual(login_res.status_code, 200)
+                for path, payload in admin_only_routes:
+                    resp = std_client.post(path, json=payload)
+                    self.assertEqual(resp.status_code, 403, f"Attendu 403 sur {path}, reçu {resp.status_code}")
 
 
 if __name__ == "__main__":

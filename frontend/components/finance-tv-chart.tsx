@@ -19,10 +19,21 @@ import {
 import { ChevronDown, ChevronUp, Eraser, Minus, MousePointer, RotateCcw, Square, Trash2, TrendingUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { FinanceFundamentalPicker } from "@/components/finance-fundamental-picker";
 import { FinanceIndicatorPicker } from "@/components/finance-indicator-picker";
 import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
 import { buildCustomIndicatorHelpDefinition } from "@/lib/finance-technical-indicators-help";
-import type { CustomIndicator, EodBar } from "@/lib/api";
+import type { AnnualComputedHistoryResponse, CustomIndicator, EodBar, FinancialStatements } from "@/lib/api";
+import type { BarInterval } from "@/lib/bar-aggregation";
+import {
+  getFundamentalMetricDef,
+  type FundamentalOverlayConfig,
+  type WindowEvolutionSummary,
+} from "@/lib/chart-fundamentals";
+import {
+  renderFundamentalOverlaysAndPanes,
+  type FundamentalHoverItem,
+} from "@/lib/finance-tv-fundamental-series";
 import {
   formatDividendHoverSummary,
   type ProjectedBarDividend,
@@ -221,6 +232,16 @@ type FinanceTvChartProps = {
   blindCutoffIndex?: number | null;
   blindTimeframe?: GameTimeframe;
   disableDrawingsPersistence?: boolean;
+  statements?: FinancialStatements | null;
+  statementsLoading?: boolean;
+  statementsError?: string | null;
+  annualHistory?: AnnualComputedHistoryResponse | null;
+  annualHistoryLoading?: boolean;
+  annualHistoryError?: string | null;
+  onRequestStatements?: () => void;
+  barInterval?: BarInterval;
+  activeFundamentals?: FundamentalOverlayConfig[];
+  onChangeActiveFundamentals?: (configs: FundamentalOverlayConfig[]) => void;
 };
 
 type ProjectedDrawing = {
@@ -272,6 +293,16 @@ export function FinanceTvChart({
   blindCutoffIndex = null,
   blindTimeframe = "day",
   disableDrawingsPersistence = false,
+  statements = null,
+  statementsLoading = false,
+  statementsError = null,
+  annualHistory = null,
+  annualHistoryLoading = false,
+  annualHistoryError = null,
+  onRequestStatements,
+  barInterval = "day",
+  activeFundamentals,
+  onChangeActiveFundamentals,
 }: FinanceTvChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -280,7 +311,22 @@ export function FinanceTvChart({
   const paneBindingsRef = useRef<PaneBinding[]>([]);
   const rowsRef = useRef<EodBar[]>([]);
   const dividendByDateRef = useRef<ReadonlyMap<string, ProjectedBarDividend> | undefined>(dividendByDate);
+  const fundamentalHoverMapRef = useRef<Map<string, FundamentalHoverItem[]>>(new Map());
   const [hoveredDividend, setHoveredDividend] = useState<ProjectedBarDividend | null>(null);
+  const [hoveredFundamentals, setHoveredFundamentals] = useState<FundamentalHoverItem[]>([]);
+  const [fundamentalSummaries, setFundamentalSummaries] = useState<Record<string, WindowEvolutionSummary>>({});
+  const [internalFundamentals, setInternalFundamentals] = useState<FundamentalOverlayConfig[]>([]);
+  const fundamentals = useMemo(
+    () => activeFundamentals ?? internalFundamentals,
+    [activeFundamentals, internalFundamentals],
+  );
+  const updateFundamentals = useCallback(
+    (next: FundamentalOverlayConfig[]) => {
+      if (onChangeActiveFundamentals) onChangeActiveFundamentals(next);
+      else setInternalFundamentals(next);
+    },
+    [onChangeActiveFundamentals],
+  );
   useEffect(() => {
     dividendByDateRef.current = dividendByDate;
   }, [dividendByDate]);
@@ -433,8 +479,23 @@ export function FinanceTvChart({
       });
     }
 
+    const hasFundamentalPriceOverlay = Boolean(
+      (statements || annualHistory) &&
+        fundamentals.some(f => {
+          if (f.placement !== "overlay" || f.displayMode === "margin_of_safety") return false;
+          const def = getFundamentalMetricDef(f.metricId);
+          // Les valorisations intrinsèques partagent l'axe droit des chandeliers (sauf en mode % YoY)
+          if (def?.kind === "intrinsic" && f.displayMode !== "yoy") return false;
+          return true;
+        }),
+    );
+
     const chart = createChart(el, {
       autoSize: true,
+      leftPriceScale: {
+        visible: hasFundamentalPriceOverlay,
+        borderVisible: hasFundamentalPriceOverlay,
+      },
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: dark ? "#cbd5e1" : "#334155",
@@ -740,22 +801,6 @@ export function FinanceTvChart({
     });
 
     const combinedRawMarkers = [...(markers ?? []), ...quantMarkers, ...proMarkers, ...channelMarkers];
-    if (combinedRawMarkers.length > 0) {
-      const validDates = new Set(rows.map(b => b.date.slice(0, 10)));
-      const seriesMarkers: SeriesMarker<Time>[] = combinedRawMarkers
-        .filter(m => validDates.has(m.time.slice(0, 10)))
-        .sort((a, b) => a.time.localeCompare(b.time))
-        .map(m => ({
-          time: toTime(m.time),
-          position: m.position,
-          shape: m.shape,
-          color: m.color,
-          text: m.text,
-        }));
-      if (seriesMarkers.length > 0) {
-        createSeriesMarkers(candles, seriesMarkers);
-      }
-    }
 
     if (active.has("volume")) {
       const vol = chart.addSeries(
@@ -969,18 +1014,57 @@ export function FinanceTvChart({
       }
     }
 
+    // Données fondamentales (superposition axe droit/gauche + panneaux dédiés + scores + surprises BPA)
+    const fundResult = renderFundamentalOverlaysAndPanes({
+      chart,
+      bars: rows,
+      times,
+      statements,
+      annualHistory,
+      configs: fundamentals,
+      interval: barInterval,
+      startPaneIndex: pane,
+      dark,
+    });
+    for (const fb of fundResult.bindings) {
+      bindings.push(fb);
+    }
+    pane = fundResult.nextPaneIndex;
+    fundamentalHoverMapRef.current = fundResult.hoverByIsoDate;
+    queueMicrotask(() => setFundamentalSummaries(fundResult.summariesByMetricId));
+
+    const allCandleMarkers = [...combinedRawMarkers, ...fundResult.markers];
+    if (allCandleMarkers.length > 0) {
+      const validDates = new Set(rows.map(b => b.date.slice(0, 10)));
+      const seriesMarkers: SeriesMarker<Time>[] = allCandleMarkers
+        .filter(m => validDates.has(m.time.slice(0, 10)))
+        .sort((a, b) => a.time.localeCompare(b.time))
+        .map(m => ({
+          time: toTime(m.time),
+          position: m.position,
+          shape: m.shape,
+          color: m.color,
+          text: m.text,
+        }));
+      if (seriesMarkers.length > 0) {
+        createSeriesMarkers(candles, seriesMarkers);
+      }
+    }
+
     paneBindingsRef.current = bindings;
     chart.timeScale().fitContent();
 
     const handleCrosshairMove = (param: { time?: Time }) => {
-      const divMap = dividendByDateRef.current;
-      if (!divMap || divMap.size === 0 || param.time === undefined) {
+      if (param.time === undefined) {
         setHoveredDividend(null);
+        setHoveredFundamentals([]);
         return;
       }
       const isoKey = timeToIsoKey(param.time);
-      const exact = divMap.get(isoKey) ?? null;
-      setHoveredDividend(exact);
+      const divMap = dividendByDateRef.current;
+      setHoveredDividend(divMap && divMap.size > 0 ? divMap.get(isoKey) ?? null : null);
+      const fundList = fundamentalHoverMapRef.current.get(isoKey);
+      setHoveredFundamentals(fundList && fundList.length > 0 ? fundList : []);
     };
     chart.subscribeCrosshairMove(handleCrosshairMove);
 
@@ -990,8 +1074,9 @@ export function FinanceTvChart({
       chartRef.current = null;
       candlesRef.current = null;
       paneBindingsRef.current = [];
+      fundamentalHoverMapRef.current = new Map();
     };
-  }, [bars, active, activeCustom, customIndicators, customResults, dark, params, customFills, priceLines, markers, blindCutoffIndex, blindTimeframe]);
+  }, [bars, active, activeCustom, customIndicators, customResults, dark, params, customFills, priceLines, markers, blindCutoffIndex, blindTimeframe, statements, annualHistory, fundamentals, barInterval]);
 
   const measurePanes = useCallback((): MeasuredPane[] => {
     const chart = chartRef.current;
@@ -1369,7 +1454,19 @@ export function FinanceTvChart({
   const activeCustomOscCount = customOscillators.filter(
     ind => activeCustom.has(ind.id) && customResults[ind.id]?.values,
   ).length;
-  const panes = 1 + OSCILLATOR_KEYS.filter(k => active.has(k)).length + activeCustomOscCount;
+  const activeFundamentalPaneCount = fundamentals.filter(f => {
+    const def = getFundamentalMetricDef(f.metricId);
+    if (!def) return false;
+    const isPane = f.placement === "pane" || f.displayMode === "margin_of_safety";
+    if (!isPane) return false;
+    if (def.kind === "intrinsic" || def.kind === "score") return Boolean(annualHistory);
+    return Boolean(statements);
+  }).length;
+  const panes =
+    1 +
+    OSCILLATOR_KEYS.filter(k => active.has(k)).length +
+    activeCustomOscCount +
+    activeFundamentalPaneCount;
   const customFormulaErrors = customIndicators
     .filter(ind => activeCustom.has(ind.id) && customResults[ind.id]?.error)
     .map(ind => `${ind.name} : ${customResults[ind.id]?.error}`);
@@ -1468,6 +1565,18 @@ export function FinanceTvChart({
             onDeleteCustomIndicator={onDeleteCustomIndicator}
             onClearAll={clearAllIndicators}
           />
+
+          {blindCutoffIndex == null && (
+            <FinanceFundamentalPicker
+              activeConfigs={fundamentals}
+              onChangeConfigs={updateFundamentals}
+              summariesByMetricId={fundamentalSummaries}
+              currency={statements?.currency || annualHistory?.currency || ""}
+              loading={statementsLoading || annualHistoryLoading}
+              error={statementsError || annualHistoryError}
+              onRequestStatements={onRequestStatements}
+            />
+          )}
 
           {((editingParamKey && editingMeta && editingValues) || editingCustomInd) && editingFill && (
             <div className="finance-ind-params-panel">
@@ -1910,6 +2019,73 @@ export function FinanceTvChart({
               }}
             >
               {formatDividendHoverSummary(hoveredDividend)}
+            </div>
+          )}
+          {hoveredFundamentals.length > 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                position: "absolute",
+                top: dividendByDate && hoveredDividend ? 42 : 10,
+                left: 12,
+                zIndex: 6,
+                pointerEvents: "none",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "6px 10px",
+                maxWidth: "calc(100% - 92px)",
+                padding: "4px 10px",
+                borderRadius: 10,
+                fontSize: 11.5,
+                fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+                background: dark ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.94)",
+                color: dark ? "#e2e8f0" : "#1e293b",
+                border: dark ? "1px solid rgba(148, 163, 184, 0.28)" : "1px solid rgba(148, 163, 184, 0.42)",
+                boxShadow: "0 2px 10px rgba(0,0,0,0.12)",
+              }}
+            >
+              {hoveredFundamentals.map(item => (
+                <span key={`${item.metricId}-${item.periodLabel}`} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: 999,
+                      background: item.color,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{item.shortLabel}</span>
+                  <span style={{ opacity: 0.7, fontWeight: 500 }}>({item.periodLabel})</span>
+                  <strong>{item.valueText}</strong>
+                  {item.marginOfSafetyText && (
+                    <span
+                      style={{
+                        color:
+                          item.marginOfSafetyPct != null && item.marginOfSafetyPct < 0
+                            ? "#f43f5e"
+                            : "#10b981",
+                      }}
+                    >
+                      {item.marginOfSafetyText}
+                    </span>
+                  )}
+                  {!item.marginOfSafetyText && item.yoyText && (
+                    <span
+                      style={{
+                        color:
+                          item.yoyPct != null && item.yoyPct < 0
+                            ? "#f43f5e"
+                            : "#10b981",
+                      }}
+                    >
+                      {item.yoyText}
+                    </span>
+                  )}
+                </span>
+              ))}
             </div>
           )}
           {overlaySize.width > 0 && overlaySize.height > 0 && (

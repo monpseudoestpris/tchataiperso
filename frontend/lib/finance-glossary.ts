@@ -1145,6 +1145,86 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
       "Part de la volatilité globale du portefeuille générée par cette position (en tenant compte de ses corrélations avec les autres lignes).",
     interpretation: "En Risk Parity (ERC), toutes les lignes visent la même contribution au risque.",
   },
+  next_earnings: {
+    title: "Prochaine publication de résultats",
+    summary:
+      "Date annoncée de la prochaine publication des résultats trimestriels ou annuels (source calendrier corporate EODHD), avec moment de séance (avant ouverture / après clôture) et BPA estimé par le consensus.",
+    interpretation:
+      "Les séances de publication génèrent souvent des écarts importants (gaps) ; vérifier cette date évite les mauvaises surprises avant un renforcement.",
+  },
+  insider_form4: {
+    title: "Code SEC Form 4 (Type d'opération d'initié)",
+    summary:
+      "Code officiel déclaré à la SEC sous 2 jours ouvrés par les dirigeants, administrateurs ou actionnaires >10 % d'une société cotée aux États-Unis : P = Achat marché ouvert, S = Vente marché ouvert, M = Exercice d'options, A = Attribution/RSU, F = Retenue fiscale, G = Don.",
+    interpretation:
+      "Les codes P (achats sur le marché ouvert avec argent personnel) sont le signal le plus fort ; les ventes (S) sont souvent liées à la diversification ou aux plans programmés (10b5-1).",
+  },
+  insider_cluster_buy: {
+    title: "Cluster Buy (Achats groupés d'initiés)",
+    summary:
+      "Signal détecté lorsqu'au moins 2 initiés distincts (ex. CEO + CFO ou administrateurs) achètent des actions sur le marché ouvert (code Form 4 « P ») sur la même fenêtre de temps.",
+    interpretation:
+      "Historiquement l'un des signaux d'initiés les plus étudiés : plusieurs dirigeants qui engagent simultanément leur propre capital traduisent souvent une forte conviction sur la valorisation.",
+  },
+  insider_net_amount: {
+    title: "Solde Net Initiés ($)",
+    summary:
+      "Différence entre le volume total des achats d'initiés et le volume total des ventes d'initiés sur la période sélectionnée.",
+    formula: "Solde Net = Volume Achats − Volume Ventes",
+  },
+  insider_post_shares: {
+    title: "Actions détenues après opération",
+    summary:
+      "Nombre total de titres détenus directement par l'initié immédiatement après la transaction déclarée sur le formulaire SEC Form 4.",
+    interpretation:
+      "Permet d'apprécier l'ampleur relative de l'opération (une vente de 5 % de sa position a une portée bien différente d'une liquidation de 80 %).",
+  },
+  insider_buy_sell_ratio: {
+    title: "Ratio Achats / Ventes Initiés",
+    summary:
+      "Rapport entre le volume en dollars acheté et le volume en dollars vendu par les initiés sur la fenêtre filtrée.",
+    interpretation:
+      "Les ventes étant structurellement plus fréquentes (rémunération en actions), un ratio supérieur à 0,5 ou 1,0 traduit un sentiment particulièrement acheteur.",
+  },
+  ulcer_index: {
+    title: "Indice d'Ulcer (Ulcer Index %)",
+    summary:
+      "Mesure la profondeur et la durée moyenne des replis sous les sommets historiques (drawdowns). Plus l'indice est bas, plus la trajectoire est régulière et confortable à détenir.",
+    formula: "√( moyenne( drawdown_t² ) )",
+  },
+  sortino_ratio: {
+    title: "Ratio de Sortino",
+    summary:
+      "Variante du ratio de Sharpe qui ne pénalise que la volatilité baissière (semi-volatilité) et non les hausses rapides.",
+    formula: "(Rendement annualisé − Taux sans risque) / Semi-volatilité",
+    interpretation: "Un Sortino > 1,0 signale une excellente rémunération du risque baissier.",
+  },
+  martin_ratio: {
+    title: "Ratio de Martin (Ulcer Performance Index)",
+    summary:
+      "Rapport entre l'excès de rendement annualisé et l'Indice d'Ulcer : récompense les titres qui performent sans subir de longues périodes de perte.",
+    formula: "(Rendement annualisé − Taux sans risque) / Ulcer Index",
+  },
+  range_52w: {
+    title: "Position dans la fourchette 52 semaines (+Bas — +Haut)",
+    summary:
+      "Jauge indiquant où se situe le cours actuel entre son plus bas (0 %, à gauche) et son plus haut (100 %, à droite) des 52 dernières semaines.",
+  },
+  credit_grade_est: {
+    title: "Note de solidité crédit synthétique (estimée)",
+    summary:
+      "Estimation interne (AA à B) calculée à partir du levier (Dette nette/EBITDA ou LTV pour les foncières), de la couverture des intérêts (ICR) et de l'Altman Z''. Ne remplace pas une notation officielle Standard & Poor's.",
+  },
+  managers_13f_count: {
+    title: "Nombre de gérants / fonds détenteurs",
+    summary:
+      "Nombre de grands gérants (dépôts officiels SEC 13F ou fonds institutionnels locaux) qui détiennent cette action dans leur Top N positions.",
+  },
+  managers_cum_weight: {
+    title: "Pondération cumulée (%)",
+    summary:
+      "Somme des poids (%) de cette action dans les portefeuilles des gérants analysés. Reflète l'intensité de la conviction collective.",
+  },
   ...TECHNICAL_INDICATORS_GLOSSARY,
 };
 

@@ -404,16 +404,13 @@ def parse_eodhd_fundamentals_to_series(
             lt = _num(row.get("longTermDebt")) or _num(row.get("longTermDebtTotal"))
             if st is not None or lt is not None:
                 series.setdefault("TotalDebt", {})[d_str] = (st or 0.0) + (lt or 0.0)
-        if series.get("WorkingCapital", {}).get(d_str) is None:
-            ca = series.get("CurrentAssets", {}).get(d_str)
-            cl = series.get("CurrentLiabilities", {}).get(d_str)
-            if ca is not None and cl is not None:
-                series.setdefault("WorkingCapital", {})[d_str] = ca - cl
-        if series.get("NetDebt", {}).get(d_str) is None:
-            td = series.get("TotalDebt", {}).get(d_str)
-            cash = series.get("CashAndCashEquivalents", {}).get(d_str) or series.get("CashCashEquivalentsAndShortTermInvestments", {}).get(d_str)
-            if td is not None and cash is not None:
-                series.setdefault("NetDebt", {})[d_str] = td - cash
+        # BFR comptable prioritaire : le champ EODHD `netWorkingCapital` est parfois incohérent
+        # avec ses propres totaux (ex. AI.PA 2025 : 1 532,8 M€ vs 9 989,4 - 8 757,7 = 1 231,7 M€).
+        ca = series.get("CurrentAssets", {}).get(d_str)
+        cl = series.get("CurrentLiabilities", {}).get(d_str)
+        if ca is not None and cl is not None:
+            series.setdefault("WorkingCapital", {})[d_str] = ca - cl
+        _complete_balance_gaps(series, row, d_str)
 
     for raw_date, row in inc_sec.items():
         if not isinstance(row, dict):
@@ -448,31 +445,15 @@ def parse_eodhd_fundamentals_to_series(
             if ocf is not None and capex is not None:
                 series.setdefault("FreeCashFlow", {})[d_str] = ocf - abs(capex)
 
+    _roll_forward_retained_earnings(series)
+
     # Enrichir DilutedEPS sur les dates d'exercices déjà présentes (évite de créer des dates orphelines -01-31 vs -01-25)
     earnings = fundamentals.get("Earnings") or {}
     existing_dates = sorted({d for vals in series.values() for d in vals.keys()})
     year_to_existing = {d[:4]: d for d in existing_dates}
     ym_to_existing = {d[:7]: d for d in existing_dates}
-    if period_type == "annual":
-        for raw_date, row in (earnings.get("Annual") or {}).items():
-            if not isinstance(row, dict):
-                continue
-            d_str = str(row.get("date") or raw_date or "").strip()[:10]
-            eps = _num(row.get("epsActual"))
-            target_d = year_to_existing.get(d_str[:4]) if existing_dates else d_str
-            if target_d and eps is not None and series.get("DilutedEPS", {}).get(target_d) is None:
-                series.setdefault("DilutedEPS", {})[target_d] = eps
-    else:
-        for raw_date, row in (earnings.get("History") or {}).items():
-            if not isinstance(row, dict):
-                continue
-            d_str = str(row.get("date") or raw_date or "").strip()[:10]
-            eps = _num(row.get("epsActual"))
-            target_d = ym_to_existing.get(d_str[:7]) if existing_dates else d_str
-            if target_d and eps is not None and series.get("DilutedEPS", {}).get(target_d) is None:
-                series.setdefault("DilutedEPS", {})[target_d] = eps
-
     # Compléter CommonStockSharesOutstanding depuis outstandingShares (souvent plus complet sur EODHD Europe)
+    # AVANT le BPA : le garde-fou de cohérence du BPA a besoin du nombre d'actions.
     out_shares = fundamentals.get("outstandingShares") or {}
     share_bucket = out_shares.get("annual" if period_type == "annual" else "quarterly") or {}
     if isinstance(share_bucket, dict):
@@ -487,7 +468,406 @@ def parse_eodhd_fundamentals_to_series(
             if target_d and series.get("CommonStockSharesOutstanding", {}).get(target_d) is None:
                 series.setdefault("CommonStockSharesOutstanding", {})[target_d] = sh_val
 
+    rescaled_share_dates = _normalize_share_count_scale(series)
+
+    earnings_rows = earnings.get("Annual") if period_type == "annual" else earnings.get("History")
+    date_index = year_to_existing if period_type == "annual" else ym_to_existing
+    prefix_len = 4 if period_type == "annual" else 7
+    for raw_date, row in (earnings_rows or {}).items():
+        if not isinstance(row, dict):
+            continue
+        d_str = str(row.get("date") or raw_date or "").strip()[:10]
+        target_d = date_index.get(d_str[:prefix_len]) if existing_dates else d_str
+        if not target_d or (
+            series.get("DilutedEPS", {}).get(target_d) is not None and target_d not in rescaled_share_dates
+        ):
+            continue
+        eps = reconcile_reported_eps(_num(row.get("epsActual")), _accounting_eps(series, target_d))
+        if eps is not None:
+            series.setdefault("DilutedEPS", {})[target_d] = eps
+
+    # BPA comptable aussi sur les périodes calculables sans ligne « Earnings » EODHD (ou si échelle d'actions corrigée)
+    for d_str in existing_dates:
+        if series.get("DilutedEPS", {}).get(d_str) is None or d_str in rescaled_share_dates:
+            accounting = _accounting_eps(series, d_str)
+            if accounting is not None:
+                series.setdefault("DilutedEPS", {})[d_str] = accounting
+
     return series
+
+
+def _normalize_share_count_scale(series: dict[str, dict[str, float | None]]) -> set[str]:
+    """Purge les nombres d'actions `<= 0` et corrige les sauts d'échelle isolés (`×1 000`, `×10 000`, ADR `×10`).
+
+    Corrige le bogue fournisseur (cf. changelog Uncle Stock du 21/10/2026 & `ALADO.PA` 2019 : `3 240` au lieu de
+    `30 167 000`) où une période isolée est exprimée en milliers d'actions ou certificats alors que les exercices
+    encadrants sont en unités et que la taille du bilan (`TotalAssets`) n'a pas changé d'ordre de grandeur.
+    """
+    touched: set[str] = set()
+    assets_map = series.get("TotalAssets") or {}
+
+    for sh_key in ("CommonStockSharesOutstanding", "DilutedAverageShares", "BasicAverageShares"):
+        sh_map = series.get(sh_key)
+        if not isinstance(sh_map, dict) or not sh_map:
+            continue
+        for d_k in list(sh_map):
+            v_k = sh_map.get(d_k)
+            if v_k is None or not math.isfinite(v_k) or v_k <= 0:
+                sh_map.pop(d_k, None)
+                touched.add(d_k)
+
+        dates = sorted(d for d, v in sh_map.items() if v is not None and v > 0)
+        if len(dates) < 3:
+            continue
+
+        # Détecter et recaler les anomalies en V (> 25x ou < 1/25x face aux deux voisins encadrants)
+        for idx in range(1, len(dates) - 1):
+            d_prev, d_cur, d_next = dates[idx - 1], dates[idx], dates[idx + 1]
+            v_prev, v_cur, v_next = sh_map.get(d_prev), sh_map.get(d_cur), sh_map.get(d_next)
+            if v_prev is None or v_cur is None or v_next is None:
+                continue
+            s_prev, s_cur, s_next = float(v_prev), float(v_cur), float(v_next)
+            if s_prev <= 0 or s_cur <= 0 or s_next <= 0:
+                continue
+            is_low_v = (s_prev / s_cur >= 25.0) and (s_next / s_cur >= 25.0)
+            is_high_v = (s_cur / s_prev >= 25.0) and (s_cur / s_next >= 25.0)
+            if not (is_low_v or is_high_v):
+                continue
+            # Vérifier que le bilan n'a pas réellement varié du même ordre de grandeur
+            a_prev, a_cur, _a_next = _num(assets_map.get(d_prev)), _num(assets_map.get(d_cur)), _num(assets_map.get(d_next))
+            if a_prev and a_cur and a_prev > 0 and a_cur > 0:
+                if (a_cur / a_prev >= 15.0) or (a_prev / a_cur >= 15.0):
+                    continue
+            geo_neighbor = math.sqrt(s_prev * s_next)
+            if geo_neighbor <= 0:
+                continue
+            best_pow = round(math.log10(geo_neighbor / s_cur))
+            rescaled = s_cur * (10.0 ** best_pow) if best_pow != 0 else s_cur
+            chosen = rescaled if (0.4 <= (rescaled / geo_neighbor) <= 2.5) else geo_neighbor
+            new_sh = round(chosen, 0) if chosen >= 100.0 else round(chosen, 6)
+            if new_sh > 0:
+                sh_map[d_cur] = new_sh
+                touched.add(d_cur)
+
+    return touched
+
+
+def _accounting_eps(series: dict[str, dict[str, float | None]], d_str: str) -> float | None:
+    net_income = series.get("NetIncome", {}).get(d_str)
+    shares = series.get("DilutedAverageShares", {}).get(d_str) or series.get("CommonStockSharesOutstanding", {}).get(d_str)
+    if net_income is None or shares is None or shares <= 0:
+        return None
+    return round(net_income / shares, 4)
+
+
+def reconcile_reported_eps(reported: float | None, accounting: float | None) -> float | None:
+    """BPA comptable `NetIncome / Actions` (méthode Uncle Stock) prioritaire, sans tolérance.
+
+    `Earnings.epsActual` EODHD est un BPA ajusté non-GAAP, voire une somme erronée (AI.PA :
+    semestres + trimestres parasites) : il n'est retenu que si le BPA comptable est incalculable.
+    """
+    return accounting if accounting is not None else reported
+
+
+def _months_between(start: str, end: str) -> int | None:
+    try:
+        return (int(end[:4]) - int(start[:4])) * 12 + (int(end[5:7]) - int(start[5:7]))
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_hybrid_semester_quarter_value(
+    val_map: dict[str, float],
+    dates: list[str],
+    idx: int,
+    ann_map: dict[str, Any] | None,
+) -> float:
+    """Extrait la part trimestrielle (3 mois) lorsqu'un point `dates[idx]` porte en réalité un semestre S2 (6 mois).
+
+    Cas typique (ex. Stellantis 2025->2026) : la société publiait ses comptes complets au semestre jusqu'à `d_k`
+    (`S1 + S2 ≈ Annuel`), avec un communiqué T3 intermédiaire à `d_{k-1}` (écart apparent de 3 mois), puis a
+    basculé en trimestriel (`T1`, `T2`, `T3` de 3 mois chacun). Quand `months == 9`, ajouter `S2` brut sommerait
+    15 mois ; on retient alors `0,5 × S2` (3 mois sur 6, méthode alignée à < 1 % sur Uncle Stock).
+    """
+    d_k = dates[idx]
+    v_k = val_map[d_k]
+    if not ann_map:
+        return v_k
+    v_ann = _num(ann_map.get(d_k))
+    if v_ann is None or abs(v_ann) <= 1e-9:
+        return v_k
+    v_s1: float | None = None
+    for j in range(idx - 1, -1, -1):
+        gap = _months_between(dates[j], d_k)
+        if gap == 6:
+            v_s1 = val_map[dates[j]]
+            break
+        if gap is not None and gap > 7:
+            break
+    if v_s1 is None:
+        return v_k
+    if abs((v_s1 + v_k) - v_ann) > max(0.03 * abs(v_ann), 0.05):
+        return v_k
+    # Vérifie que la somme naïve des points sur l'exercice dépasserait nettement l'annuel (preuve que d_k = 6 mois)
+    fy_pts: list[float] = []
+    for j in range(idx + 1):
+        gap_j = _months_between(dates[j], d_k)
+        if gap_j is not None and 0 <= gap_j <= 9:
+            fy_pts.append(val_map[dates[j]])
+    if len(fy_pts) >= 3 and abs(sum(fy_pts) - v_ann) <= max(0.05 * abs(v_ann), 0.05):
+        return v_k
+    if abs(v_k) < 0.15 * abs(v_ann):
+        return v_k
+    return 0.5 * v_k
+
+
+def compute_ttm_flow(
+    qtr_series: dict[str, Any] | None,
+    metric_key: str,
+    *,
+    ann_series: dict[str, Any] | None = None,
+    not_before: str | None = None,
+    strictly_after: bool = False,
+    round_digits: int = 4,
+) -> float | None:
+    """Somme d'un flux sur les périodes intermédiaires couvrant exactement les 12 derniers mois.
+
+    Gère les publications trimestrielles (4 × 3 mois), semestrielles (2 × 6 mois, ex. AI.PA, AM.PA, ALFPC.PA)
+    et les bascules hybrides semestriel -> trimestriel (ex. STLAP.PA 2025->2026 lorsque `ann_series` est fourni).
+    Renvoie `None` en cas de trou de couverture (!= 12 mois) ou si la dernière date ne respecte pas `not_before`.
+    """
+    val_map = {
+        str(d): float(v)
+        for d, v in ((qtr_series or {}).get(metric_key) or {}).items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+    }
+    dates = sorted(val_map)
+    if len(dates) < 2:
+        return None
+    if not_before:
+        if strictly_after and dates[-1] <= not_before:
+            return None
+        if not strictly_after and dates[-1] < not_before:
+            return None
+    ann_map = (ann_series or {}).get(metric_key) if isinstance(ann_series, dict) else None
+    total, months, last_span = 0.0, 0, 0
+    for idx in range(len(dates) - 1, 0, -1):
+        span = _months_between(dates[idx - 1], dates[idx])
+        if span not in (3, 6):
+            return None
+        last_span = span
+        v_add = (
+            _resolve_hybrid_semester_quarter_value(val_map, dates, idx, ann_map)
+            if (span == 3 and months == 9)
+            else val_map[dates[idx]]
+        )
+        total += v_add
+        months += span
+        if months == 12:
+            return round(total, round_digits)
+        if months > 12:
+            return None
+    if last_span in (3, 6) and months + last_span == 12:
+        return round(total + val_map[dates[0]], round_digits)
+    return None
+
+
+def compute_ttm_eps(
+    qtr_series: dict[str, Any] | None,
+    *,
+    ann_series: dict[str, Any] | None = None,
+    not_before: str | None = None,
+) -> float | None:
+    """BPA TTM = somme des BPA des périodes couvrant exactement les 12 derniers mois."""
+    return compute_ttm_flow(
+        qtr_series,
+        "DilutedEPS",
+        ann_series=ann_series,
+        not_before=not_before,
+        strictly_after=False,
+        round_digits=4,
+    )
+
+
+def latest_interim_balance_date(
+    qtr_series: dict[str, Any] | None,
+    *,
+    after_date: str | None = None,
+) -> str | None:
+    """Dernière date de bilan intermédiaire complet strictement postérieure à `after_date`.
+
+    Exige à la même date au moins un total (`TotalAssets` ou `StockholdersEquity`) ET un poste
+    de liquidité/dette (`CurrentAssets`, `CashAndCashEquivalents` ou `NetDebt`) pour ignorer
+    les résumés trimestriels squelettiques à 2 lignes.
+    """
+    if not qtr_series:
+        return None
+    anchor_dates: set[str] = set()
+    for k in ("TotalAssets", "StockholdersEquity"):
+        for d, v in (qtr_series.get(k) or {}).items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)):
+                anchor_dates.add(str(d))
+    detail_dates: set[str] = set()
+    for k in ("CurrentAssets", "CashAndCashEquivalents", "NetDebt"):
+        for d, v in (qtr_series.get(k) or {}).items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)):
+                detail_dates.add(str(d))
+    complete_dates = anchor_dates & detail_dates
+    if not complete_dates:
+        return None
+    latest = max(complete_dates)
+    if after_date and latest <= after_date:
+        return None
+    return latest
+
+
+def latest_interim_value(
+    qtr_series: dict[str, Any] | None,
+    metric_key: str,
+    *,
+    target_date: str | None,
+) -> float | None:
+    """Lit un poste de bilan intermédiaire à `target_date` (renvoie `None` si absent)."""
+    if not qtr_series or not target_date:
+        return None
+    raw = (qtr_series.get(metric_key) or {}).get(target_date)
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(float(raw)):
+        return float(raw)
+    return None
+
+
+def compute_interim_yoy_pct(
+    qtr_series: dict[str, Any] | None,
+    metric_key: str,
+    fallback_key: str | None = None,
+) -> float | None:
+    """Croissance YoY (%) de la dernière période intermédiaire vs celle située 12 mois plus tôt (3M vs 3M ou 6M vs 6M)."""
+    if not qtr_series:
+        return None
+    src = qtr_series.get(metric_key) or (qtr_series.get(fallback_key) if fallback_key else None) or {}
+    val_map = {
+        str(d): float(v)
+        for d, v in src.items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+    }
+    dates = sorted(val_map)
+    if len(dates) < 3:
+        return None
+    d_last = dates[-1]
+    span_last = _months_between(dates[-2], d_last)
+    if span_last not in (3, 6):
+        return None
+    v_last = val_map[d_last]
+    for idx in range(len(dates) - 2, -1, -1):
+        d_prev = dates[idx]
+        gap = _months_between(d_prev, d_last)
+        if gap is None:
+            continue
+        if 11 <= gap <= 13:
+            if idx > 0:
+                span_prev = _months_between(dates[idx - 1], d_prev)
+                if span_prev not in (None, span_last):
+                    continue
+            v_prev = val_map[d_prev]
+            if v_prev > 0:
+                return round(((v_last - v_prev) / abs(v_prev)) * 100.0, 2)
+            return None
+        if gap > 14:
+            break
+    return None
+
+
+def compute_accounting_pe_ttm(
+    price_rep: float | None,
+    ann_series: dict[str, Any] | None,
+    qtr_series: dict[str, Any] | None,
+    *,
+    ann_dates: list[str] | None = None,
+    fallback_pe: float | None = None,
+) -> float | None:
+    """PER TTM comptable homogène (`price_rep / eps_ttm`), évitant le `PERatio` EODHD cassé ou nul (`<= 0`)."""
+    clean_fb = (
+        round(float(fallback_pe), 2)
+        if (fallback_pe is not None and math.isfinite(fallback_pe) and 0.01 <= float(fallback_pe) <= 10_000.0)
+        else None
+    )
+    if price_rep is None or not math.isfinite(price_rep) or price_rep <= 0:
+        return clean_fb
+    ann_eps_map = (ann_series or {}).get("DilutedEPS") or {}
+    ordered_ann = ann_dates if ann_dates else sorted(str(d) for d in ann_eps_map)
+    last_ann_dt = ordered_ann[-1] if ordered_ann else None
+    ttm_eps = compute_ttm_eps(qtr_series, ann_series=ann_series, not_before=last_ann_dt)
+    if ttm_eps is None and ordered_ann:
+        for d in reversed(ordered_ann):
+            v = _num(ann_eps_map.get(d))
+            if v is not None:
+                ttm_eps = v
+                break
+    if ttm_eps is not None:
+        if ttm_eps <= 0:
+            return None
+        pe_calc = price_rep / ttm_eps
+        r_pe = round(pe_calc, 2)
+        return r_pe if (0.0 < r_pe <= 10_000.0) else None
+    return clean_fb
+
+
+def _complete_balance_gaps(series: dict[str, dict[str, float | None]], row: dict[str, Any], d_str: str) -> None:
+    """Dette nette élargie sans double comptage + postes de bilan absents des dernières publications EODHD."""
+
+    def at(key: str) -> float | None:
+        return series.get(key, {}).get(d_str)
+
+    total_debt = at("TotalDebt")
+    # Trésorerie + placements CT sans double comptage :
+    # - `cashAndShortTermInvestments` EODHD vaut déjà `cash + sti` sur les industrielles/tech (NVDA, TTE, AM.PA),
+    #   tout en évitant le double comptage quand `cash` inclut déjà les VMP (ALFPC.PA FY25, ADP.PA) et en
+    #   excluant les portefeuilles assurantiels non disponibles (ALV.XETRA 570 Md€, ADM.LSE 3,7 Md£).
+    # - Si `cashAndShortTermInvestments` est absent, on somme `cash + sti` sous plafond physique de l'actif courant.
+    cash = at("CashAndCashEquivalents")
+    raw_csti = _num(row.get("cashAndShortTermInvestments"))
+    sti = max(_num(row.get("shortTermInvestments")) or 0.0, 0.0)
+    eff_cash: float | None = None
+    if raw_csti is not None and (cash is None or raw_csti >= cash * 0.99):
+        eff_cash = raw_csti
+    elif cash is not None:
+        eff_cash = cash + sti
+        ca_v = at("CurrentAssets")
+        if ca_v is not None and ca_v > 0 and sti > 0:
+            room = ca_v - max(at("Inventory") or 0.0, 0.0) - max(at("AccountsReceivable") or 0.0, 0.0)
+            if eff_cash > room * 1.02 and room >= max(cash, sti) * 0.95:
+                eff_cash = max(cash, sti)
+    elif at("CashCashEquivalentsAndShortTermInvestments") is not None:
+        eff_cash = at("CashCashEquivalentsAndShortTermInvestments")
+
+    if eff_cash is not None:
+        series.setdefault("CashCashEquivalentsAndShortTermInvestments", {})[d_str] = eff_cash
+    if total_debt is not None and eff_cash is not None:
+        series.setdefault("NetDebt", {})[d_str] = total_debt - eff_cash
+
+    equity = at("StockholdersEquity")
+    if at("eod_balance_netTangibleAssets") is None and equity is not None:
+        series.setdefault("eod_balance_netTangibleAssets", {})[d_str] = equity - (at("GoodwillAndIntangibleAssets") or 0.0)
+
+    if at("LongTermDebt") is None and total_debt is not None:
+        series.setdefault("LongTermDebt", {})[d_str] = max(total_debt - (at("ShortTermDebt") or 0.0), 0.0)
+
+
+def _roll_forward_retained_earnings(series: dict[str, dict[str, float | None]]) -> None:
+    """RE(t) ≈ RE(t−1) + NetIncome(t) − |Dividendes(t)| quand EODHD omet RE sur un bilan publié."""
+    retained = series.get("RetainedEarnings")
+    if not retained:
+        return
+    equity = series.get("StockholdersEquity") or {}
+    net_income = series.get("NetIncome") or {}
+    dividends = series.get("CashDividendsPaid") or {}
+    prev_re: float | None = None
+    for d_str in sorted(equity):
+        cur_re = retained.get(d_str)
+        if cur_re is None and prev_re is not None and net_income.get(d_str) is not None:
+            cur_re = prev_re + net_income[d_str] - abs(dividends.get(d_str) or 0.0)
+            retained[d_str] = cur_re
+        prev_re = cur_re
 
 
 def extract_eodhd_earnings_history(fundamentals: dict[str, Any] | None) -> list[dict[str, Any]]:

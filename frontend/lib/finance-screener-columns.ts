@@ -654,6 +654,100 @@ export function buildScreenerQueryPayload(params: {
 }
 
 
+export const DEFAULT_ASC_SORT_KEYS: ReadonlySet<string> = new Set([
+  "symbol",
+  "name",
+  "rsi_14",
+  "pe_ttm",
+  "pe_forward",
+  "peg_ratio",
+  "ev_ebit",
+  "ev_ebitda",
+  "allen_ev_ebitda",
+  "ev_fcf",
+  "ev_sales",
+  "ev_eur_m",
+  "pb_ratio",
+  "p_tbv",
+  "ps_ratio",
+  "p_gp",
+  "p_cfo",
+  "p_ncav",
+  "p_nnwc",
+  "price_to_iv",
+  "net_debt_ebitda",
+  "debt_to_equity_pct",
+  "beta",
+  "score:beneish_m_score",
+  "score:ohlson_o_score",
+  "score:montier_c_score",
+  "score:dechow_f_score",
+]);
+
+const NON_DYNAMIC_SORT_COLUMNS: ReadonlySet<string> = new Set([
+  "symbol",
+  "name",
+  "sparkline",
+  "chart_action",
+  "us_advice",
+  "us_categories",
+  "asset_type",
+  "exchange",
+  "country",
+  "market_zone",
+  "currency",
+  "sector",
+  "cap_category",
+  "bars_date",
+  "has_fundamentals",
+]);
+
+export function defaultSortDirForField(fieldKey: string): "asc" | "desc" {
+  return DEFAULT_ASC_SORT_KEYS.has(fieldKey) ? "asc" : "desc";
+}
+
+export function resolveSortFieldLabel(
+  sortBy: string,
+  fieldsByKey?: ReadonlyMap<string, ScreenerFieldMeta>,
+): string {
+  if (sortBy === "symbol") return "Titre (alphabétique)";
+  if (sortBy === "price") return "Cours";
+  if (sortBy === "composite_rank_score") return "Score de Rang (/100)";
+  const meta = fieldsByKey?.get(sortBy);
+  if (meta?.label) return meta.label;
+  return shortColumnHeader(sortBy, meta);
+}
+
+/**
+ * Garantit que la colonne correspondant au critère de tri choisi (`sortBy`) est visible
+ * dans le tableau, en l'insérant juste après les colonnes de base si elle n'est pas déjà affichée.
+ */
+export function ensureSortColumnVisible(
+  baseCols: readonly string[],
+  groupCols: readonly string[],
+  sortBy: string,
+  options?: { hasCompositeRank?: boolean },
+): { columns: string[]; injectedSortCol: string | null } {
+  const cleanSort = (sortBy || "").trim();
+  const alreadyVisible =
+    !cleanSort ||
+    NON_DYNAMIC_SORT_COLUMNS.has(cleanSort) ||
+    baseCols.includes(cleanSort) ||
+    groupCols.includes(cleanSort) ||
+    (cleanSort === "composite_rank_score" && !options?.hasCompositeRank);
+
+  if (alreadyVisible) {
+    return {
+      columns: [...baseCols, ...groupCols, "chart_action"],
+      injectedSortCol: null,
+    };
+  }
+  return {
+    columns: [...baseCols, cleanSort, ...groupCols, "chart_action"],
+    injectedSortCol: cleanSort,
+  };
+}
+
 export function estimateAnnualDividendIncome(
   capitalEur: number,
   dividendYieldPct: number | null | undefined,

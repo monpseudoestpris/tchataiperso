@@ -160,6 +160,31 @@ _SCREENER_TO_PIT_FIELD_MAP: dict[str, str] = {
 
 BACKTEST_STRATEGY_PRESETS: tuple[dict[str, Any], ...] = (
     {
+        "id": "hybrid_unclestock_value_trend",
+        "name": "Décote Uncle Stock + Tendance (Hybride)",
+        "category": "Hybride · Value & Tendance",
+        "mode": "hybrid",
+        "description": "Sélectionne les titres décotés d'au moins 15 % par rapport à leur VI Moyenne Pondérée Uncle Stock, avec un Uncle Stock Score ≥ 60 et un cours au-dessus de sa SMA 200.",
+        "config": {
+            "mode": "hybrid",
+            "rebalance_freq": "monthly",
+            "entry_logic": "all",
+            "entry_rules": [
+                {"left": "mos_unclestock_pct", "op": "gte", "value": 15.0},
+                {"left": "us_uncle_stock_score", "op": "gte", "value": 60.0},
+                {"left": "close", "op": "gt", "right_field": "sma_200"},
+            ],
+            "exit_logic": "any",
+            "exit_rules": [
+                {"left": "mos_unclestock_pct", "op": "lt", "value": -10.0},
+                {"left": "close", "op": "lt", "right_field": "sma_200"},
+            ],
+            "ranking_field": "mos_unclestock_pct",
+            "ranking_direction": "desc",
+            "risk": {"trailing_stop_pct": 18.0},
+        },
+    },
+    {
         "id": "tech_isopressure_20_50",
         "name": "Croisement IsoPressure 20 / 50",
         "category": "Technique · Swing",

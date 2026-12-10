@@ -468,3 +468,87 @@ def test_debug_history_5y_for_intrinsic_valuations_fs_score_and_liquidity():
     assert any(p["raw_value"] is not None for p in wacc["history_5y"])
     assert any(p["raw_value"] is not None for p in iv_sum["history_5y"])
     assert any(p["raw_value"] is not None for p in dcf_fcf["history_5y"])
+
+
+def test_debug_uncle_stock_checks_persistence_and_isolation(tmp_path: Path):
+    client = _client(tmp_path)
+
+    # 1. Anonyme -> 401
+    assert client.get("/api/finance/debug/uncle-stock?symbol=AI.PA").status_code == 401
+    assert (
+        client.put(
+            "/api/finance/debug/uncle-stock",
+            json={"symbol": "AI.PA", "entries": []},
+            headers=ORIGIN,
+        ).status_code
+        == 401
+    )
+
+    # 2. Utilisateur A sauvegarde des valeurs Actuel + Années
+    _login(client, "admin_user")
+    r_put = client.put(
+        "/api/finance/debug/uncle-stock",
+        json={
+            "symbol": "AI.PA",
+            "entries": [
+                {
+                    "metric_id": "pe_ttm",
+                    "period_key": "current",
+                    "uncle_stock_raw": "24.5",
+                    "uncle_stock_num": 24.5,
+                    "note": "Exact",
+                },
+                {
+                    "metric_id": "roic",
+                    "period_key": "2024",
+                    "uncle_stock_raw": "10.6%",
+                    "uncle_stock_num": 10.6,
+                },
+            ],
+        },
+        headers=ORIGIN,
+    )
+    assert r_put.status_code == 200
+    body_put = r_put.json()
+    assert body_put["saved_count"] == 2
+    assert len(body_put["checks"]) == 2
+
+    # Lecture persistée
+    r_get = client.get("/api/finance/debug/uncle-stock?symbol=AI.PA")
+    assert r_get.status_code == 200
+    checks = {(c["metric_id"], c["period_key"]): c for c in r_get.json()["checks"]}
+    assert checks[("pe_ttm", "current")]["uncle_stock_raw"] == "24.5"
+    assert checks[("pe_ttm", "current")]["uncle_stock_num"] == 24.5
+    assert checks[("pe_ttm", "current")]["note"] == "Exact"
+    assert checks[("roic", "2024")]["uncle_stock_raw"] == "10.6%"
+
+    # 3. Isolation stricte par user_id : Utilisateur B ne voit pas les saisies de A
+    _login(client, "member_user")
+    r_get_b = client.get("/api/finance/debug/uncle-stock?symbol=AI.PA")
+    assert r_get_b.status_code == 200
+    assert r_get_b.json()["checks"] == []
+
+    # 4. Utilisateur A efface une entrée en envoyant chaîne vide
+    _login(client, "admin_user")
+    r_clear = client.put(
+        "/api/finance/debug/uncle-stock",
+        json={
+            "symbol": "AI.PA",
+            "entries": [
+                {"metric_id": "pe_ttm", "period_key": "current", "uncle_stock_raw": "", "note": ""}
+            ],
+        },
+        headers=ORIGIN,
+    )
+    assert r_clear.status_code == 200
+    assert r_clear.json()["deleted_count"] == 1
+    assert len(r_clear.json()["checks"]) == 1
+
+    # 5. Suppression globale du symbole
+    r_del = client.delete("/api/finance/debug/uncle-stock?symbol=AI.PA", headers=ORIGIN)
+    assert r_del.status_code == 200
+    assert r_del.json()["deleted_count"] == 1
+    assert client.get("/api/finance/debug/uncle-stock?symbol=AI.PA").json()["checks"] == []
+
+    # 6. Ticker invalide -> 400
+    assert client.get("/api/finance/debug/uncle-stock?symbol=$$BAD$$").status_code == 400

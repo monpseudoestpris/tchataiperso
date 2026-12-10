@@ -23,6 +23,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FinancePortfolioArchitect } from "@/components/finance-portfolio-architect";
 import { FinanceInteractiveDataTable, type FinanceInteractiveCol } from "@/components/finance-reorderable-th";
 import {
+  formatEarningsCountdown,
+  formatEarningsDateShort,
+  formatEarningsTimingShort,
+} from "@/lib/finance-api";
+import {
   ACCOUNT_TYPE_LABELS,
   addPortfolioHolding,
   createPortfolio,
@@ -1356,6 +1361,29 @@ export function FinancePortfolioPanel({
                           ) : (
                             "—"
                           ),
+                      },
+                      {
+                        id: "next_earnings",
+                        label: "Résultats",
+                        termId: "next_earnings",
+                        align: "right",
+                        thClassName: styles.numCol,
+                        tdClassName: styles.numCol,
+                        sortValue: h => h.next_earnings?.report_date ?? null,
+                        renderCell: h => {
+                          const ne = h.next_earnings;
+                          if (!ne) return "—";
+                          const cd = formatEarningsCountdown(ne.days_until);
+                          const tm = formatEarningsTimingShort(ne.timing_code);
+                          return (
+                            <span
+                              title={`Publication : ${ne.report_date}${tm ? ` (${tm})` : ""}${ne.eps_estimate != null ? ` · BPA est. ${ne.eps_estimate.toFixed(2)} ${ne.currency}` : ""}`}
+                            >
+                              <strong>{formatEarningsDateShort(ne.report_date)}</strong>
+                              {cd ? ` (${cd})` : ""}
+                            </span>
+                          );
+                        },
                       },
                       {
                         id: "actions",

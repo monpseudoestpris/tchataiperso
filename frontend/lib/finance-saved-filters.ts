@@ -4,12 +4,14 @@ import type {
   SavedScreenerColumnGroup,
   SavedScreenerFilterConfig,
   ScreenerAssetType,
+  ScreenerFieldMeta,
   ScreenerPreset,
   ScreenerRankingWeight,
   ScreenerRule,
   ScreenerScoringMethod,
   ScreenerTimeframe,
 } from "./finance-api";
+import { resolveSortFieldLabel } from "./finance-screener-columns";
 
 export const PERSONAL_FILTERS_FAMILY_ID = "filtres_persos";
 export const DEFAULT_SAVED_FILTER_CATEGORY = "Mes stratégies";
@@ -212,7 +214,10 @@ export function groupPersonalFiltersByCategory(presets: ScreenerPreset[]): {
   };
 }
 
-export function summarizeCapturedFilter(config: SavedScreenerFilterConfig): string[] {
+export function summarizeCapturedFilter(
+  config: SavedScreenerFilterConfig,
+  fieldsByKey?: ReadonlyMap<string, ScreenerFieldMeta>,
+): string[] {
   const pills: string[] = [];
   const rulesCount = config.rules?.length ?? 0;
   pills.push(rulesCount > 0 ? `${rulesCount} critère${rulesCount > 1 ? "s" : ""}` : "0 critère numérique");
@@ -240,7 +245,8 @@ export function summarizeCapturedFilter(config: SavedScreenerFilterConfig): stri
   }
   if (config.hygiene?.exclude_financials_reits) pills.push("Hors Fin./REITs");
   if (config.hygiene?.beneish_guardrail) pills.push("Beneish ≤ −1,78");
-  pills.push(`Tri : ${config.sort_by} ${config.sort_dir === "asc" ? "↑" : "↓"}`);
+  const sortLabel = fieldsByKey ? resolveSortFieldLabel(config.sort_by, fieldsByKey) : config.sort_by;
+  pills.push(`Tri : ${sortLabel} ${config.sort_dir === "asc" ? "↑" : "↓"}`);
   return pills;
 }
 

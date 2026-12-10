@@ -159,3 +159,64 @@ def test_backfill_annual_computed_fast_idempotent_and_force(tmp_path: Path):
     # Avec force=True : recalcule bien le titre
     n3 = backfill_annual_computed_fast(db_path, force=True)
     assert n3 == 1
+
+
+def test_post_period_ref_price_and_unadjusted_bonus_share_normalization():
+    """Vérifie :
+    1) l'ancrage post-clôture (>= period_date + 90j) sans look-ahead ;
+    2) la normalisation d'une attribution gratuite 11:10 non rétro-ajustée dans les actions/BPA ;
+    3) l'absence de double-ajustement sur un split 10:1 déjà retraité dans les fondamentaux ;
+    4) la normalisation 'France' -> 'FRA' et la présence de iv_summary_unclestock.
+    """
+    series, dates, _ = _multi_year_series(5)  # 2018-12-31 .. 2022-12-31
+    # Simule une attribution gratuite 11:10 le 2023-06-08 non retraitée sur 2018..2022 (400M -> 440M au S1 2023)
+    qtr_series = {
+        "CommonStockSharesOutstanding": {"2023-06-30": 440_000_000.0},
+    }
+    eod_fund = {
+        "General": {"CountryISO": "FR", "Sector": "Basic Materials", "Industry": "Specialty Chemicals"},
+        "SplitsDividends": {"LastSplitDate": "2023-06-08", "LastSplitFactor": "11:10"},
+    }
+    bars = []
+    for yr in range(2018, 2024):
+        bars.append({"date": f"{yr}-04-02", "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "adjusted_close": 100.0, "volume": 200_000})
+
+    rows = compute_annual_computed_rows(
+        symbol="AI.PA",
+        ann_series=series,
+        dates=dates,
+        currency="EUR",
+        country_iso3="France",
+        beta=0.62,
+        shares_fallback=440_000_000.0,
+        bars=bars,
+        eod_fund=eod_fund,
+        qtr_series=qtr_series,
+    )
+    assert len(rows) == 5
+    last = rows[-1]
+    assert last["fiscal_year"] == "2022"
+    # L'exercice clos le 2022-12-31 doit prendre le cours post-clôture 2023-04-02 (et non 2022-04-02 !)
+    assert last["ref_price_date"] == "2023-04-02"
+    # Actions 2022 ajustées de 11:10 : 400M * 1.1 = 440M
+    assert last["ratios"]["shares_outstanding"] == 440_000_000.0
+    assert last["intrinsic"].get("iv_summary_unclestock") is not None
+    assert last["intrinsic"].get("iv_summary_corrected") is not None
+
+    # Inversement, si les actions fondamentales sont DÉJÀ retraitées d'un split 10:1 (ex. NVDA : 400M avant et après)
+    already_adj_bars = [
+        {"date": "2022-06-09", "open": 1000.0, "high": 1005.0, "low": 995.0, "close": 1000.0, "adjusted_close": 100.0, "volume": 500_000},
+        {"date": "2022-06-10", "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "adjusted_close": 100.0, "volume": 5_000_000},
+        {"date": "2023-04-03", "open": 110.0, "high": 112.0, "low": 108.0, "close": 110.0, "adjusted_close": 110.0, "volume": 4_000_000},
+    ]
+    rows_nvda = compute_annual_computed_rows(
+        symbol="NVDA.US",
+        ann_series=series,
+        dates=dates,
+        currency="USD",
+        country_iso3="USA",
+        bars=already_adj_bars,
+        eod_fund={"SplitsDividends": {"LastSplitDate": "2022-06-10", "LastSplitFactor": "10:1"}},
+    )
+    # Aucun double-ajustement : reste à 400M
+    assert rows_nvda[-1]["ratios"]["shares_outstanding"] == 400_000_000.0

@@ -25,6 +25,7 @@ import {
   restoreDefaultSavedScreenerFilters,
   updateSavedScreenerFilter,
   type SavedScreenerFilterConfig,
+  type ScreenerFieldMeta,
   type ScreenerPreset,
 } from "@/lib/api";
 import {
@@ -45,6 +46,7 @@ type FinanceScreenerSavedModalProps = {
   personalPresets: ScreenerPreset[];
   activePreset: ScreenerPreset | null;
   capturedConfig: SavedScreenerFilterConfig;
+  fieldsByKey?: ReadonlyMap<string, ScreenerFieldMeta>;
   onClose: () => void;
   onPersonalPresetsUpdated: (nextItems: ScreenerPreset[], selectItem?: ScreenerPreset | null) => void;
   onApplyPreset: (preset: ScreenerPreset) => void;
@@ -56,6 +58,7 @@ export function FinanceScreenerSavedModal({
   personalPresets,
   activePreset,
   capturedConfig,
+  fieldsByKey,
   onClose,
   onPersonalPresetsUpdated,
   onApplyPreset,
@@ -93,7 +96,10 @@ export function FinanceScreenerSavedModal({
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const grouped = useMemo(() => groupPersonalFiltersByCategory(personalPresets), [personalPresets]);
-  const previewPills = useMemo(() => summarizeCapturedFilter(capturedConfig), [capturedConfig]);
+  const previewPills = useMemo(
+    () => summarizeCapturedFilter(capturedConfig, fieldsByKey),
+    [capturedConfig, fieldsByKey],
+  );
 
   const categoryChoices = useMemo(() => {
     const out: string[] = [];

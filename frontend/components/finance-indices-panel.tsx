@@ -4,6 +4,13 @@ import { BarChart2, CalendarClock, Check, ChevronDown, ChevronUp, Database, Fold
 import { useEffect, useId, useMemo, useState } from "react";
 
 import { FinanceInteractiveDataTable } from "@/components/finance-reorderable-th";
+import {
+  buildSparklinePath,
+  classifyHeatmapTone,
+  type HeatmapThresholdHorizon,
+} from "@/lib/finance-market-heatmap";
+
+import cardStyles from "./finance-indices-cards.module.css";
 
 import {
   fetchEodhdIndxCatalog,
@@ -37,6 +44,7 @@ export function FinanceIndicesStrip({
   onToggleEufundCatalog,
   onToggleSync,
   onOpenMinorTier,
+  onOpenIndexChart,
 }: {
   indices: PrincipalIndexInfo[];
   warehouse: WarehouseOverview | null;
@@ -50,6 +58,7 @@ export function FinanceIndicesStrip({
   onToggleEufundCatalog?: () => void;
   onToggleSync?: () => void;
   onOpenMinorTier?: () => void;
+  onOpenIndexChart?: (eodTicker: string, name: string) => void;
 }) {
   const [tierView, setTierView] = useState<"major" | "minor" | "all">("major");
 
@@ -144,43 +153,119 @@ export function FinanceIndicesStrip({
         )}
       </div>
 
-      <div className="finance-indices-pills">
+      <div className={cardStyles.cardsGrid}>
         {visibleIndices.map(idx => {
           const isActive = activeCode === idx.code;
-          const hasChg = idx.change_pct != null && Number.isFinite(idx.change_pct);
-          const isUp = (idx.change_pct ?? 0) >= 0;
+          const sparkPath = buildSparklinePath(idx.sparkline ?? [], 112, 30, 2);
+          const trendVal = idx.perf_6m ?? idx.perf_1m ?? idx.perf_1d ?? idx.change_pct ?? 0;
+          const sparkColor =
+            trendVal >= 0
+              ? "var(--status-success-ink, #16a34a)"
+              : "var(--status-danger-ink, #dc2626)";
+          const horizons: ReadonlyArray<{
+            id: HeatmapThresholdHorizon;
+            label: string;
+            val: number | null | undefined;
+          }> = [
+            { id: "1d", label: "1J", val: idx.perf_1d ?? idx.change_pct },
+            { id: "1w", label: "1S", val: idx.perf_1w },
+            { id: "1m", label: "1M", val: idx.perf_1m },
+            { id: "6m", label: "6M", val: idx.perf_6m },
+            { id: "1y", label: "1A", val: idx.perf_1y },
+          ];
           return (
-            <button
+            <div
               key={idx.code}
-              type="button"
-              className={`finance-index-pill ${isActive ? "active" : ""}`}
+              role="button"
+              tabIndex={0}
+              className={`${cardStyles.card} ${isActive ? cardStyles.cardActive : ""}`}
               onClick={() => onToggleIndex(idx.code)}
+              onKeyDown={e => {
+                const { key: pressed } = e;
+                if (pressed === "Enter" || pressed === " ") {
+                  e.preventDefault();
+                  onToggleIndex(idx.code);
+                }
+              }}
               title={`${idx.description} (${idx.eod_ticker})`}
             >
-              <span className="finance-index-flag">{idx.flag}</span>
-              <span className="finance-index-name">{idx.name}</span>
-              {idx.last_price != null && (
-                <span className="finance-index-level">
-                  {idx.last_price.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}
+              <div className={cardStyles.cardHeader}>
+                <span className={cardStyles.cardIdentity}>
+                  <span className={cardStyles.cardFlag}>{idx.flag}</span>
+                  <span className={cardStyles.cardName}>{idx.name}</span>
                 </span>
-              )}
-              {hasChg && (
-                <span className={`finance-index-chg ${isUp ? "is-up" : "is-down"}`}>
-                  {isUp ? "+" : ""}
-                  {idx.change_pct!.toFixed(2)}%
+                <span className={cardStyles.cardRightMeta}>
+                  {onOpenIndexChart && (
+                    <button
+                      type="button"
+                      className={cardStyles.cardActionBtn}
+                      onClick={e => {
+                        e.stopPropagation();
+                        onOpenIndexChart(idx.eod_ticker, idx.name);
+                      }}
+                      aria-label={`Ouvrir le graphique de ${idx.name}`}
+                      title={`Ouvrir le graphique complet de ${idx.name}`}
+                    >
+                      <BarChart2 size={11} aria-hidden="true" />
+                    </button>
+                  )}
+                  {idx.constituents_count > 0 && (
+                    <span className={cardStyles.cardCount}>{idx.constituents_count}</span>
+                  )}
+                  {isActive && loadingIndex ? (
+                    <LoaderCircle size={13} className="spin" />
+                  ) : isActive ? (
+                    <ChevronUp size={13} />
+                  ) : (
+                    <ChevronDown size={13} />
+                  )}
                 </span>
-              )}
-              {idx.constituents_count > 0 && (
-                <span className="finance-index-count">{idx.constituents_count}</span>
-              )}
-              {isActive && loadingIndex ? (
-                <LoaderCircle size={12} className="spin" />
-              ) : isActive ? (
-                <ChevronUp size={12} />
-              ) : (
-                <ChevronDown size={12} />
-              )}
-            </button>
+              </div>
+
+              <div className={cardStyles.cardMiddle}>
+                <span className={cardStyles.cardLevel}>
+                  {idx.last_price != null
+                    ? idx.last_price.toLocaleString("fr-FR", { maximumFractionDigits: 0 })
+                    : "—"}
+                </span>
+                {sparkPath ? (
+                  <svg
+                    width={112}
+                    height={30}
+                    viewBox="0 0 112 30"
+                    className={cardStyles.sparkWrap}
+                    aria-hidden="true"
+                  >
+                    <path
+                      d={sparkPath}
+                      fill="none"
+                      stroke={sparkColor}
+                      strokeWidth={1.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  <span className={cardStyles.sparkEmpty}>Courbe —</span>
+                )}
+              </div>
+
+              <div className={cardStyles.perfRow}>
+                {horizons.map(h => {
+                  const hasVal = typeof h.val === "number" && Number.isFinite(h.val);
+                  const tone = classifyHeatmapTone(h.val, h.id);
+                  const formatted = hasVal
+                    ? `${h.val! > 0 ? "+" : ""}${h.val!.toFixed(Math.abs(h.val!) >= 10 ? 1 : 2)}%`
+                    : "—";
+                  return (
+                    <span key={h.id} className={cardStyles.perfCell} data-tone={tone}>
+                      <span className={cardStyles.perfHorizon}>{h.label}</span>
+                      <span className={cardStyles.perfVal}>{formatted}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </div>
