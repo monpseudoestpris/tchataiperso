@@ -1,0 +1,357 @@
+/* ==========================================================================
+   cLAIr 23e Siècle — « Verre Spatial & Optique Prismatique »
+   Couche optique canonique compatible avec les 12 palettes clair & sombre.
+   Zéro transition: all · Respect strict de prefers-reduced-motion · WCAG AA.
+   ========================================================================== */
+
+:root {
+  /* Optique & Verre Spatial (Clair) */
+  --spatial-glass-bg: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  --spatial-glass-strong: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  --spatial-glass-sidebar: color-mix(in srgb, var(--bg-sidebar) 80%, var(--bg-surface));
+  --spatial-glass-border: color-mix(in srgb, var(--border-strong) 56%, transparent);
+  --spatial-glass-border-hover: color-mix(in srgb, var(--accent-primary) 34%, var(--border-strong));
+  --spatial-specular: inset 0 1px 0 color-mix(in srgb, #ffffff 78%, transparent);
+  --spatial-inner-rim: inset 0 0 0 1px color-mix(in srgb, #ffffff 34%, transparent);
+  --spatial-shadow-sm:
+    0 2px 10px -2px color-mix(in srgb, var(--ink-primary) 7%, transparent),
+    0 1px 2px color-mix(in srgb, var(--ink-primary) 4%, transparent);
+  --spatial-shadow-md:
+    0 12px 32px -10px color-mix(in srgb, var(--ink-primary) 11%, transparent),
+    0 2px 8px -2px color-mix(in srgb, var(--ink-primary) 5%, transparent);
+  --spatial-shadow-lg:
+    0 24px 56px -16px color-mix(in srgb, var(--ink-primary) 18%, transparent),
+    0 6px 18px -6px color-mix(in srgb, var(--ink-primary) 8%, transparent);
+
+  /* Faisceaux & Accents Optiques (dérivés des tokens de la palette active) */
+  --optical-beam-from: var(--chroma-indigo, var(--accent-primary));
+  --optical-beam-via: var(--chroma-cyan, var(--accent-primary));
+  --optical-beam-to: var(--chroma-violet, var(--accent-hover));
+  --spatial-grid-dot: color-mix(in srgb, var(--ink-primary) 6%, transparent);
+  --spatial-ambient-a: color-mix(in srgb, var(--chroma-cyan, #0891b2) 6%, transparent);
+  --spatial-ambient-b: color-mix(in srgb, var(--chroma-indigo, #4f46e5) 5.5%, transparent);
+
+  /* Typographie Géométrique 23e siècle */
+  --font-spatial: "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+:root[data-theme="dark"] {
+  --spatial-glass-bg: color-mix(in srgb, var(--bg-surface) 72%, transparent);
+  --spatial-glass-strong: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
+  --spatial-glass-sidebar: color-mix(in srgb, var(--bg-sidebar) 84%, transparent);
+  --spatial-glass-border: color-mix(in srgb, #ffffff 10%, var(--border-subtle));
+  --spatial-glass-border-hover: color-mix(in srgb, var(--accent-primary) 42%, var(--border-strong));
+  --spatial-specular: inset 0 1px 0 color-mix(in srgb, #ffffff 11%, transparent);
+  --spatial-inner-rim: inset 0 0 0 1px color-mix(in srgb, #ffffff 5%, transparent);
+  --spatial-shadow-sm:
+    0 4px 14px -4px rgba(0, 0, 0, 0.44),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+  --spatial-shadow-md:
+    0 16px 40px -12px rgba(0, 0, 0, 0.62),
+    0 4px 12px -2px rgba(0, 0, 0, 0.36);
+  --spatial-shadow-lg:
+    0 28px 68px -16px rgba(0, 0, 0, 0.78),
+    0 8px 22px -6px rgba(0, 0, 0, 0.46);
+
+  --spatial-grid-dot: color-mix(in srgb, #ffffff 5.5%, transparent);
+  --spatial-ambient-a: color-mix(in srgb, var(--chroma-cyan, #22d3ee) 8%, transparent);
+  --spatial-ambient-b: color-mix(in srgb, var(--chroma-indigo, #818cf8) 7.5%, transparent);
+}
+
+/* ==========================================================================
+   1. Surfaces Navigateur (Caret, Sélection, Scrollbars, Chiffres tabulaires)
+   ========================================================================== */
+html,
+body {
+  caret-color: var(--accent-primary);
+  text-underline-offset: 3px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-muted) 28%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-muted) 24%, transparent);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ink-muted) 44%, transparent);
+}
+
+.model-topbar-pill,
+.topbar-skills-count,
+.sidebar-topics-count,
+.enter-hint {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   2. Scène Principale — Trame Optique Discrète & Profondeur Atmosphérique
+   ========================================================================== */
+.chat-main,
+.main-stage,
+.main-panel {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(880px 340px at 14% -8%, var(--spatial-ambient-a), transparent 72%),
+    radial-gradient(760px 320px at 88% -6%, var(--spatial-ambient-b), transparent 72%),
+    radial-gradient(circle at 1px 1px, var(--spatial-grid-dot) 1px, transparent 0);
+  background-size: 100% 100%, 100% 100%, 26px 26px;
+  background-attachment: local;
+}
+
+/* ==========================================================================
+   3. Sidebar Verre Spatial & Rail Optique
+   ========================================================================== */
+.sidebar {
+  z-index: var(--z-sidebar, 40);
+  background: var(--spatial-glass-sidebar);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  border-right: 1px solid var(--spatial-glass-border);
+  box-shadow: var(--spatial-specular);
+}
+
+.new-chat {
+  background: var(--action-bg);
+  color: var(--action-ink);
+  border: 1px solid color-mix(in srgb, var(--action-bg) 82%, var(--spatial-glass-border));
+  border-radius: 12px;
+  font-family: var(--font-spatial);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-sm);
+  transition: transform 150ms var(--ease-out), box-shadow 150ms var(--ease-out), background-color 150ms var(--ease-out);
+}
+
+.new-chat:hover:not(:disabled) {
+  background: var(--action-bg-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-md);
+}
+
+.chat-item {
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.chat-item.active {
+  background: var(--spatial-glass-strong);
+  border-color: var(--spatial-glass-border);
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-sm);
+}
+
+/* ==========================================================================
+   4. Topbar Flottante Verre Optique
+   ========================================================================== */
+.topbar {
+  position: relative;
+  z-index: var(--z-dropdown, 50);
+  overflow: visible;
+  background: var(--spatial-glass-bg);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-bottom: 1px solid var(--spatial-glass-border);
+  box-shadow: var(--spatial-specular);
+}
+
+.model-selector-btn {
+  background: var(--spatial-glass-strong);
+  border: 1px solid var(--spatial-glass-border);
+  border-radius: 999px;
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-sm);
+  font-family: var(--font-spatial);
+  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+}
+
+.model-selector-btn:hover:not(:disabled) {
+  border-color: var(--spatial-glass-border-hover);
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-md);
+}
+
+.model-indicator {
+  background: var(--chroma-emerald, var(--status-success-ink));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chroma-emerald, #059669) 22%, transparent);
+}
+
+.topbar-skills-btn,
+.tools-topbar-button,
+.topbar-export-btn {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-surface) 64%, transparent);
+  border: 1px solid var(--spatial-glass-border);
+  box-shadow: var(--spatial-specular);
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.topbar-skills-btn:hover:not(:disabled),
+.tools-topbar-button:hover:not(:disabled),
+.topbar-export-btn:hover:not(:disabled) {
+  background: var(--spatial-glass-strong);
+  border-color: var(--spatial-glass-border-hover);
+}
+
+.topbar-skills-btn.is-active,
+.tools-topbar-button.is-selected,
+.topbar-export-btn.is-active {
+  background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-primary) 36%, var(--spatial-glass-border));
+  color: var(--accent-ink);
+}
+
+/* ==========================================================================
+   5. Fil de Conversation — Lisibilité Calme & Bulles Verre Optique
+   ========================================================================== */
+.messages {
+  max-width: 100%;
+}
+
+.message.user .bubble,
+.message.user .message-bubble {
+  background: var(--spatial-glass-strong);
+  border: 1px solid var(--spatial-glass-border);
+  border-radius: 18px 18px 6px 18px;
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-sm);
+}
+
+.message.assistant .bubble,
+.message.assistant .message-bubble {
+  line-height: 1.68;
+}
+
+.conversation-heading {
+  border-bottom: 1px solid var(--spatial-glass-border);
+}
+
+.conversation-topic-badge,
+.conversation-theme-badge,
+.conversation-meta-btn {
+  border-radius: 999px;
+  border: 1px solid var(--spatial-glass-border);
+  background: var(--spatial-glass-bg);
+  box-shadow: var(--spatial-specular);
+}
+
+/* ==========================================================================
+   6. Compositeur Cockpit Verre Multicouche
+   ========================================================================== */
+.composer {
+  position: relative;
+  z-index: var(--z-panel, 25);
+  overflow: visible;
+  border-radius: 20px;
+  background: var(--spatial-glass-strong);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  border: 1px solid var(--spatial-glass-border);
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-md);
+  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent-primary) 52%, var(--spatial-glass-border));
+  box-shadow:
+    var(--spatial-specular),
+    0 0 0 3px color-mix(in srgb, var(--accent-primary) 13%, transparent),
+    var(--spatial-shadow-lg);
+}
+
+.composer-tools .tool-button {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.composer-tools .tool-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--spatial-glass-border);
+}
+
+.composer-tools .tool-button.active {
+  background: color-mix(in srgb, var(--accent-primary) 13%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-primary) 34%, var(--spatial-glass-border));
+  color: var(--accent-ink);
+}
+
+.send-button {
+  border-radius: 12px;
+  background: var(--action-bg);
+  color: var(--action-ink);
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-sm);
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.send-button:hover:not(:disabled) {
+  background: var(--action-bg-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-md);
+}
+
+.send-button.stop-button {
+  background: var(--status-danger-ink);
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   7. Menus Déroulants, Modales & Popovers en Verre Spatial
+   ========================================================================== */
+.topbar-options-dropdown,
+.topbar-export-dropdown,
+.profile-dropdown-menu,
+.topbar-profile-dropdown {
+  background: var(--spatial-glass-strong);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  border: 1px solid var(--spatial-glass-border);
+  border-radius: 16px;
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-lg);
+}
+
+.modal-backdrop {
+  backdrop-filter: blur(8px) saturate(125%);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+}
+
+.modal,
+.model-modal-container,
+.settings-modal-container,
+.deepsearch-modal-container,
+.multi-agent-modal {
+  border-color: var(--spatial-glass-border);
+  box-shadow: var(--spatial-specular), var(--spatial-shadow-lg);
+}
+
+/* ==========================================================================
+   8. Respect strict de prefers-reduced-motion
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .new-chat,
+  .chat-item,
+  .model-selector-btn,
+  .topbar-skills-btn,
+  .tools-topbar-button,
+  .topbar-export-btn,
+  .composer,
+  .composer-tools .tool-button,
+  .send-button {
+    transition: none;
+  }
+
+  .new-chat:hover:not(:disabled),
+  .send-button:hover:not(:disabled) {
+    transform: none;
+  }
+}

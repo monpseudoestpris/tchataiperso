@@ -228,3 +228,140 @@
   margin: 0;
   font-size: 12px;
 }
+
+/* ==========================================================================
+   T2a — Surcharges Mode Sombre : Tchat, Image Studio, DeepSearch & Multi-Agent
+   ========================================================================== */
+:root[data-theme="dark"] :is(
+  .analysis-section h4,
+  .finance-card-name,
+  .finance-quote-price,
+  .message-canvas-card-title strong,
+  .image-studio-brand h2,
+  .image-source-dropzone strong,
+  .image-source-info strong,
+  .image-model-trigger-name,
+  .image-gallery-header h3,
+  .model-search-clear:hover,
+  .deepsearch-modal-loading-state p,
+  .deepsearch-reports-empty h3,
+  .deepsearch-report-card-title,
+  .deepsearch-reader-title,
+  .reader-question-text,
+  .deepsearch-reader-sources-title,
+  .reader-source-card-title a,
+  .deepsearch-confirm-card h3,
+  .pricing-mini-item .p-val,
+  .teams-empty-state h3
+) {
+  color: var(--ink-primary);
+}
+
+:root[data-theme="dark"] :is(
+  .attachment-analysis,
+  .image-weight-header,
+  .image-studio-field-header,
+  .image-keywords-title,
+  .image-style-category:hover:not(:disabled),
+  .image-section-label,
+  .preset-agent-pill .pill-name
+) {
+  color: var(--ink-secondary);
+}
+
+:root[data-theme="dark"] :is(
+  .attachment-analysis.youtube-analysis > summary,
+  .image-keywords-clear:hover,
+  .voice-playback-btn.is-stop
+) {
+  color: var(--status-danger-ink);
+}
+
+:root[data-theme="dark"] :is(
+  .image-weight-header strong,
+  .image-transparent-toggle > svg,
+  .multi-agent-eyebrow,
+  .mode-check-icon,
+  .multi-agent-tab:hover,
+  .template-picker-arrow
+) {
+  color: var(--chroma-violet);
+}
+
+:root[data-theme="dark"] :is(
+  .image-negative-title,
+  .attachment-analysis:not(.finance-analysis) .analysis-warning,
+  .attachment-analysis:not(.finance-analysis) .analysis-image-label,
+  .attachment-analysis:not(.finance-analysis) .analysis-visible-text
+) {
+  color: var(--status-warning-ink);
+}
+
+:root[data-theme="dark"] .image-model-pricing-pill strong {
+  color: var(--status-success-ink);
+}
+
+:root[data-theme="dark"] .attachment-analysis:not(.finance-analysis) .analysis-format button {
+  color: var(--ink-primary);
+}
+
+:root[data-theme="dark"] .attachment-analysis:not(.finance-analysis) a {
+  color: var(--status-info-ink);
+}
+
+/* ==========================================================================
+   T2b — Surcharges Mode Sombre : Blogs, Famille & Learn
+   ========================================================================== */
+:root[data-theme="dark"] :is(
+  .blog-create-header h3,
+  .blog-form-group input,
+  .blog-form-group textarea,
+  .blog-confirm-card h3,
+  .blog-confirm-card strong,
+  .blog-no-selection h3,
+  .blog-category-card-title,
+  .family-modal-heading h2,
+  .family-section-title,
+  .family-member-name,
+  .learn-widget-title-wrap h2,
+  .learn-flashcard-prompt,
+  .learn-quiz-statement,
+  .learn-quiz-final-card h3
+) {
+  color: var(--ink-primary);
+}
+
+:root[data-theme="dark"] :is(
+  .blog-form-group label,
+  .blog-edit-categories-header,
+  .family-init-intro,
+  .family-init-form label,
+  .family-badge-tag,
+  .family-field label,
+  .family-toggle-link-btn:hover,
+  .learn-flashcard-answer,
+  .learn-grid-card-content p
+) {
+  color: var(--ink-secondary);
+}
+
+:root[data-theme="dark"] :is(
+  .blog-creation-progress h4,
+  .blog-creation-progress p
+) {
+  color: var(--status-warning-ink);
+}
+
+:root[data-theme="dark"] .blog-manual-notice strong {
+  color: var(--status-success-ink);
+}
+
+:root[data-theme="dark"] :is(
+  .learn-score-num,
+  .learn-quiz-card-num,
+  .learn-explanation-header,
+  .learn-final-trophy,
+  .learn-quiz-final-card p
+) {
+  color: var(--chroma-violet);
+}

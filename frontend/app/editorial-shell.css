@@ -364,6 +364,21 @@ body {
   color: var(--accent-primary);
 }
 
+.history-pin-glyph {
+  color: var(--accent-primary) !important;
+  flex-shrink: 0;
+}
+
+.history-pin-btn.is-pinned {
+  color: var(--accent-primary);
+}
+
+.conversation-meta-btn.is-pinned {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
 .history-keyword-pill {
   background: var(--bg-subtle);
   color: var(--ink-muted);
@@ -478,7 +493,7 @@ body {
 }
 
 .model-select-wrap {
-  max-width: 340px;
+  max-width: min(520px, 44vw);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -500,6 +515,8 @@ body {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-primary);
+  max-width: none;
+  min-width: 0;
 }
 
 .model-chevron {
@@ -773,6 +790,65 @@ body {
   color: var(--ink-primary) !important;
 }
 
+.topbar-options-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.topbar-options-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 268px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  z-index: var(--z-dropdown);
+}
+
+.topbar-options-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.topbar-options-header strong {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink-primary);
+}
+
+.topbar-options-header small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.topbar-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.topbar-options-list > button,
+.topbar-options-reasoning-row {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+@media (max-width: 640px) {
+  .topbar-options-dropdown {
+    right: -36px;
+    min-width: min(280px, calc(100vw - 24px));
+  }
+}
+
 /* ==========================================================================
    Tiroir Créativité (déplié depuis la topbar)
    ========================================================================== */
@@ -1036,8 +1112,8 @@ body {
    ========================================================================== */
 
 .messages {
-  width: min(100%, 780px);
-  padding: 28px 28px 24px;
+  width: min(100%, 1040px);
+  padding: 28px 32px 24px;
 }
 
 .conversation-heading {
@@ -1115,7 +1191,7 @@ body {
 /* Bulle utilisateur : surface apaisée & lisible dans les 12 thèmes */
 .from-user {
   max-width: 82%;
-  padding: 12px 17px;
+  padding: 14px 20px;
   border-radius: 18px 18px 6px 18px;
   background: var(--bg-subtle);
   color: var(--ink-primary);
@@ -1154,7 +1230,7 @@ body {
 
 .message-author {
   color: var(--ink-secondary);
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   margin-bottom: 10px;
 }
@@ -1168,10 +1244,10 @@ body {
 }
 
 .markdown {
-  font-size: 15px;
+  font-size: 16.5px;
   line-height: 1.72;
   color: var(--ink-primary);
-  max-width: 68ch;
+  max-width: none;
 }
 
 .markdown h1,
@@ -1180,6 +1256,22 @@ body {
 .markdown h4 {
   color: var(--ink-primary);
   text-wrap: balance;
+}
+
+.markdown h1 {
+  font-size: 1.45em;
+}
+
+.markdown h2 {
+  font-size: 1.25em;
+}
+
+.markdown h3 {
+  font-size: 1.12em;
+}
+
+.markdown h4 {
+  font-size: 1.02em;
 }
 
 .markdown strong {
@@ -1240,6 +1332,11 @@ body {
 .markdown pre code {
   border: 0;
   font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+.markdown table {
+  font-size: 14.5px;
 }
 
 .markdown th {
@@ -1341,8 +1438,8 @@ body {
    ========================================================================== */
 
 .composer-area {
-  width: min(100%, 820px);
-  padding: 10px 24px 18px;
+  width: min(100%, 1080px);
+  padding: 10px 28px 18px;
   z-index: var(--z-sticky);
 }
 
@@ -1359,7 +1456,7 @@ body {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
-  padding: 14px 16px 10px;
+  padding: 14px 18px 10px;
   box-shadow: var(--shadow-md);
   transition: border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }
@@ -1370,8 +1467,10 @@ body {
 }
 
 .composer textarea {
-  font-size: 14.5px;
+  font-size: 16px;
   line-height: 1.6;
+  min-height: 54px;
+  max-height: 220px;
   color: var(--ink-primary);
 }
 
@@ -1735,6 +1834,16 @@ body {
   }
 }
 
+@media (min-width: 1550px) {
+  .messages {
+    width: min(100%, 1120px);
+  }
+
+  .composer-area {
+    width: min(100%, 1160px);
+  }
+}
+
 @media (max-width: 760px) {
   .topbar {
     height: 54px;
@@ -1763,8 +1872,17 @@ body {
     padding: 20px 16px 14px;
   }
 
+  .markdown {
+    font-size: 15.5px;
+  }
+
   .composer-area {
     padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  }
+
+  .composer textarea {
+    font-size: 16px;
+    min-height: 44px;
   }
 
   .creativity-drawer {

@@ -99,6 +99,7 @@ async def create_blog(
             theme=body.theme or "sunset",
             topic_category=topic_category,
             categories=categories,
+            design_config=body.design_config.model_dump(exclude_none=True) if body.design_config else {},
         )
         db.add(blog)
         db.flush()
@@ -195,6 +196,8 @@ def update_blog(
             blog.topic_category = normalize_blog_theme_category(body.topic_category)
         if body.categories is not None:
             blog.categories = body.categories
+        if body.design_config is not None:
+            blog.design_config = body.design_config.model_dump(exclude_none=True)
         blog.updated_at = now()
         db.commit()
         db.refresh(blog)

@@ -165,9 +165,10 @@ def test_generate_blog_edition_real_mode(tmp_path):
         assert title == "Révolution des agents autonomes : l'actualité IA"
         assert "Cette semaine marque un tournant" in summary
         cards = parse_cards_from_content(content)
-        assert len(cards) >= 10
+        assert len(cards) == 1
         assert cards[0]["url"] == "https://example.com/ia"
         assert cards[0]["color"] == "blue"
+        assert not any("Point clé sur" in c.get("title", "") for c in cards)
 
 
 def test_blog_api_crud_and_refresh(settings):
@@ -665,6 +666,395 @@ def test_blog_theme_categories_and_improve_prompt_api(settings):
         assert patch_resp.status_code == 200
         assert patch_resp.json()["topic_category"] == "gaming"
         assert patch_resp.json()["prompt"] == "les sorties RPG et tests Switch 2"
+
+
+def test_blog_design_config_crud_and_validation(settings):
+    app = create_app(settings)
+
+    with auth_client_for_user(app, settings, "design_user") as client:
+        # Create blog with custom editorial design_config
+        create_resp = client.post(
+            "/api/blogs",
+            json={
+                "title": "Revue Éditoriale",
+                "prompt": "architecture contemporaine et design industriel",
+                "theme": "sunset",
+                "categories": ["news", "images"],
+                "design_config": {
+                    "preset": "atelier_obsidienne",
+                    "surface": "obsidian",
+                    "accent": "custom",
+                    "custom_accent": "#C9A24B",
+                    "typography": "press",
+                    "layout": "magazine",
+                    "header_style": "hero",
+                    "card_style": "hairline",
+                    "card_tint": "monochrome",
+                    "radius": "sharp",
+                    "density": "airy",
+                    "font_scale": "lg",
+                    "reading_width": "wide",
+                    "cover_image_url": "https://images.example.com/architecture.jpg",
+                    "tagline": "Chroniques d'architecture et d'objets durables",
+                    "author_name": "Rédaction cLAIr",
+                    "kicker": "Édition Spéciale",
+                    "show_trends": True,
+                    "show_sources": False,
+                },
+            },
+        )
+        assert create_resp.status_code == 201
+        created = create_resp.json()
+        cfg = created["design_config"]
+        assert cfg["preset"] == "atelier_obsidienne"
+        assert cfg["surface"] == "obsidian"
+        assert cfg["custom_accent"] == "#c9a24b"
+        assert cfg["layout"] == "magazine"
+        assert cfg["header_style"] == "hero"
+        assert cfg["tagline"] == "Chroniques d'architecture et d'objets durables"
+        assert cfg["show_sources"] is False
+
+        # Reject unsafe cover_image_url (XSS guard)
+        bad_url_resp = client.patch(
+            f"/api/blogs/{created['id']}",
+            json={
+                "design_config": {
+                    "cover_image_url": "javascript:alert(1)",
+                }
+            },
+        )
+        assert bad_url_resp.status_code == 422
+
+        # Reject invalid hex color
+        bad_color_resp = client.patch(
+            f"/api/blogs/{created['id']}",
+            json={
+                "design_config": {
+                    "accent": "custom",
+                    "custom_accent": "red; background:url(x)",
+                }
+            },
+        )
+        assert bad_color_resp.status_code == 422
+
+        # Update design_config via PATCH and verify persistence on GET
+        patch_resp = client.patch(
+            f"/api/blogs/{created['id']}",
+            json={
+                "design_config": {
+                    "preset": "carnet_litteraire",
+                    "surface": "sepia",
+                    "accent": "burgundy",
+                    "typography": "literary",
+                    "layout": "newsletter",
+                    "header_style": "minimal",
+                    "reading_width": "narrow",
+                    "show_sources": True,
+                }
+            },
+        )
+        assert patch_resp.status_code == 200
+        fetched = client.get(f"/api/blogs/{created['id']}").json()
+        assert fetched["design_config"]["preset"] == "carnet_litteraire"
+        assert fetched["design_config"]["surface"] == "sepia"
+        assert fetched["design_config"]["layout"] == "newsletter"
+        assert fetched["design_config"]["reading_width"] == "narrow"
+        assert fetched["design_config"]["show_sources"] is True
+
+
+def test_blog_dedup_sources_and_cards_prevents_same_content_or_theme():
+    from app.blog import ensure_minimum_cards
+    from app.blog_dedup import canonicalize_url, deduplicate_blog_cards, deduplicate_blog_sources
+
+    # 1. Canonical URL normalization (tracking params, www/m, YouTube variants)
+    assert canonicalize_url("https://www.lemonde.fr/tech/article-1/?utm_source=x&fbclid=123") == (
+        "https://lemonde.fr/tech/article-1"
+    )
+    assert canonicalize_url("https://youtu.be/dQw4w9WgXcQ?si=abc") == "yt:dQw4w9WgXcQ"
+    assert canonicalize_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share") == "yt:dQw4w9WgXcQ"
+
+    # 2. Deduplicating SearXNG sources covering the same event/theme while keeping distinct sub-topics
+    topic_prompt = "Actualités Google Gemini 4 et IA"
+    raw_sources = [
+        {
+            "title": "Google lance Gemini 4 Neon : prix divisé par trois et latence record",
+            "url": "https://site-a.example/gemini-4-neon?utm_source=rss",
+            "snippet": "Google dévoile Gemini 4 Neon à 3 dollars par million de tokens avec une latence record.",
+        },
+        {
+            "title": "Gemini 4 Neon lancé par Google : prix et latence record en ingénierie",
+            "url": "https://site-b.example/article/gemini-4-neon-lancement",
+            "snippet": "Le nouveau modèle Gemini 4 Neon de Google affiche un tarif de 3 dollars par million de tokens et une latence record.",
+            "content": "Article complet très détaillé sur Gemini 4 Neon, son tarif de 3 dollars par million de tokens et ses benchmarks de latence record en ingénierie logicielle.",
+            "is_complete_article": "true",
+        },
+        {
+            "title": "Gemini 4 Live révolutionne la voix temps réel multimodale sur mobile",
+            "url": "https://site-c.example/gemini-4-live-voix",
+            "snippet": "Gemini 4 Live introduit une conversation vocale bidirectionnelle fluide avec caméra en direct.",
+            "is_complete_article": "true",
+        },
+        {
+            "title": "Sécurité des chaînes de raisonnement : audit des modèles ouverts",
+            "url": "https://site-d.example/securite-raisonnement",
+            "snippet": "Des chercheurs publient une étude sur la surveillabilité des chaînes de pensée et les moniteurs de sécurité.",
+            "is_complete_article": "true",
+        },
+    ]
+
+    deduped_sources = deduplicate_blog_sources(raw_sources, topic_prompt=topic_prompt)
+    # The two Neon articles must collapse into 1 (keeping the richer complete article from site-b),
+    # while Live and Sécurité remain distinct.
+    assert len(deduped_sources) == 3
+    urls = [s["url"] for s in deduped_sources]
+    assert "https://site-b.example/article/gemini-4-neon-lancement" in urls
+    assert "https://site-a.example/gemini-4-neon?utm_source=rss" not in urls
+    assert "https://site-c.example/gemini-4-live-voix" in urls
+    assert "https://site-d.example/securite-raisonnement" in urls
+
+    # 3. Deduplicating LLM cards + ensure_minimum_cards skipping already-covered themes
+    cards = [
+        {
+            "title": "RTX 5090 : Nvidia confirme 32 Go de VRAM GDDR7 et un TDP de 575 W",
+            "text": "Nvidia officialise sa carte graphique RTX 5090 équipée de 32 Go de mémoire GDDR7 pour un TDP de 575 W.",
+            "url": "https://hardware-a.example/rtx-5090",
+            "category": "news",
+            "color": "blue",
+        },
+        {
+            "title": "Nvidia RTX 5090 : 32 Go GDDR7 et TDP de 575 W confirmés",
+            "text": "La RTX 5090 de Nvidia embarque bien 32 Go de VRAM GDDR7 avec une enveloppe thermique de 575 W.",
+            "url": "https://hardware-b.example/rtx-5090-specs",
+            "category": "news",
+            "color": "emerald",
+        },
+    ]
+    deduped_cards = deduplicate_blog_cards(cards, topic_prompt="Cartes graphiques PC")
+    assert len(deduped_cards) == 1
+
+    padded = ensure_minimum_cards(
+        deduped_cards,
+        sources=[
+            {
+                "title": "RTX 5090 officialisée : 32 Go de VRAM GDDR7 et TDP 575 W",
+                "url": "https://hardware-c.example/rtx-5090-gdrr7",
+                "content": "Nvidia confirme 32 Go de VRAM GDDR7 et un TDP de 575 W sur la RTX 5090.",
+                "is_complete_article": "true",
+            },
+            {
+                "title": "AMD FSR 4 déploie la reconstruction neuronale sur Radeon RX 9070",
+                "url": "https://hardware-d.example/amd-fsr-4",
+                "content": "AMD introduit FSR 4 basé sur l'apprentissage automatique pour améliorer la netteté en 4K sur Radeon RX 9070.",
+                "is_complete_article": "true",
+            },
+        ],
+        topic="Cartes graphiques PC",
+        categories=["news"],
+        min_count=2,
+    )
+    padded_urls = [c["url"] for c in padded]
+    assert "https://hardware-c.example/rtx-5090-gdrr7" not in padded_urls
+    assert "https://hardware-d.example/amd-fsr-4" in padded_urls
+
+
+def test_long_improved_prompt_condenses_queries_and_never_fabricates_duplicate_cards(tmp_path):
+    from app.blog_themes import condense_blog_search_query
+
+    long_improved_prompt = (
+        "Recherche les dernières recommandations stratégiques des gérants de portefeuille et analystes financiers "
+        "concernant les meilleurs placements boursiers et opportunités d'investissement actuels, en analysant "
+        "l'allocation d'actifs, les secteurs porteurs et les anticipations de marché. Adopte un angle journalistique "
+        "axé sur les faits et l'actualité des marchés actions, en ciblant des termes techniques comme l'allocation "
+        "d'actifs, la diversification et les perspectives sectorielles. Appuie ta veille sur les analyses de "
+        "Boursorama, Zonebourse, Les Échos Finance, Morningstar et Bloomberg."
+    )
+
+    condensed = condense_blog_search_query(long_improved_prompt)
+    assert condensed
+    assert len(condensed) <= 75
+    assert "adopte" not in condensed.lower()
+    assert "appuie" not in condensed.lower()
+    assert "d'investis" not in condensed.lower() or "d'investissement" in condensed.lower()
+
+    targeted = build_theme_targeted_queries(long_improved_prompt, "finance_markets")
+    assert len(targeted) >= 2
+    for q in targeted:
+        prefix = q.split(" (site:", 1)[0]
+        assert len(prefix) <= 75
+        assert "adopte" not in prefix.lower()
+
+    real_settings = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path,
+        database_url=f"sqlite:///{tmp_path}/test_real_no_dup.db",
+        demo_mode=False,
+        llm_api_key="sk-test-key",
+        llm_base_url="https://llm.example/v1",
+        default_model="test-model",
+        searxng_url="http://clair-searxng:8080",
+    )
+
+    llm_payload = {
+        "title": "Stratégies d'investissement · Actualités & Veille",
+        "summary": "Revue factuelle des recommandations récentes des analystes actions.",
+        "cards": [
+            {
+                "title": "Optimisation du PEA et critères de sélection des valeurs européennes",
+                "text": "Analyse des valeurs européennes éligibles au PEA avec rendement du dividende supérieur à 4 %.",
+                "url": "https://bourseur.fr/guides/meilleures-actions-pea-2026",
+                "source_name": "Bourseur",
+                "tag": "Actualité",
+                "color": "blue",
+                "category": "news",
+            },
+            {
+                "title": "Saint-Gobain, Kering et Hermès : révisions d'objectifs de cours",
+                "text": "Plusieurs bureaux d'analyse ajustent leurs objectifs sur les valeurs industrielles et du luxe.",
+                "url": "https://investir.lesechos.fr/conseils-boursiers/recommandations-des-analystes/saint-gobain-kering-2265639",
+                "source_name": "Investir (Les Échos)",
+                "tag": "Actualité",
+                "color": "emerald",
+                "category": "news",
+            },
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "chat/completions" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": json.dumps(llm_payload), "role": "assistant"}}]},
+            )
+        return httpx.Response(404)
+
+    mock_sources = [
+        {
+            "title": "Meilleures actions PEA 2026",
+            "url": "https://bourseur.fr/guides/meilleures-actions-pea-2026",
+            "snippet": "Guide des valeurs européennes pour le PEA.",
+        },
+        {
+            "title": "Recommandations analystes Saint-Gobain Kering",
+            "url": "https://investir.lesechos.fr/conseils-boursiers/recommandations-des-analystes/saint-gobain-kering-2265639",
+            "snippet": "Révisions d'objectifs de cours sur le CAC 40.",
+        },
+    ]
+
+    real_async_client = httpx.AsyncClient
+    with patch("app.blog.search_blog_news", AsyncMock(return_value=mock_sources)), \
+         patch("httpx.AsyncClient", lambda *args, **kwargs: real_async_client(transport=httpx.MockTransport(handler))):
+        _, _, content, _ = asyncio.run(
+            generate_blog_edition(
+                real_settings,
+                long_improved_prompt,
+                blog_title="Stratégies d'investissement",
+                categories=["news"],
+                topic_category="finance_markets",
+            )
+        )
+
+    cards = parse_cards_from_content(content)
+    assert len(cards) == 2
+    assert all("Point clé sur" not in c.get("title", "") for c in cards)
+    assert all(c.get("url") not in {"https://zonebourse.com", "https://boursier.com", "https://bloomberg.com"} for c in cards)
+
+
+def test_real_mode_rejects_homepage_and_rubric_cards_and_requests_detailed_few_source_edition(tmp_path):
+    real_settings = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path,
+        database_url=f"sqlite:///{tmp_path}/test_no_homepages.db",
+        demo_mode=False,
+        llm_api_key="sk-test-key",
+        llm_base_url="https://llm.example/v1",
+        default_model="test-model",
+        searxng_url="http://clair-searxng:8080",
+    )
+
+    captured_prompts: list[str] = []
+    llm_payload = {
+        "title": "Marchés actions · Actualités & Veille",
+        "summary": "Synthèse détaillée basée sur les articles disponibles.",
+        "cards": [
+            {
+                "title": "Saint-Gobain, Kering et Hermès : révisions d'objectifs de cours",
+                "text": "Analyse approfondie des révisions d'objectifs de cours publiées cette semaine par plusieurs bureaux d'études.",
+                "url": "https://investir.lesechos.fr/conseils-boursiers/recommandations-des-analystes/saint-gobain-kering-2265639",
+                "source_name": "Investir (Les Échos)",
+                "tag": "Actualité",
+                "color": "blue",
+                "category": "news",
+            },
+            {
+                "title": "Financial Times : Panorama général des marchés mondiaux",
+                "text": "Présentation générique de la page d'accueil du Financial Times.",
+                "url": "https://www.ft.com/",
+                "source_name": "Financial Times",
+                "tag": "Actualité",
+                "color": "emerald",
+                "category": "news",
+            },
+            {
+                "title": "Investing.com : Cotations et actualités boursières",
+                "text": "Page d'accueil générique d'Investing.com.",
+                "url": "https://investing.com",
+                "source_name": "Investing.com",
+                "tag": "Actualité",
+                "color": "purple",
+                "category": "news",
+            },
+            {
+                "title": "Les Échos Finance & Marchés",
+                "text": "Rubrique générale finance et marchés.",
+                "url": "https://www.lesechos.fr/finance-marches",
+                "source_name": "Les Échos",
+                "tag": "Actualité",
+                "color": "amber",
+                "category": "news",
+            },
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "chat/completions" in str(request.url):
+            body = json.loads(request.content.decode("utf-8"))
+            captured_prompts.append(body["messages"][0]["content"])
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": json.dumps(llm_payload), "role": "assistant"}}]},
+            )
+        return httpx.Response(404)
+
+    mock_sources = [
+        {
+            "title": "Saint-Gobain, Kering et Hermès : recommandations des analystes",
+            "url": "https://investir.lesechos.fr/conseils-boursiers/recommandations-des-analystes/saint-gobain-kering-2265639",
+            "snippet": "Révisions d'objectifs de cours sur le CAC 40.",
+        },
+    ]
+
+    real_async_client = httpx.AsyncClient
+    with patch("app.blog.search_blog_news", AsyncMock(return_value=mock_sources)), \
+         patch("httpx.AsyncClient", lambda *args, **kwargs: real_async_client(transport=httpx.MockTransport(handler))):
+        _, _, content, _ = asyncio.run(
+            generate_blog_edition(
+                real_settings,
+                "recommandations analystes actions",
+                blog_title="Marchés actions",
+                categories=["news"],
+                topic_category="finance_markets",
+            )
+        )
+
+    cards = parse_cards_from_content(content)
+    assert len(cards) == 1
+    assert cards[0]["url"] == "https://investir.lesechos.fr/conseils-boursiers/recommandations-des-analystes/saint-gobain-kering-2265639"
+    assert captured_prompts
+    assert "5 à 8 phrases" in captured_prompts[0]
+    assert "INTERDICTION DES PAGES D'ACCUEIL" in captured_prompts[0]
+
+
+
 
 
 

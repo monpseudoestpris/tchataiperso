@@ -730,6 +730,15 @@
   color: var(--ink-primary);
 }
 
+.model-card-name {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  margin-bottom: 4px;
+}
+
 .model-card-pricing,
 .model-tag-pill,
 .model-spec-badge,
@@ -1240,4 +1249,11 @@
   max-height: 100dvh !important;
   border-radius: 0 !important;
   border: 0 !important;
+}
+
+/* En mode /studio/[tool], le ruban supérieur fournit déjà Plein écran + Quitter (X) :
+   on masque les contrôles plein écran / fermeture redondants de l'en-tête interne. */
+[data-standalone-studio-viewport="true"] [data-studio-fullscreen-btn="true"],
+[data-standalone-studio-viewport="true"] > div > :first-child > header button[aria-label^="Fermer"] {
+  display: none !important;
 }

@@ -1,52 +1,51 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { sanitizeSafeVideoEmbedUrl } from "@/lib/url-safety";
+import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "@/components/studio-modal-controls";
 import {
   ArrowUpRight,
   BookOpen,
-  Calendar,
   Check,
-  ChevronDown,
   CircleAlert,
-  Clock,
   Compass,
-  Copy,
   Download,
-  ExternalLink,
-  FileText,
   Film,
   Globe2,
   Image as ImageIcon,
   Layers,
-  LayoutGrid,
   LoaderCircle,
-  Maximize2,
+  Menu,
   Newspaper,
   Palette,
-  Pencil,
   Play,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
+  Square,
   Trash2,
-  TrendingUp,
-  Video,
   Wand2,
   X,
 } from "lucide-react";
-import { VISUAL_STYLES_LIST } from "./web-page-modal";
 import {
   BlogThemeCategoryPicker,
   FALLBACK_BLOG_THEME_CATEGORIES,
 } from "./blog-theme-category-picker";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeKatex from "rehype-katex";
+import { BlogDesignStudio } from "./blog-design-studio";
+import { BlogEditorialReader } from "./blog-editorial-reader";
+import editorialStyles from "./blog-editorial.module.css";
 import {
-  api,
+  BLOG_ACCENTS,
+  BLOG_PRESETS,
+  BLOG_SURFACES,
+  DEFAULT_BLOG_DESIGN,
+  applyPresetToDesign,
+  resolveAccentHex,
+  resolveBlogDesign,
+  type ResolvedBlogDesign,
+} from "@/lib/blog-design";
+import {
   createBlog,
   deleteBlog,
   deleteBlogPost,
@@ -55,6 +54,7 @@ import {
   fetchBlogs,
   fetchBlogThemeCategories,
   improveBlogPrompt,
+  isAbortError,
   refreshBlog,
   searchBlogImages,
   searchBlogVideos,
@@ -66,7 +66,6 @@ import {
   type BlogThemeCategoryDef,
   type SearxngImageResult,
   type SearxngVideoResult,
-  type Source,
 } from "@/lib/api";
 
 type BlogModalProps = {
@@ -275,10 +274,6 @@ export const BLOG_THEMES: BlogThemeDef[] = [
   { id: "steel", name: "Acier & Platine", emoji: "🪙", primary: "#64748b", secondary: "#475569", bgLight: "#f1f5f9", border: "#cbd5e1", accentText: "#0f172a" },
 ];
 
-function getBlogTheme(themeId?: string): BlogThemeDef {
-  return BLOG_THEMES.find(t => t.id === themeId) || BLOG_THEMES[0];
-}
-
 export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }: BlogModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const [blogs, setBlogs] = useState<Blog[]>([]);
@@ -297,8 +292,7 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   const [previousPromptBeforeImprove, setPreviousPromptBeforeImprove] = useState<string | null>(null);
   const [improvingPrompt, setImprovingPrompt] = useState(false);
   const [createTitle, setCreateTitle] = useState("");
-  const [createAutoRefresh, setCreateAutoRefresh] = useState(false);
-  const [createTheme, setCreateTheme] = useState("sunset");
+  const [createDesignPreset, setCreateDesignPreset] = useState("grand_quotidien");
   const [createTopicCategory, setCreateTopicCategory] = useState("general");
   const [createCategories, setCreateCategories] = useState<string[]>(["news", "facts"]);
   const [themeCategoriesCatalog, setThemeCategoriesCatalog] = useState<BlogThemeCategoryDef[]>(
@@ -315,11 +309,12 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   const [promptDraft, setPromptDraft] = useState<string>("");
   const [improvingDraftPrompt, setImprovingDraftPrompt] = useState(false);
 
-  // Style visuel (mêmes styles que les pages web), mémorisé par blog dans le navigateur
-  const [visualStyle, setVisualStyle] = useState("");
-
-  // Theme selection state for viewer
-  const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
+  // Atelier Design state (live preview + DB persistence)
+  const [designStudioOpen, setDesignStudioOpen] = useState(false);
+  const [designDraft, setDesignDraft] = useState<ResolvedBlogDesign>(DEFAULT_BLOG_DESIGN);
+  const [designDirty, setDesignDirty] = useState(false);
+  const [savingDesign, setSavingDesign] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Edit title modal / inline
   const [editingTitle, setEditingTitle] = useState(false);
@@ -328,12 +323,10 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   // Search filter
   const [filterQuery, setFilterQuery] = useState("");
 
-  // Auto-refresh cooldown tracker per blog (10 minutes)
-
   // Copy indicator
   const [copied, setCopied] = useState(false);
 
-  // View mode switcher: "cards" (encarts colorés) vs "text" (texte continu)
+  // View mode switcher: "cards" (éditorial) vs "text" (texte continu)
   const [viewMode, setViewMode] = useState<"cards" | "text">("cards");
   const [copiedCardIdx, setCopiedCardIdx] = useState<number | null>(null);
 
@@ -346,8 +339,9 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   // Fullscreen video player modal
   const [videoModalCard, setVideoModalCard] = useState<BlogCard | null>(null);
 
-  // SearXNG web image search modal state
+  // SearXNG web image search modal state (for article card OR blog cover banner)
   const [searxngModal, setSearxngModal] = useState<{
+    target: "card" | "cover";
     cardIdx: number;
     query: string;
     results: SearxngImageResult[];
@@ -364,10 +358,18 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
 
   // Deletion confirmation modal
   const [blogToDelete, setBlogToDelete] = useState<Blog | null>(null);
+  useModalEscape(true, onClose, {
+    disabled:
+      Boolean(busy) ||
+      Boolean(blogToDelete) ||
+      Boolean(searxngModal) ||
+      Boolean(searxngVideoModal),
+  });
 
   async function handleOpenSearxngImageSearch(card: BlogCard, cardIdx: number) {
     const q = card.title.replace(/[^\w\sà-üÀ-Ü-]/g, " ").trim().slice(0, 80) || activeBlog?.prompt || "";
     setSearxngModal({
+      target: "card",
       cardIdx,
       query: q,
       results: [],
@@ -375,10 +377,28 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
     });
     try {
       const items = await searchBlogImages(q);
-      setSearxngModal(curr => (curr && curr.cardIdx === cardIdx ? { ...curr, results: items, loading: false } : curr));
+      setSearxngModal(curr => (curr && curr.target === "card" && curr.cardIdx === cardIdx ? { ...curr, results: items, loading: false } : curr));
     } catch (err) {
       setError(errorMessage(err));
-      setSearxngModal(curr => (curr && curr.cardIdx === cardIdx ? { ...curr, loading: false } : curr));
+      setSearxngModal(curr => (curr && curr.target === "card" && curr.cardIdx === cardIdx ? { ...curr, loading: false } : curr));
+    }
+  }
+
+  async function handleOpenSearxngCoverSearch() {
+    const q = (activeBlog?.title || activeBlog?.prompt || "editorial architecture").replace(/[^\w\sà-üÀ-Ü-]/g, " ").trim().slice(0, 80);
+    setSearxngModal({
+      target: "cover",
+      cardIdx: -1,
+      query: q,
+      results: [],
+      loading: true,
+    });
+    try {
+      const items = await searchBlogImages(q);
+      setSearxngModal(curr => (curr && curr.target === "cover" ? { ...curr, results: items, loading: false } : curr));
+    } catch (err) {
+      setError(errorMessage(err));
+      setSearxngModal(curr => (curr && curr.target === "cover" ? { ...curr, loading: false } : curr));
     }
   }
 
@@ -395,10 +415,24 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   }
 
   async function handleSelectSearxngImage(img: SearxngImageResult) {
-    if (!searxngModal || !activePost || !activeBlog) return;
-    const { cardIdx } = searxngModal;
+    if (!searxngModal || !activeBlog) return;
     const imgUrl = img.img_src || img.thumbnail_src;
     if (!imgUrl) return;
+
+    if (searxngModal.target === "cover") {
+      setDesignDraft(prev => ({
+        ...prev,
+        cover_image_url: imgUrl,
+        header_style: prev.header_style === "minimal" ? "hero" : prev.header_style,
+      }));
+      setDesignDirty(true);
+      setSearxngModal(null);
+      showToast("Image de couverture sélectionnée — pensez à enregistrer le design !");
+      return;
+    }
+
+    if (!activePost) return;
+    const { cardIdx } = searxngModal;
 
     const updatedCards = (activePost.cards || []).map((c, i) =>
       i === cardIdx
@@ -616,33 +650,14 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
     return () => controller.abort();
   }, [initialBlogId, initialPrompt]);
 
-  // Restore the saved visual style for the selected blog
-  useEffect(() => {
-    if (!selectedBlogId) return;
-    let cancelled = false;
-    let nextStyle = "";
-    try {
-      const saved = window.localStorage.getItem(`blog-vstyle:${selectedBlogId}`) ?? "";
-      nextStyle = VISUAL_STYLES_LIST.some(s => s.id === saved) ? saved : "";
-    } catch {
-      nextStyle = "";
-    }
-    queueMicrotask(() => {
-      if (!cancelled) setVisualStyle(nextStyle);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedBlogId]);
-
-  function changeVisualStyle(value: string) {
-    setVisualStyle(value);
-    if (!selectedBlogId) return;
-    try {
-      if (value) window.localStorage.setItem(`blog-vstyle:${selectedBlogId}`, value);
-      else window.localStorage.removeItem(`blog-vstyle:${selectedBlogId}`);
-    } catch {
-      /* stockage indisponible : le style reste valable pour la session */
+  // Sync designDraft cleanly when activeBlog changes (no cascading effect)
+  const designSyncKey = activeBlog ? `${activeBlog.id}:${activeBlog.updated_at}` : "";
+  const [prevDesignSyncKey, setPrevDesignSyncKey] = useState(designSyncKey);
+  if (prevDesignSyncKey !== designSyncKey) {
+    setPrevDesignSyncKey(designSyncKey);
+    if (activeBlog) {
+      setDesignDraft(resolveBlogDesign(activeBlog.design_config, activeBlog.theme));
+      setDesignDirty(false);
     }
   }
 
@@ -693,20 +708,40 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
     };
   }, [selectedBlogId]);
 
+  const genAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      genAbortRef.current?.abort();
+    };
+  }, []);
+
+  function cancelBlogGeneration() {
+    genAbortRef.current?.abort();
+    genAbortRef.current = null;
+    setBusy("");
+    showToast("Génération interrompue — votre saisie est préservée.");
+  }
+
   // Trigger refresh (manual or automatic on visit)
   async function triggerRefresh(blogId: string, isAuto = false) {
     if (busy === "refresh") return;
     setBusy("refresh");
     setError("");
+    genAbortRef.current?.abort();
+    const controller = new AbortController();
+    genAbortRef.current = controller;
     try {
-      const res = await refreshBlog(blogId);
+      const res = await refreshBlog(blogId, { signal: controller.signal });
       setActiveBlog(res.blog);
       setSelectedPostId(res.new_post.id);
       setBlogs(current => current.map(b => (b.id === blogId ? res.blog : b)));
       showToast(isAuto ? "Nouvelle édition publiée automatiquement !" : "Édition actualisée avec succès via SearXNG !");
     } catch (err) {
+      if (isAbortError(err)) return;
       setError(errorMessage(err));
     } finally {
+      if (genAbortRef.current === controller) genAbortRef.current = null;
       setBusy("");
     }
   }
@@ -737,20 +772,30 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
     }
     setBusy("create");
     setError("");
+    genAbortRef.current?.abort();
+    const controller = new AbortController();
+    genAbortRef.current = controller;
 
     try {
-      const created = await createBlog({
-        prompt,
-        title: createTitle.trim() || undefined,
-        auto_refresh: createAutoRefresh,
-        theme: createTheme,
-        topic_category: createTopicCategory,
-        categories: createCategories,
-      });
+      const initialDesign = applyPresetToDesign(DEFAULT_BLOG_DESIGN, createDesignPreset);
+      const created = await createBlog(
+        {
+          prompt,
+          title: createTitle.trim() || undefined,
+          auto_refresh: false,
+          theme: "sunset",
+          topic_category: createTopicCategory,
+          categories: createCategories,
+          design_config: initialDesign,
+        },
+        { signal: controller.signal },
+      );
 
       setBlogs(current => [created, ...current]);
       setActiveBlog(created);
       setSelectedBlogId(created.id);
+      setDesignDraft(resolveBlogDesign(created.design_config, created.theme));
+      setDesignDirty(false);
       if (created.posts && created.posts.length > 0) {
         setSelectedPostId(created.posts[0].id);
       }
@@ -761,30 +806,30 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
       setCreateCategories(["news", "facts"]);
       showToast("Blog créé et première édition rédigée avec succès !");
     } catch (err) {
+      if (isAbortError(err)) return;
       setError(errorMessage(err));
     } finally {
+      if (genAbortRef.current === controller) genAbortRef.current = null;
       setBusy("");
     }
   }
 
-  // Switch theme for active blog independently (persisted in DB)
-  async function handleSelectTheme(themeId: string) {
-    if (!activeBlog) return;
-    const previousTheme = activeBlog.theme;
-    const updated = { ...activeBlog, theme: themeId };
-    setActiveBlog(updated);
-    setBlogs(current => current.map(b => (b.id === activeBlog.id ? updated : b)));
-    setIsThemePickerOpen(false);
-    const themeDef = getBlogTheme(themeId);
-    showToast(`Thème « ${themeDef.name} » activé`);
-
+  async function handleSaveDesign(overrideDesign?: ResolvedBlogDesign) {
+    if (!activeBlog || savingDesign) return;
+    const payload = overrideDesign ?? designDraft;
+    setSavingDesign(true);
+    setError("");
     try {
-      await updateBlog(activeBlog.id, { theme: themeId });
+      const updated = await updateBlog(activeBlog.id, { design_config: payload });
+      setActiveBlog(updated);
+      setBlogs(current => current.map(b => (b.id === updated.id ? updated : b)));
+      setDesignDraft(resolveBlogDesign(updated.design_config, updated.theme));
+      setDesignDirty(false);
+      showToast("Design éditorial enregistré pour ce blog.");
     } catch (err) {
-      const reverted = { ...activeBlog, theme: previousTheme };
-      setActiveBlog(reverted);
-      setBlogs(current => current.map(b => (b.id === activeBlog.id ? reverted : b)));
       setError(errorMessage(err));
+    } finally {
+      setSavingDesign(false);
     }
   }
 
@@ -818,9 +863,8 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
     }
   }
 
-  // Handle delete single post
+  // Handle delete single post (inline confirmation already validated in BlogEditorialReader)
   async function handleDeletePost(blogId: string, postId: string) {
-    if (!confirm("Supprimer cette édition du blog ?")) return;
     setError("");
     try {
       await deleteBlogPost(blogId, postId);
@@ -836,20 +880,6 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
         }
       }
       showToast("Édition supprimée.");
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
-
-  // Toggle auto refresh
-  async function handleToggleAutoRefresh() {
-    if (!activeBlog || busy) return;
-    const nextVal = !activeBlog.auto_refresh;
-    try {
-      const updated = await updateBlog(activeBlog.id, { auto_refresh: nextVal });
-      setActiveBlog(updated);
-      setBlogs(current => current.map(b => (b.id === updated.id ? updated : b)));
-      showToast(nextVal ? "Mise à jour automatique à chaque visite activée" : "Mise à jour automatique désactivée");
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -892,42 +922,50 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
     activeBlog?.posts?.find(p => p.id === selectedPostId) ??
     (activeBlog?.posts && activeBlog.posts.length > 0 ? activeBlog.posts[0] : null);
 
-  const categoriesPresent = Array.from(
-    new Set((activePost?.cards || []).map(c => c.category || "news"))
-  );
-
-  const visibleCards = (activePost?.cards || []).filter(c => {
-    if (categoryFilter === "all") return true;
-    return (c.category || "news") === categoryFilter;
-  });
-
   return (
     <div
       className="modal-backdrop"
       data-studio-backdrop-fullscreen={backdropFsAttr}
       onClick={e => {
-        if (e.target === e.currentTarget && !busy) onClose();
+        if (
+          e.target === e.currentTarget &&
+          !busy &&
+          !designDirty &&
+          !(isCreating && createPrompt.trim())
+        ) {
+          onClose();
+        }
       }}
     >
       <div
-        className="blog-modal"
+        className={editorialStyles.modalShell}
         data-studio-modal-fullscreen={modalFsAttr}
         role="dialog"
         aria-modal="true"
-        aria-label="Mes Blogs et actualités thématiques"
+        aria-label="Mes Blogs et éditions éditoriales"
       >
         {/* Top Header */}
-        <header className="blog-modal-header">
-          <div className="blog-modal-header-left">
-            <span className="blog-modal-header-icon">
-              <Newspaper size={20} />
+        <header className={editorialStyles.modalHeader}>
+          <div className={editorialStyles.modalHeaderLeft}>
+            <button
+              type="button"
+              className={`icon-button ${editorialStyles.sidebarToggleMobile}`}
+              onClick={() => setMobileSidebarOpen(open => !open)}
+              aria-label="Afficher ou masquer la liste des blogs"
+            >
+              <Menu size={16} />
+            </button>
+            <span className={editorialStyles.modalHeaderMark}>
+              <Newspaper size={17} />
             </span>
-            <div>
-              <h2>Mes Blogs & Veille IA</h2>
-              <p>Recherche web d’actualités via SearXNG et synthèses générées automatiquement</p>
+            <div style={{ minWidth: 0, display: "flex", alignItems: "baseline", gap: 10 }}>
+              <h2 className={editorialStyles.modalHeaderTitle}>Studio Presse & Blogs</h2>
+              <p className={editorialStyles.modalHeaderSubtitle}>
+                Éditions sur mesure & veille multi-sources
+              </p>
             </div>
           </div>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <div className={editorialStyles.modalHeaderControls}>
             <StudioFullscreenButton
               isFullscreen={isFullscreen}
               onToggle={toggleFullscreen}
@@ -965,76 +1003,85 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
           </div>
         )}
 
-        {/* Main Body with 2 panes */}
-        <div className="blog-modal-body">
+        {/* Main Body */}
+        <div className={editorialStyles.modalBody}>
           {/* Left Sidebar: Blogs list & creation button */}
-          <aside className="blog-sidebar">
-            <div className="blog-sidebar-actions">
+          <aside
+            className={`${editorialStyles.sidebar} ${mobileSidebarOpen ? "" : editorialStyles.sidebarHiddenMobile}`}
+          >
+            <div className={editorialStyles.sidebarTop}>
               <button
                 type="button"
-                className={`blog-create-btn ${isCreating ? "active" : ""}`}
+                className={`${editorialStyles.newBlogBtn} ${isCreating ? editorialStyles.newBlogBtnActive : ""}`}
                 onClick={() => {
                   setIsCreating(true);
+                  setDesignStudioOpen(false);
+                  setMobileSidebarOpen(false);
                   setError("");
                   setCreatePrompt("");
                   setCreateTitle("");
                 }}
               >
-                <Plus size={16} />
+                <Plus size={15} />
                 <span>Nouveau blog</span>
               </button>
+
+              {blogs.length > 3 && (
+                <div className={editorialStyles.searchWrap}>
+                  <Search size={13} style={{ color: "var(--ink-muted)", flexShrink: 0 }} />
+                  <input
+                    type="text"
+                    placeholder="Filtrer mes blogs…"
+                    value={filterQuery}
+                    onChange={e => setFilterQuery(e.target.value)}
+                    className={editorialStyles.searchInput}
+                  />
+                </div>
+              )}
             </div>
 
-            {blogs.length > 3 && (
-              <div className="blog-search-box">
-                <Search size={14} className="blog-search-icon" />
-                <input
-                  type="text"
-                  placeholder="Filtrer mes blogs…"
-                  value={filterQuery}
-                  onChange={e => setFilterQuery(e.target.value)}
-                  className="blog-search-input"
-                />
-              </div>
-            )}
-
-            <div className="blog-list-container">
+            <div className={editorialStyles.sidebarList}>
               {loading ? (
                 <div className="blog-loading-state">
                   <LoaderCircle size={20} className="spin" />
                   <span>Chargement de vos blogs…</span>
                 </div>
               ) : filteredBlogs.length > 0 ? (
-                <ul className="blog-nav-list" role="list">
+                <ul className={editorialStyles.navList} role="list">
                   {filteredBlogs.map(item => {
                     const isSelected = !isCreating && selectedBlogId === item.id;
+                    const itemAccent = resolveAccentHex(
+                      resolveBlogDesign(item.design_config, item.theme),
+                    );
                     return (
-                      <li key={item.id} className="blog-nav-item-row">
+                      <li key={item.id} className={editorialStyles.navItemRow}>
                         <button
                           type="button"
-                          className={`blog-nav-item ${isSelected ? "is-selected" : ""}`}
+                          className={`${editorialStyles.navItem} ${isSelected ? editorialStyles.navItemSelected : ""}`}
                           onClick={() => {
                             setIsCreating(false);
                             setSelectedBlogId(item.id);
+                            setMobileSidebarOpen(false);
                           }}
                         >
-                          <div className="blog-nav-item-top">
-                            <span className="blog-nav-title">
-                              <span className="blog-nav-theme-emoji">{getBlogTheme(item.theme).emoji}</span>
-                              <span>{item.title}</span>
-                            </span>
+                          <div className={editorialStyles.navItemHead}>
+                            <span
+                              className={editorialStyles.navAccentDot}
+                              style={{ background: itemAccent }}
+                            />
+                            <span className={editorialStyles.navTitle}>{item.title}</span>
                           </div>
-                          <span className="blog-nav-prompt">🔍 {item.prompt}</span>
-                          <div className="blog-nav-meta">
+                          <span className={editorialStyles.navPrompt}>{item.prompt}</span>
+                          <div className={editorialStyles.navMeta}>
                             <span>{relativeTime(item.updated_at)}</span>
-                            <span className="blog-editions-pill">
-                              {item.posts_count} {item.posts_count > 1 ? "éditions" : "édition"}
+                            <span className={editorialStyles.navEditionsCount}>
+                              {item.posts_count} {item.posts_count > 1 ? "éd." : "éd."}
                             </span>
                           </div>
                         </button>
                         <button
                           type="button"
-                          className="blog-item-delete-btn"
+                          className={editorialStyles.navDeleteBtn}
                           onClick={() => handleRequestDeleteBlog(item)}
                           title={`Supprimer le blog « ${item.title} »`}
                           aria-label={`Supprimer le blog ${item.title}`}
@@ -1052,16 +1099,17 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
               ) : (
                 <div className="blog-empty-sidebar">
                   <BookOpen size={24} strokeWidth={1.4} />
-                  <p>Créez votre premier blog d&apos;actualités thématiques.</p>
+                  <p>Créez votre premier blog éditorial.</p>
                 </div>
               )}
             </div>
           </aside>
 
-          {/* Right Main Pane */}
-          <main className="blog-content-pane">
+          {/* Right Main Stage */}
+          <main className={editorialStyles.mainStage}>
             {isCreating ? (
               /* --- NEW BLOG CREATION FORM --- */
+              <div className="blog-content-pane" style={{ background: "var(--bg-canvas)" }}>
               <div className="blog-create-view">
                 <div className="blog-create-header">
                   <span className="blog-create-icon">
@@ -1291,25 +1339,38 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
                   <div className="blog-form-group">
                     <label>
                       <Palette size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: 5 }} />
-                      Thème visuel du blog ({BLOG_THEMES.length} thèmes au choix)
+                      Direction artistique initiale ({BLOG_PRESETS.length} styles éditoriaux — 100 % personnalisable ensuite)
                     </label>
-                    <div className="blog-create-theme-grid">
-                      {BLOG_THEMES.map(t => {
-                        const isChosen = createTheme === t.id;
+                    <div className={editorialStyles.presetGrid}>
+                      {BLOG_PRESETS.map(preset => {
+                        const isChosen = createDesignPreset === preset.id;
+                        const surfaceObj =
+                          BLOG_SURFACES.find(s => s.id === preset.config.surface) ?? BLOG_SURFACES[1];
+                        const accentObj =
+                          BLOG_ACCENTS.find(a => a.id === preset.config.accent) ?? BLOG_ACCENTS[0];
+                        const dotHex = surfaceObj.isDark ? accentObj.hexDark : accentObj.hexLight;
                         return (
                           <button
-                            key={t.id}
+                            key={preset.id}
                             type="button"
-                            className={`blog-create-theme-chip ${isChosen ? "is-selected" : ""}`}
-                            onClick={() => setCreateTheme(t.id)}
-                            title={`Appliquer le thème ${t.name}`}
+                            className={`${editorialStyles.presetCard} ${isChosen ? editorialStyles.presetCardActive : ""}`}
+                            onClick={() => setCreateDesignPreset(preset.id)}
                           >
-                            <span className="blog-theme-emoji">{t.emoji}</span>
-                            <span className="blog-theme-chip-name">{t.name}</span>
-                            <span
-                              className="blog-theme-chip-dot"
-                              style={{ background: `linear-gradient(135deg, ${t.primary}, ${t.secondary})` }}
-                            />
+                            <div
+                              className={editorialStyles.presetSwatchBar}
+                              style={{ background: surfaceObj.swatchBg }}
+                            >
+                              <span
+                                className={editorialStyles.presetSwatchDot}
+                                style={{ background: dotHex }}
+                              />
+                              <span
+                                className={editorialStyles.presetSwatchDot}
+                                style={{ background: surfaceObj.swatchInk, opacity: 0.7 }}
+                              />
+                            </div>
+                            <span className={editorialStyles.presetName}>{preset.name}</span>
+                            <span className={editorialStyles.presetSub}>{preset.subtitle}</span>
                           </button>
                         );
                       })}
@@ -1317,19 +1378,29 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
                   </div>
 
                   <div className="blog-create-actions">
-                    {blogs.length > 0 && (
+                    {busy === "create" ? (
                       <button
                         type="button"
                         className="blog-cancel-btn"
-                        disabled={busy === "create"}
-                        onClick={() => {
-                          setIsCreating(false);
-                          setError("");
-                          if (blogs[0]) setSelectedBlogId(blogs[0].id);
-                        }}
+                        onClick={cancelBlogGeneration}
                       >
-                        Annuler
+                        <Square size={14} style={{ marginRight: 6 }} />
+                        Interrompre
                       </button>
+                    ) : (
+                      blogs.length > 0 && (
+                        <button
+                          type="button"
+                          className="blog-cancel-btn"
+                          onClick={() => {
+                            setIsCreating(false);
+                            setError("");
+                            if (blogs[0]) setSelectedBlogId(blogs[0].id);
+                          }}
+                        >
+                          Annuler
+                        </button>
+                      )
                     )}
                     <button
                       type="submit"
@@ -1367,808 +1438,189 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
                   )}
                 </form>
               </div>
+              </div>
             ) : blogLoading ? (
-              <div className="blog-loading-viewer">
+              <div className="blog-loading-viewer" style={{ flex: 1 }}>
                 <LoaderCircle size={28} className="spin" />
                 <p>Chargement du blog et vérification des actualités…</p>
               </div>
             ) : activeBlog ? (
-              /* --- BLOG VIEWER --- */
-              <div
-                className={`blog-reader-view blog-theme-${getBlogTheme(activeBlog.theme).id}`}
-                data-vstyle={visualStyle || undefined}
-              >
-                {/* Blog Header & Controls */}
-                <header className="blog-reader-header">
-                  <div className="blog-reader-title-area">
-                    {editingTitle ? (
-                      <div className="blog-title-edit-row">
-                        <input
-                          type="text"
-                          value={titleDraft}
-                          onChange={e => setTitleDraft(e.target.value)}
-                          className="blog-title-input"
-                          maxLength={180}
-                          autoFocus
+              <>
+                <BlogEditorialReader
+                  blog={activeBlog}
+                  activePost={activePost}
+                  design={designDraft}
+                  designOpen={designStudioOpen}
+                  busy={busy}
+                  categoryCatalog={BLOG_CATEGORIES}
+                  themeCategory={themeCategoriesCatalog.find(
+                    tc => tc.id === (activeBlog.topic_category || "general"),
+                  )}
+                  categoryFilter={categoryFilter}
+                  viewMode={viewMode}
+                  copied={copied}
+                  copiedCardIdx={copiedCardIdx}
+                  activePlayingVideoIdx={activePlayingVideoIdx}
+                  editingTitle={editingTitle}
+                  titleDraft={titleDraft}
+                  editingSettingsOpen={editingCategories}
+                  formatBlogDate={formatBlogDate}
+                  formatMarkdownFromPost={formatMarkdownFromPost}
+                  onToggleDesignOpen={() => setDesignStudioOpen(open => !open)}
+                  onToggleEditingSettings={() => {
+                    setCategoriesDraft(activeBlog.categories || ["news"]);
+                    setTopicCategoryDraft(activeBlog.topic_category || "general");
+                    setPromptDraft(activeBlog.prompt || "");
+                    setEditingCategories(open => !open);
+                  }}
+                  onStartEditTitle={() => {
+                    setTitleDraft(activeBlog.title);
+                    setEditingTitle(true);
+                  }}
+                  onChangeTitleDraft={setTitleDraft}
+                  onSaveTitle={handleSaveTitle}
+                  onCancelEditTitle={() => setEditingTitle(false)}
+                  onRefresh={() => triggerRefresh(activeBlog.id)}
+                  onRequestDeleteBlog={() => handleRequestDeleteBlog(activeBlog)}
+                  onSelectPost={setSelectedPostId}
+                  onDeletePost={postId => handleDeletePost(activeBlog.id, postId)}
+                  onChangeCategoryFilter={setCategoryFilter}
+                  onChangeViewMode={setViewMode}
+                  onCopyPost={handleCopyContent}
+                  onCopyCard={handleCopyCard}
+                  onPlayVideoIdx={setActivePlayingVideoIdx}
+                  onOpenLightbox={setLightboxCard}
+                  onOpenVideoModal={setVideoModalCard}
+                  onOpenImageSearch={handleOpenSearxngImageSearch}
+                  onOpenVideoSearch={handleOpenSearxngVideoSearch}
+                  inlineSettingsSlot={
+                    <>
+                      <div className="blog-edit-categories-header">
+                        <span>Paramètres de veille (Thème, Sources, Prompt & Rubriques)</span>
+                        <button
+                          type="button"
+                          className="icon-button-subtle"
+                          onClick={() => setEditingCategories(false)}
+                          aria-label="Fermer"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                          }}
+                        >
+                          <label
+                            htmlFor="blog-edit-prompt-input"
+                            style={{ fontSize: "0.78rem", fontWeight: 600 }}
+                          >
+                            Prompt / Sujet de recherche :
+                          </label>
+                          <button
+                            type="button"
+                            className="blog-quick-cat-btn"
+                            disabled={busy === "update" || improvingDraftPrompt || !promptDraft.trim()}
+                            onClick={handleImproveDraftPrompt}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}
+                          >
+                            {improvingDraftPrompt ? (
+                              <>
+                                <LoaderCircle size={11} className="spin" />
+                                <span>Amélioration…</span>
+                              </>
+                            ) : (
+                              <>
+                                <Wand2 size={11} />
+                                <span>Améliorer le prompt</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <textarea
+                          id="blog-edit-prompt-input"
+                          rows={2}
+                          value={promptDraft}
+                          onChange={e => setPromptDraft(e.target.value)}
+                          disabled={busy === "update" || improvingDraftPrompt}
+                          style={{
+                            width: "100%",
+                            padding: "8px 10px",
+                            borderRadius: 8,
+                            fontSize: "0.82rem",
+                            border: "1px solid var(--blog-border-strong, rgba(120,120,120,0.3))",
+                            background: "var(--blog-bg, transparent)",
+                            color: "var(--blog-ink, inherit)",
+                          }}
                         />
+                      </div>
+
+                      <BlogThemeCategoryPicker
+                        categories={themeCategoriesCatalog}
+                        selectedCategoryId={topicCategoryDraft}
+                        onSelectCategory={catId => setTopicCategoryDraft(catId)}
+                        disabled={busy === "update"}
+                        compact
+                      />
+
+                      <div className="blog-edit-categories-chips">
+                        {BLOG_CATEGORIES.map(cat => {
+                          const isSelected = categoriesDraft.includes(cat.id);
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              className={`blog-category-chip-btn ${isSelected ? "is-selected" : ""}`}
+                              onClick={() => toggleDraftCategory(cat.id)}
+                            >
+                              <span>{cat.label}</span>
+                              {isSelected && <Check size={11} strokeWidth={3} />}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="blog-edit-categories-actions">
                         <button
                           type="button"
                           className="primary-button small-btn"
-                          onClick={handleSaveTitle}
-                          disabled={busy === "update"}
+                          disabled={busy === "update" || categoriesDraft.length === 0}
+                          onClick={handleSaveCategories}
                         >
-                          Enregistrer
+                          {busy === "update" ? "Enregistrement…" : "Enregistrer"}
                         </button>
                         <button
                           type="button"
                           className="secondary-button small-btn"
-                          onClick={() => setEditingTitle(false)}
+                          onClick={() => setEditingCategories(false)}
                         >
                           Annuler
                         </button>
                       </div>
-                    ) : (
-                      <div className="blog-title-display-row">
-                        <h2>{activeBlog.title}</h2>
-                        <button
-                          type="button"
-                          className="icon-button-subtle"
-                          title="Modifier le titre"
-                          onClick={() => {
-                            setTitleDraft(activeBlog.title);
-                            setEditingTitle(true);
-                          }}
-                        >
-                          <Pencil size={14} />
-                        </button>
-                      </div>
-                    )}
-                    <div className="blog-reader-subrow">
-                      <span className="blog-topic-pill" title="Requête web SearXNG">
-                        <Globe2 size={12} />
-                        <span>Recherche : {activeBlog.prompt}</span>
-                      </span>
-                      <span className="blog-updated-time">
-                        <Clock size={12} />
-                        <span>Dernière mise à jour : {relativeTime(activeBlog.updated_at)}</span>
-                      </span>
-                    </div>
-
-                    <div className="blog-categories-pills-row">
-                      {(() => {
-                        const activeThemeCat =
-                          themeCategoriesCatalog.find(
-                            tc => tc.id === (activeBlog.topic_category || "general"),
-                          ) || themeCategoriesCatalog[0];
-                        if (!activeThemeCat) return null;
-                        return (
-                          <span
-                            className="blog-active-cat-badge"
-                            title={`Thème : ${activeThemeCat.label} (${activeThemeCat.sources.map(s => s.name).join(", ")})`}
-                            style={{
-                              borderColor: "var(--accent-primary, #B4532A)",
-                              fontWeight: 600,
-                            }}
-                          >
-                            <span>{activeThemeCat.emoji}</span>
-                            <span>
-                              Thème : {activeThemeCat.label} ({activeThemeCat.sources.length} sources)
-                            </span>
-                          </span>
-                        );
-                      })()}
-                      {(activeBlog.categories || ["news"]).map(cid => {
-                        const meta = BLOG_CATEGORIES.find(c => c.id === cid);
-                        return (
-                          <span key={cid} className="blog-active-cat-badge">
-                            <span>{meta?.emoji || "📌"}</span>
-                            <span>{meta?.label || cid}</span>
-                          </span>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        className="blog-edit-cats-btn"
-                        title="Modifier le thème, les sources, le prompt ou les rubriques pour les prochaines éditions"
-                        onClick={() => {
-                          setCategoriesDraft(activeBlog.categories || ["news"]);
-                          setTopicCategoryDraft(activeBlog.topic_category || "general");
-                          setPromptDraft(activeBlog.prompt || "");
-                          setEditingCategories(open => !open);
-                        }}
-                      >
-                        <Pencil size={11} />
-                        <span>Thème, Prompt & Rubriques</span>
-                      </button>
-                    </div>
-
-                    {editingCategories && (
-                      <div className="blog-edit-categories-box">
-                        <div className="blog-edit-categories-header">
-                          <span>Paramètres de veille (Thème, Sources, Prompt & Rubriques) :</span>
-                          <button
-                            type="button"
-                            className="icon-button-subtle"
-                            onClick={() => setEditingCategories(false)}
-                            aria-label="Fermer"
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-
-                        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                            }}
-                          >
-                            <label
-                              htmlFor="blog-edit-prompt-input"
-                              style={{ fontSize: "0.78rem", fontWeight: 600 }}
-                            >
-                              Prompt / Sujet de recherche :
-                            </label>
-                            <button
-                              type="button"
-                              className="blog-quick-cat-btn"
-                              disabled={busy === "update" || improvingDraftPrompt || !promptDraft.trim()}
-                              onClick={handleImproveDraftPrompt}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                fontWeight: 600,
-                              }}
-                            >
-                              {improvingDraftPrompt ? (
-                                <>
-                                  <LoaderCircle size={11} className="spin" />
-                                  <span>Amélioration…</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Wand2 size={11} />
-                                  <span>Améliorer le prompt</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                          <textarea
-                            id="blog-edit-prompt-input"
-                            rows={2}
-                            value={promptDraft}
-                            onChange={e => setPromptDraft(e.target.value)}
-                            disabled={busy === "update" || improvingDraftPrompt}
-                            style={{
-                              width: "100%",
-                              padding: "7px 10px",
-                              borderRadius: 8,
-                              fontSize: "0.8rem",
-                              border: "1px solid var(--border-subtle, rgba(120,120,120,0.25))",
-                              background: "var(--bg-canvas, transparent)",
-                              color: "var(--text-primary, inherit)",
-                            }}
-                          />
-                        </div>
-
-                        <div style={{ marginBottom: 10 }}>
-                          <BlogThemeCategoryPicker
-                            categories={themeCategoriesCatalog}
-                            selectedCategoryId={topicCategoryDraft}
-                            onSelectCategory={catId => setTopicCategoryDraft(catId)}
-                            disabled={busy === "update"}
-                            compact
-                          />
-                        </div>
-
-                        <div className="blog-edit-categories-chips">
-                          {BLOG_CATEGORIES.map(cat => {
-                            const isSelected = categoriesDraft.includes(cat.id);
-                            return (
-                              <button
-                                key={cat.id}
-                                type="button"
-                                className={`blog-category-chip-btn ${isSelected ? "is-selected" : ""}`}
-                                onClick={() => toggleDraftCategory(cat.id)}
-                              >
-                                <span>{cat.emoji}</span>
-                                <span>{cat.label}</span>
-                                {isSelected && <Check size={11} strokeWidth={3} />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <div className="blog-edit-categories-actions">
-                          <button
-                            type="button"
-                            className="primary-button small-btn"
-                            disabled={busy === "update" || categoriesDraft.length === 0}
-                            onClick={handleSaveCategories}
-                          >
-                            {busy === "update" ? "Enregistrement…" : "Enregistrer"}
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-button small-btn"
-                            onClick={() => setEditingCategories(false)}
-                          >
-                            Annuler
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="blog-reader-actions">
-                    {/* Theme Selector Popover Button */}
-                    <div className="blog-theme-selector-container">
-                      <button
-                        type="button"
-                        className="blog-theme-trigger-btn"
-                        onClick={() => setIsThemePickerOpen(open => !open)}
-                        title="Changer le thème visuel du blog (21 thèmes au choix)"
-                        aria-expanded={isThemePickerOpen}
-                      >
-                        <span
-                          className="blog-theme-swatch"
-                          style={{
-                            background: `linear-gradient(135deg, ${getBlogTheme(activeBlog.theme).primary}, ${getBlogTheme(activeBlog.theme).secondary})`,
-                          }}
-                        />
-                        <Palette size={13} />
-                        <span className="blog-theme-trigger-label">
-                          {getBlogTheme(activeBlog.theme).emoji} {getBlogTheme(activeBlog.theme).name}
-                        </span>
-                        <ChevronDown size={12} className={`blog-theme-chevron ${isThemePickerOpen ? "open" : ""}`} />
-                      </button>
-
-                      {isThemePickerOpen && (
-                        <div className="blog-theme-popover" role="menu" aria-label="Choisir un thème visuel">
-                          <div className="blog-theme-popover-header">
-                            <div className="blog-theme-popover-title">
-                              <Palette size={14} />
-                              <span>Choisir le thème ({BLOG_THEMES.length} thèmes)</span>
-                            </div>
-                            <button
-                              type="button"
-                              className="blog-theme-popover-close"
-                              onClick={() => setIsThemePickerOpen(false)}
-                            >
-                              <X size={13} />
-                            </button>
-                          </div>
-                          <div className="blog-theme-grid">
-                            {BLOG_THEMES.map(themeItem => {
-                              const isActive = (activeBlog.theme || "sunset") === themeItem.id;
-                              return (
-                                <button
-                                  key={themeItem.id}
-                                  type="button"
-                                  className={`blog-theme-option ${isActive ? "is-active" : ""}`}
-                                  onClick={() => handleSelectTheme(themeItem.id)}
-                                >
-                                  <span className="blog-theme-emoji">{themeItem.emoji}</span>
-                                  <div className="blog-theme-info">
-                                    <span className="blog-theme-name">{themeItem.name}</span>
-                                    <div className="blog-theme-palette-preview">
-                                      <span style={{ backgroundColor: themeItem.primary }} />
-                                      <span style={{ backgroundColor: themeItem.secondary }} />
-                                      <span style={{ backgroundColor: themeItem.border }} />
-                                    </div>
-                                  </div>
-                                  {isActive && <Check size={13} className="blog-theme-check" />}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Visual style (same styles as generated web pages) */}
-                    <label className="blog-vstyle-trigger" title="Style visuel (identique aux pages web)">
-                      <Sparkles size={13} />
-                      <select
-                        value={visualStyle}
-                        onChange={e => changeVisualStyle(e.target.value)}
-                        aria-label="Style visuel du blog"
-                      >
-                        <option value="">Style classique</option>
-                        {VISUAL_STYLES_LIST.map(st => (
-                          <option key={st.id} value={st.id}>{st.icon} {st.name}</option>
-                        ))}
-                      </select>
-                    </label>
-
-                    {/* Manual Refresh Button */}
-                    <button
-                      type="button"
-                      className="blog-refresh-action-btn"
-                      onClick={() => triggerRefresh(activeBlog.id)}
-                      disabled={busy === "refresh"}
-                      title="Lancer une recherche mondiale SearXNG et synthétiser une nouvelle édition"
-                    >
-                      <RefreshCw size={14} className={busy === "refresh" ? "spin" : ""} />
-                      <span>{busy === "refresh" ? "Actualisation…" : "Actualiser les actus"}</span>
-                    </button>
-
-                    {/* Delete Blog Button */}
-                    <button
-                      type="button"
-                      className="blog-delete-header-btn"
-                      onClick={() => handleRequestDeleteBlog(activeBlog)}
-                      title="Supprimer définitivement ce blog"
-                    >
-                      <Trash2 size={13} />
-                      <span>Supprimer le blog</span>
-                    </button>
-                  </div>
-                </header>
-
-                {/* Live updating banner */}
-                {busy === "refresh" && (
-                  <div className="blog-live-banner" role="status">
-                    <LoaderCircle size={16} className="spin" />
-                    <span>
-                      Recherche des dernières actualités en cours via SearXNG et rédaction de la nouvelle édition…
-                    </span>
-                  </div>
+                    </>
+                  }
+                />
+                {designStudioOpen && (
+                  <BlogDesignStudio
+                    design={designDraft}
+                    dirty={designDirty}
+                    saving={savingDesign}
+                    onChange={next => {
+                      setDesignDraft(next);
+                      setDesignDirty(true);
+                    }}
+                    onSave={() => handleSaveDesign()}
+                    onReset={() => handleSaveDesign({ ...DEFAULT_BLOG_DESIGN })}
+                    onClose={() => setDesignStudioOpen(false)}
+                    onOpenCoverSearch={handleOpenSearxngCoverSearch}
+                  />
                 )}
-
-                {/* Editions timeline switcher */}
-                {activeBlog.posts && activeBlog.posts.length > 1 && (
-                  <nav className="blog-editions-bar" aria-label="Historique des éditions">
-                    <span className="blog-editions-bar-label">
-                      <Calendar size={13} />
-                      <span>Éditions :</span>
-                    </span>
-                    <div className="blog-editions-scroll">
-                      {activeBlog.posts.map((post, idx) => {
-                        const isCurrent = post.id === activePost?.id;
-                        return (
-                          <button
-                            key={post.id}
-                            type="button"
-                            className={`blog-edition-pill ${isCurrent ? "is-selected" : ""}`}
-                            onClick={() => setSelectedPostId(post.id)}
-                          >
-                            <span>{idx === 0 ? "⚡ Dernière" : `Édition #${activeBlog.posts!.length - idx}`}</span>
-                            <span className="blog-edition-date">{formatBlogDate(post.created_at)}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </nav>
-                )}
-
-                {/* Post Content Area */}
-                {activePost ? (
-                  <article className="blog-article-wrapper">
-                    {/* Article metadata bar */}
-                    <div className="blog-article-top">
-                      <div className="blog-article-meta">
-                        <span className="blog-meta-item">
-                          <Calendar size={13} />
-                          <span>Publiée le {formatBlogDate(activePost.created_at)}</span>
-                        </span>
-                        {activePost.sources && activePost.sources.length > 0 && (
-                          <span className="blog-meta-item">
-                            <Globe2 size={13} />
-                            <span>{activePost.sources.length} sources web analysées</span>
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="blog-article-tools">
-                        {activePost.cards && activePost.cards.length > 0 && (
-                          <div className="blog-view-toggle" role="group" aria-label="Mode d'affichage">
-                            <button
-                              type="button"
-                              className={`blog-view-btn ${viewMode === "cards" ? "is-active" : ""}`}
-                              onClick={() => setViewMode("cards")}
-                              title="Afficher sous la forme d'encarts colorés"
-                            >
-                              <LayoutGrid size={13} />
-                              <span>Encarts ({activePost.cards.length})</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={`blog-view-btn ${viewMode === "text" ? "is-active" : ""}`}
-                              onClick={() => setViewMode("text")}
-                              title="Afficher en texte continu"
-                            >
-                              <FileText size={13} />
-                              <span>Texte</span>
-                            </button>
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          className="blog-tool-btn"
-                          onClick={() => handleCopyContent(activePost)}
-                          title="Copier le texte en Markdown"
-                        >
-                          {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-                          <span>{copied ? "Copié !" : "Copier"}</span>
-                        </button>
-
-                        {activeBlog.posts && activeBlog.posts.length > 1 && (
-                          <button
-                            type="button"
-                            className="blog-tool-btn text-rose-600"
-                            onClick={() => handleDeletePost(activeBlog.id, activePost.id)}
-                            title="Supprimer cette édition spécifique"
-                          >
-                            <Trash2 size={14} />
-                            <span>Supprimer</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Main Content: Cards Grid or Markdown Text */}
-                    {viewMode === "cards" && activePost.cards && activePost.cards.length > 0 ? (
-                      <div className="blog-cards-view">
-                        {/* Lead Banner */}
-                        <header className="blog-lead-banner">
-                          <div className="blog-lead-badge">
-                            <Globe2 size={13} />
-                            <span>
-                              {categoriesPresent.length > 1
-                                ? `Magazine Mixte · ${activePost.cards.length} encarts (${categoriesPresent.map(cid => BLOG_CATEGORIES.find(c => c.id === cid)?.label || cid).join(" · ")})`
-                                : `${BLOG_CATEGORIES.find(c => c.id === categoriesPresent[0])?.label || "Veille"} · ${activePost.cards.length} encarts documentés`}
-                            </span>
-                          </div>
-                          <h1 className="blog-lead-title">{activePost.title}</h1>
-                          {activePost.summary && <p className="blog-lead-summary">{activePost.summary}</p>}
-
-                          {activePost.trends && activePost.trends.length > 0 && (
-                            <div className="blog-lead-trends" aria-label="Grandes tendances clés">
-                              <div className="blog-lead-trends-header">
-                                <TrendingUp size={14} className="text-amber-500" />
-                                <span>Grandes tendances & signaux clés</span>
-                              </div>
-                              <ul className="blog-lead-trends-list">
-                                {activePost.trends.map((trend, tIdx) => (
-                                  <li key={tIdx} className="blog-lead-trend-item">
-                                    <span className="blog-lead-trend-bullet">#{tIdx + 1}</span>
-                                    <span className="blog-lead-trend-text">{trend}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                        </header>
-
-                        {/* Category Filter Tabs Bar if multiple categories present */}
-                        {categoriesPresent.length > 1 && (
-                          <nav className="blog-filter-tabs-bar" aria-label="Filtrer par catégorie">
-                            <button
-                              type="button"
-                              className={`blog-filter-tab ${categoryFilter === "all" ? "is-active" : ""}`}
-                              onClick={() => setCategoryFilter("all")}
-                            >
-                              <span>Tout afficher</span>
-                              <span className="blog-filter-tab-count">{activePost.cards.length}</span>
-                            </button>
-                            {categoriesPresent.map(cid => {
-                              const meta = BLOG_CATEGORIES.find(c => c.id === cid);
-                              const count = activePost.cards!.filter(c => (c.category || "news") === cid).length;
-                              return (
-                                <button
-                                  key={cid}
-                                  type="button"
-                                  className={`blog-filter-tab ${categoryFilter === cid ? "is-active" : ""}`}
-                                  onClick={() => setCategoryFilter(cid)}
-                                >
-                                  <span>{meta?.emoji || "📌"} {meta?.label || cid}</span>
-                                  <span className="blog-filter-tab-count">{count}</span>
-                                </button>
-                              );
-                            })}
-                          </nav>
-                        )}
-
-                        {/* Responsive Colored Cards Grid */}
-                        <div className="blog-cards-grid">
-                          {visibleCards.map((card, idx) => {
-                            const colorClass = `theme-${card.color || "blue"}`;
-                            const catMeta = BLOG_CATEGORIES.find(c => c.id === card.category);
-                            const isVideoCard = card.category === "videos" || Boolean(card.video_embed_url || card.video_url);
-                            const isPlayingInline = activePlayingVideoIdx === idx;
-                            return (
-                              <article key={idx} className={`blog-card ${colorClass} ${isVideoCard ? "is-video-card" : ""}`}>
-                                {isVideoCard ? (
-                                  isPlayingInline ? (
-                                    <div className="blog-card-video-player-wrap">
-                                      <iframe
-                                        src={card.video_embed_url || card.video_url}
-                                        title={card.title}
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                        className="blog-card-video-iframe"
-                                      />
-                                      <button
-                                        type="button"
-                                        className="blog-card-video-player-close"
-                                        onClick={e => {
-                                          e.stopPropagation();
-                                          setActivePlayingVideoIdx(null);
-                                        }}
-                                        title="Fermer le lecteur vidéo"
-                                      >
-                                        <X size={13} />
-                                        <span>Fermer le lecteur</span>
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div
-                                      className="blog-card-media-wrap is-clickable blog-card-video-thumb-wrap"
-                                      onClick={() => setActivePlayingVideoIdx(idx)}
-                                      title="Cliquer pour lancer la vidéo dans le lecteur intégré"
-                                    >
-                                      {card.image_url ? (
-                                        <img
-                                          src={card.image_url}
-                                          alt={card.title}
-                                          className="blog-card-img"
-                                          loading="lazy"
-                                        />
-                                      ) : (
-                                        <div className="blog-card-video-placeholder-bg">
-                                          <Film size={36} />
-                                        </div>
-                                      )}
-                                      <div className="blog-card-play-overlay">
-                                        <div className="blog-card-play-btn">
-                                          <Play size={22} fill="currentColor" />
-                                        </div>
-                                        <span className="blog-card-play-label">Lire la vidéo</span>
-                                      </div>
-                                    </div>
-                                  )
-                                ) : (
-                                  card.image_url && (
-                                    <div
-                                      className="blog-card-media-wrap is-clickable"
-                                      onClick={() => setLightboxCard(card)}
-                                      title="Cliquer pour afficher l'image en plein écran"
-                                    >
-                                      <img
-                                        src={card.image_url}
-                                        alt={card.title}
-                                        className="blog-card-img"
-                                        loading="lazy"
-                                        onError={e => {
-                                          (e.currentTarget.parentElement as HTMLElement)?.classList.add("hidden");
-                                        }}
-                                      />
-                                      <div className="blog-card-media-hover-overlay">
-                                        <Maximize2 size={16} />
-                                        <span>Agrandir l&apos;image</span>
-                                      </div>
-                                    </div>
-                                  )
-                                )}
-                                <div className="blog-card-top-bar">
-                                  <div className="blog-card-badges">
-                                    {catMeta && (
-                                      <span className="blog-card-category-badge" title={`Rubrique : ${catMeta.label}`}>
-                                        <span>{catMeta.emoji}</span>
-                                        <span>{catMeta.label}</span>
-                                      </span>
-                                    )}
-                                    <span className="blog-card-tag">{card.tag || (isVideoCard ? "🎬 Vidéo" : "Actualité")}</span>
-                                  </div>
-                                  <span className="blog-card-source" title={`Source média : ${card.source_name}`}>
-                                    <Globe2 size={11} />
-                                    <span>{card.source_name || (isVideoCard ? "YouTube" : "Média web")}</span>
-                                  </span>
-                                </div>
-
-                                <h3 className="blog-card-title">{card.title}</h3>
-
-                                <p className="blog-card-text">{card.text}</p>
-
-                                <div className="blog-card-actions">
-                                  {isVideoCard ? (
-                                    <>
-                                      <button
-                                        type="button"
-                                        className={`blog-card-action-btn blog-card-play-toggle-btn ${isPlayingInline ? "is-active" : ""}`}
-                                        onClick={() => setActivePlayingVideoIdx(isPlayingInline ? null : idx)}
-                                        title={isPlayingInline ? "Masquer le lecteur vidéo intégré" : "Lancer le lecteur vidéo intégré"}
-                                      >
-                                        <Play size={13} fill={isPlayingInline ? "none" : "currentColor"} />
-                                        <span>{isPlayingInline ? "Masquer" : "Lecteur"}</span>
-                                      </button>
-
-                                      {(card.video_url || card.url) && (
-                                        <a
-                                          href={card.video_url || card.url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="blog-card-link-btn"
-                                          title={`Voir la vidéo sur ${card.source_name || "la plateforme"}`}
-                                        >
-                                          <span>Voir la vidéo</span>
-                                          <ArrowUpRight size={14} />
-                                        </a>
-                                      )}
-
-                                      <button
-                                        type="button"
-                                        className="blog-card-action-btn"
-                                        onClick={() => setVideoModalCard(card)}
-                                        title="Ouvrir le lecteur vidéo grand format"
-                                      >
-                                        <Maximize2 size={13} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="blog-card-action-btn"
-                                        onClick={() => handleOpenSearxngVideoSearch(card, idx)}
-                                        title="Changer la vidéo via SearXNG"
-                                      >
-                                        <Film size={13} />
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <a
-                                        href={card.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="blog-card-link-btn"
-                                        title={`Consulter l'article original sur ${card.source_name}`}
-                                      >
-                                        <span>Consulter la source</span>
-                                        <ArrowUpRight size={14} />
-                                      </a>
-
-                                      {card.image_url ? (
-                                        <>
-                                          <button
-                                            type="button"
-                                            className="blog-card-action-btn"
-                                            onClick={() => setLightboxCard(card)}
-                                            title="Voir l'image en plein écran"
-                                          >
-                                            <Maximize2 size={13} />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="blog-card-action-btn"
-                                            onClick={() => handleOpenSearxngImageSearch(card, idx)}
-                                            title="Changer l'image web via SearXNG"
-                                          >
-                                            <ImageIcon size={13} />
-                                          </button>
-                                        </>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          className="blog-card-action-btn"
-                                          onClick={() => handleOpenSearxngImageSearch(card, idx)}
-                                          title="Rechercher une image web via SearXNG"
-                                        >
-                                          <ImageIcon size={13} />
-                                        </button>
-                                      )}
-                                    </>
-                                  )}
-
-                                  <button
-                                    type="button"
-                                    className="blog-card-action-btn"
-                                    onClick={() =>
-                                      handleCopyCard(
-                                        `${card.title}\n\n${card.text}\n\nSource (${card.source_name}) : ${card.video_url || card.url}`,
-                                        idx
-                                      )
-                                    }
-                                    title="Copier cet encart"
-                                  >
-                                    {copiedCardIdx === idx ? (
-                                      <Check size={13} className="text-emerald-600" />
-                                    ) : (
-                                      <Copy size={13} />
-                                    )}
-                                  </button>
-                                </div>
-                              </article>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ) : (
-                      /* Markdown Body fallback / continuous text */
-                      <div className="blog-article-markdown markdown">
-                        <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
-                          rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
-                          components={{
-                            a: ({ href, children }) => (
-                              <a href={href} target="_blank" rel="noopener noreferrer" className="blog-inline-link">
-                                {children}
-                                <ExternalLink size={12} className="blog-ext-icon" />
-                              </a>
-                            ),
-                            pre: ({ children }) => (
-                              <div className="code-block">
-                                <div className="code-label">
-                                  <span>Encart / Code</span>
-                                </div>
-                                <pre>{children}</pre>
-                              </div>
-                            ),
-                            table: ({ children }) => (
-                              <div className="table-scroll">
-                                <table>{children}</table>
-                              </div>
-                            ),
-                          }}
-                        >
-                          {formatMarkdownFromPost(activePost)}
-                        </ReactMarkdown>
-                      </div>
-                    )}
-
-                    {/* Web Sources section */}
-                    {activePost.sources && activePost.sources.length > 0 && (
-                      <section className="blog-sources-section">
-                        <div className="blog-sources-header">
-                          <Globe2 size={16} />
-                          <h4>Sources web consultées via SearXNG</h4>
-                        </div>
-                        <div className="blog-sources-grid">
-                          {activePost.sources.map((src, sIdx) => {
-                            let domain = "";
-                            try {
-                              domain = new URL(src.url).hostname.replace(/^www\./, "");
-                            } catch {
-                              domain = "web";
-                            }
-                            return (
-                              <a
-                                key={sIdx}
-                                href={src.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="blog-source-card"
-                              >
-                                <div className="blog-source-domain">
-                                  <span>{domain}</span>
-                                  <ExternalLink size={12} />
-                                </div>
-                                <h5 className="blog-source-title">{src.title}</h5>
-                                {src.snippet && <p className="blog-source-snippet">{src.snippet}</p>}
-                              </a>
-                            );
-                          })}
-                        </div>
-                      </section>
-                    )}
-                  </article>
-                ) : (
-                  <div className="blog-empty-post">
-                    <p>Aucune édition disponible pour le moment.</p>
-                    <button
-                      type="button"
-                      className="primary-button"
-                      onClick={() => triggerRefresh(activeBlog.id)}
-                      disabled={busy === "refresh"}
-                    >
-                      <RefreshCw size={15} />
-                      <span>Générer la première édition</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+              </>
             ) : (
               <div className="blog-no-selection">
                 <Compass size={32} strokeWidth={1.3} />
@@ -2316,8 +1768,16 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
                     <ImageIcon size={18} className="text-blue-500" />
                   </div>
                   <div>
-                    <h3 id="searxng-modal-title">Recherche d&apos;images web (SearXNG)</h3>
-                    <p>Sélectionnez une image trouvée sur le web pour illustrer cet article</p>
+                    <h3 id="searxng-modal-title">
+                      {searxngModal.target === "cover"
+                        ? "Image de couverture du blog (SearXNG)"
+                        : "Recherche d'images web (SearXNG)"}
+                    </h3>
+                    <p>
+                      {searxngModal.target === "cover"
+                        ? "Sélectionnez une photographie panoramique pour habiller l'en-tête de votre blog"
+                        : "Sélectionnez une image trouvée sur le web pour illustrer cet article"}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -2453,13 +1913,23 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
               </button>
 
               <div className="blog-lightbox-video-wrap">
-                <iframe
-                  src={videoModalCard.video_embed_url || videoModalCard.video_url}
-                  title={videoModalCard.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="blog-lightbox-video-iframe"
-                />
+                {(() => {
+                  const safeEmbed = sanitizeSafeVideoEmbedUrl(
+                    videoModalCard.video_embed_url,
+                    videoModalCard.video_url,
+                  );
+                  return safeEmbed ? (
+                    <iframe
+                      src={safeEmbed}
+                      title={videoModalCard.title}
+                      sandbox="allow-scripts allow-same-origin allow-presentation"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="blog-lightbox-video-iframe"
+                    />
+                  ) : null;
+                })()}
               </div>
 
               <div className="blog-lightbox-footer">

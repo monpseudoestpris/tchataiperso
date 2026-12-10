@@ -1,0 +1,386 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import {
+  AudioLines,
+  BookOpen,
+  Bot,
+  Brain,
+  Code2,
+  Compass,
+  FileImage,
+  Globe,
+  Globe2,
+  GraduationCap,
+  Image as ImageIcon,
+  Languages,
+  LayoutGrid,
+  MessageSquarePlus,
+  Moon,
+  Music,
+  Newspaper,
+  Palette,
+  Presentation,
+  Scale,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+  Terminal,
+  TrendingUp,
+  Users,
+  Video,
+  Wrench,
+} from "lucide-react";
+import {
+  CommandMenu,
+  CommandMenuDialog,
+  CommandMenuEmpty,
+  CommandMenuFooter,
+  CommandMenuInput,
+  CommandMenuList,
+  type CommandMenuItemData,
+} from "@/components/ui/command-menu";
+import { KeyCaps } from "@/lib/key-cap";
+import {
+  INTERFACE_THEMES,
+  saveInterfaceTheme,
+} from "@/lib/interface-themes";
+import styles from "./spatial-command-palette.module.css";
+
+export interface SpatialCommandPaletteProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  currentModelName?: string;
+  onNewConversation: () => void;
+  onOpenModels: () => void;
+  onOpenTools: () => void;
+  onOpenSettings: () => void;
+  onOpenJarvis: () => void;
+  onOpenFinance: () => void;
+  onOpenBrain: () => void;
+  onOpenCode: () => void;
+  onOpenLanguage: () => void;
+  onOpenDeepSearch: () => void;
+  onOpenLearn: () => void;
+  onOpenBlog: () => void;
+  onOpenImageStudio: () => void;
+  onOpenSoundStudio: () => void;
+  onOpenVideos: () => void;
+  onOpenPresentations: () => void;
+  onOpenVisualDocs: () => void;
+  onOpenWebPages: () => void;
+  onOpenComponents: () => void;
+  onOpenMultiAgent: () => void;
+  onOpenArena?: () => void;
+  onOpenHermes: () => void;
+  onToggleCodeMode: () => void;
+  onToggleFinanceMode: () => void;
+}
+
+export function SpatialCommandTrigger({
+  onOpen,
+  compact = false,
+}: {
+  onOpen: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={compact ? `${styles.trigger} ${styles.triggerCompact}` : styles.trigger}
+      onClick={onOpen}
+      aria-label="Ouvrir la palette de commandes (Ctrl+K)"
+      title="Palette de commandes universelle (⌘K / Ctrl+K)"
+    >
+      <Search size={14} className={styles.triggerIcon} aria-hidden="true" />
+      <span className={styles.triggerLabel}>Commandes</span>
+      <KeyCaps keys={["⌘", "K"]} className={styles.triggerCaps} />
+    </button>
+  );
+}
+
+const DEFAULT_SUGGESTIONS = [
+  "chat:new",
+  "studio:finance",
+  "studio:brain",
+  "chat:models",
+  "chat:jarvis",
+] as const;
+
+export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
+  const { open, onOpenChange, currentModelName } = props;
+
+  // Keep latest callbacks in a ref so the items array stays referentially stable
+  // while the user navigates with arrow keys inside CommandMenu.
+  const actionsRef = useRef(props);
+  useEffect(() => {
+    actionsRef.current = props;
+  });
+
+  const items = useMemo<readonly CommandMenuItemData[]>(() => {
+    const coreActions: CommandMenuItemData[] = [
+      {
+        value: "chat:new",
+        label: "Nouvelle conversation",
+        description: "Démarrer un fil vierge",
+        group: "Actions Tchat",
+        icon: MessageSquarePlus,
+        keywords: ["nouveau", "tchat", "discussion", "reset"],
+        onSelect: () => actionsRef.current.onNewConversation(),
+      },
+      {
+        value: "chat:models",
+        label: "Changer de modèle IA",
+        description: currentModelName ? `Actif : ${currentModelName}` : "Catalogue complet des modèles",
+        group: "Actions Tchat",
+        icon: Sparkles,
+        keywords: ["gemini", "claude", "gpt", "openrouter", "model", "llm"],
+        onSelect: () => actionsRef.current.onOpenModels(),
+      },
+      {
+        value: "chat:tools",
+        label: "Ouvrir la Boîte à Outils IA",
+        description: "Vue d'ensemble des 16 studios",
+        group: "Actions Tchat",
+        icon: LayoutGrid,
+        keywords: ["outils", "studios", "apps"],
+        onSelect: () => actionsRef.current.onOpenTools(),
+      },
+      {
+        value: "chat:jarvis",
+        label: "Activer le Mode Jarvis",
+        description: "Assistant vocal temps réel mains-libres",
+        group: "Actions Tchat",
+        icon: AudioLines,
+        keywords: ["voix", "vocal", "micro", "audio", "jarvis"],
+        onSelect: () => actionsRef.current.onOpenJarvis(),
+      },
+      {
+        value: "chat:toggle-code",
+        label: "Basculer le mode Code · Canvas",
+        description: "Générer une application multi-fichiers dans le tchat",
+        group: "Actions Tchat",
+        icon: Code2,
+        keywords: ["canvas", "code", "artifact", "app"],
+        onSelect: () => actionsRef.current.onToggleCodeMode(),
+      },
+      {
+        value: "chat:toggle-finance",
+        label: "Basculer le mode Finance",
+        description: "Connecter l'entrepôt boursier directement au tchat",
+        group: "Actions Tchat",
+        icon: TrendingUp,
+        keywords: ["bourse", "screener", "portefeuille", "actions"],
+        onSelect: () => actionsRef.current.onToggleFinanceMode(),
+      },
+      {
+        value: "chat:settings",
+        label: "Paramètres & Clés API",
+        description: "Fournisseurs, voix, profil et sécurité",
+        group: "Actions Tchat",
+        icon: Settings,
+        keywords: ["config", "reglages", "cles", "compte"],
+        onSelect: () => actionsRef.current.onOpenSettings(),
+      },
+    ];
+
+    const studios: CommandMenuItemData[] = [
+      {
+        value: "studio:finance",
+        label: "Studio Finances & Marchés",
+        description: "Screener, graphiques, portefeuille, résultats & IA",
+        group: "Studios IA",
+        icon: TrendingUp,
+        keywords: ["bourse", "actions", "dividendes", "portfolio", "eodhd"],
+        onSelect: () => actionsRef.current.onOpenFinance(),
+      },
+      {
+        value: "studio:brain",
+        label: "Deuxième Cerveau",
+        description: "Coffre de notes, graphes, base de connaissances & SRS",
+        group: "Studios IA",
+        icon: Brain,
+        keywords: ["notes", "second cerveau", "connaissances", "vault"],
+        onSelect: () => actionsRef.current.onOpenBrain(),
+      },
+      {
+        value: "studio:code",
+        label: "Studio Code",
+        description: "Exercices CodeMirror 6, coach socratique & flashcards",
+        group: "Studios IA",
+        icon: Terminal,
+        keywords: ["programmation", "python", "typescript", "dev"],
+        onSelect: () => actionsRef.current.onOpenCode(),
+      },
+      {
+        value: "studio:language",
+        label: "Studio Langues",
+        description: "Immersion orale, CECRL & exercices illustrés",
+        group: "Studios IA",
+        icon: Languages,
+        keywords: ["anglais", "espagnol", "oral", "langue"],
+        onSelect: () => actionsRef.current.onOpenLanguage(),
+      },
+      {
+        value: "studio:deepsearch",
+        label: "DeepSearch",
+        description: "Recherche web multi-requêtes & rapport sourcé",
+        group: "Studios IA",
+        icon: Compass,
+        keywords: ["recherche", "web", "rapport", "searxng"],
+        onSelect: () => actionsRef.current.onOpenDeepSearch(),
+      },
+      {
+        value: "studio:learn",
+        label: "Cours & Formations",
+        description: "Parcours guidés, quiz et fiches de révision",
+        group: "Studios IA",
+        icon: GraduationCap,
+        keywords: ["cours", "apprendre", "formation", "quiz"],
+        onSelect: () => actionsRef.current.onOpenLearn(),
+      },
+      {
+        value: "studio:blogs",
+        label: "Blogs Personnels",
+        description: "Éditions de veille éditoriale personnalisées",
+        group: "Studios IA",
+        icon: Newspaper,
+        keywords: ["blog", "veille", "journal", "actualites"],
+        onSelect: () => actionsRef.current.onOpenBlog(),
+      },
+      {
+        value: "studio:images",
+        label: "Studio Image",
+        description: "Création, édition et upscale haute fidélité",
+        group: "Studios IA",
+        icon: ImageIcon,
+        keywords: ["image", "illustration", "ideogram", "photo"],
+        onSelect: () => actionsRef.current.onOpenImageStudio(),
+      },
+      {
+        value: "studio:sounds",
+        label: "Studio Sons & Musique",
+        description: "Synthèse vocale, ambiances et pistes audio",
+        group: "Studios IA",
+        icon: Music,
+        keywords: ["son", "musique", "audio", "elevenlabs"],
+        onSelect: () => actionsRef.current.onOpenSoundStudio(),
+      },
+      {
+        value: "studio:videos",
+        label: "Mes Vidéos",
+        description: "Bibliothèque YouTube, transcripts et résumés",
+        group: "Studios IA",
+        icon: Video,
+        keywords: ["youtube", "video", "transcript"],
+        onSelect: () => actionsRef.current.onOpenVideos(),
+      },
+      {
+        value: "studio:presentations",
+        label: "Studio Présentations",
+        description: "Diaporamas structurés et exports",
+        group: "Studios IA",
+        icon: Presentation,
+        keywords: ["slides", "diaporama", "deck"],
+        onSelect: () => actionsRef.current.onOpenPresentations(),
+      },
+      {
+        value: "studio:visual-docs",
+        label: "Documents Illustrés",
+        description: "Livres, fiches illustrées et lecture visuelle",
+        group: "Studios IA",
+        icon: FileImage,
+        keywords: ["doc", "livre", "illustration", "pdf"],
+        onSelect: () => actionsRef.current.onOpenVisualDocs(),
+      },
+      {
+        value: "studio:pages",
+        label: "cLAIr Pages",
+        description: "Pages web interactives autonomes",
+        group: "Studios IA",
+        icon: Globe,
+        keywords: ["html", "page", "site", "web"],
+        onSelect: () => actionsRef.current.onOpenWebPages(),
+      },
+      {
+        value: "studio:components",
+        label: "Mes Composants",
+        description: "Micro-applications dynamiques sur mesure",
+        group: "Studios IA",
+        icon: Wrench,
+        keywords: ["widget", "composant", "app", "briques"],
+        onSelect: () => actionsRef.current.onOpenComponents(),
+      },
+      {
+        value: "studio:multi-agent",
+        label: "Conseil IA (Multi-Agents)",
+        description: "Débat structuré entre plusieurs modèles experts",
+        group: "Studios IA",
+        icon: Users,
+        keywords: ["conseil", "agents", "debat", "multi"],
+        onSelect: () => actionsRef.current.onOpenMultiAgent(),
+      },
+      {
+        value: "studio:arena",
+        label: "Arène de Réflexion",
+        description: "Confrontation 2 à 6 modèles de réflexion (critiques croisées & Verdict)",
+        group: "Studios IA",
+        icon: Scale,
+        keywords: ["arene", "reflexion", "debat", "algo", "confrontation", "thinking"],
+        onSelect: () => actionsRef.current.onOpenArena?.(),
+      },
+      {
+        value: "studio:hermes",
+        label: "Agent Hermes",
+        description: "Missions autonomes multi-outils",
+        group: "Studios IA",
+        icon: Bot,
+        keywords: ["hermes", "agent", "autonome", "mcp"],
+        onSelect: () => actionsRef.current.onOpenHermes(),
+      },
+    ];
+
+    const themes: CommandMenuItemData[] = INTERFACE_THEMES.map((theme) => ({
+      value: `theme:${theme.id}`,
+      label: `Thème ${theme.label}`,
+      description: theme.mode === "dark" ? "Mode sombre · Verre fumé" : "Mode clair · Verre optique",
+      group: "Apparence (12 palettes)",
+      icon: theme.mode === "dark" ? Moon : theme.id === "light" ? Sun : Palette,
+      keywords: ["theme", "couleur", "palette", theme.mode, theme.id, theme.label.toLowerCase()],
+      onSelect: () => {
+        saveInterfaceTheme(theme);
+      },
+    }));
+
+    return [...coreActions, ...studios, ...themes];
+  }, [currentModelName]);
+
+  return (
+    <CommandMenuDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      shortcut="mod+k"
+      title="Palette de commandes cLAIr"
+      description="Rechercher un studio, un modèle, une action ou un thème"
+      className={styles.dialogShell}
+    >
+      <CommandMenu
+        items={items}
+        suggestions={DEFAULT_SUGGESTIONS}
+        suggestionsLabel="Accès rapides"
+        className={styles.menuRoot}
+      >
+        <CommandMenuInput placeholder="Lancer un studio, changer de modèle ou de thème…" />
+        <CommandMenuList />
+        <CommandMenuEmpty>
+          <BookOpen size={16} aria-hidden="true" />
+          <span>Aucune commande correspondante.</span>
+        </CommandMenuEmpty>
+        <CommandMenuFooter />
+      </CommandMenu>
+    </CommandMenuDialog>
+  );
+}
+
+export { Globe2 as SpatialGlobeIcon };

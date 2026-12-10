@@ -1,0 +1,88 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--spatial-glass-border, var(--border-subtle));
+  background: var(--spatial-glass-bg, var(--bg-surface));
+  color: var(--ink-secondary);
+  font-family: var(--font-spatial, var(--font-sans));
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--spatial-specular, none);
+  transition:
+    background-color 140ms var(--ease-out, ease-out),
+    border-color 140ms var(--ease-out, ease-out),
+    color 140ms var(--ease-out, ease-out);
+}
+
+.trigger:hover {
+  background: var(--spatial-glass-strong, var(--bg-surface));
+  border-color: var(--spatial-glass-border-hover, var(--border-strong));
+  color: var(--ink-primary);
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.triggerCompact {
+  height: 30px;
+  padding: 0 8px 0 10px;
+}
+
+.triggerIcon {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.trigger:hover .triggerIcon {
+  color: var(--accent-primary);
+}
+
+.triggerLabel {
+  letter-spacing: -0.01em;
+}
+
+.triggerCaps {
+  opacity: 0.85;
+}
+
+.dialogShell {
+  background: var(--spatial-glass-strong, var(--bg-elevated)) !important;
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border: 1px solid var(--spatial-glass-border, var(--border-strong)) !important;
+  box-shadow: var(--spatial-specular, none), var(--spatial-shadow-lg, var(--shadow-lg)) !important;
+}
+
+.menuRoot {
+  background: transparent;
+}
+
+@media (max-width: 900px) {
+  .triggerLabel {
+    display: none;
+  }
+
+  .trigger {
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 520px) {
+  .triggerCaps {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger {
+    transition: none;
+  }
+}

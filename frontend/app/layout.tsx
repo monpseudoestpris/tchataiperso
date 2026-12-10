@@ -8,7 +8,9 @@ import "./editorial-shell.css";
 import "./editorial-modals.css";
 import "./editorial-finance.css";
 import "./editorial-prism.css";
+import "./spatial-23c.css";
 import { InterfaceThemeSync } from "@/components/interface-theme-sync";
+import { MotionProvider } from "@/components/motion-provider";
 import { interfaceThemeBootstrap } from "@/lib/interface-themes";
 
 export const metadata: Metadata = {
@@ -26,7 +28,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <InterfaceThemeSync />
-        {children}
+        <MotionProvider>{children}</MotionProvider>
       </body>
     </html>
   );

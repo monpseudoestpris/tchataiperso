@@ -111,12 +111,76 @@ def match_source_to_theme(url: str, category_id: str | None) -> dict[str, str] |
     return None
 
 
+_META_INSTRUCTION_SPLIT_RE = re.compile(
+    r"(?:\.\s*|\s+—\s+|\s*;\s*)(?:adopte|appuie|privil[ée]gie|cible|utilise|int[èe]gre|structure|r[ée]dige|veille\s+approfondie)\b.*",
+    re.IGNORECASE,
+)
+_LEADING_VERB_RE = re.compile(
+    r"^(?:\[[^\]]+\]\s*)?(?:recherche(?:r|z)?|trouve(?:r|z)?|analyse(?:r|z)?|suis|suivre|synth[ée]tise(?:r|z)?|"
+    r"explore(?:r|z)?|fais\s+une\s+veille\s+sur|veille\s+sur)\s+(?:les?\s+|la\s+|l['’]|des?\s+|du\s+)?"
+    r"(?:derni[èe]res?\s+|r[ée]centes?\s+|actualit[ée]s?\s+(?:sur|de|du|des)\s+)?",
+    re.IGNORECASE,
+)
+_SEARCH_FILLER_WORDS = {
+    "le", "la", "les", "un", "une", "des", "du", "de", "d", "l", "et", "ou", "en", "au", "aux", "a",
+    "dans", "par", "pour", "sur", "avec", "sans", "concernant", "autour", "actuels", "actuelles",
+    "actuel", "actuelle", "dernieres", "derniers", "derniere", "dernier", "meilleurs", "meilleures",
+    "analysant", "ciblant", "adoptant", "appuyant", "comme", "notamment", "ainsi", "que", "qui",
+}
+
+
+def condense_blog_search_query(
+    topic_prompt: str,
+    max_words: int = 8,
+    max_chars: int = 75,
+) -> str:
+    """Condense a long editorial blog prompt into a concise search-engine query without mid-word truncation."""
+    clean = " ".join((topic_prompt or "").strip().split())
+    if not clean:
+        return ""
+    if len(clean) <= max_chars and not _LEADING_VERB_RE.match(clean):
+        return clean
+
+    # Drop trailing editorial/style instructions (e.g. "Adopte un angle...", "Appuie ta veille sur...")
+    core = _META_INSTRUCTION_SPLIT_RE.sub("", clean).strip(" .,:;—-")
+    # Keep only the first sentence when multiple sentences exist
+    first_sentence = re.split(r"(?<=[.!?])\s+", core, maxsplit=1)[0].strip(" .,:;—-")
+    core = _LEADING_VERB_RE.sub("", first_sentence).strip(" .,:;—-") or first_sentence
+
+    if len(core) <= max_chars:
+        return core
+
+    # Extract meaningful keywords preserving order, never cutting words in half
+    raw_words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9'’-]{2,}", core)
+    selected: list[str] = []
+    seen_lower: set[str] = set()
+    for word in raw_words:
+        trimmed = word.strip("'’-")
+        low = trimmed.lower()
+        if not trimmed or len(trimmed) < 2 or low in _SEARCH_FILLER_WORDS or low in seen_lower:
+            continue
+        candidate = " ".join([*selected, trimmed])
+        if len(candidate) > max_chars:
+            break
+        selected.append(trimmed)
+        seen_lower.add(low)
+        if len(selected) >= max_words:
+            break
+
+    if selected:
+        return " ".join(selected)
+    # Safe word-boundary fallback
+    if len(core) <= max_chars:
+        return core
+    return core[:max_chars].rsplit(" ", 1)[0].strip() or core[:max_chars]
+
+
 def build_theme_targeted_queries(topic_prompt: str, category_id: str | None) -> list[str]:
     """
-    Build SearXNG queries combining the user's free prompt with site: filters
+    Build SearXNG queries combining a concise version of the user's prompt with site: filters
     from the theme category's primary portals, journals, and specialist blogs.
     """
-    clean_topic = " ".join((topic_prompt or "").strip().split())[:180]
+    clean_topic = condense_blog_search_query(topic_prompt, max_words=8, max_chars=75)
     if not clean_topic:
         return []
     cat = get_blog_theme_category(category_id)
