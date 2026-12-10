@@ -935,7 +935,586 @@
         }
       ],
       "new_rules_needed": 0
+    },
+    {
+      "run_id": 6,
+      "date": "2026-12-09",
+      "phase": "Full 4-Layer Control Run (Bilans + Ratios + Scores + IV v12)",
+      "seed": 2026120906,
+      "schema_version": 12,
+      "stocks": [
+        {
+          "symbol": "LI.PA",
+          "region": "EU",
+          "currency": "EUR",
+          "comp_piv_loc": 0.98,
+          "comp_piv_us": 1.21,
+          "buffett_loc": 0.91,
+          "buffett_us": 0.98,
+          "dcf_loc": 1.33,
+          "dcf_us": 1.28,
+          "quality_loc": 60.2,
+          "quality_us": 62.0
+        },
+        {
+          "symbol": "RUG.ST",
+          "region": "EU",
+          "currency": "SEK",
+          "comp_piv_loc": 1.65,
+          "comp_piv_us": 1.75,
+          "buffett_loc": 3.76,
+          "buffett_us": 4.74,
+          "dcf_loc": 1.12,
+          "dcf_us": 1.53,
+          "quality_loc": 71.9,
+          "quality_us": 71.0
+        },
+        {
+          "symbol": "SECU-B.ST",
+          "region": "EU",
+          "currency": "SEK",
+          "comp_piv_loc": 1.08,
+          "comp_piv_us": 1.22,
+          "buffett_loc": 1.14,
+          "buffett_us": 1.19,
+          "dcf_loc": 0.59,
+          "dcf_us": 0.79,
+          "quality_loc": 61.9,
+          "quality_us": 65.0
+        },
+        {
+          "symbol": "HMS.ST",
+          "region": "EU",
+          "currency": "SEK",
+          "comp_piv_loc": 1.58,
+          "comp_piv_us": 1.92,
+          "buffett_loc": 2.35,
+          "buffett_us": 2.24,
+          "dcf_loc": 0.8,
+          "dcf_us": 1.12,
+          "quality_loc": 75.9,
+          "quality_us": 78.0
+        },
+        {
+          "symbol": "DNB.OL",
+          "region": "EU",
+          "currency": "NOK",
+          "comp_piv_loc": 0.63,
+          "comp_piv_us": 3.26,
+          "buffett_loc": 0.72,
+          "buffett_us": 1.59,
+          "dcf_loc": 0.2,
+          "dcf_us": null,
+          "quality_loc": 55.6,
+          "quality_us": 58.0
+        },
+        {
+          "symbol": "MCHP.US",
+          "region": "US",
+          "currency": "USD",
+          "comp_piv_loc": 3.38,
+          "comp_piv_us": 3.55,
+          "buffett_loc": 2.55,
+          "buffett_us": 2.73,
+          "dcf_loc": 2.28,
+          "dcf_us": 2.25,
+          "quality_loc": 63.0,
+          "quality_us": 63.0
+        },
+        {
+          "symbol": "STLD.US",
+          "region": "US",
+          "currency": "USD",
+          "comp_piv_loc": 1.49,
+          "comp_piv_us": 1.45,
+          "buffett_loc": 1.85,
+          "buffett_us": 1.9,
+          "dcf_loc": 4.05,
+          "dcf_us": 6.9,
+          "quality_loc": 63.4,
+          "quality_us": 64.0
+        },
+        {
+          "symbol": "TPR.US",
+          "region": "US",
+          "currency": "USD",
+          "comp_piv_loc": 2.26,
+          "comp_piv_us": 2.95,
+          "buffett_loc": 12.55,
+          "buffett_us": 10.47,
+          "dcf_loc": 1.37,
+          "dcf_us": 2.06,
+          "quality_loc": 65.2,
+          "quality_us": 65.0
+        },
+        {
+          "symbol": "ISRG.US",
+          "region": "US",
+          "currency": "USD",
+          "comp_piv_loc": 3.13,
+          "comp_piv_us": 3.4,
+          "buffett_loc": 7.46,
+          "buffett_us": 8.65,
+          "dcf_loc": 3.13,
+          "dcf_us": 3.23,
+          "quality_loc": 66.6,
+          "quality_us": 68.0
+        },
+        {
+          "symbol": "NFLX.US",
+          "region": "US",
+          "currency": "USD",
+          "comp_piv_loc": 1.2,
+          "comp_piv_us": 1.24,
+          "buffett_loc": 1.95,
+          "buffett_us": 1.94,
+          "dcf_loc": 0.99,
+          "dcf_us": 1.29,
+          "quality_loc": 66.1,
+          "quality_us": 67.0
+        }
+      ],
+      "new_rules_needed": 0,
+      "minor_note": "Banks (DNB.OL) should ideally exclude DCF FCF (customer deposit flows distort operating cash flow)."
+    },
+    {
+      "run_id": 7,
+      "date": "2026-12-09",
+      "phase": "Full 4-Layer Control Run + All Detailed Scores (v12)",
+      "seed": 2026120907,
+      "schema_version": 12,
+      "stocks": [
+        {
+          "symbol": "SAVE.ST",
+          "region": "EU",
+          "currency": "SEK",
+          "ohlson_loc": 71.77,
+          "ohlson_us": 100.0,
+          "quality_loc": 67.1,
+          "quality_us": 71.0,
+          "comp_piv_loc": 0.81,
+          "comp_piv_us": 0.99
+        },
+        {
+          "symbol": "SCR.PA",
+          "region": "EU",
+          "currency": "EUR",
+          "ohlson_loc": 24.61,
+          "ohlson_us": 58.46,
+          "quality_loc": 56.5,
+          "quality_us": 59.0,
+          "comp_piv_loc": 0.31,
+          "comp_piv_us": 0.77
+        },
+        {
+          "symbol": "VLCC.OL",
+          "region": "EU",
+          "currency": "NOK",
+          "note": "absent from Uncle Stock"
+        },
+        {
+          "symbol": "SBO.OL",
+          "region": "EU",
+          "currency": "NOK",
+          "ohlson_loc": 67.37,
+          "ohlson_us": 37.76,
+          "quality_loc": 53.3,
+          "quality_us": 59.0,
+          "comp_piv_loc": 1.86,
+          "comp_piv_us": 1.91
+        },
+        {
+          "symbol": "SEB-C.ST",
+          "region": "EU",
+          "currency": "SEK",
+          "quality_loc": 55.7,
+          "quality_us": 56.0,
+          "comp_piv_loc": 0.02,
+          "comp_piv_us": 2.13,
+          "note": "bank DCF FCF distortion"
+        },
+        {
+          "symbol": "EXPE.US",
+          "region": "US",
+          "currency": "USD",
+          "ohlson_loc": 63.68,
+          "ohlson_us": 64.54,
+          "quality_loc": 63.7,
+          "quality_us": 64.0,
+          "comp_piv_loc": 0.83,
+          "comp_piv_us": 1.25
+        },
+        {
+          "symbol": "HLT.US",
+          "region": "US",
+          "currency": "USD",
+          "ohlson_loc": 81.9,
+          "ohlson_us": 89.17,
+          "quality_loc": 60.0,
+          "quality_us": 64.0,
+          "comp_piv_loc": 4.79,
+          "comp_piv_us": 8.54
+        },
+        {
+          "symbol": "AMZN.US",
+          "region": "US",
+          "currency": "USD",
+          "ohlson_loc": 1.66,
+          "ohlson_us": 4.7,
+          "quality_loc": 63.1,
+          "quality_us": 62.0,
+          "comp_piv_loc": 1.56,
+          "comp_piv_us": 1.41
+        },
+        {
+          "symbol": "WFC.US",
+          "region": "US",
+          "currency": "USD",
+          "ohlson_loc": 50.68,
+          "ohlson_us": 51.88,
+          "quality_loc": 50.1,
+          "quality_us": 51.0,
+          "comp_piv_loc": 0.33,
+          "comp_piv_us": 1.2,
+          "note": "bank DCF FCF distortion"
+        },
+        {
+          "symbol": "ALB.US",
+          "region": "US",
+          "currency": "USD",
+          "ohlson_loc": 7.74,
+          "ohlson_us": 3.06,
+          "quality_loc": 54.7,
+          "quality_us": 50.0,
+          "comp_piv_loc": 0.88,
+          "comp_piv_us": 1.46
+        }
+      ],
+      "new_rules_needed": 1,
+      "proposed_rule": "Exclude DCF FCF (and Value Driver) on Banks in finance_intrinsic.py since customer deposit flows distort operating cash flow."
+    },
+    {
+      "run_id": 8,
+      "date": "2026-12-09",
+      "phase": "Control Run v13 (Calibrated Financial Health + Uncle Stock Score + Bank DCF exclusion)",
+      "seed": 2026120908,
+      "schema_version": 13,
+      "stocks": [
+        {
+          "symbol": "GYLD-A.CO",
+          "fh_new": 66.2,
+          "fh_us": 47.0,
+          "us_new": 65.8,
+          "us_us": 54.0
+        },
+        {
+          "symbol": "RILBA.CO",
+          "fh_new": 48.9,
+          "fh_us": 25.0,
+          "us_new": 63.8,
+          "us_us": 42.0,
+          "comp_piv_loc": 1.2,
+          "comp_piv_us": 1.2
+        },
+        {
+          "symbol": "MATAS.CO",
+          "fh_new": 28.8,
+          "fh_us": 32.0,
+          "us_new": 55.8,
+          "us_us": 38.0,
+          "comp_piv_loc": 0.9,
+          "comp_piv_us": 1.4
+        },
+        {
+          "symbol": "GRNG.ST",
+          "fh_new": 49.9,
+          "fh_us": 53.0,
+          "us_new": 62.8,
+          "us_us": 59.0,
+          "comp_piv_loc": 1.0,
+          "comp_piv_us": 1.2
+        },
+        {
+          "symbol": "JAREN.OL",
+          "fh_new": 70.0,
+          "fh_us": 41.0,
+          "us_new": 71.9,
+          "us_us": 66.0,
+          "comp_piv_loc": 0.3,
+          "comp_piv_us": 0.7
+        },
+        {
+          "symbol": "GEN.US",
+          "fh_new": 12.8,
+          "fh_us": 18.0,
+          "us_new": 39.6,
+          "us_us": 36.0,
+          "comp_piv_loc": 1.8,
+          "comp_piv_us": 1.9
+        },
+        {
+          "symbol": "IQV.US",
+          "fh_new": 24.6,
+          "fh_us": 23.0,
+          "us_new": 51.0,
+          "us_us": 33.0,
+          "comp_piv_loc": 2.1,
+          "comp_piv_us": 2.7
+        },
+        {
+          "symbol": "HSY.US",
+          "fh_new": 45.2,
+          "fh_us": 58.0,
+          "us_new": 59.6,
+          "us_us": 54.0,
+          "comp_piv_loc": 0.9,
+          "comp_piv_us": 1.7
+        },
+        {
+          "symbol": "AXON.US",
+          "fh_new": 77.8,
+          "fh_us": 61.0,
+          "us_new": 50.0,
+          "us_us": 40.0,
+          "comp_piv_loc": 6.3,
+          "comp_piv_us": 6.5
+        },
+        {
+          "symbol": "IFF.US",
+          "fh_new": 56.8,
+          "fh_us": 60.0,
+          "us_new": 52.4,
+          "us_us": 44.0,
+          "comp_piv_loc": 3.2,
+          "comp_piv_us": 4.1
+        }
+      ],
+      "new_rules_needed": 0
+    },
+    {
+      "run_id": 9,
+      "date": "2026-12-09",
+      "phase": "French Small Caps Stress Test (50M-1B EUR, v13, all 4 layers)",
+      "seed": 2026120909,
+      "schema_version": 13,
+      "stocks": [
+        {
+          "symbol": "ALSEM.PA",
+          "mcap_m": 335.6,
+          "ohlson_loc": 4.96,
+          "ohlson_us": 4.8,
+          "fh_loc": 93.7,
+          "fh_us": 84.0,
+          "us_loc": 66.5,
+          "us_us": 62.0,
+          "comp_piv_loc": 3.87,
+          "comp_piv_us": 4.31
+        },
+        {
+          "symbol": "LIN.PA",
+          "mcap_m": 223.3,
+          "ohlson_loc": 64.12,
+          "ohlson_us": 46.02,
+          "fh_loc": 16.1,
+          "fh_us": 29.0,
+          "us_loc": 52.5,
+          "us_us": 48.0,
+          "comp_piv_loc": 0.86,
+          "comp_piv_us": 1.49
+        },
+        {
+          "symbol": "GDS.PA",
+          "mcap_m": 878.5,
+          "ohlson_loc": 73.82,
+          "ohlson_us": 71.23,
+          "fh_loc": 6.7,
+          "fh_us": 13.0,
+          "us_loc": 50.3,
+          "us_us": 46.0,
+          "comp_piv_loc": 0.14,
+          "comp_piv_us": 0.26
+        },
+        {
+          "symbol": "ALPDX.PA",
+          "mcap_m": 82.8,
+          "ohlson_loc": 17.91,
+          "ohlson_us": 6.95,
+          "fh_loc": 83.1,
+          "fh_us": 85.0,
+          "us_loc": 69.2,
+          "us_us": 73.0,
+          "comp_piv_loc": 0.87,
+          "comp_piv_us": 0.91
+        },
+        {
+          "symbol": "MDM.PA",
+          "mcap_m": 140.7,
+          "ohlson_loc": 97.94,
+          "ohlson_us": 95.03,
+          "fh_loc": 0.0,
+          "fh_us": 5.0,
+          "us_loc": 47.0,
+          "us_us": 48.0,
+          "comp_piv_loc": 0.23,
+          "comp_piv_us": 0.02
+        },
+        {
+          "symbol": "ATLD.PA",
+          "mcap_m": 139.6,
+          "ohlson_loc": 55.09,
+          "ohlson_us": 41.29,
+          "fh_loc": 39.2,
+          "fh_us": 41.0,
+          "us_loc": 58.3,
+          "us_us": 56.0,
+          "comp_piv_loc": 0.32,
+          "comp_piv_us": 0.44
+        },
+        {
+          "symbol": "LTA.PA",
+          "mcap_m": 824.3,
+          "ohlson_loc": 7.29,
+          "ohlson_us": 7.1,
+          "fh_loc": 89.7,
+          "fh_us": 53.0,
+          "us_loc": 66.0,
+          "us_us": 29.0,
+          "comp_piv_loc": 2.18,
+          "comp_piv_us": 8.24,
+          "note": "Private Equity holding"
+        },
+        {
+          "symbol": "GBT.PA",
+          "mcap_m": 81.7,
+          "ohlson_loc": 74.22,
+          "ohlson_us": 70.98,
+          "fh_loc": 31.6,
+          "fh_us": 17.0,
+          "us_loc": 54.5,
+          "us_us": 46.0,
+          "comp_piv_loc": 0.32,
+          "comp_piv_us": 0.29
+        },
+        {
+          "symbol": "MLIFS.PA",
+          "mcap_m": 56.2,
+          "note": "Euronext Access - absent from Uncle Stock"
+        },
+        {
+          "symbol": "BOI.PA",
+          "mcap_m": 327.3,
+          "ohlson_loc": 8.65,
+          "ohlson_us": 7.22,
+          "fh_loc": 90.3,
+          "fh_us": 72.0,
+          "us_loc": 74.1,
+          "us_us": 74.0,
+          "comp_piv_loc": 0.61,
+          "comp_piv_us": 0.82
+        }
+      ],
+      "new_rules_needed": 0
+    },
+    {
+      "run_id": 10,
+      "date": "2026-12-09",
+      "phase": "Final Random Control Run — 100-Stock Milestone (All Caps EU+US, v13)",
+      "seed": 2026120910,
+      "schema_version": 13,
+      "stocks": [
+        {
+          "symbol": "VOLV-B.ST",
+          "fh_loc": 50.0,
+          "fh_us": 36.0,
+          "us_loc": 61.3,
+          "us_us": 43.0,
+          "comp_piv_loc": 0.87,
+          "comp_piv_us": 1.69
+        },
+        {
+          "symbol": "AGES-B.ST",
+          "fh_loc": 29.7,
+          "fh_us": 47.0,
+          "us_loc": 62.6,
+          "us_us": 40.0,
+          "comp_piv_loc": 0.94,
+          "comp_piv_us": 2.5
+        },
+        {
+          "symbol": "ZLNA.OL",
+          "fh_loc": 14.6,
+          "fh_us": 16.0,
+          "us_loc": 0.0,
+          "us_us": 8.0,
+          "comp_piv_loc": 1740.0,
+          "comp_piv_us": 8049.1
+        },
+        {
+          "symbol": "NANO.PA",
+          "fh_loc": 8.1,
+          "fh_us": 6.0,
+          "us_loc": 19.0,
+          "us_us": 6.0,
+          "comp_piv_loc": null,
+          "comp_piv_us": null
+        },
+        {
+          "symbol": "WAYS.ST",
+          "fh_loc": 72.9,
+          "fh_us": 66.0,
+          "us_loc": 63.1,
+          "us_us": 51.0,
+          "comp_piv_loc": 2.05,
+          "comp_piv_us": 4.34
+        },
+        {
+          "symbol": "AIG.US",
+          "fh_loc": 44.8,
+          "fh_us": 48.0,
+          "us_loc": 57.9,
+          "us_us": 50.0,
+          "comp_piv_loc": 0.54,
+          "comp_piv_us": 0.78
+        },
+        {
+          "symbol": "TKO.US",
+          "fh_loc": 67.1,
+          "fh_us": 65.0,
+          "us_loc": 62.5,
+          "us_us": 60.0,
+          "comp_piv_loc": 0.49,
+          "comp_piv_us": 1.91
+        },
+        {
+          "symbol": "EW.US",
+          "fh_loc": 95.3,
+          "fh_us": 92.0,
+          "us_loc": 61.8,
+          "us_us": 60.0,
+          "comp_piv_loc": 2.78,
+          "comp_piv_us": 2.91
+        },
+        {
+          "symbol": "ARES.US",
+          "fh_loc": 72.3,
+          "fh_us": 21.0,
+          "us_loc": 46.0,
+          "us_us": 17.0,
+          "comp_piv_loc": 7.82,
+          "comp_piv_us": 6.51
+        },
+        {
+          "symbol": "CCL.US",
+          "fh_loc": 24.2,
+          "fh_us": 24.0,
+          "us_loc": 49.4,
+          "us_us": 32.0,
+          "comp_piv_loc": 2.22,
+          "comp_piv_us": 2.05
+        }
+      ],
+      "new_rules_needed": 0
     }
   ],
-  "total_stocks_validated": 50
+  "total_stocks_validated": 100
 }

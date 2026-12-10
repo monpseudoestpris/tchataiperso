@@ -1,28 +1,27 @@
 # HANDOFF — État de Session
 
 ## 1. Aperçu du Projet
-Application full-stack (`backend/` FastAPI + SQLite `finance_warehouse.db`, `frontend/` Next.js + TradingView Lightweight Charts v5) avec module Finance (screener ~30 276 symboles, 31 scores Uncle Stock, 13 modèles de valorisation intrinsèque, indicateurs techniques MTF, niveaux d'achat, backtest `vectorbt`).
+Application full-stack **clAIr** (`backend/` FastAPI + PostgreSQL 17 + SQLite `finance_warehouse.db` + Vault Markdown/Git `brain_data`, `frontend/` Next.js + TradingView Lightweight Charts v5, `clair-searxng`, `clair-hermes`). Couvre tchat IA multi-fournisseurs (Vertex/OpenRouter/Démo), Arène de Réflexion, module Finance (~30 276 symboles, 31 scores Uncle Stock, 13 valorisations intrinsèques, portefeuilles, backtest PIT `vectorbt`), Deuxième Cerveau (Brain), Studios d'apprentissage (Cours, Langues, Code) et Studios créatifs/médias.
 
 ## 2. Santé de Référence
-- **Tests backend** : `test_finance_ratio_aberrations.py` + `test_finance_universe_dedup.py` + `test_finance_scores.py` (`23 passed`), `test_finance.py` (`40 passed`), suite complète `pytest -k "finance"` (`305+ passed`, 0 régression liée aux modifications ; seuls 2 tests synthétiques datés dans `test_finance_thematic_reports.py` échouent hors scope).
-- **Frontend** : `npx tsc --noEmit` passe avec 0 erreur.
-- **Docker** : 5 services (`clair-api`, `clair-web`, `clair-db`, `clair-hermes`, `clair-searxng`) `Up (healthy)` ; `METRICS_SCHEMA_VERSION = 11`, `ANNUAL_COMPUTED_SCHEMA_VERSION = 3`.
+- **Tests backend vérifiés** : `151 passed` sur les suites touchées (`test_family`, `test_api_keys_routes`, `test_finance*`, `test_visual_documents`, `test_presentations_api`, `test_sounds`, `test_shutdown`, `test_brain*`, `test_arena*`, `test_pages*`), 0 échec.
+- **Frontend** : `npx tsc --noEmit` 0 erreur, `npx eslint` 0 erreur sur les proxies modifiés, `node --test tests/arena.test.mjs tests/security-and-ux-audit.test.mjs` (`12/12 pass`).
+- **Docker & Schémas** : 5 services (`clair-api`, `clair-web`, `clair-db`, `clair-hermes`, `clair-searxng`) ; `METRICS_SCHEMA_VERSION = 13`, `ANNUAL_COMPUTED_SCHEMA_VERSION = 4`.
+- **Spécifications** : `specs/00-architecture.md` à `specs/09-hermes-mcp-integrations.md` initialisés et synchronisés avec les correctifs.
 
 ## 3. Plan Actif
-- **Validation croisée Uncle Stock Gold (50 actions aléatoires Europe/USA)** : [validation-unclestock-runs.md](file:///home/chabert/Projets/tchataiperso/plan/2026-12-08/validation-unclestock-runs.md) · Ledger : [validation-unclestock-ledger.json](file:///home/chabert/Projets/tchataiperso/plan/2026-12-08/validation-unclestock-ledger.json).
-  - **Runs #1–#4 (40 actions)** + **4 règles générales déployées en `v11`** (`9 429` lignes SQLite migrées à 0 crédit API) + **Run #5 de contrôle (10 nouvelles actions, 3 couches : bilans + ratios + scores)** terminé le 2026-12-08 : **52/54 lignes comptables exactes (96,3 %)**, **0 aberration sur les ratios**, **Altman Z 9/9**, **Ohlson O-Score 9/9**, **Beneish M 8/9**, **Quality 10/10** alignés avec Uncle Stock Gold. Aucune nouvelle règle corrective détectée.
+Aucun (plan [fix-graphe-valorisations-ttm-splits.md](file:///home/chabert/Projets/tchataiperso/plan/2026-12-10/fix-graphe-valorisations-ttm-splits.md) **TERMINÉ**).
 
 ## 4. Travaux Ponctuels Récents
-- **Remédiation Passe 2 terminée** ([remediation-passe2-scores-ratios-tech.md](file:///home/chabert/Projets/tchataiperso/plan/2026-12-08/remediation-passe2-scores-ratios-tech.md)) :
-  - `Ohlson O-Score` corrigé (`assets_ref_usd / 500.0`) : médiane passée de `81,55 %` à **`1,57 %`** (`> 50 %` : `1 892` → `295` sociétés), `Uncle Stock Score` médian `55,45` → `64,17`, `Financial Health` médian `50,11` → `69,53`.
-  - `Cash-NOPAT yield` branché sur `cash_nopat_l`, `Altman Z` borné `[-50, 50]`, `Dechow` `d_roa` borné, `Growth rate` borné `[-95 %, +200 %]`, `iv_residual_income` négatif exclu (`None`), `price_to_iv` non arrondi à `0.0`.
-  - `resolve_eod_dividend_yield_pct` neutralise les dividendes pré-split (`ML.PA` `14,19 %` → `4,55 %`) et `div_forward_yield_pct` plafonné à `35 %` (`LARK.ST` `88,89 %` → `None`).
-  - `normalize_split_adjusted_bars` neutralise les glitches `0.0001` et RTO extrêmes (`FLERIE.ST` `vol_36m_pct` `390 839 %` → `64,02 %`), aligné dans `finance_buy_levels.py`, `finance_dossier.py`, `finance.py`, et `rollingMean()` corrigé dans `frontend/lib/indicators-pro.ts`.
+- **Finance · Alignement Graphique Valorisations Intrinsèques, TTM & Splits (`v4`)** ([fix-graphe-valorisations-ttm-splits.md](file:///home/chabert/Projets/tchataiperso/plan/2026-12-10/fix-graphe-valorisations-ttm-splits.md)) : module Sprout `finance_annual_ttm.py` ajoutant le palier `TTM` courant sur `GET /api/finance/annual-history` (parité centime avec Dossier/Screener), la normalisation des splits/attributions gratuites non retraités (ex. `AI.PA` `11:10` 2024 & 2026, sans double-ajustement `NVDA.US`), l'ancrage `ref_price` post-clôture (`>= period_date + 90 j`), l'invalidation du cache quand `fundamentals_updated_at > computed_at`, la transmission PIT de `bars`/`minority_interest`/`country_iso3`, et l'alignement frontend `TTM YYYY TQ` + bornes `MoS` `[-900 %, +99.9 %]` (`44 passed` backend, `8/8` tests frontend).
+- **Sécurité, Quotas, CSP & Arrêt Propre (`T1`–`T5`)** ([remediation-zones-ombre.md](file:///home/chabert/Projets/tchataiperso/plan/2026-12-10/remediation-zones-ombre.md)) : helper `resolve_cookie_secure` sur `login`/`logout`/`family/switch`, révocation de l'`AuthSession` précédente au `family/switch`, plafond `MAX_FAMILY_MEMBERS` (12) sur `family/link`, `require_admin` sur les 9 routes de mutation warehouse/EODHD Finance, auto-resync PG → SQLite du miroir watchlists, `frame-ancestors 'self'` sur `/presentations/{id}/html`, `PUBLIC_PAGE_SANDBOX_CSP`, contrôle magic-bytes + `CSP: sandbox` sur les fichiers complémentaires `visual_docs`, `.with_for_update()` sur suppression sons, alignement quotas Jarvis (`16 MiB` multipart / `15 Mo`) et Brain (`40 MiB`), drainage `arena_jobs` + `brain_jobs` + checkpoint WAL `brain_index.db` dans `prepare-shutdown`, affinité event-loop `_WAKE_EVENT` Brain, et déduplication DDL SQLite (`brain_views`, `brain_zoom_cache`).
+- **Specs · Bootstrap brownfield `specs/`** : création des 10 spécifications déclaratives (`specs/00` à `specs/09`, < 70 lignes chacune).
+- **Finance · Backtest PIT valorisations/scores & AST hybride** ([backtest-valorisations-scores-ast.md](file:///home/chabert/Projets/tchataiperso/plan/2026-12-10/backtest-valorisations-scores-ast.md)) et **Graphiques fondamentaux/valorisations/scores** ([graphes-valorisations-et-scores.md](file:///home/chabert/Projets/tchataiperso/plan/2026-12-09/graphes-valorisations-et-scores.md)).
+- **Tchat & Arène** : épinglage conversations (`0046`), mode Discussion Plein Écran, signalement coupures `RECITATION`/`length`, multi-verdicts (`0045`), intervenants dynamiques et pré-analyse OCR+Vision des images.
 
-## 5. Risques & Blocages Connus
-- Les 4 anomalies identifiées lors des Runs #1–#4 sont toutes corrigées et validées sur le Run #5 (`v11`).
-- `backfill_annual_computed_fast (v3)` interrompu avant fin lors du kill de `task-2038` (à relancer rapidement en autonomie si besoin, non bloquant pour le screener `v11`).
-- Différence méthodologique connue (non bloquante) : `Financial Health` local applique une pondération moyenne alors qu'Uncle Stock pénalise plus fortement les profils à `Altman Z < 1.8` ou `Ohlson > 50%`.
+## 5. Risques & Blocages Connus (Dettes structurelles hors périmètre hotfix)
+- **Dette d'architecture (chantiers `safe-refactor` dédiés si souhaités)** : monolithes > 1 500 L (`providers.py`, `finance_warehouse.py`, `routers/finance.py`, `finance_dossier.py`, `routers/messages.py`, `hermes_agent.py`, `routers/brain.py`, `dynamic_component_engine.py`, `blog.py`, `routers/courses.py`) ; `db_bootstrap.py` conserve ~320 L de DDL impératif en parallèle d'Alembic ; cohabitation dual-write + routes SSE sync/async dans l'Arène ; singletons RAM mono-processus (documentés comme invariant mono-worker dans `specs/00-architecture.md`).
+- **Finance** : `backfill_annual_computed_fast (v3)` interrompu antérieurement (calcul lazy actif, non bloquant) ; différence méthodologique mineure connue sur `Financial Health` local vs pénalité extrême Uncle Stock (`Altman Z < 1.8`).
 
 ## 6. Prochaine Action Immédiate
-Validation Uncle Stock Gold bouclée sur 50 actions (0 nouvelle règle à corriger). Prêt pour l'étape suivante souhaitée par l'utilisateur (ex. LVMH / Schneider, ou commit Git si demandé).
+Prêt pour la prochaine demande utilisateur (nouvelle fonctionnalité en mode Spec-First, découpage ciblé d'un monolithe via `/plan`, ou commit Git si demandé).
