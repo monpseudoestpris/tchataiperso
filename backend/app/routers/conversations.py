@@ -7,11 +7,12 @@ from sqlalchemy.orm import sessionmaker
 from .. import providers
 from ..chat_export_html import generate_chat_export_html
 from ..chat_site_store import get_or_create_chat_site
+from ..page_runtime import INLINE_HTML_SANDBOX_CSP, inject_sandbox_storage_shim
 from ..presentation_html import generate_chat_presentation_html
 from ..config import Settings
 from ..deps import check_model, current_user, get_conversation, get_sessions, get_settings, get_upload_dir
 from ..google_cloud import has_llm_access
-from ..models import ChatSite, Conversation, ConversationVisualDoc, User, VisualDocument, now
+from ..models import ChatSite, Conversation, ConversationVisualDoc, TopicSpace, User, VisualDocument, now
 from ..schemas import (
     ClassifyConversationRequest,
     CreateConversation,
@@ -41,7 +42,7 @@ def list_conversations(
             db.scalars(
                 select(Conversation)
                 .where(Conversation.user_id == user.id)
-                .order_by(Conversation.updated_at.desc())
+                .order_by(Conversation.is_pinned.desc(), Conversation.updated_at.desc())
             )
         )
         results = []
@@ -76,6 +77,15 @@ def new_conversation(
     topic_id = body.topic_space_id.strip() if body.topic_space_id else None
     clean_params = body.sampling_params.to_clean_dict() if body.sampling_params else None
     with sessions() as db:
+        if topic_id:
+            owned_topic = db.scalar(
+                select(TopicSpace.id).where(
+                    TopicSpace.id == topic_id,
+                    TopicSpace.user_id == user.id,
+                )
+            )
+            if not owned_topic:
+                raise HTTPException(404, "Espace thématique introuvable")
         item = Conversation(
             user_id=user.id,
             title=body.title.strip() or "Nouvelle conversation",
@@ -159,7 +169,7 @@ async def classify_all_conversations(
             for item in db.scalars(
                 select(Conversation)
                 .where(Conversation.user_id == user.id)
-                .order_by(Conversation.updated_at.desc())
+                .order_by(Conversation.is_pinned.desc(), Conversation.updated_at.desc())
             )
         ]
 
@@ -242,7 +252,19 @@ def edit_conversation(
         if body.keywords is not None:
             item.keywords = body.keywords[:5]
         if body.topic_space_id is not None:
-            item.topic_space_id = body.topic_space_id.strip() or None
+            next_topic_id = body.topic_space_id.strip() or None
+            if next_topic_id:
+                owned_topic = db.scalar(
+                    select(TopicSpace.id).where(
+                        TopicSpace.id == next_topic_id,
+                        TopicSpace.user_id == user.id,
+                    )
+                )
+                if not owned_topic:
+                    raise HTTPException(404, "Espace thématique introuvable")
+            item.topic_space_id = next_topic_id
+        if body.is_pinned is not None:
+            item.is_pinned = bool(body.is_pinned)
         if body.clear_creativity:
             item.creativity = None
             item.sampling_params = None
@@ -251,7 +273,9 @@ def edit_conversation(
                 item.creativity = body.creativity
             if "sampling_params" in body.model_fields_set:
                 item.sampling_params = body.sampling_params.to_clean_dict() if body.sampling_params else None
-        item.updated_at = now()
+        non_pin_fields = body.model_fields_set - {"is_pinned"}
+        if non_pin_fields or body.clear_creativity:
+            item.updated_at = now()
         db.commit()
         return conversation_json(item, True)
 
@@ -315,11 +339,14 @@ async def get_conversation_html(
         )
         if not (pdf or print_mode):
             html_doc = await get_or_create_chat_site(db, settings, conv.id, title, messages_data, "conversation")
-        headers = {}
+        html_doc = inject_sandbox_storage_shim(html_doc)
+        headers = {"X-Content-Type-Options": "nosniff"}
         if download:
             clean_ascii = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
             clean_filename = re.sub(r"[^a-zA-Z0-9_\-]", "_", clean_ascii).strip("_")[:40] or "discussion"
             headers["Content-Disposition"] = f'attachment; filename="{clean_filename}.html"'
+        else:
+            headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
 
         return Response(
             content=html_doc,
@@ -367,11 +394,15 @@ async def get_conversation_slides(
         "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
         "Pragma": "no-cache",
         "Expires": "0",
+        "X-Content-Type-Options": "nosniff",
     }
     if download:
         clean_ascii = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
         clean_filename = re.sub(r"[^a-zA-Z0-9_\-]", "_", clean_ascii).strip("_")[:40] or "discussion-slides"
         headers["Content-Disposition"] = f'attachment; filename="{clean_filename}.html"'
+    else:
+        html_doc = inject_sandbox_storage_shim(html_doc)
+        headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
 
     return Response(
         content=html_doc,
@@ -499,8 +530,11 @@ def get_conversation_site(
         if site is None:
             raise HTTPException(404, "Page introuvable")
         headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        body_html = inject_sandbox_storage_shim(site.html_content)
         if download:
             clean_ascii = unicodedata.normalize("NFKD", site.title or "clair-synthese").encode("ascii", "ignore").decode("ascii")
             clean_filename = re.sub(r"[^a-zA-Z0-9_\-]", "_", clean_ascii).strip("_")[:40] or "clair-synthese"
             headers["Content-Disposition"] = f'attachment; filename="{clean_filename}.html"'
-        return Response(site.html_content, media_type="text/html; charset=utf-8", headers=headers)
+        else:
+            headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
+        return Response(body_html, media_type="text/html; charset=utf-8", headers=headers)

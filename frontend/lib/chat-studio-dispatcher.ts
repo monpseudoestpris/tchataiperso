@@ -16,6 +16,7 @@ export type StudioToolId =
   | "canvas"
   | "blogs"
   | "multi_agent"
+  | "arena"
   | "hermes"
   | "topics"
   | "memories"

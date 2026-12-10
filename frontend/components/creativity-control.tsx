@@ -677,13 +677,13 @@ export function CreativityControl({
                     padding: "8px 10px",
                     borderRadius: "8px",
                     border: "1px solid var(--border, #e2e8f0)",
-                    background: isAvailable ? "var(--surface, #fff)" : "rgba(241, 245, 249, 0.6)",
+                    background: isAvailable ? "var(--bg-surface, #fff)" : "var(--bg-subtle, rgba(241, 245, 249, 0.6))",
                     opacity: isAvailable ? 1 : 0.65,
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                      <code style={{ fontSize: "12px", fontWeight: 700, color: "#1e293b" }}>{def.label}</code>
+                      <code style={{ fontSize: "12px", fontWeight: 700, color: "var(--ink-primary, #1e293b)" }}>{def.label}</code>
                       <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-secondary, #475569)" }}>
                         — {def.role}
                       </span>

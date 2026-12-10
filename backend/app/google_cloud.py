@@ -956,23 +956,33 @@ async def iter_gemini_sse_as_openai_data(
         if delta_tools:
             delta["tool_calls"] = delta_tools
 
+        raw_finish_reason = cand.get("finishReason")
         finish_reason = _map_gemini_finish_reason(
-            cand.get("finishReason"), has_tool_calls=saw_tool_calls
+            raw_finish_reason, has_tool_calls=saw_tool_calls
         )
         if finish_reason is not None:
             saw_finish = True
+            if finish_reason in {"content_filter", "length"}:
+                logger.warning(
+                    "Google Cloud stream interrompu prématurément pour %s (finishReason=%s, mapped=%s)",
+                    model,
+                    raw_finish_reason,
+                    finish_reason,
+                )
+
+        choice_obj: dict[str, Any] = {
+            "index": 0,
+            "delta": delta,
+            "finish_reason": finish_reason,
+        }
+        if isinstance(raw_finish_reason, str) and raw_finish_reason and raw_finish_reason.upper() != "STOP":
+            choice_obj["native_finish_reason"] = raw_finish_reason.upper()
 
         chunk: dict[str, Any] = {
             "id": native.get("responseId") or "gemini-native-stream",
             "object": "chat.completion.chunk",
             "model": model,
-            "choices": [
-                {
-                    "index": 0,
-                    "delta": delta,
-                    "finish_reason": finish_reason,
-                }
-            ],
+            "choices": [choice_obj],
         }
         usage = _extract_gemini_usage(native)
         if usage:

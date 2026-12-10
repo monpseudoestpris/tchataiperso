@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import concurrent.futures
 import logging
+import re
 import time
 from typing import Any
+import urllib.parse
 
 import httpx
+
+_SAFE_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._:@+-]+)*$")
+
+
+def is_safe_model_identifier(model_id: str) -> bool:
+    mid = (model_id or "").strip()
+    if not mid or len(mid) > 160 or ".." in mid or "\\" in mid or "?" in mid or "#" in mid:
+        return False
+    return bool(_SAFE_MODEL_ID_RE.fullmatch(mid))
 
 from .sampling import (
     DEFAULT_SUPPORTED_PARAMETERS,
@@ -199,7 +210,7 @@ def fetch_openrouter_models(
         headers["Authorization"] = f"Bearer {api_key}"
 
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
             resp = client.get(url, headers=headers if headers else None)
             if resp.status_code != 200:
                 _logger.warning("Échec récupération modèles OpenRouter (HTTP %s)", resp.status_code)
@@ -228,7 +239,7 @@ def fetch_openrouter_model_parameters(
     Checks cached model list first, then queries OpenRouter model/endpoint metadata if needed.
     """
     mid = (model_id or "").strip()
-    if not mid:
+    if not mid or not is_safe_model_identifier(mid):
         return list(DEFAULT_SUPPORTED_PARAMETERS)
 
     now = time.time()
@@ -249,13 +260,14 @@ def fetch_openrouter_model_parameters(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
+    encoded_mid = "/".join(urllib.parse.quote(seg, safe="") for seg in mid.split("/"))
     candidate_urls = [
-        f"{clean_base}/models/{mid}/endpoints",
-        f"{clean_base}/model/{mid}",
+        f"{clean_base}/models/{encoded_mid}/endpoints",
+        f"{clean_base}/model/{encoded_mid}",
         f"{clean_base}/models",
     ]
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
             for url in candidate_urls:
                 resp = client.get(url, headers=headers if headers else None)
                 if resp.status_code != 200:
@@ -372,7 +384,7 @@ def fetch_openrouter_image_models(
 
     url = f"{clean_base}/images/models"
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
             resp = client.get(url, headers=headers if headers else None)
             if resp.status_code != 200:
                 _logger.warning("Échec récupération modèles images OpenRouter (HTTP %s)", resp.status_code)
@@ -383,10 +395,13 @@ def fetch_openrouter_image_models(
 
             def _enrich_single(m: dict[str, Any]) -> dict[str, Any]:
                 mid = str(m.get("id") or "").strip()
-                ep_url = f"{clean_base}/images/models/{mid}/endpoints"
+                if not is_safe_model_identifier(mid):
+                    mid = re.sub(r"[^A-Za-z0-9._:/-]", "", mid)[:160]
+                encoded_mid = "/".join(urllib.parse.quote(seg, safe="") for seg in mid.split("/") if seg)
+                ep_url = f"{clean_base}/images/models/{encoded_mid}/endpoints"
                 pricing = None
                 try:
-                    with httpx.Client(timeout=2.5, follow_redirects=True) as ep_client:
+                    with httpx.Client(timeout=2.5, follow_redirects=False) as ep_client:
                         ep_resp = ep_client.get(ep_url, headers=headers if headers else None)
                         if ep_resp.status_code == 200:
                             eps = ep_resp.json().get("endpoints", [])

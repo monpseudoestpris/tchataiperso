@@ -135,12 +135,18 @@ async def process_topic_turn(
     user_message: str,
     assistant_message: str,
     settings: Settings,
+    *,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     """Analyzes a message turn inside a topic space to update memory, resume context, and events."""
+    def _topic_stmt():
+        stmt = select(TopicSpace).where(TopicSpace.id == topic_space_id)
+        if user_id is not None:
+            stmt = stmt.where(TopicSpace.user_id == user_id)
+        return stmt
+
     with sessions() as db:
-        topic = db.scalar(
-            select(TopicSpace).where(TopicSpace.id == topic_space_id)
-        )
+        topic = db.scalar(_topic_stmt())
         if not topic:
             return {}
 
@@ -200,7 +206,7 @@ async def process_topic_turn(
 
     if not analysis or not isinstance(analysis, dict):
         with sessions() as db:
-            topic = db.scalar(select(TopicSpace).where(TopicSpace.id == topic_space_id))
+            topic = db.scalar(_topic_stmt())
             if topic:
                 analysis = fallback_topic_analysis(topic, user_message, assistant_message)
             else:
@@ -208,7 +214,7 @@ async def process_topic_turn(
 
     # Apply analysis to database
     with sessions() as db:
-        topic = db.scalar(select(TopicSpace).where(TopicSpace.id == topic_space_id))
+        topic = db.scalar(_topic_stmt())
         if not topic:
             return {}
 

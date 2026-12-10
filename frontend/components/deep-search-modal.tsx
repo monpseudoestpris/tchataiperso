@@ -774,6 +774,8 @@ export function DeepSearchModal({
                   <button
                     type="button"
                     className="deepsearch-reports-clear-search"
+                    aria-label="Effacer la recherche"
+                    title="Effacer la recherche"
                     onClick={() => setReportsSearch("")}
                   >
                     <X size={12} />

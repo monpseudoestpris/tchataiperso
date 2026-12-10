@@ -135,24 +135,19 @@ def _stream_delta(data: str) -> tuple[str, bool]:
     return content, done
 
 
-def _stream_delta_with_thought(data: str) -> tuple[str, str, bool]:
+def _stream_delta_details(data: str) -> tuple[str, str, str | None, str | None]:
     """
-    Extrait le delta de contenu visible, le delta de réflexion (thought/reasoning) et le statut de complétion.
-    Prend en charge :
-    - OpenAI o1, o3, o3-mini (reasoning_content via OpenRouter et compatibles)
-    - DeepSeek R1 (reasoning_content ou reasoning)
-    - Google Gemini (thought et extra_content.google.thought)
-    - Anthropic Claude (thinking)
+    Extrait (content, thought, finish_reason, native_finish_reason) d'un chunk SSE OpenAI-compatible.
     """
     if data.strip() == "[DONE]":
-        return "", "", True
+        return "", "", "stop", None
     try:
         payload = json.loads(data)
         if not isinstance(payload, dict) or "error" in payload:
             raise ValueError
         choices = payload.get("choices", [])
         if not choices:
-            return "", "", False  # Some compatible providers stream token usage separately.
+            return "", "", None, None  # Some compatible providers stream token usage separately.
         ch = choices[0]
         delta = ch.get("delta", {})
         content = delta.get("content") or ""
@@ -171,10 +166,50 @@ def _stream_delta_with_thought(data: str) -> tuple[str, str, bool]:
             content = ""
         if not isinstance(thought, str):
             thought = ""
-        is_done = ch.get("finish_reason") is not None
-        return content, thought, is_done
+        raw_fr = ch.get("finish_reason")
+        finish_reason = str(raw_fr).strip().lower() if isinstance(raw_fr, str) and raw_fr.strip() else None
+        raw_native = ch.get("native_finish_reason")
+        native_finish_reason = str(raw_native).strip().upper() if isinstance(raw_native, str) and raw_native.strip() else None
+        return content, thought, finish_reason, native_finish_reason
     except (ValueError, TypeError, KeyError, AttributeError, IndexError):
         raise ProviderError("Le fournisseur IA a renvoyé un flux invalide.") from None
+
+
+def _stream_delta_with_thought(data: str) -> tuple[str, str, bool]:
+    """
+    Extrait le delta de contenu visible, le delta de réflexion (thought/reasoning) et le statut de complétion.
+    Prend en charge :
+    - OpenAI o1, o3, o3-mini (reasoning_content via OpenRouter et compatibles)
+    - DeepSeek R1 (reasoning_content ou reasoning)
+    - Google Gemini (thought et extra_content.google.thought)
+    - Anthropic Claude (thinking)
+    """
+    content, thought, finish_reason, _ = _stream_delta_details(data)
+    return content, thought, finish_reason is not None
+
+
+def _truncation_notice(finish_reason: str | None, native_finish_reason: str | None) -> str | None:
+    """Retourne un avis Markdown explicite si le modèle a interrompu sa réponse prématurément."""
+    if native_finish_reason == "RECITATION":
+        return (
+            "\n\n---\n"
+            "> ⚠️ **Réponse interrompue par le filtre anti-citation (`RECITATION`) de Gemini.** "
+            "Google bloque parfois la citation mot pour mot de longs extraits littéraires (même du domaine public). "
+            "Demandez un extrait plus court, une paraphrase, ou essayez un autre modèle (Claude, Mistral, GPT)."
+        )
+    if finish_reason == "content_filter":
+        reason_tag = f" (`{native_finish_reason}`)" if native_finish_reason else ""
+        return (
+            f"\n\n---\n"
+            f"> ⚠️ **Réponse interrompue par le filtre de contenu du fournisseur IA{reason_tag}.**"
+        )
+    if finish_reason == "length":
+        return (
+            "\n\n---\n"
+            "> ⚠️ **Réponse interrompue : limite maximale de longueur atteinte.** "
+            "Vous pouvez demander « Continue » pour obtenir la suite."
+        )
+    return None
 
 
 class ThinkTagSplitter:
@@ -389,6 +424,8 @@ async def stream_chat_events(
         request_json["temperature"] = settings.llm_temperature
 
     tag_splitter = ThinkTagSplitter()
+    last_finish_reason: str | None = None
+    last_native_finish_reason: str | None = None
 
     try:
         stream_timeout = _llm_stream_timeout(settings)
@@ -407,8 +444,11 @@ async def stream_chat_events(
                             yield {"type": "thought", "text": fin_t}
                         if fin_c:
                             yield {"type": "delta", "text": fin_c}
+                        notice = _truncation_notice(last_finish_reason, last_native_finish_reason)
+                        if notice:
+                            yield {"type": "delta", "text": notice}
                         return
-                    content, thought, done = _stream_delta_with_thought(data)
+                    content, thought, finish_reason, native_finish_reason = _stream_delta_details(data)
                     if thought:
                         yield {"type": "thought", "text": thought}
                     if content:
@@ -417,7 +457,11 @@ async def stream_chat_events(
                             yield {"type": "thought", "text": split_t}
                         if split_c:
                             yield {"type": "delta", "text": split_c}
-                    completed = completed or done
+                    if finish_reason is not None:
+                        last_finish_reason = finish_reason
+                        completed = True
+                    if native_finish_reason is not None:
+                        last_native_finish_reason = native_finish_reason
                     # A finish_reason can precede a final usage event and [DONE].
                 fin_c, fin_t = tag_splitter.finalize()
                 if fin_t:
@@ -426,6 +470,9 @@ async def stream_chat_events(
                     yield {"type": "delta", "text": fin_c}
                 if not completed:
                     raise ProviderError("La réponse IA a été interrompue ; réessayez.")
+                notice = _truncation_notice(last_finish_reason, last_native_finish_reason)
+                if notice:
+                    yield {"type": "delta", "text": notice}
     except httpx.TimeoutException:
         if completed:
             fin_c, fin_t = tag_splitter.finalize()

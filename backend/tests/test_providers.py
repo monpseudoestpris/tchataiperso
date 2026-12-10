@@ -2201,3 +2201,26 @@ def test_plan_report_outline_uses_research_plan_timeout(settings, transport):
     assert len(result["parts"]) == 2
     assert observed_timeouts[0]["read"] == 120.0
 
+
+def test_stream_chat_emits_explicit_notice_on_recitation_and_length(settings, transport):
+    recitation_sse = (
+        'data: {"choices":[{"delta":{"content":"Extrait coupé..."},"finish_reason":"content_filter","native_finish_reason":"RECITATION"}]}\n\n'
+        'data: [DONE]\n\n'
+    ).encode("utf-8")
+    transport(lambda request: httpx.Response(200, headers={"content-type": "text/event-stream"}, content=recitation_sse))
+    chunks = asyncio.run(collect_chat(settings))
+    joined = "".join(chunks)
+    assert "Extrait coupé..." in joined
+    assert "RECITATION" in joined
+
+    length_sse = (
+        'data: {"choices":[{"delta":{"content":"Début long..."},"finish_reason":"length"}]}\n\n'
+        'data: [DONE]\n\n'
+    ).encode("utf-8")
+    transport(lambda request: httpx.Response(200, headers={"content-type": "text/event-stream"}, content=length_sse))
+    chunks_len = asyncio.run(collect_chat(settings))
+    joined_len = "".join(chunks_len)
+    assert "Début long..." in joined_len
+    assert "limite maximale de longueur" in joined_len
+
+

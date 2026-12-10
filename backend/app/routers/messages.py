@@ -1745,6 +1745,7 @@ async def send_message(
                         user_message=body.content.strip(),
                         assistant_message=accumulated,
                         settings=settings,
+                        user_id=user.id,
                     )
                 except Exception as t_exc:
                     _logger.warning("Échec traitement mémoire espace thématique: %s", t_exc)
