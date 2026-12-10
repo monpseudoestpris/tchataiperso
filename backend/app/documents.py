@@ -145,9 +145,20 @@ def inspect_document(content: bytes, filename: str) -> tuple[str, str]:
         return "application/pdf", "\n".join(t for t in page_texts if t)[:MAX_EXTRACTED_CHARS]
     if suffix == ".docx":
         try:
+            max_docx_bytes = 40 * 1024 * 1024
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
-                if sum(item.file_size for item in archive.infolist()) > 40 * 1024 * 1024:
+                infos = archive.infolist()
+                if len(infos) > 2000 or sum(item.file_size for item in infos) > max_docx_bytes:
                     raise ValueError()
+                real_total = 0
+                for item in infos:
+                    if item.is_dir():
+                        continue
+                    with archive.open(item, "r") as zfp:
+                        chunk = zfp.read(max_docx_bytes - real_total + 1)
+                    real_total += len(chunk)
+                    if real_total > max_docx_bytes:
+                        raise ValueError()
             document = Document(io.BytesIO(content))
             paragraphs = [paragraph.text for paragraph in document.paragraphs]
             paragraphs.extend(" | ".join(cell.text for cell in row.cells) for table in document.tables for row in table.rows)

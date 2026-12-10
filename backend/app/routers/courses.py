@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any, Awaitable, TypeVar
 
 import httpx
@@ -537,13 +538,15 @@ async def create_course_from_upload(
 ) -> dict[str, Any]:
     if not files:
         raise HTTPException(status_code=400, detail="Veuillez sélectionner au moins un fichier.")
+    if len(files) > 20:
+        raise HTTPException(status_code=400, detail="Maximum 20 fichiers par import.")
     settings = get_settings(request)
 
     extracted_items: list[dict[str, Any]] = []
     combined_ocr: list[str] = []
 
     for up in files:
-        raw = await up.read()
+        raw = await up.read(_MAX_UPLOAD_BYTES + 1)
         if len(raw) > _MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail=f"Le fichier {up.filename} dépasse 45 Mo.")
         fname = up.filename or "document"
@@ -734,7 +737,7 @@ async def add_document_to_course(
 ) -> dict[str, Any]:
     course = _get_user_course(db, user.id, course_id)
     settings = get_settings(request)
-    raw = await file.read()
+    raw = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(raw) > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Fichier supérieur à 45 Mo.")
     fname = file.filename or "document"
@@ -903,12 +906,25 @@ def download_course_document_raw(
     blob = db.get(CourseDocumentBlob, doc.blob_sha256)
     if blob is None:
         raise HTTPException(status_code=404, detail="Binaire absent.")
+    raw_bytes = blob.content_bytes or b""
+    safe_fname = re.sub(r'["\\\r\n\x00]', "_", (doc.filename or "document").strip())[:180] or "document"
+    declared_mime = (doc.mime_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+    is_safe_inline = (
+        (declared_mime == "application/pdf" and raw_bytes.startswith(b"%PDF-"))
+        or (declared_mime == "image/png" and raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (declared_mime == "image/jpeg" and raw_bytes.startswith(b"\xff\xd8\xff"))
+        or (declared_mime == "image/gif" and raw_bytes[:6] in (b"GIF87a", b"GIF89a"))
+        or (declared_mime == "image/webp" and len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP")
+    )
+    disposition = "inline" if is_safe_inline else "attachment"
+    serve_mime = declared_mime if is_safe_inline else "application/octet-stream"
     return Response(
-        content=blob.content_bytes,
-        media_type=doc.mime_type or "application/octet-stream",
+        content=raw_bytes,
+        media_type=serve_mime,
         headers={
-            "Content-Disposition": f'inline; filename="{doc.filename}"',
+            "Content-Disposition": f'{disposition}; filename="{safe_fname}"',
             "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self';",
         },
     )
 
@@ -1567,17 +1583,22 @@ def export_course_super_html(
         .where(CourseArtifact.course_id == course.id, CourseArtifact.user_id == user.id)
         .order_by(CourseArtifact.updated_at.desc())
     ).all()
-    html_str = build_course_super_html(
-        db,
-        course=course,
-        documents=docs,
-        artifacts=artifacts,
-        options=payload.model_dump(),
+    from ..page_runtime import INLINE_HTML_SANDBOX_CSP, inject_sandbox_storage_shim
+
+    html_str = inject_sandbox_storage_shim(
+        build_course_super_html(
+            db,
+            course=course,
+            documents=docs,
+            artifacts=artifacts,
+            options=payload.model_dump(),
+        )
     )
     return HTMLResponse(
         content=html_str,
         headers={
             "Content-Disposition": f'inline; filename="{course.id[:8]}-super-cours.html"',
             "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": INLINE_HTML_SANDBOX_CSP,
         },
     )

@@ -154,6 +154,7 @@ def test_presentations_api_full_lifecycle_plan_edit_stream_regenerate_and_export
         html_inline = client.get(f"/api/presentations/{pres_id}/html")
         assert html_inline.status_code == 200
         assert "sandbox allow-scripts" in html_inline.headers.get("content-security-policy", "")
+        assert "frame-ancestors 'self'" in html_inline.headers.get("content-security-policy", "")
 
         html_dl = client.get(f"/api/presentations/{pres_id}/html?download=1")
         assert html_dl.status_code == 200

@@ -1099,6 +1099,8 @@ export function DynamicComponentBuilder({
                       <button
                         type="button"
                         className={`${styles.btn} ${styles.btnDanger}`}
+                        aria-label={`Supprimer l'étape ${st.title || sIdx + 1}`}
+                        title="Supprimer cette étape"
                         onClick={() =>
                           patchManifest({
                             pipeline_steps: draft.manifest.pipeline_steps.filter(

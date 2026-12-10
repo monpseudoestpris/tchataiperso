@@ -1052,6 +1052,24 @@ def test_rename_visual_doc_and_supplementary_file(tmp_path):
         assert supp_entry["title"] == "Perlae Imperii"
         assert supp_entry["filename"] == "Perlae Imperii.pdf"
 
+        # 3. Serving sécurisé : un vrai PDF est servi en inline avec CSP sandbox ; un binaire falsifié (HTML déguisé en PDF) bascule en attachment
+        serve_valid = alice.get(f"/api/visual-docs/{doc['id']}/supplementary-files/{link_id}")
+        assert serve_valid.status_code == 200
+        assert "inline" in serve_valid.headers.get("content-disposition", "")
+        assert "sandbox" in serve_valid.headers.get("content-security-policy", "")
+
+        from app.visual_doc_links import resolve_supplementary_file_path
+
+        supp_path = resolve_supplementary_file_path(settings.app_data_dir, doc["id"], supp_entry["storage_name"])
+        assert supp_path is not None
+        supp_path.write_bytes(b"<html><script>alert(1)</script></html>")
+
+        serve_spoofed = alice.get(f"/api/visual-docs/{doc['id']}/supplementary-files/{link_id}")
+        assert serve_spoofed.status_code == 200
+        assert "attachment" in serve_spoofed.headers.get("content-disposition", "")
+        assert serve_spoofed.headers.get("content-type", "").startswith("application/octet-stream")
+        assert "sandbox" in serve_spoofed.headers.get("content-security-policy", "")
+
 
 
 

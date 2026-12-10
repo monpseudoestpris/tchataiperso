@@ -31,7 +31,7 @@ python_has_venv() {
 find_local_python() {
   LOCAL_PYTHON_BIN=''
   local candidate=''
-  for candidate in python3.13 python3.12 python3; do
+  for candidate in python3.12 python3.13 python3; do
     if has_cmd "$candidate"; then
       local ver
       ver="$(python_version_of "$candidate")"
@@ -64,7 +64,11 @@ ensure_base_tools() {
   fi
 
   if [[ ${#missing_pkgs[@]} -eq 0 ]]; then
-    log_ok "Outils de base présents (curl, git${OS_TYPE:+, acl})."
+    if [[ "$OS_TYPE" == "linux" ]]; then
+      log_ok "Outils de base présents (curl, git, acl)."
+    else
+      log_ok "Outils de base présents (curl, git)."
+    fi
     return 0
   fi
 

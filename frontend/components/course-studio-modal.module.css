@@ -186,7 +186,7 @@
 }
 
 .btnDanger {
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
   border-color: rgba(220, 38, 38, 0.45);
   box-shadow: 0 3px 0 rgba(220, 38, 38, 0.25);
 }
@@ -223,7 +223,7 @@
 
 .closeBtn:hover {
   background: linear-gradient(135deg, #ef4444, #ec4899);
-  border-color: #dc2626;
+  border-color: var(--status-danger-ink, #dc2626);
   color: #ffffff;
   transform: perspective(500px) translateY(-3px) rotateX(8deg) scale(1.04);
 }
@@ -1162,7 +1162,7 @@
   border-radius: 10px;
   background: rgba(220, 38, 38, 0.1);
   border: 1px solid rgba(220, 38, 38, 0.35);
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
   font-size: 13px;
   margin-bottom: 12px;
   display: flex;
@@ -1703,13 +1703,13 @@
 }
 
 .quizOptionWrong {
-  border-color: #dc2626;
+  border-color: var(--status-danger-ink, #dc2626);
   background: color-mix(in srgb, #dc2626 10%, var(--bg-surface, var(--sidebar)));
 }
 
 .quizOptionWrong .quizOptionLetter {
   background: #dc2626;
-  border-color: #dc2626;
+  border-color: var(--status-danger-ink, #dc2626);
   color: #ffffff;
 }
 
@@ -2600,7 +2600,7 @@
 .reciteLevelPro {
   background: rgba(220, 38, 38, 0.15);
   border-color: rgba(220, 38, 38, 0.4);
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
 }
 
 .reciteRange {

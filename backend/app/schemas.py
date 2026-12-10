@@ -1,7 +1,7 @@
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class FigureAnnotation(BaseModel):
@@ -165,6 +165,7 @@ class CreateConversation(BaseModel):
     theme: str | None = Field(default=None, max_length=80)
     keywords: list[str] | None = Field(default=None, max_length=5)
     topic_space_id: str | None = None
+    is_pinned: bool | None = None
     creativity: float | None = Field(default=None, ge=0.0, le=1.0)
     sampling_params: SamplingParameters | None = None
     visual_doc_ids: list[str] = Field(default_factory=list, max_length=5)
@@ -176,6 +177,7 @@ class UpdateConversation(BaseModel):
     theme: str | None = Field(default=None, max_length=80)
     keywords: list[str] | None = Field(default=None, max_length=5)
     topic_space_id: str | None = None
+    is_pinned: bool | None = None
     creativity: float | None = Field(default=None, ge=0.0, le=1.0)
     sampling_params: SamplingParameters | None = None
     clear_creativity: bool = False
@@ -709,6 +711,185 @@ class ImproveSoundPrompt(BaseModel):
 VALID_BLOG_CATEGORIES = {"news", "facts", "images", "videos", "tips", "stats", "quotes", "concepts"}
 
 
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_SAFE_HTTP_URL_RE = re.compile(r"^https?://[^\s<>\"']+$", re.IGNORECASE)
+
+VALID_BLOG_PRESETS = {
+    "grand_quotidien",
+    "kinfolk",
+    "observateur_nuit",
+    "carnet_litteraire",
+    "atelier_obsidienne",
+    "gazette_tech",
+    "galerie_monocle",
+    "edition_terracotta",
+}
+VALID_BLOG_SURFACES = {"auto", "alabaster", "pure", "sepia", "slate", "obsidian"}
+VALID_BLOG_ACCENTS = {
+    "sienna",
+    "forest",
+    "navy",
+    "burgundy",
+    "indigo",
+    "gold",
+    "teal",
+    "plum",
+    "slate",
+    "rose",
+    "amber",
+    "cyan",
+    "custom",
+}
+VALID_BLOG_TYPOGRAPHIES = {"editorial", "press", "literary", "modern", "technical"}
+VALID_BLOG_LAYOUTS = {"magazine", "editorial", "bento", "newsletter", "gallery"}
+VALID_BLOG_HEADER_STYLES = {"journal", "hero", "minimal", "split"}
+VALID_BLOG_CARD_STYLES = {"hairline", "elevated", "glass", "borderless"}
+VALID_BLOG_CARD_TINTS = {"monochrome", "subtle", "editorial"}
+VALID_BLOG_RADII = {"sharp", "soft", "rounded"}
+VALID_BLOG_DENSITIES = {"airy", "balanced", "compact"}
+VALID_BLOG_FONT_SCALES = {"sm", "md", "lg"}
+VALID_BLOG_READING_WIDTHS = {"narrow", "normal", "wide"}
+VALID_BLOG_COVER_HEIGHTS = {"compact", "medium", "tall"}
+
+
+class BlogDesignConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    preset: str | None = Field(default=None, max_length=40)
+    surface: str = Field(default="alabaster", max_length=24)
+    accent: str = Field(default="sienna", max_length=24)
+    custom_accent: str | None = Field(default=None, max_length=16)
+    typography: str = Field(default="editorial", max_length=24)
+    layout: str = Field(default="magazine", max_length=24)
+    header_style: str = Field(default="journal", max_length=24)
+    card_style: str = Field(default="hairline", max_length=24)
+    card_tint: str = Field(default="monochrome", max_length=24)
+    radius: str = Field(default="soft", max_length=16)
+    density: str = Field(default="balanced", max_length=16)
+    font_scale: str = Field(default="md", max_length=16)
+    reading_width: str = Field(default="wide", max_length=16)
+    cover_image_url: str | None = Field(default=None, max_length=1000)
+    cover_height: str = Field(default="medium", max_length=16)
+    tagline: str | None = Field(default=None, max_length=220)
+    author_name: str | None = Field(default=None, max_length=80)
+    kicker: str | None = Field(default=None, max_length=60)
+    show_trends: bool = True
+    show_images: bool = True
+    show_badges: bool = True
+    show_sources: bool = True
+    show_reading_time: bool = True
+
+    @field_validator("preset")
+    @classmethod
+    def validate_preset(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        clean = value.strip().lower()
+        return clean if clean in VALID_BLOG_PRESETS else None
+
+    @field_validator("surface")
+    @classmethod
+    def validate_surface(cls, value: str) -> str:
+        clean = (value or "alabaster").strip().lower()
+        return clean if clean in VALID_BLOG_SURFACES else "alabaster"
+
+    @field_validator("accent")
+    @classmethod
+    def validate_accent(cls, value: str) -> str:
+        clean = (value or "sienna").strip().lower()
+        return clean if clean in VALID_BLOG_ACCENTS else "sienna"
+
+    @field_validator("custom_accent")
+    @classmethod
+    def validate_custom_accent(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        clean = value.strip()
+        if not _HEX_COLOR_RE.match(clean):
+            raise ValueError("La couleur personnalisée doit être au format hexadécimal #RRGGBB")
+        return clean.lower()
+
+    @field_validator("typography")
+    @classmethod
+    def validate_typography(cls, value: str) -> str:
+        clean = (value or "editorial").strip().lower()
+        return clean if clean in VALID_BLOG_TYPOGRAPHIES else "editorial"
+
+    @field_validator("layout")
+    @classmethod
+    def validate_layout(cls, value: str) -> str:
+        clean = (value or "magazine").strip().lower()
+        return clean if clean in VALID_BLOG_LAYOUTS else "magazine"
+
+    @field_validator("header_style")
+    @classmethod
+    def validate_header_style(cls, value: str) -> str:
+        clean = (value or "journal").strip().lower()
+        return clean if clean in VALID_BLOG_HEADER_STYLES else "journal"
+
+    @field_validator("card_style")
+    @classmethod
+    def validate_card_style(cls, value: str) -> str:
+        clean = (value or "hairline").strip().lower()
+        return clean if clean in VALID_BLOG_CARD_STYLES else "hairline"
+
+    @field_validator("card_tint")
+    @classmethod
+    def validate_card_tint(cls, value: str) -> str:
+        clean = (value or "monochrome").strip().lower()
+        return clean if clean in VALID_BLOG_CARD_TINTS else "monochrome"
+
+    @field_validator("radius")
+    @classmethod
+    def validate_radius(cls, value: str) -> str:
+        clean = (value or "soft").strip().lower()
+        return clean if clean in VALID_BLOG_RADII else "soft"
+
+    @field_validator("density")
+    @classmethod
+    def validate_density(cls, value: str) -> str:
+        clean = (value or "balanced").strip().lower()
+        return clean if clean in VALID_BLOG_DENSITIES else "balanced"
+
+    @field_validator("font_scale")
+    @classmethod
+    def validate_font_scale(cls, value: str) -> str:
+        clean = (value or "md").strip().lower()
+        return clean if clean in VALID_BLOG_FONT_SCALES else "md"
+
+    @field_validator("reading_width")
+    @classmethod
+    def validate_reading_width(cls, value: str) -> str:
+        clean = (value or "normal").strip().lower()
+        return clean if clean in VALID_BLOG_READING_WIDTHS else "normal"
+
+    @field_validator("cover_height")
+    @classmethod
+    def validate_cover_height(cls, value: str) -> str:
+        clean = (value or "medium").strip().lower()
+        return clean if clean in VALID_BLOG_COVER_HEIGHTS else "medium"
+
+    @field_validator("cover_image_url")
+    @classmethod
+    def validate_cover_image_url(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        clean = value.strip()
+        if not clean:
+            return None
+        if not _SAFE_HTTP_URL_RE.match(clean):
+            raise ValueError("L'URL de couverture doit commencer par http:// ou https://")
+        return clean
+
+    @field_validator("tagline", "author_name", "kicker")
+    @classmethod
+    def trim_optional_design_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        clean = value.strip()
+        return clean or None
+
+
 class CreateBlog(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
     title: str | None = Field(default=None, max_length=200)
@@ -716,6 +897,7 @@ class CreateBlog(BaseModel):
     theme: str = Field(default="sunset", max_length=50)
     topic_category: str = Field(default="general", max_length=60)
     categories: list[str] = Field(default_factory=lambda: ["news"])
+    design_config: BlogDesignConfig | None = None
 
     @field_validator("prompt")
     @classmethod
@@ -758,6 +940,7 @@ class UpdateBlog(BaseModel):
     theme: str | None = Field(default=None, max_length=50)
     topic_category: str | None = Field(default=None, max_length=60)
     categories: list[str] | None = None
+    design_config: BlogDesignConfig | None = None
 
     @field_validator("title", "prompt")
     @classmethod

@@ -437,6 +437,7 @@ def import_component_recipe(
         else {}
     )
     with sessions() as db:
+        _validate_user_component_graph(db, user.id, None, manifest)
         comp = DynamicComponent(
             user_id=user.id,
             manifest_json=manifest,

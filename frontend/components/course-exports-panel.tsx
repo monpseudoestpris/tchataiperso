@@ -8,6 +8,7 @@ import {
   type CourseArtifactItem,
   type CourseDetail,
 } from "@/lib/courses-api";
+import { injectSandboxStorageShim } from "@/lib/code-canvas";
 import styles from "./course-studio-modal.module.css";
 
 interface CourseExportsPanelProps {
@@ -148,7 +149,7 @@ export function CourseExportsPanel({
           <iframe
             title="Aperçu Super HTML"
             sandbox="allow-scripts"
-            srcDoc={htmlPreview}
+            srcDoc={injectSandboxStorageShim(htmlPreview)}
             className={styles.docPreviewFrame}
             style={{ marginTop: 14, height: 520 }}
           />

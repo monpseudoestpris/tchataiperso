@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef } from "react";
 import { Check, CircleAlert, Compass, ExternalLink, Globe2, LoaderCircle, Search, X } from "lucide-react";
 import { collectResearchSites, type ResearchRun } from "@/lib/research-activity";
+import { safeExternalHref, safeHostname } from "@/lib/url-safety";
 import styles from "./research-activity-modal.module.css";
 
 type Props = {
@@ -57,10 +58,13 @@ export function ResearchActivityModal({ run, sources, onClose }: Props) {
           <h3>Sites et documents</h3>
           <p className={styles.hint}>« Trouvé » correspond à un résultat de recherche. « Page lue » indique qu’un contenu textuel a été récupéré depuis la page.</p>
           {!sites.length && <p className={styles.empty}>{running ? "Les premiers documents apparaîtront ici dès leur découverte." : "Aucun document exploitable n’a été reçu."}</p>}
-          <ul className={styles.sites}>{sites.map(site => <li key={site.url}>
-            <a href={site.url} target="_blank" rel="noopener noreferrer"><span>{site.title}</span><ExternalLink size={13} /></a>
-            <div><span>{new URL(site.url).hostname}</span><span className={styles.siteState} data-state={site.state}>{siteLabels[site.state]}</span></div>
-          </li>)}</ul>
+          <ul className={styles.sites}>{sites.map(site => {
+            const safeSiteHref = safeExternalHref(site.url);
+            return <li key={site.url}>
+              {safeSiteHref ? <a href={safeSiteHref} target="_blank" rel="noopener noreferrer"><span>{site.title}</span><ExternalLink size={13} /></a> : <span>{site.title}</span>}
+              <div><span>{safeHostname(site.url)}</span><span className={styles.siteState} data-state={site.state}>{siteLabels[site.state]}</span></div>
+            </li>;
+          })}</ul>
         </section>
       </div>
     </div>

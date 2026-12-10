@@ -10,7 +10,7 @@ import {
   api, errorMessage, type Config, type GeneratedSound,
   createGeneratedSound, fetchGeneratedSounds, improveSoundPrompt, translateSoundPrompt, deleteGeneratedSound
 } from "@/lib/api";
-import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "@/components/studio-modal-controls";
 
 type SoundStudioModalProps = {
   config: Config | null;
@@ -404,6 +404,7 @@ function SoundPlayer({
         type="button"
         className="sound-player-mute-btn"
         onClick={toggleMute}
+        aria-label={isMuted ? "Rétablir le son" : "Couper le son"}
         title={isMuted ? "Rétablir le son" : "Couper le son"}
       >
         {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
@@ -454,6 +455,7 @@ export function SoundStudioModal({
 
   const sfxPromptRef = useRef<HTMLTextAreaElement>(null);
   const musicPromptRef = useRef<HTMLTextAreaElement>(null);
+  useModalEscape(true, onClose, { disabled: Boolean(busy) });
 
   useEffect(() => {
     let cancelled = false;
@@ -684,7 +686,16 @@ export function SoundStudioModal({
     <div
       className="sound-studio-backdrop"
       data-studio-backdrop-fullscreen={backdropFsAttr}
-      onClick={onClose}
+      onClick={e => {
+        if (
+          e.target === e.currentTarget &&
+          !busy &&
+          !sfxPrompt.trim() &&
+          !musicPrompt.trim()
+        ) {
+          onClose();
+        }
+      }}
     >
       <div
         className="sound-studio-dialog"
@@ -1465,6 +1476,8 @@ export function SoundStudioModal({
                   <button
                     type="button"
                     className="sound-search-clear"
+                    aria-label="Effacer le filtre de recherche"
+                    title="Effacer"
                     onClick={() => setSearchFilter("")}
                   >
                     <X size={14} />

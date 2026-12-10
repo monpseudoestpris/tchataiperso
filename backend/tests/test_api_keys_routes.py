@@ -65,8 +65,15 @@ def test_non_admin_forbidden_and_family_switch_blocked_without_admin_password(tm
         )
         assert client.post("/api/settings/api-keys/test", json={"key_name": "mistral_api_key"}).status_code == 403
 
-        # 2. Le membre bascule sur le compte Admin via le groupe familial (sans mot de passe Admin)
-        switch_res = client.post(f"/api/family/switch/{admin_id}")
+        # 2. Le membre ne peut pas basculer sur le compte Admin sans mot de passe Admin
+        blocked_switch = client.post(f"/api/family/switch/{admin_id}")
+        assert blocked_switch.status_code == 403
+
+        # Avec le mot de passe Admin, le basculement vers l'administrateur réussit
+        switch_res = client.post(
+            f"/api/family/switch/{admin_id}",
+            json={"password": "AdminStrongPass!99"},
+        )
         assert switch_res.status_code == 200
         assert switch_res.json()["is_admin"] is True
 

@@ -66,7 +66,7 @@
   font-size: 0.74rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out;
 }
 
 .btn:hover:not(:disabled) {
@@ -134,6 +134,15 @@
   height: 560px;
   min-width: 100%;
   min-height: 100%;
+}
+
+@media (max-width: 768px) {
+  .board {
+    width: 100%;
+    max-width: 100%;
+    min-height: 360px;
+    height: auto;
+  }
 }
 
 .svgLayer {
@@ -446,7 +455,7 @@
   color: #cbd5e1;
   font-size: 0.7rem;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: background-color 0.12s ease-out, border-color 0.12s ease-out, color 0.12s ease-out;
 }
 
 .optionChip:hover {
@@ -467,4 +476,10 @@
   justify-content: space-between;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace * {
+    transition: none !important;
+  }
 }

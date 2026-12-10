@@ -93,8 +93,14 @@ def test_family_group_lifecycle_and_fast_switch(settings):
         assert session_res2.status_code == 200
         assert session_res2.json()["username"] == "emma_martin"
 
-        # 7. Depuis Emma, switch de retour vers le parent_admin
-        switch_res3 = client.post(f"/api/family/switch/{parent_info['id']}")
+        # 7. Depuis Emma (non-admin), le switch vers parent_admin exige le mot de passe admin
+        blocked_admin_switch = client.post(f"/api/family/switch/{parent_info['id']}")
+        assert blocked_admin_switch.status_code == 403
+
+        switch_res3 = client.post(
+            f"/api/family/switch/{parent_info['id']}",
+            json={"password": "admin_password_123"},
+        )
         assert switch_res3.status_code == 200
         assert switch_res3.json()["username"] == "parent_admin"
 
@@ -134,4 +140,74 @@ def test_family_group_lifecycle_and_fast_switch(settings):
         # Vérification que la session est invalidée
         post_logout = client.get("/api/auth/session")
         assert post_logout.status_code == 401
+
+
+def test_family_switch_revokes_previous_session_and_forwarded_https_cookies(settings):
+    from http.cookies import SimpleCookie
+
+    with setup_app_and_client(settings) as (client, app):
+        client.post("/api/family", json={"name": "Famille HTTPS"})
+        create_res = client.post(
+            "/api/family/members",
+            json={"username": "lea_https", "password": "password_lea_123"},
+        )
+        assert create_res.status_code == 201
+        lea_id = next(m["id"] for m in create_res.json()["members"] if m["username"] == "lea_https")
+
+        old_cookie = client.cookies.get(settings.session_cookie_name)
+        assert old_cookie
+
+        # Requête HTTP interne derrière reverse-proxy HTTPS (url.scheme == "http", X-Forwarded-Proto == "https")
+        switch_res = client.post(
+            f"/api/family/switch/{lea_id}",
+            headers={"X-Forwarded-Proto": "https"},
+        )
+        assert switch_res.status_code == 200
+        raw_switch_cookie = switch_res.headers.get("set-cookie", "")
+        assert "Secure" in raw_switch_cookie
+
+        parsed = SimpleCookie()
+        parsed.load(raw_switch_cookie)
+        new_cookie = parsed[settings.session_cookie_name].value
+        assert new_cookie and new_cookie != old_cookie
+
+        # L'ancien jeton doit être révoqué en base et refusé en 401 s'il est rejoué
+        origin = settings.origins[0]
+        with TestClient(app, base_url=origin, headers={"Origin": origin}) as replay_client:
+            replay_client.cookies.set(settings.session_cookie_name, old_cookie)
+            assert replay_client.get("/api/auth/session").status_code == 401
+
+        # Simulation du navigateur HTTPS renvoyant le nouveau cookie via le proxy HTTP
+        client.cookies.clear()
+        client.cookies.set(settings.session_cookie_name, new_cookie)
+        logout_res = client.post("/api/auth/logout", headers={"X-Forwarded-Proto": "https"})
+        assert logout_res.status_code == 204
+        assert "Secure" in logout_res.headers.get("set-cookie", "")
+
+
+def test_family_link_enforces_max_members_limit(settings):
+    from app.routers.family import MAX_FAMILY_MEMBERS
+
+    with setup_app_and_client(settings) as (client, app):
+        client.post("/api/family", json={"name": "Grande Famille"})
+        # 1 membre (parent_admin) déjà présent ; on crée MAX_FAMILY_MEMBERS - 1 membres
+        for idx in range(MAX_FAMILY_MEMBERS - 1):
+            r = client.post(
+                "/api/family/members",
+                json={"username": f"membre_{idx}", "password": "password_membre_123"},
+            )
+            assert r.status_code == 201
+
+        with app.state.sessions() as db:
+            extra = User(username="extra_link", password_hash=hash_password("extra_pass_123"), is_admin=False)
+            db.add(extra)
+            db.commit()
+
+        over_limit = client.post(
+            "/api/family/link",
+            json={"username": "extra_link", "password": "extra_pass_123"},
+        )
+        assert over_limit.status_code == 400
+        assert str(MAX_FAMILY_MEMBERS) in over_limit.json()["detail"]
+
 

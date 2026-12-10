@@ -90,3 +90,16 @@ def test_legacy_data_requires_an_explicit_owner(tmp_path, monkeypatch):
     with engine.connect() as connection:
         assert connection.execute(text("SELECT user_id FROM conversations WHERE id = 'legacy-conversation'")).scalar_one() is None
     engine.dispose()
+
+
+def test_prepare_schema_rejects_unknown_revision(tmp_path):
+    database = tmp_path / "unknown-rev.db"
+    database_url = f"sqlite:///{database}"
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        connection.exec_driver_sql("INSERT INTO alembic_version (version_num) VALUES ('9999_unknown_revision')")
+    settings = Settings(_env_file=None, app_data_dir=tmp_path, database_url=database_url)
+    with pytest.raises(SystemExit, match="Révision de base non reconnue"):
+        cli.prepare_schema(settings)
+    engine.dispose()

@@ -6,6 +6,31 @@ Garantit que tous les liens, onglets, ancres et boutons fonctionnent dans l'ifra
 
 import re
 
+INLINE_HTML_SANDBOX_CSP = (
+    "sandbox allow-scripts allow-forms allow-popups allow-downloads allow-modals; "
+    "default-src 'none'; "
+    "style-src 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src https://fonts.gstatic.com data:; "
+    "script-src 'unsafe-inline'; "
+    "img-src data: blob: https: http:; "
+    "media-src data: blob:; "
+    "form-action 'none'; "
+    "frame-ancestors 'self';"
+)
+
+# Profil plus restrictif pour les pages publiques `/p/{token}` : pas de modales bloquantes,
+# pas de balises <img> sortantes (tracking pixel), et interdiction totale d'embarquement iframe tiers.
+PUBLIC_PAGE_SANDBOX_CSP = (
+    "sandbox allow-scripts allow-forms allow-popups allow-downloads; "
+    "default-src 'none'; "
+    "style-src 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src https://fonts.gstatic.com data:; "
+    "script-src 'unsafe-inline'; "
+    "img-src data: blob:; "
+    "form-action 'none'; "
+    "frame-ancestors 'none';"
+)
+
 CLAIR_PAGE_RUNTIME_JS = """
 // === cLAIr Pages - Runtime Universel d'Interactivité, Navigation & Robustesse ===
 (function() {

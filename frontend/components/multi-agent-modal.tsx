@@ -27,7 +27,7 @@ import type {
 } from "@/lib/api";
 import { api, generateAiPersona } from "@/lib/api";
 import { useModelFavorites } from "@/lib/model-favorites";
-import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "@/components/studio-modal-controls";
 
 type MultiAgentModalProps = {
   isOpen: boolean;
@@ -249,6 +249,8 @@ export function MultiAgentModal({
       setAgents((prev) => prev.map((ag) => ({ ...ag, model: modelSyncKey })));
     }
   }
+
+  useModalEscape(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -539,7 +541,9 @@ export function MultiAgentModal({
     <div
       className="modal-backdrop"
       data-studio-backdrop-fullscreen={backdropFsAttr}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       role="presentation"
     >
       <div

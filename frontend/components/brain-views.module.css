@@ -469,7 +469,7 @@
 }
 
 .liveBlockError {
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
   font-size: 0.8rem;
 }
 

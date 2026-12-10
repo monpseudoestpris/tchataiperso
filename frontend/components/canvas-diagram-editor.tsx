@@ -850,6 +850,8 @@ export function CanvasDiagramEditor({
                           type="button"
                           className={styles.btn}
                           style={{ padding: "4px" }}
+                          aria-label="Supprimer cette entrée"
+                          title="Supprimer cette entrée"
                           onClick={() =>
                             updateNode(selectedNode.id, n =>
                               n.brick
@@ -982,6 +984,8 @@ export function CanvasDiagramEditor({
                             type="button"
                             className={styles.btn}
                             style={{ padding: "4px" }}
+                            aria-label="Supprimer ce champ de sortie"
+                            title="Supprimer ce champ"
                             onClick={() =>
                               updateNode(selectedNode.id, n =>
                                 n.brick

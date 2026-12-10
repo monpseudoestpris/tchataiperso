@@ -25,18 +25,6 @@ from .courses_router_ai import extract_json_object
 _FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
 _MD_HEADING_RE = re.compile(r"^(#{1,4})\s+(.+)$")
 
-_ZOOM_CACHE_DDL = """
-CREATE TABLE IF NOT EXISTS brain_zoom_cache (
-    user_id TEXT NOT NULL,
-    note_id TEXT NOT NULL,
-    zoom_kind TEXT NOT NULL,
-    sha256 TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (user_id, note_id, zoom_kind)
-);
-"""
-
 
 def _read_zoom_cache(
     brain_data_dir: Path,
@@ -46,7 +34,6 @@ def _read_zoom_cache(
     sha256: str,
 ) -> dict[str, Any] | None:
     with connect_brain_db(brain_data_dir) as conn:
-        conn.execute(_ZOOM_CACHE_DDL)
         row = conn.execute(
             """
             SELECT payload_json FROM brain_zoom_cache
@@ -72,7 +59,6 @@ def _write_zoom_cache(
     payload: dict[str, Any],
 ) -> None:
     with connect_brain_db(brain_data_dir) as conn:
-        conn.execute(_ZOOM_CACHE_DDL)
         conn.execute(
             """
             INSERT INTO brain_zoom_cache (user_id, note_id, zoom_kind, sha256, payload_json, updated_at)

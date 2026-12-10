@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useModalEscape } from "./studio-modal-controls";
 import { executePageBrick, errorMessage, type Model } from "@/lib/api";
 import {
   createBrickFromTemplate,
@@ -73,6 +74,7 @@ function CanvasBricksModalContent({
   const [testing, setTesting] = useState(false);
   const [testOutput, setTestOutput] = useState<string | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
+  useModalEscape(true, onClose, { disabled: saving || testing });
 
   const activeBrick = useMemo(
     () => draftBricks.find(b => b.id === selectedId) ?? draftBricks[0] ?? null,
@@ -248,7 +250,7 @@ function CanvasBricksModalContent({
     <div
       className={styles.backdrop}
       onClick={e => {
-        if (e.target === e.currentTarget && !saving) onClose();
+        if (e.target === e.currentTarget && !saving && !testing) onClose();
       }}
       role="dialog"
       aria-modal="true"
@@ -284,7 +286,7 @@ function CanvasBricksModalContent({
                 Briques de l&apos;app ({draftBricks.length})
               </h3>
               {draftBricks.length === 0 ? (
-                <p style={{ fontSize: "0.76rem", color: "#64748b", margin: "0 0 0.5rem" }}>
+                <p style={{ fontSize: "0.76rem", color: "var(--ink-muted, #64748b)", margin: "0 0 0.5rem" }}>
                   Aucune brique attachée. Ajoutez un modèle ci-dessous.
                 </p>
               ) : (
@@ -319,6 +321,7 @@ function CanvasBricksModalContent({
                           type="button"
                           className={`${styles.btn} ${styles.btnDanger}`}
                           style={{ padding: "0.25rem 0.4rem" }}
+                          aria-label={`Retirer la brique ${b.name}`}
                           title="Retirer cette brique"
                           onClick={e => {
                             e.stopPropagation();
@@ -363,7 +366,7 @@ function CanvasBricksModalContent({
                       <div style={{ fontSize: "0.78rem", fontWeight: 700 }}>
                         + {tpl.brick.name}
                       </div>
-                      <div style={{ fontSize: "0.69rem", color: "#64748b", lineHeight: 1.25 }}>
+                      <div style={{ fontSize: "0.69rem", color: "var(--ink-muted, #64748b)", lineHeight: 1.25 }}>
                         {tpl.tagline}
                       </div>
                     </div>
@@ -870,7 +873,7 @@ function CanvasBricksModalContent({
         </div>
 
         <footer className={styles.footer}>
-          <span style={{ fontSize: "0.76rem", color: "#64748b" }}>
+          <span style={{ fontSize: "0.76rem", color: "var(--ink-muted, #64748b)" }}>
             Les briques activent automatiquement <code>window.clair.runBrick(...)</code> et un widget interactif sécurisé (sans clé API côté client).
           </span>
           <div style={{ display: "flex", gap: "0.5rem" }}>

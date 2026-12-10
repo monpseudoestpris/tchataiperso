@@ -17,6 +17,8 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { useModalEscape } from "./studio-modal-controls";
 import { api, errorMessage, type AuthUser, type FamilyGroupInfo, type FamilyMember } from "@/lib/api";
 
 export function FamilyModal({
@@ -30,11 +32,13 @@ export function FamilyModal({
   familyInfo: FamilyGroupInfo | null;
   onClose: () => void;
   onFamilyUpdated: (info: FamilyGroupInfo) => void;
-  onSwitchAccount: (targetUserId: string) => Promise<void>;
+  onSwitchAccount: (targetUserId: string, adminPassword?: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [dialogSpec, setDialogSpec] = useState<BrainInlineDialogSpec | null>(null);
+  useModalEscape(true, onClose, { disabled: busy || Boolean(dialogSpec) });
 
   // Initialisation / Renommage groupe
   const [isEditingName, setIsEditingName] = useState(false);
@@ -120,26 +124,58 @@ export function FamilyModal({
     }
   }
 
-  async function handleRemoveMember(member: FamilyMember) {
-    if (!confirm(`Détacher le compte « ${member.username} » du groupe familial ?`)) return;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const updated = await api<FamilyGroupInfo>(`/family/members/${member.id}`, {
-        method: "DELETE",
-      });
-      onFamilyUpdated(updated);
-      setNotice(`Compte « ${member.username} » détaché.`);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+  function handleRemoveMember(member: FamilyMember) {
+    setDialogSpec({
+      mode: "confirm",
+      title: "Détacher un membre du foyer",
+      description: `Détacher le compte « ${member.username} » du groupe familial ? Ses données personnelles sont conservées.`,
+      confirmLabel: "Détacher le compte",
+      cancelLabel: "Conserver dans le foyer",
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true); setError(""); setNotice("");
+        try {
+          const updated = await api<FamilyGroupInfo>(`/family/members/${member.id}`, {
+            method: "DELETE",
+          });
+          onFamilyUpdated(updated);
+          setNotice(`Compte « ${member.username} » détaché.`);
+        } catch (err) {
+          setError(errorMessage(err));
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   }
 
-  async function handleSwitch(targetUserId: string) {
+  async function handleSwitch(member: FamilyMember) {
+    if (member.is_admin && !currentUser.is_admin) {
+      setDialogSpec({
+        mode: "prompt",
+        inputType: "password",
+        title: `Basculer sur « ${member.username} »`,
+        description: "Ce compte possède les droits administrateur. Saisissez son mot de passe pour confirmer.",
+        placeholder: "Mot de passe administrateur",
+        confirmLabel: "Déverrouiller et basculer",
+        cancelLabel: "Annuler",
+        onConfirm: async (pwd) => {
+          setBusy(true); setError("");
+          try {
+            await onSwitchAccount(member.id, pwd);
+            onClose();
+          } catch (err) {
+            setError(errorMessage(err));
+          } finally {
+            setBusy(false);
+          }
+        },
+      });
+      return;
+    }
     setBusy(true); setError("");
     try {
-      await onSwitchAccount(targetUserId);
+      await onSwitchAccount(member.id);
       onClose();
     } catch (err) {
       setError(errorMessage(err));
@@ -147,11 +183,15 @@ export function FamilyModal({
     }
   }
 
+  const hasUnsavedDraft = Boolean(
+    newUsername.trim() || newPassword || linkUsername.trim() || linkPassword || isEditingName,
+  );
+
   return (
     <div
       className="modal-backdrop family-backdrop"
       onMouseDown={event => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !busy && !hasUnsavedDraft) onClose();
       }}
     >
       <section
@@ -286,7 +326,7 @@ export function FamilyModal({
                             type="button"
                             className="family-switch-action-btn"
                             disabled={busy}
-                            onClick={() => void handleSwitch(member.id)}
+                            onClick={() => void handleSwitch(member)}
                             title={`Basculer immédiatement sur le compte ${member.username}`}
                           >
                             <ArrowRightLeft size={14} />
@@ -424,6 +464,7 @@ export function FamilyModal({
           </div>
         )}
       </section>
+      <BrainInlineDialog spec={dialogSpec} onClose={() => setDialogSpec(null)} />
     </div>
   );
 }

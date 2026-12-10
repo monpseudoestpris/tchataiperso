@@ -805,14 +805,18 @@ def import_zip_vault(
             if len(infos) > MAX_ZIP_FILES:
                 raise HTTPException(422, f"Archive limitée à {MAX_ZIP_FILES} fichiers.")
             for info in infos:
-                total_uncompressed += info.file_size
-                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                if info.file_size > MAX_ZIP_UNCOMPRESSED_BYTES:
                     raise HTTPException(413, "Taille décompressée maximale dépassée (60 Mo).")
                 raw_name = info.filename.replace("\\", "/").lstrip("/")
                 if not raw_name or raw_name.startswith("__MACOSX/") or "/.git/" in f"/{raw_name}":
                     continue
                 ext = Path(raw_name).suffix.lower()
-                data = zf.read(info)
+                remaining = MAX_ZIP_UNCOMPRESSED_BYTES - total_uncompressed
+                with zf.open(info, "r") as entry_fp:
+                    data = entry_fp.read(remaining + 1)
+                total_uncompressed += len(data)
+                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                    raise HTTPException(413, "Taille décompressée maximale dépassée (60 Mo).")
                 if ext in {".md", ".markdown"}:
                     rel_in = f"{base_folder}/{raw_name}" if base_folder else raw_name
                     try:

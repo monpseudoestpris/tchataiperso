@@ -151,7 +151,7 @@
   color: inherit;
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .brickCard,
@@ -206,7 +206,7 @@
   font-size: 0.68rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .catChip,
@@ -240,7 +240,7 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .templateBtn,
@@ -416,7 +416,7 @@
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .btn,
@@ -496,4 +496,10 @@
 :global(.dark) .footer {
   background: #1e293b;
   border-color: #334155;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal * {
+    transition: none !important;
+  }
 }

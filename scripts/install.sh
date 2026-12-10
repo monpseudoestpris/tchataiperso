@@ -225,7 +225,8 @@ install_local_stack() {
 
   log_info "Installation des dépendances frontend (npm ci)..."
   npm --prefix "$repo_dir/frontend" ci --no-audit --no-fund
-  log_ok "Dépendances frontend installées."
+  node "$repo_dir/frontend/scripts/sync-vad-assets.mjs"
+  log_ok "Dépendances frontend et assets VAD installés."
 
   if [[ "$init_sqlite" == true ]]; then
     log_info "Initialisation de la base SQLite locale..."

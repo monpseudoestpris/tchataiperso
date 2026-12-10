@@ -1041,12 +1041,21 @@ export function CourseActivitiesPanel({
             .map((node) => node.outerHTML)
             .join("\n");
 
+          const safeCourseTitle = String(course.title ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+          const cleanHeadStyles = headStyles.replace(/<script\b[\s\S]*?(?:<\/script>|$)/gi, "");
+          const cleanPagesHtml = pagesHtml.replace(/<script\b[\s\S]*?(?:<\/script>|$)/gi, "");
+
           const docHtml = `<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8" />
-<title>Fiches Bristol — ${course.title}</title>
-${headStyles}
+<title>Fiches Bristol — ${safeCourseTitle}</title>
+${cleanHeadStyles}
 <style>
   @page { size: A4 landscape; margin: 14mm; }
   *, *::before, *::after {
@@ -1105,11 +1114,12 @@ ${headStyles}
 </style>
 </head>
 <body>
-${pagesHtml}
+${cleanPagesHtml}
 </body>
 </html>`;
 
           const iframe = document.createElement("iframe");
+          iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
           iframe.style.position = "fixed";
           iframe.style.right = "0";
           iframe.style.bottom = "0";

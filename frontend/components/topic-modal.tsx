@@ -1,5 +1,7 @@
 "use client";
 
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { useModalEscape } from "./studio-modal-controls";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   BookOpen,
@@ -112,6 +114,7 @@ export function TopicModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
   const [activeTab, setActiveTab] = useState<"resume" | "conversations" | "memories" | "resources" | "events">("resume");
   const [isCreating, setIsCreating] = useState(!topicId);
 
@@ -151,6 +154,7 @@ export function TopicModal({
 
   // Export menu
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  useModalEscape(open, onClose, { disabled: loading || Boolean(confirmSpec) });
 
   useEffect(() => {
     if (!toast) return;
@@ -274,18 +278,28 @@ export function TopicModal({
     }
   }
 
-  async function handleDeleteTopic() {
+  function handleDeleteTopic() {
     if (!topic) return;
-    if (!confirm(`Supprimer l'espace « ${topic.title} » ? Les conversations resteront conservées hors-espace.`)) return;
-    setLoading(true);
-    try {
-      await deleteTopic(topic.id);
-      onTopicsChanged?.();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors de la suppression");
-      setLoading(false);
-    }
+    const targetTopic = topic;
+    setConfirmSpec({
+      mode: "confirm",
+      title: "Supprimer l'espace thématique",
+      description: `Supprimer l'espace « ${targetTopic.title} » ? Les conversations resteront conservées hors-espace.`,
+      confirmLabel: "Supprimer l'espace",
+      cancelLabel: "Conserver l'espace",
+      danger: true,
+      onConfirm: async () => {
+        setLoading(true);
+        try {
+          await deleteTopic(targetTopic.id);
+          onTopicsChanged?.();
+          onClose();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Erreur lors de la suppression");
+          setLoading(false);
+        }
+      },
+    });
   }
 
   async function handleCycleStatus(mem: TopicMemory) {
@@ -635,7 +649,16 @@ export function TopicModal({
     <div
       className={styles.backdrop}
       onClick={e => {
-        if (e.target === e.currentTarget && !loading) onClose();
+        if (
+          e.target === e.currentTarget &&
+          !loading &&
+          !(isCreating && newTitle.trim()) &&
+          !(isEditing && editTitle.trim()) &&
+          !memFact.trim() &&
+          !resTitle.trim()
+        ) {
+          onClose();
+        }
       }}
       role="dialog"
       aria-modal="true"
@@ -1222,7 +1245,7 @@ export function TopicModal({
 
                       {decisions.length > 0 && (
                         <div style={{ marginTop: "0.5rem" }}>
-                          <span style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.78rem", fontWeight: 700, color: "#6b21a8", marginBottom: "0.35rem" }}>
+                          <span style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.78rem", fontWeight: 700, color: "var(--chroma-violet, #6b21a8)", marginBottom: "0.35rem" }}>
                             <Lightbulb size={13} />
                             <span>Décisions d&apos;architecture enregistrées ({decisions.length})</span>
                           </span>
@@ -1791,6 +1814,7 @@ export function TopicModal({
           </>
         )}
       </div>
+      <BrainInlineDialog spec={confirmSpec} onClose={() => setConfirmSpec(null)} />
     </div>
   );
 }

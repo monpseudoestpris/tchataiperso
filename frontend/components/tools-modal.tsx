@@ -19,6 +19,7 @@ import {
   Play,
   Presentation,
   Puzzle,
+  Scale,
   TrendingUp,
   Users,
   Volume2,
@@ -32,7 +33,7 @@ import {
   type StandaloneStudioSlug,
 } from "@/lib/studio-standalone-registry";
 import { ComponentIcon } from "./dynamic-component-renderer";
-import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
+import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "./studio-modal-controls";
 import styles from "./tools-modal.module.css";
 
 export interface ToolsModalProps {
@@ -50,6 +51,7 @@ export interface ToolsModalProps {
   onOpenComponents?: () => void;
   onOpenComponentById?: (id: string) => void;
   onOpenHermes?: () => void;
+  onOpenArena?: () => void;
   onOpenVisualDocs?: () => void;
   onOpenVideos?: () => void;
   onOpenPresentations?: () => void;
@@ -106,6 +108,7 @@ export function ToolsModal({
   onOpenComponents,
   onOpenComponentById,
   onOpenHermes,
+  onOpenArena,
   onOpenVisualDocs,
   onOpenVideos,
   onOpenPresentations,
@@ -124,6 +127,7 @@ export function ToolsModal({
 }: ToolsModalProps) {
   const [activeTheme, setActiveTheme] = useState<ThemeId>("all");
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  useModalEscape(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -372,6 +376,22 @@ export function ToolsModal({
             iconToneClass: styles.toneAccent,
             newTabSlug: "components" as StandaloneStudioSlug,
             onClick: onOpenComponents,
+          },
+        ]
+      : []),
+    ...(onOpenArena
+      ? [
+          {
+            id: "arena",
+            title: "Arène de Réflexion",
+            desc: "Confrontez 2 à 6 modèles de réflexion (Round 1 à l'aveugle, critiques croisées, chaînes de pensée et Verdict Juge).",
+            actionLabel: "Lancer un débat",
+            tooltip: "Ouvrir le Studio Arène de Réflexion",
+            badgeText: "2–6 Modèles · Thinking",
+            icon: <Scale size={19} />,
+            iconToneClass: styles.toneAccent,
+            newTabSlug: "arena" as StandaloneStudioSlug,
+            onClick: onOpenArena,
           },
         ]
       : []),

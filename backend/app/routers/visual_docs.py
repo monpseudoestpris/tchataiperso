@@ -599,13 +599,41 @@ def serve_visual_doc_supplementary_file(
     if file_path is None:
         raise HTTPException(404, "Fichier introuvable sur le disque")
 
-    disposition = "inline" if mime_type in {"application/pdf", "text/plain", "image/png", "image/jpeg", "image/webp"} else "attachment"
+    try:
+        with file_path.open("rb") as fh:
+            magic_head = fh.read(64)
+    except OSError as exc:
+        raise HTTPException(404, "Fichier introuvable sur le disque") from exc
+
+    declared_mime = (mime_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+    is_safe_inline = (
+        (declared_mime == "application/pdf" and magic_head.startswith(b"%PDF-"))
+        or (declared_mime == "image/png" and magic_head.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (declared_mime == "image/jpeg" and magic_head.startswith(b"\xff\xd8\xff"))
+        or (declared_mime == "image/gif" and magic_head[:6] in (b"GIF87a", b"GIF89a"))
+        or (
+            declared_mime == "image/webp"
+            and len(magic_head) >= 12
+            and magic_head[:4] == b"RIFF"
+            and magic_head[8:12] == b"WEBP"
+        )
+        or (declared_mime == "text/plain" and b"\x00" not in magic_head)
+    )
+    disposition = "inline" if is_safe_inline else "attachment"
+    serve_mime = "text/plain; charset=utf-8" if (is_safe_inline and declared_mime == "text/plain") else (
+        declared_mime if is_safe_inline else "application/octet-stream"
+    )
     return FileResponse(
         file_path,
-        media_type=mime_type,
+        media_type=serve_mime,
         filename=orig_filename,
         content_disposition_type=disposition,
-        headers={"X-Content-Type-Options": "nosniff"},
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": (
+                "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self';"
+            ),
+        },
     )
 
 

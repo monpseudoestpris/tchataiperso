@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Brain, Check, LoaderCircle, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { api, errorMessage, skillToSlug, type Config, type Conversation, type SamplingParameters, type Skill } from "@/lib/api";
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
 import { CreativityControl, formatCreativityBadge } from "@/components/creativity-control";
 
 type SkillsPanelProps = {
@@ -43,6 +44,7 @@ export function SkillsPanel({ conversation, model, config, onClose, onConversati
   const [prompt, setPrompt] = useState("");
   const [creativity, setCreativity] = useState<number | null>(null);
   const [samplingParams, setSamplingParams] = useState<SamplingParameters | null>(null);
+  const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
   const improveAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -174,20 +176,34 @@ export function SkillsPanel({ conversation, model, config, onClose, onConversati
     setError("");
   }
 
-  async function deleteSkill(skill: Skill) {
-    if (busy || !window.confirm(`Supprimer la compétence « ${skill.name} » ?`)) return;
-    setBusy("delete"); setError("");
-    try {
-      await api(`/skills/${skill.id}`, { method: "DELETE" });
-      const next = skills.filter(item => item.id !== skill.id);
-      setSkills(next);
-      onSkillsChange?.(next);
-      if (conversation?.skills?.some(item => item.id === skill.id)) {
-        onConversationChange({ ...conversation, skills: conversation.skills.filter(item => item.id !== skill.id) });
-      }
-      if (editingId === skill.id) clearEditor();
-    } catch (err) { setError(errorMessage(err)); }
-    finally { setBusy(""); }
+  function deleteSkill(skill: Skill) {
+    if (busy) return;
+    setConfirmSpec({
+      mode: "confirm",
+      title: `Supprimer « ${skill.name} » ?`,
+      description: "Cette compétence sera définitivement retirée de votre bibliothèque et des conversations associées.",
+      confirmLabel: "Supprimer la compétence",
+      cancelLabel: "Conserver",
+      danger: true,
+      onConfirm: async () => {
+        setBusy("delete");
+        setError("");
+        try {
+          await api(`/skills/${skill.id}`, { method: "DELETE" });
+          const next = skills.filter(item => item.id !== skill.id);
+          setSkills(next);
+          onSkillsChange?.(next);
+          if (conversation?.skills?.some(item => item.id === skill.id)) {
+            onConversationChange({ ...conversation, skills: conversation.skills.filter(item => item.id !== skill.id) });
+          }
+          if (editingId === skill.id) clearEditor();
+        } catch (err) {
+          setError(errorMessage(err));
+        } finally {
+          setBusy("");
+        }
+      },
+    });
   }
 
   return <aside className="skills-panel" aria-label="Compétences">
@@ -279,5 +295,6 @@ export function SkillsPanel({ conversation, model, config, onClose, onConversati
         </div>
       </form>
     </div>
+    <BrainInlineDialog spec={confirmSpec} onClose={() => setConfirmSpec(null)} />
   </aside>;
 }

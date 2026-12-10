@@ -524,6 +524,32 @@ export type BlogThemeCategoryDef = {
   sample_prompts?: string[];
   sources: BlogThemeSourceItem[];
 };
+export type BlogDesignConfig = {
+  preset?: string | null;
+  surface?: "auto" | "alabaster" | "pure" | "sepia" | "slate" | "obsidian";
+  accent?: string;
+  custom_accent?: string | null;
+  typography?: "editorial" | "press" | "literary" | "modern" | "technical";
+  layout?: "magazine" | "editorial" | "bento" | "newsletter" | "gallery";
+  header_style?: "journal" | "hero" | "minimal" | "split";
+  card_style?: "hairline" | "elevated" | "glass" | "borderless";
+  card_tint?: "monochrome" | "subtle" | "editorial";
+  radius?: "sharp" | "soft" | "rounded";
+  density?: "airy" | "balanced" | "compact";
+  font_scale?: "sm" | "md" | "lg";
+  reading_width?: "narrow" | "normal" | "wide";
+  cover_image_url?: string | null;
+  cover_height?: "compact" | "medium" | "tall";
+  tagline?: string | null;
+  author_name?: string | null;
+  kicker?: string | null;
+  show_trends?: boolean;
+  show_images?: boolean;
+  show_badges?: boolean;
+  show_sources?: boolean;
+  show_reading_time?: boolean;
+};
+
 export type Blog = {
   id: string;
   title: string;
@@ -532,6 +558,7 @@ export type Blog = {
   theme?: string;
   topic_category?: string;
   categories?: string[];
+  design_config?: BlogDesignConfig;
   created_at: string;
   updated_at: string;
   posts_count: number;
@@ -648,6 +675,7 @@ export type Conversation = {
   theme?: string;
   keywords?: string[];
   topic_space_id?: string | null;
+  is_pinned?: boolean;
   creativity?: number | null;
   sampling_params?: SamplingParameters | null;
   created_at: string;
@@ -847,10 +875,10 @@ export type StreamEvent =
     }
   | { type: "error"; data: { message: string } };
 
-import { ApiError, api, errorMessage, responseError } from "./api-client";
+import { ApiError, api, errorMessage, isAbortError, responseError } from "./api-client";
 import type { FundamentalsSchedule } from "./finance-api";
 
-export { ApiError, api, errorMessage };
+export { ApiError, api, errorMessage, isAbortError };
 export * from "./finance-api";
 export * from "./finance-portfolio-api";
 export * from "./dynamic-components";
@@ -1057,15 +1085,19 @@ export async function fetchSavedVideo(savedVideoId: string): Promise<SavedVideoD
   return api<SavedVideoDetail>(`/videos/${savedVideoId}`);
 }
 
-export async function importSavedVideo(body: {
-  url: string;
-  action?: "none" | SavedVideoAction;
-  custom_prompt?: string;
-  model?: string | null;
-}): Promise<SavedVideoDetail> {
+export async function importSavedVideo(
+  body: {
+    url: string;
+    action?: "none" | SavedVideoAction;
+    custom_prompt?: string;
+    model?: string | null;
+  },
+  options?: { signal?: AbortSignal },
+): Promise<SavedVideoDetail> {
   return api<SavedVideoDetail>("/videos", {
     method: "POST",
     body: JSON.stringify(body),
+    signal: options?.signal,
   });
 }
 
@@ -1076,10 +1108,12 @@ export async function generateSavedVideoAnalysis(
     custom_prompt?: string;
     model?: string | null;
   },
+  options?: { signal?: AbortSignal },
 ): Promise<SavedVideoDetail> {
   return api<SavedVideoDetail>(`/videos/${savedVideoId}/generate`, {
     method: "POST",
     body: JSON.stringify(body),
+    signal: options?.signal,
   });
 }
 
@@ -1251,17 +1285,22 @@ export async function improveBlogPrompt(body: {
   });
 }
 
-export async function createBlog(body: {
-  prompt: string;
-  title?: string;
-  auto_refresh?: boolean;
-  theme?: string;
-  topic_category?: string;
-  categories?: string[];
-}): Promise<Blog> {
+export async function createBlog(
+  body: {
+    prompt: string;
+    title?: string;
+    auto_refresh?: boolean;
+    theme?: string;
+    topic_category?: string;
+    categories?: string[];
+    design_config?: BlogDesignConfig;
+  },
+  options?: { signal?: AbortSignal },
+): Promise<Blog> {
   return api<Blog>("/blogs", {
     method: "POST",
     body: JSON.stringify(body),
+    signal: options?.signal,
   });
 }
 
@@ -1274,6 +1313,7 @@ export async function updateBlog(
     theme?: string;
     topic_category?: string;
     categories?: string[];
+    design_config?: BlogDesignConfig;
   },
 ): Promise<Blog> {
   return api<Blog>(`/blogs/${blogId}`, {
@@ -1290,9 +1330,11 @@ export async function deleteBlog(blogId: string): Promise<void> {
 
 export async function refreshBlog(
   blogId: string,
+  options?: { signal?: AbortSignal },
 ): Promise<{ blog: Blog; new_post: BlogPost }> {
   return api<{ blog: Blog; new_post: BlogPost }>(`/blogs/${blogId}/refresh`, {
     method: "POST",
+    signal: options?.signal,
   });
 }
 
@@ -1786,6 +1828,16 @@ export type WarehouseStats = {
   db_size_bytes?: number;
 };
 
+export type NextEarningsInfo = {
+  report_date: string;
+  fiscal_date: string;
+  timing: string;
+  timing_code: "before_market" | "after_market" | "";
+  currency: string;
+  eps_estimate: number | null;
+  days_until: number;
+};
+
 export type FinancialDashboardData = {
   symbol: string;
   eod_ticker: string;
@@ -1812,6 +1864,7 @@ export type FinancialDashboardData = {
   financial_stats: FinancialStats;
   url_eod: string;
   url_yahoo: string;
+  next_earnings?: NextEarningsInfo | null;
 };
 
 export type StatementRow = { key: string; label: string; values: (number | null)[] };
@@ -1856,6 +1909,29 @@ export async function fetchFinanceStatements(
   return api<FinancialStatements>(`/finance/statements?${qs.toString()}`);
 }
 
+export type AnnualComputedHistoryRow = {
+  fiscal_year: string;
+  period_date: string;
+  ref_price: number | null;
+  scores: Record<string, number | null>;
+  intrinsic: Record<string, number | null>;
+};
+
+export type AnnualComputedHistoryResponse = {
+  symbol: string;
+  currency: string;
+  rows: AnnualComputedHistoryRow[];
+};
+
+export async function fetchFinanceAnnualHistory(
+  symbol: string,
+  refresh = false,
+): Promise<AnnualComputedHistoryResponse> {
+  const qs = new URLSearchParams({ symbol });
+  if (refresh) qs.set("refresh", "true");
+  return api<AnnualComputedHistoryResponse>(`/finance/annual-history?${qs.toString()}`);
+}
+
 export type FinanceRange = "1d" | "1w" | "1m" | "3m" | "6m" | "1y" | "2y" | "5y" | "10y" | "max";
 
 export async function fetchFinanceDetails(
@@ -1886,6 +1962,7 @@ export type DossierScoreCriteria = {
 export type FinancialDossier = {
   symbol: string;
   currency: string;
+  reporting_currency?: string;
   source_provider: string;
   source_label: string;
   warehouse_stats?: WarehouseStats;
@@ -1959,13 +2036,19 @@ export type FinancialDossier = {
     officers: { name: string; title: string; age: number | null }[];
     insiders: {
       date: string;
+      report_date?: string;
       name: string;
       relation: string;
+      transaction_code?: string;
+      acquired_disposed?: string;
       action: string;
+      action_code?: string;
       shares: number | null;
       price: number | null;
       amount: number | null;
       signed_amount: number | null;
+      post_shares?: number | null;
+      sec_link?: string;
     }[];
     insiders_net_amount: number | null;
     funds: { name: string; date: string; shares: number | null; weight_pct: number | null; change_pct: number | null }[];
@@ -2383,6 +2466,12 @@ export type PrincipalIndexInfo = {
   constituents_count: number;
   last_price: number | null;
   change_pct: number | null;
+  perf_1d?: number | null;
+  perf_1w?: number | null;
+  perf_1m?: number | null;
+  perf_6m?: number | null;
+  perf_1y?: number | null;
+  sparkline?: number[];
   as_of: string | null;
 };
 
@@ -2885,6 +2974,12 @@ export type CommodityQuoteItem = {
   cached: boolean;
   last_price: number | null;
   change_pct: number | null;
+  perf_1d?: number | null;
+  perf_1w?: number | null;
+  perf_1m?: number | null;
+  perf_6m?: number | null;
+  perf_1y?: number | null;
+  sparkline?: number[];
   as_of: string | null;
   source: string;
 };
@@ -2998,6 +3093,7 @@ export type WatchlistItem = {
   sector?: string;
   has_fundamentals?: boolean;
   timeframe?: "day" | "week" | "month" | "quarter";
+  next_earnings?: NextEarningsInfo | null;
 };
 
 export type WatchlistStateResponse = {

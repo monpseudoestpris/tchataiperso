@@ -4,6 +4,7 @@ import { Download, RefreshCw, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { formatBrainHtml, type BrainHtmlTheme } from "@/lib/brain-api";
 import { renderLatexInHtml } from "@/lib/brain-html-katex";
+import { injectSandboxStorageShim } from "@/lib/code-canvas";
 import styles from "./brain-studio.module.css";
 
 export interface BrainNoteWebHtml {
@@ -150,7 +151,7 @@ export function BrainNoteWebPane({
       ) : noteWebHtml ? (
         <iframe
           title={noteWebHtml.title}
-          srcDoc={renderedHtml}
+          srcDoc={injectSandboxStorageShim(renderedHtml)}
           sandbox="allow-scripts"
           className={styles.docIframe}
         />

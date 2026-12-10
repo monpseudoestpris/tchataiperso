@@ -114,13 +114,13 @@ export function BrainHandwritingModal({ open, noteId, onClose, onSaved }: BrainH
   }, [open, strokes, paper, redraw]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || busy) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, busy, onClose]);
 
   if (!open || !noteId) return null;
 
@@ -179,7 +179,12 @@ export function BrainHandwritingModal({ open, noteId, onClose, onSaved }: BrainH
   };
 
   return (
-    <div className={styles.modalBackdrop} onClick={onClose}>
+    <div
+      className={styles.modalBackdrop}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy && strokes.length === 0) onClose();
+      }}
+    >
       <div
         className={styles.handwritingModal}
         role="dialog"

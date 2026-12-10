@@ -8,6 +8,7 @@ from app.config import Settings
 from app.models import Base
 from app import language_models  # noqa: F401  (tables Langues — ADR-0014)
 from app import code_models  # noqa: F401  (tables Studio Code — ADR-0015)
+from app import arena_models  # noqa: F401  (tables Arène de Réflexion)
 
 config = context.config
 if config.config_file_name is not None:

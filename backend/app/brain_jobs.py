@@ -63,19 +63,23 @@ _ACTION_SENTENCE_RE = re.compile(
 )
 
 _WAKE_EVENT: asyncio.Event | None = None
+_WAKE_LOOP: asyncio.AbstractEventLoop | None = None
 
 
 def _get_wake_event() -> asyncio.Event:
-    global _WAKE_EVENT
-    if _WAKE_EVENT is None:
+    global _WAKE_EVENT, _WAKE_LOOP
+    running_loop = asyncio.get_running_loop()
+    if _WAKE_EVENT is None or _WAKE_LOOP is not running_loop:
         _WAKE_EVENT = asyncio.Event()
+        _WAKE_LOOP = running_loop
     return _WAKE_EVENT
 
 
 def notify_brain_worker() -> None:
     try:
         loop = asyncio.get_running_loop()
-        loop.call_soon(_get_wake_event().set)
+        if _WAKE_EVENT is not None and _WAKE_LOOP is loop:
+            loop.call_soon(_WAKE_EVENT.set)
     except RuntimeError:
         pass
 
@@ -664,6 +668,29 @@ async def drain_pending_jobs(settings: Any, brain_data_dir: Path, *, max_jobs: i
         if ok:
             processed += 1
     return processed
+
+
+def checkpoint_brain_index(brain_data_dir: Path) -> dict[str, Any]:
+    """Exécute un checkpoint SQLite WAL complet sur `brain_index.db` s'il existe sur disque."""
+    import sqlite3
+
+    db_file = brain_data_dir.resolve() / "brain_index.db"
+    if not db_file.exists():
+        return {"checkpointed": False, "exists": False, "busy": 0, "log_frames": 0, "checkpointed_frames": 0}
+    conn = sqlite3.connect(str(db_file), timeout=10.0)
+    try:
+        row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        conn.commit()
+    finally:
+        conn.close()
+    busy, log_frames, ckpt_frames = (int(row[0]), int(row[1]), int(row[2])) if row else (0, 0, 0)
+    return {
+        "checkpointed": busy == 0,
+        "exists": True,
+        "busy": busy,
+        "log_frames": log_frames,
+        "checkpointed_frames": ckpt_frames,
+    }
 
 
 async def run_brain_jobs_worker_loop(settings: Any) -> None:

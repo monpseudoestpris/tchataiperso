@@ -299,6 +299,9 @@ def parse_youtube_captions(raw_text: str) -> list[tuple[float, str]]:
             return segments
 
     # 2. XML formats (srv3 timedtext v3 OR classic transcript XML)
+    upper_head = cleaned[:4096].upper()
+    if "<!DOCTYPE" in upper_head or "<!ENTITY" in upper_head:
+        raise ValueError("Entités XML externes ou DOCTYPE interdits dans les sous-titres.")
     root = ET.fromstring(cleaned)
     p_nodes = root.findall(".//p")
     if p_nodes:

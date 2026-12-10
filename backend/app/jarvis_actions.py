@@ -739,7 +739,18 @@ async def execute_trigger_webhook_tool(
 
     headers = {"User-Agent": "cLAIr-Jarvis-Webhook/1.0"}
     if header_name and header_val:
-        headers[header_name] = header_val
+        clean_hn = header_name.strip()
+        clean_hv = header_val.strip()
+        forbidden_hdrs = {"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer"}
+        if (
+            "\r" in clean_hn
+            or "\n" in clean_hn
+            or "\r" in clean_hv
+            or "\n" in clean_hv
+            or clean_hn.lower() in forbidden_hdrs
+        ):
+            return {"error": "Nom ou valeur d'en-tête HTTP réservé ou invalide sur ce webhook."}
+        headers[clean_hn] = clean_hv
 
     try:
         async with httpx.AsyncClient(timeout=_WEBHOOK_TIMEOUT, follow_redirects=False) as client:

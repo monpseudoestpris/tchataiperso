@@ -20,6 +20,7 @@ from ..google_cloud import has_llm_access
 from ..google_deep_research import plan_google_deep_research
 from ..learn_html import generate_learn_course_html
 from ..models import Conversation, DeepSearchReport, LearnReport, Message, User
+from ..page_runtime import INLINE_HTML_SANDBOX_CSP, inject_sandbox_storage_shim
 from ..presentation_html import (
     generate_chat_presentation_html,
     generate_report_presentation_html,
@@ -212,6 +213,10 @@ def get_deep_search_report_html(
             sources=report.sources or [],
             created_at_str=report.created_at.strftime("%d/%m/%Y") if report.created_at else None,
         )
+        headers["X-Content-Type-Options"] = "nosniff"
+        if not download:
+            html_doc = inject_sandbox_storage_shim(html_doc)
+            headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
         return Response(
             content=html_doc,
             media_type="text/html; charset=utf-8",
@@ -261,6 +266,10 @@ async def get_deep_search_report_slides(
         created_at_str=created_at_str,
         sources=sources,
     )
+    headers["X-Content-Type-Options"] = "nosniff"
+    if not download:
+        html_doc = inject_sandbox_storage_shim(html_doc)
+        headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
     return Response(
         content=html_doc,
         media_type="text/html; charset=utf-8",
@@ -530,6 +539,10 @@ def get_learn_report_html(
             sources=report.sources or [],
             created_at_str=report.created_at.strftime("%d/%m/%Y") if report.created_at else None,
         )
+        headers["X-Content-Type-Options"] = "nosniff"
+        if not download:
+            html_doc = inject_sandbox_storage_shim(html_doc)
+            headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
         return Response(
             content=html_doc,
             media_type="text/html; charset=utf-8",
@@ -579,6 +592,10 @@ async def get_learn_report_slides(
         created_at_str=created_at_str,
         sources=sources,
     )
+    headers["X-Content-Type-Options"] = "nosniff"
+    if not download:
+        html_doc = inject_sandbox_storage_shim(html_doc)
+        headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
     return Response(
         content=html_doc,
         media_type="text/html; charset=utf-8",
@@ -802,11 +819,14 @@ async def get_message_html(
                 "conversation" if scope in ("conversation", "all") else "turn",
                 "" if scope in ("conversation", "all") else message.id,
             )
-        headers = {}
+        html_doc = inject_sandbox_storage_shim(html_doc)
+        headers = {"X-Content-Type-Options": "nosniff"}
         if download:
             clean_ascii = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
             clean_filename = re.sub(r"[^a-zA-Z0-9_\-]", "_", clean_ascii).strip("_")[:40] or "document"
             headers["Content-Disposition"] = f'attachment; filename="{clean_filename}.html"'
+        else:
+            headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
 
         return Response(
             content=html_doc,
@@ -940,11 +960,15 @@ async def get_message_slides(
             "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
             "Pragma": "no-cache",
             "Expires": "0",
+            "X-Content-Type-Options": "nosniff",
         }
         if download:
             clean_ascii = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
             clean_filename = re.sub(r"[^a-zA-Z0-9_\-]", "_", clean_ascii).strip("_")[:40] or "presentation"
             headers["Content-Disposition"] = f'attachment; filename="{clean_filename}-slides.html"'
+        else:
+            html_doc = inject_sandbox_storage_shim(html_doc)
+            headers["Content-Security-Policy"] = INLINE_HTML_SANDBOX_CSP
 
         return Response(
             content=html_doc,

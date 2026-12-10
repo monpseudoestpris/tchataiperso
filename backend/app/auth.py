@@ -31,3 +31,14 @@ def verify_password(password: str, encoded: str) -> bool:
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError):
         return False
+
+
+def resolve_cookie_secure(
+    *,
+    configured_secure: bool,
+    url_scheme: str,
+    forwarded_proto_header: str | None,
+) -> bool:
+    """Active le flag `Secure` si configuré ou si la requête arrive en HTTPS (direct ou via reverse-proxy)."""
+    forwarded_proto = (forwarded_proto_header or "").split(",")[0].strip().lower()
+    return bool(configured_secure or forwarded_proto == "https" or (url_scheme or "").lower() == "https")

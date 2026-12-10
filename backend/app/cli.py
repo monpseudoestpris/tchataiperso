@@ -5,6 +5,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -19,11 +20,20 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_REVISION = "0001_auth_owner_nullable"
 
 
-def upgrade(settings: Settings, revision: str) -> None:
+def _alembic_config(settings: Settings) -> Config:
     config = Config(str(ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(ROOT / "migrations"))
     config.set_main_option("sqlalchemy.url", settings.db_url.replace("%", "%%"))
-    command.upgrade(config, revision)
+    return config
+
+
+def _known_revisions(settings: Settings) -> set[str]:
+    script = ScriptDirectory.from_config(_alembic_config(settings))
+    return {rev.revision for rev in script.walk_revisions() if rev.revision}
+
+
+def upgrade(settings: Settings, revision: str) -> None:
+    command.upgrade(_alembic_config(settings), revision)
 
 
 def prepare_schema(settings: Settings) -> None:
@@ -35,50 +45,7 @@ def prepare_schema(settings: Settings) -> None:
         engine.dispose()
     if current is None:
         upgrade(settings, SCHEMA_REVISION)
-    elif current not in {
-        SCHEMA_REVISION,
-        "0002_require_data_owner",
-        "0003_add_skills",
-        "0004_attachment_extraction",
-        "0005_add_generated_images",
-        "0006_add_conversation_metadata",
-        "0007_add_blogs_and_posts",
-        "0008_add_blog_theme",
-        "0009_add_deep_search_reports",
-        "0010_add_family_groups",
-        "0011_add_learn_reports",
-        "0012_add_generated_sounds",
-        "0013_add_music_columns",
-        "0014_add_user_settings",
-        "0015_add_auto_memory",
-        "0016_add_agent_teams",
-        "0017_add_blog_categories",
-        "0018_add_chat_sites",
-        "0019_add_creativity_params",
-        "0020_add_finance_workspace",
-        "0021_add_finance_moat",
-        "0022_add_webpage_apps_and_bricks",
-        "0023_add_agent_personas",
-        "0024_add_finance_watchlists",
-        "0025_add_watchlist_item_note",
-        "0026_add_finance_report_extracts",
-        "0027_add_visual_documents",
-        "0028_add_user_default_voice",
-        "0029_add_visual_doc_category",
-        "0030_add_visual_doc_links",
-        "0031_add_saved_videos",
-        "0032_add_blog_topic_category",
-        "0033_add_api_key_overrides",
-        "0034_add_presentations_studio",
-        "0035_add_dynamic_components",
-        "0036_add_youtube_channels",
-        "0037_add_jarvis_personal_actions",
-        "0038_add_finance_saved_screeners",
-        "0039_add_finance_backtest_strategies",
-        "0040_add_courses_studio",
-        "0041_add_language_studio",
-        "0042_add_code_studio",
-    }:
+    elif current not in _known_revisions(settings):
         raise SystemExit(f"Révision de base non reconnue : {current}")
 
 
@@ -140,7 +107,7 @@ def main() -> None:
     migrate_parser = commands.add_parser("migrate-legacy", help="attribuer explicitement les données existantes")
     migrate_parser.add_argument("--owner", default="", help="nom d'utilisateur admin propriétaire de l'historique")
     args = parser.parse_args()
-    settings = Settings(_env_file=ROOT.parent / ".env")
+    settings = Settings()
 
     if args.action == "migrate-schema":
         prepare_schema(settings)

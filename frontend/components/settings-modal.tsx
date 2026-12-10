@@ -70,6 +70,7 @@ export function SettingsModal({
   const previewUrlRef = useRef<string | null>(null);
 
   const [defaultSystemPrompt, setDefaultSystemPrompt] = useState("");
+  const initialPromptRef = useRef("");
   const [presets, setPresets] = useState<PromptPreset[]>([]);
   const [personas, setPersonas] = useState<Array<{ id: string; name: string; role: string; avatar: string; prompt: string }>>([]);
   const [hasPendingApiKeys, setHasPendingApiKeys] = useState(false);
@@ -109,7 +110,9 @@ export function SettingsModal({
     ])
       .then(([data, teamsRes]) => {
         if (!active) return;
-        setSystemPrompt(data.system_prompt || "");
+        const loadedPrompt = data.system_prompt || "";
+        initialPromptRef.current = loadedPrompt;
+        setSystemPrompt(loadedPrompt);
         setPromptCacheEnabled(data.prompt_cache_enabled ?? true);
         setAutoMemoryEnabled(data.auto_memory_enabled ?? true);
         setDefaultVoice(data.default_voice || currentUser.default_voice || serverDefaultVoice);
@@ -122,7 +125,9 @@ export function SettingsModal({
       .catch((err) => {
         if (!active) return;
         // Fallback to current user data if endpoint fails
-        setSystemPrompt(currentUser.system_prompt || "");
+        const fallbackPrompt = currentUser.system_prompt || "";
+        initialPromptRef.current = fallbackPrompt;
+        setSystemPrompt(fallbackPrompt);
         setPromptCacheEnabled(currentUser.prompt_cache_enabled ?? true);
         setAutoMemoryEnabled(currentUser.auto_memory_enabled ?? true);
         setDefaultVoice(currentUser.default_voice || serverDefaultVoice);
@@ -221,7 +226,9 @@ export function SettingsModal({
         }),
       });
 
-      setSystemPrompt(res.system_prompt || "");
+      const savedPrompt = res.system_prompt || "";
+      initialPromptRef.current = savedPrompt;
+      setSystemPrompt(savedPrompt);
       setPromptCacheEnabled(res.prompt_cache_enabled ?? true);
       setAutoMemoryEnabled(res.auto_memory_enabled ?? true);
       setDefaultVoice(res.default_voice || serverDefaultVoice);
@@ -274,7 +281,22 @@ export function SettingsModal({
   const approxTokens = Math.max(0, Math.round(systemPrompt.length / 4));
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (
+          e.target === e.currentTarget &&
+          !saving &&
+          !hasPendingApiKeys &&
+          systemPrompt === initialPromptRef.current
+        ) {
+          onClose();
+        }
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+    >
       <div className="settings-modal-container" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <header className="settings-modal-header">

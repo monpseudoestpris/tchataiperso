@@ -16,6 +16,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { ArenaStudioModal } from "@/components/arena-studio-modal";
 import { AuthPanel } from "@/components/auth-panel";
 import { BlogModal } from "@/components/blog-modal";
 import { DeepSearchModal } from "@/components/deep-search-modal";
@@ -75,10 +76,14 @@ export interface StudioStandaloneShellProps {
 }
 
 const VALID_FINANCE_TABS: readonly FinanceMainTab[] = [
+  "sectors",
   "search_indices",
   "fundamentals",
   "chart_tech",
   "screener",
+  "earnings",
+  "insiders",
+  "thematic_reports",
   "portfolio",
   "data_sync",
   "trading_game",
@@ -94,7 +99,7 @@ const STUDIO_CATEGORIES: ReadonlyArray<{
   { label: "Savoir & Notes", accentFrom: "var(--chroma-indigo, #4f46e5)", accentTo: "var(--chroma-violet, #7c3aed)", slugs: ["notes", "learn", "study", "visual-docs"] },
   { label: "Création", accentFrom: "var(--chroma-rose, #e11d48)", accentTo: "var(--chroma-amber, #d97706)", slugs: ["images", "presentations", "pages", "sounds", "blogs"] },
   { label: "Analyse & Marchés", accentFrom: "var(--chroma-emerald, #059669)", accentTo: "var(--chroma-cyan, #0891b2)", slugs: ["finance", "deepsearch", "videos"] },
-  { label: "Apprentissage & Dev", accentFrom: "var(--chroma-amber, #d97706)", accentTo: "var(--chroma-indigo, #4f46e5)", slugs: ["code", "language", "components", "hermes"] },
+  { label: "Apprentissage & Dev", accentFrom: "var(--chroma-amber, #d97706)", accentTo: "var(--chroma-indigo, #4f46e5)", slugs: ["code", "language", "components", "hermes", "arena"] },
 ];
 
 export function StudioStandaloneShell({
@@ -500,7 +505,7 @@ export function StudioStandaloneShell({
         </div>
       )}
 
-      <div className={styles.studioViewport}>
+      <div className={styles.studioViewport} data-standalone-studio-viewport="true">
         {spec.slug === "finance" && (
           <FinanceModal
             isOpen
@@ -637,8 +642,23 @@ export function StudioStandaloneShell({
           />
         )}
 
+        {spec.slug === "arena" && (
+          <ArenaStudioModal
+            isOpen
+            embedded
+            onClose={exitStandaloneStudio}
+            models={models}
+            defaultModel={defaultModel}
+            initialDebateId={initialId}
+            initialPrompt={initialPrompt}
+            onRefreshModels={refreshModels}
+          />
+        )}
+
         {spec.slug === "hermes" && (
           <HermesAgentModal
+            key={user?.id ?? "anon"}
+            userId={user?.id}
             isOpen
             onClose={exitStandaloneStudio}
             models={models}

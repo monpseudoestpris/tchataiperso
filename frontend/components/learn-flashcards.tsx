@@ -353,7 +353,17 @@ export function LearnFlashcards({ flashcards: initialFlashcards, title, subtitle
                 className={`learn-grid-card ${flipped ? "is-flipped" : ""} ${
                   isMastered ? "is-mastered-card" : isReview ? "is-review-card" : ""
                 }`}
+                role="button"
+                tabIndex={0}
+                aria-pressed={flipped}
+                aria-label={`Carte ${idx + 1} : ${flipped ? "afficher la question" : "révéler la réponse"}`}
                 onClick={() => toggleGridCard(card.id)}
+                onKeyDown={(e) => {
+                  if (e.code === "Enter" || e.code === "Space") {
+                    e.preventDefault();
+                    toggleGridCard(card.id);
+                  }
+                }}
               >
                 <div className="learn-grid-card-header">
                   <span className="learn-grid-card-num">#{idx + 1}</span>

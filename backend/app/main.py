@@ -17,6 +17,7 @@ from .finance_warehouse import checkpoint_warehouse, warehouse_db_path
 from .routers import (
     admin,
     agent_teams,
+    arena,
     attachments,
     auth,
     blogs,
@@ -158,7 +159,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
 
@@ -168,11 +169,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if request.url.path == "/api/hermes/mcp" or request.url.path.startswith("/api/hermes/mcp/"):
             return await call_next(request)
         origin = request.headers.get("origin")
-        if request.method in {"POST", "PATCH", "DELETE"} and origin not in settings.origins:
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and origin not in settings.origins:
             return JSONResponse({"detail": "Origine de requête refusée"}, status_code=403)
         if (
             getattr(app.state, "shutting_down", False)
-            and request.method in {"POST", "PATCH", "DELETE"}
+            and request.method in {"POST", "PUT", "PATCH", "DELETE"}
             and request.url.path not in {"/api/system/prepare-shutdown", "/api/system/resume", "/api/auth/logout"}
         ):
             return JSONResponse(
@@ -197,6 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(blogs.router)
     app.include_router(settings_router.router)
     app.include_router(agent_teams.router)
+    app.include_router(arena.router)
     app.include_router(topics.router)
     app.include_router(pages.router)
     app.include_router(components.router)

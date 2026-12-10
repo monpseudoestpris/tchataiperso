@@ -56,7 +56,7 @@ _ALLOWED_SOURCE_EXTS = {".pdf", ".docx", ".doc", ".txt", ".md", ".csv", ".json"}
 _INLINE_HTML_CSP = (
     "sandbox allow-scripts allow-modals allow-popups allow-downloads; "
     "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; "
-    "script-src 'unsafe-inline'; font-src 'self' data:; form-action 'none';"
+    "script-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; frame-ancestors 'self';"
 )
 
 

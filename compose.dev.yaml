@@ -7,7 +7,7 @@ services:
   clair-web:
     build:
       target: dependencies
-    command: [node, node_modules/next/dist/bin/next, dev, --hostname, 0.0.0.0, --port, "3001"]
+    command: [sh, -c, "node scripts/sync-vad-assets.mjs && exec node node_modules/next/dist/bin/next dev --hostname 0.0.0.0 --port 3001"]
     environment:
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: "1"

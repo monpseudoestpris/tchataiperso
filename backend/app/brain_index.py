@@ -173,6 +173,16 @@ CREATE TABLE IF NOT EXISTS brain_views (
     last_viewed_at TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, note_id)
 );
+
+CREATE TABLE IF NOT EXISTS brain_zoom_cache (
+    user_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    zoom_kind TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, note_id, zoom_kind)
+);
 """
 
 
@@ -370,9 +380,6 @@ def delete_indexed_note(brain_data_dir: Path, user_id: str, note_id: str) -> Non
         conn.execute("DELETE FROM brain_chunks_fts WHERE user_id = ? AND note_id = ?", (user_id, note_id))
         conn.execute("DELETE FROM brain_embeddings WHERE user_id = ? AND note_id = ?", (user_id, note_id))
         conn.execute("DELETE FROM brain_views WHERE user_id = ? AND note_id = ?", (user_id, note_id))
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS brain_zoom_cache (user_id TEXT NOT NULL, note_id TEXT NOT NULL, zoom_kind TEXT NOT NULL, sha256 TEXT NOT NULL, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, note_id, zoom_kind))"
-        )
         conn.execute("DELETE FROM brain_zoom_cache WHERE user_id = ? AND note_id = ?", (user_id, note_id))
 
 
@@ -478,17 +485,6 @@ def record_note_view(brain_data_dir: Path, user_id: str, note_id: str) -> dict[s
     """Incrémente le compteur de consultation hors Git (`brain_views`) sans toucher le fichier `.md`."""
     now_iso = utc_now_iso()
     with connect_brain_db(brain_data_dir) as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS brain_views (
-                user_id TEXT NOT NULL,
-                note_id TEXT NOT NULL,
-                view_count INTEGER NOT NULL DEFAULT 0,
-                last_viewed_at TEXT NOT NULL DEFAULT '',
-                PRIMARY KEY (user_id, note_id)
-            )
-            """
-        )
         conn.execute(
             """
             INSERT INTO brain_views (user_id, note_id, view_count, last_viewed_at)
@@ -662,17 +658,6 @@ def list_indexed_notes(
         tags_map = _fetch_tags_map(conn, user_id, note_ids)
         views_map: dict[str, tuple[int, str]] = {}
         if note_ids:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS brain_views (
-                    user_id TEXT NOT NULL,
-                    note_id TEXT NOT NULL,
-                    view_count INTEGER NOT NULL DEFAULT 0,
-                    last_viewed_at TEXT NOT NULL DEFAULT '',
-                    PRIMARY KEY (user_id, note_id)
-                )
-                """
-            )
             placeholders = ",".join("?" for _ in note_ids)
             vrows = conn.execute(
                 f"SELECT note_id, view_count, last_viewed_at FROM brain_views WHERE user_id = ? AND note_id IN ({placeholders})",

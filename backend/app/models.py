@@ -77,6 +77,7 @@ class Conversation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     summary: Mapped[str] = mapped_column(Text, default="")
     summary_through: Mapped[int] = mapped_column(Integer, default=0)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
     creativity: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     sampling_params: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
     topic_space_id: Mapped[str | None] = mapped_column(ForeignKey("topic_spaces.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -216,6 +217,7 @@ class Blog(Base):
     theme: Mapped[str] = mapped_column(String(50), default="sunset")
     topic_category: Mapped[str] = mapped_column(String(60), default="general")
     categories: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["news"])
+    design_config: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

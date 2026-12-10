@@ -29,6 +29,7 @@ import {
   type YouTubeChannelCandidate,
   type YouTubeChannelSubscription,
 } from "@/lib/api";
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
 import styles from "./video-library-modal.module.css";
 
 type ChannelActionOption = "none" | SavedVideoAction;
@@ -103,6 +104,7 @@ export function VideoChannelsBar({
   const [backfillCount, setBackfillCount] = useState<number>(5);
   const [backfillAction, setBackfillAction] = useState<"" | ChannelActionOption>("");
   const [backfilling, setBackfilling] = useState(false);
+  const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
 
   const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
@@ -291,27 +293,34 @@ export function VideoChannelsBar({
     }
   }
 
-  async function handleUnsubscribe(ch: YouTubeChannelSubscription) {
+  function handleUnsubscribe(ch: YouTubeChannelSubscription) {
     if (savingEdit) return;
-    if (!window.confirm(`Ne plus suivre la chaîne « ${ch.title} » ? (Vos vidéos déjà sauvegardées resteront conservées.)`)) {
-      return;
-    }
-    setSavingEdit(true);
-    onError("");
-    try {
-      await deleteYoutubeChannel(ch.id);
-      const remaining = channels.filter((item) => item.id !== ch.id);
-      onChannelsUpdated(remaining);
-      if (selectedChannelId === ch.channel_id) {
-        onSelectChannel(remaining[0]?.channel_id ?? null);
-      }
-      setEditingChannelId(null);
-      setStatusMessage(`Désabonné de ${ch.title}`);
-    } catch (err) {
-      onError(errorMessage(err));
-    } finally {
-      setSavingEdit(false);
-    }
+    setConfirmSpec({
+      mode: "confirm",
+      title: "Ne plus suivre cette chaîne",
+      description: `Ne plus suivre la chaîne « ${ch.title} » ? Vos vidéos déjà sauvegardées resteront conservées.`,
+      confirmLabel: "Se désabonner",
+      cancelLabel: "Continuer à suivre",
+      danger: true,
+      onConfirm: async () => {
+        setSavingEdit(true);
+        onError("");
+        try {
+          await deleteYoutubeChannel(ch.id);
+          const remaining = channels.filter((item) => item.id !== ch.id);
+          onChannelsUpdated(remaining);
+          if (selectedChannelId === ch.channel_id) {
+            onSelectChannel(remaining[0]?.channel_id ?? null);
+          }
+          setEditingChannelId(null);
+          setStatusMessage(`Désabonné de ${ch.title}`);
+        } catch (err) {
+          onError(errorMessage(err));
+        } finally {
+          setSavingEdit(false);
+        }
+      },
+    });
   }
 
   return (
@@ -717,6 +726,7 @@ export function VideoChannelsBar({
           })}
         </div>
       )}
+      <BrainInlineDialog spec={confirmSpec} onClose={() => setConfirmSpec(null)} />
     </div>
   );
 }

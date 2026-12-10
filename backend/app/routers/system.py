@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
+from ..arena_jobs import arena_jobs
+from ..brain_jobs import checkpoint_brain_index, run_brain_jobs_worker_loop
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings, require_admin
 from ..finance_funds import is_sync_task_running, stop_active_sync_task
@@ -139,10 +141,23 @@ class EnrichModelProfileRequest(BaseModel):
     force: bool = False
 
 
+def _has_valid_session(request: Request, settings: Settings) -> bool:
+    try:
+        current_user(request)
+        return True
+    except HTTPException:
+        return False
+
+
 @router.get("/api/models")
-def models_directory(refresh: bool = False, settings: Settings = Depends(get_settings)):
+def models_directory(
+    request: Request,
+    refresh: bool = False,
+    settings: Settings = Depends(get_settings),
+):
+    allow_refresh = bool(refresh and _has_valid_session(request, settings))
     return {
-        "models": settings.get_models(force_refresh=refresh),
+        "models": settings.get_models(force_refresh=allow_refresh),
         "default_model": settings.default_model,
     }
 
@@ -172,10 +187,16 @@ async def enrich_model_profile_endpoint(
 @router.get("/api/models/{model_id:path}/parameters")
 def model_parameters(
     model_id: str,
+    request: Request,
     refresh: bool = False,
     settings: Settings = Depends(get_settings),
 ):
-    supported = settings.get_model_supported_parameters(model_id, force_refresh=refresh)
+    from ..openrouter import is_safe_model_identifier
+
+    if not is_safe_model_identifier(model_id):
+        raise HTTPException(400, "Identifiant de modèle invalide.")
+    allow_refresh = bool(refresh and _has_valid_session(request, settings))
+    supported = settings.get_model_supported_parameters(model_id, force_refresh=allow_refresh)
     supported_set = set(supported)
     return {
         "model": model_id,
@@ -196,9 +217,12 @@ def shutdown_status(
     _admin: User = Depends(require_admin),
 ):
     engine = getattr(request.app.state, "engine", None)
+    brain_task = getattr(request.app.state, "brain_worker_task", None)
     return {
         "shutting_down": bool(getattr(request.app.state, "shutting_down", False)),
         "active_chat_streams": _count_active_chat_streams(request),
+        "active_arena_jobs": arena_jobs.count_active(),
+        "brain_worker_running": bool(brain_task is not None and not brain_task.done()),
         "finance_sync_running": is_sync_task_running(),
         "running_in_docker": _is_running_in_docker(),
         "main_db_dialect": engine.dialect.name if engine is not None else "unknown",
@@ -225,16 +249,30 @@ async def prepare_shutdown(
 
     finance_sync_stopped = await stop_active_sync_task(timeout_seconds=12.0)
 
-    # 2. Attendre la fin des streams de tchat actifs (borné à 12 s)
+    # 2. Arrêt coopératif du worker Deuxième Cerveau et mise en pause des débats Arène actifs
+    brain_worker_stopped = True
+    brain_task = getattr(request.app.state, "brain_worker_task", None)
+    if brain_task is not None and not brain_task.done():
+        brain_task.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await asyncio.wait_for(asyncio.shield(brain_task), timeout=5.0)
+        brain_worker_stopped = brain_task.done()
+        if brain_worker_stopped:
+            request.app.state.brain_worker_task = None
+
+    arena_jobs_cancelled = await arena_jobs.cancel_all(timeout_seconds=5.0)
+
+    # 3. Attendre la fin des streams de tchat actifs (borné à 12 s)
     deadline = asyncio.get_running_loop().time() + 12.0
     while _count_active_chat_streams(request) > 0 and asyncio.get_running_loop().time() < deadline:
         await asyncio.sleep(0.25)
     remaining_streams = _count_active_chat_streams(request)
 
-    # 3. Checkpoint complet SQLite WAL sur finance_warehouse.db
+    # 4. Checkpoint complet SQLite WAL sur finance_warehouse.db et brain_index.db
     warehouse_ckpt = await asyncio.to_thread(checkpoint_warehouse, warehouse_db_path(settings))
+    brain_ckpt = await asyncio.to_thread(checkpoint_brain_index, settings.resolved_brain_data_dir)
 
-    # 4. Flush / checkpoint de la base principale
+    # 5. Flush / checkpoint de la base principale
     main_db_flushed = False
     engine = getattr(request.app.state, "engine", None)
     if engine is not None:
@@ -260,19 +298,26 @@ async def prepare_shutdown(
         "shutting_down": True,
         "running_in_docker": in_docker,
         "finance_sync_stopped": finance_sync_stopped,
+        "brain_worker_stopped": brain_worker_stopped,
+        "arena_jobs_cancelled": arena_jobs_cancelled,
         "active_chat_streams_remaining": remaining_streams,
         "warehouse_checkpoint": warehouse_ckpt,
+        "brain_checkpoint": brain_ckpt,
         "main_db_flushed": main_db_flushed,
         "process_stopping": process_stopping,
     }
 
 
 @router.post("/api/system/resume")
-def resume_after_shutdown(
+async def resume_after_shutdown(
     request: Request,
     _admin: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
 ):
-    """Lève le gel des écritures si l'administrateur décide finalement de continuer la session."""
+    """Lève le gel des écritures et relance le worker Brain si l'administrateur poursuit la session."""
     request.app.state.shutting_down = False
+    brain_task = getattr(request.app.state, "brain_worker_task", None)
+    if brain_task is None or brain_task.done():
+        request.app.state.brain_worker_task = asyncio.create_task(run_brain_jobs_worker_loop(settings))
     return {"status": "running", "shutting_down": False}
 

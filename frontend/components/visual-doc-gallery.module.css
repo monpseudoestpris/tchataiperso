@@ -431,7 +431,7 @@
 
 .quickDeleteBtn:hover:not(:disabled) {
   border-color: #ef4444;
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
   background: rgba(239, 68, 68, 0.1);
 }
 

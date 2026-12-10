@@ -67,7 +67,25 @@ class RedirectLimitError(ValueError):
     """Raised when an external HTTP fetch exceeds the maximum redirect hops."""
 
 
-def is_private_or_local_host(hostname: str, *, resolve_dns: bool = True) -> bool:
+def _is_forbidden_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return bool(
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_reserved
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def is_private_or_local_host(
+    hostname: str,
+    *,
+    resolve_dns: bool = True,
+    strict_dns: bool = False,
+) -> bool:
     """Check if a hostname or IP points to a private, loopback, or reserved network."""
     host_lower = hostname.strip().rstrip(".").lower()
     if not host_lower:
@@ -96,22 +114,15 @@ def is_private_or_local_host(hostname: str, *, resolve_dns: bool = True) -> bool
 
     try:
         addrinfo = socket.getaddrinfo(host_lower, None)
+        if not addrinfo and strict_dns:
+            return True
         for _, _, _, _, sockaddr in addrinfo:
             ip = ipaddress.ip_address(sockaddr[0])
-            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-                ip = ip.ipv4_mapped
-            if (
-                ip.is_private
-                or ip.is_loopback
-                or ip.is_reserved
-                or ip.is_link_local
-                or ip.is_multicast
-                or ip.is_unspecified
-            ):
+            if _is_forbidden_ip(ip):
                 return True
     except socket.gaierror:
-        # Host resolution failed or offline; will fail connection if invalid
-        pass
+        if strict_dns:
+            return True
     except OSError:
         return True
     return False
@@ -122,6 +133,7 @@ def validate_web_url(
     allow_private: bool = False,
     *,
     resolve_dns: bool = True,
+    strict_dns: bool = False,
     allowed_schemes: tuple[str, ...] = ("http", "https"),
 ) -> urllib.parse.ParseResult:
     """Validate that the URL is a safe, publicly reachable HTTP/HTTPS address."""
@@ -141,10 +153,33 @@ def validate_web_url(
     if not parsed.netloc or not parsed.hostname or parsed.username or parsed.password:
         raise HTTPException(422, "L'adresse URL doit comporter un nom de domaine valide.")
 
-    if not allow_private and is_private_or_local_host(parsed.hostname, resolve_dns=resolve_dns):
+    if not allow_private and is_private_or_local_host(
+        parsed.hostname,
+        resolve_dns=resolve_dns,
+        strict_dns=strict_dns,
+    ):
         raise HTTPException(422, "Les adresses du réseau local ou privé ne sont pas autorisées pour des raisons de sécurité.")
 
     return parsed
+
+
+def _verify_connected_peer_ip(response: httpx.Response, *, allow_private: bool) -> None:
+    if allow_private:
+        return
+    net_stream = response.extensions.get("network_stream") if hasattr(response, "extensions") else None
+    if net_stream is None or not hasattr(net_stream, "get_extra_info"):
+        return
+    peer = net_stream.get_extra_info("peer_addr")
+    if isinstance(peer, tuple) and peer:
+        try:
+            peer_ip = ipaddress.ip_address(peer[0])
+        except ValueError:
+            return
+        if _is_forbidden_ip(peer_ip):
+            raise HTTPException(
+                422,
+                "Connexion interrompue : l'adresse IP résolue pointe vers un réseau interne interdit.",
+            )
 
 
 async def safe_stream_get(
@@ -155,18 +190,23 @@ async def safe_stream_get(
     max_redirects: int = 5,
     allow_private: bool = False,
     resolve_dns: bool = True,
+    strict_dns: bool | None = None,
     allowed_schemes: tuple[str, ...] = ("http", "https"),
 ) -> tuple[str, int, httpx.Headers, bytes, str | None]:
     """Fetch an external URL with hop-by-hop SSRF validation before connecting and a strict byte cap."""
+    is_mock_transport = isinstance(getattr(client, "_transport", None), httpx.MockTransport)
+    effective_strict_dns = (resolve_dns and not is_mock_transport) if strict_dns is None else bool(strict_dns)
     current_url = validate_web_url(
         url,
         allow_private=allow_private,
         resolve_dns=resolve_dns,
+        strict_dns=effective_strict_dns,
         allowed_schemes=allowed_schemes,
     ).geturl()
 
     for hop in range(max_redirects + 1):
         async with client.stream("GET", current_url, follow_redirects=False) as response:
+            _verify_connected_peer_ip(response, allow_private=allow_private)
             location = response.headers.get("location")
             if response.status_code in _REDIRECT_STATUS_CODES and location:
                 if hop >= max_redirects:
@@ -176,6 +216,7 @@ async def safe_stream_get(
                     next_url,
                     allow_private=allow_private,
                     resolve_dns=resolve_dns,
+                    strict_dns=effective_strict_dns,
                     allowed_schemes=allowed_schemes,
                 ).geturl()
                 continue

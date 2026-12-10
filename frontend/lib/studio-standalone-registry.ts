@@ -16,7 +16,8 @@ export type StandaloneStudioSlug =
   | "learn"
   | "language"
   | "code"
-  | "notes";
+  | "notes"
+  | "arena";
 
 export interface StandaloneStudioSpec {
   slug: StandaloneStudioSlug;
@@ -143,6 +144,13 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
     title: "Deuxième Cerveau",
     shortTitle: "Notes",
     aliases: ["cerveau", "brain", "second-brain", "inbox"],
+  },
+  {
+    slug: "arena",
+    studio: "arena",
+    title: "Arène de Réflexion",
+    shortTitle: "Arène",
+    aliases: ["arene", "debate", "debat", "confrontation"],
   },
 ];
 

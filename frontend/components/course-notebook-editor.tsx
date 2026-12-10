@@ -723,7 +723,13 @@ export function CourseNotebookEditor({
                             if (e.key === "Enter") void handleAddDocComment(doc.id);
                           }}
                         />
-                        <button type="button" className={styles.btn} onClick={() => void handleAddDocComment(doc.id)}>
+                        <button
+                          type="button"
+                          className={styles.btn}
+                          aria-label="Ajouter l'annotation sur ce document"
+                          title="Ajouter l'annotation"
+                          onClick={() => void handleAddDocComment(doc.id)}
+                        >
                           <MessageSquarePlus size={14} />
                         </button>
                       </div>
@@ -952,7 +958,13 @@ export function CourseNotebookEditor({
                           if (e.key === "Enter") addBlockComment(blk.id);
                         }}
                       />
-                      <button type="button" className={styles.btn} onClick={() => addBlockComment(blk.id)}>
+                      <button
+                        type="button"
+                        className={styles.btn}
+                        aria-label="Ajouter le commentaire sur ce bloc"
+                        title="Ajouter le commentaire"
+                        onClick={() => addBlockComment(blk.id)}
+                      >
                         <MessageSquarePlus size={14} />
                       </button>
                     </div>

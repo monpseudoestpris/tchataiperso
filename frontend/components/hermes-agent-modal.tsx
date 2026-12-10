@@ -61,13 +61,14 @@ import { ModelModal } from "@/components/model-modal";
 import { ThoughtAccordion } from "@/components/thought-accordion";
 import { useModelFavorites } from "@/lib/model-favorites";
 import styles from "./hermes-agent-modal.module.css";
-import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
+import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "./studio-modal-controls";
 
 export interface HermesAgentModalProps {
   isOpen: boolean;
   onClose: () => void;
   models: Model[];
   currentModel: string;
+  userId?: string;
   initialPrompt?: string;
   onInsertIntoChat: (text: string) => void;
   onOpenStudioAction?: (action: ChatToolAction) => void;
@@ -119,10 +120,15 @@ type HermesHistoryItem = {
   createdAt: number;
 };
 
-function loadHermesHistory(): HermesHistoryItem[] {
+function hermesStorageBucket(userId?: string): string {
+  const clean = (userId ?? "").trim();
+  return clean ? `${HERMES_HISTORY_STORAGE_KEY}:${clean}` : HERMES_HISTORY_STORAGE_KEY;
+}
+
+function loadHermesHistory(userId?: string): HermesHistoryItem[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(HERMES_HISTORY_STORAGE_KEY);
+    const raw = window.localStorage.getItem(hermesStorageBucket(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -141,11 +147,11 @@ function loadHermesHistory(): HermesHistoryItem[] {
   }
 }
 
-function saveHermesHistory(items: HermesHistoryItem[]): void {
+function saveHermesHistory(items: HermesHistoryItem[], userId?: string): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(
-      HERMES_HISTORY_STORAGE_KEY,
+      hermesStorageBucket(userId),
       JSON.stringify(items.slice(0, MAX_HERMES_HISTORY)),
     );
   } catch {
@@ -199,6 +205,7 @@ export function HermesAgentModal({
   onClose,
   models,
   currentModel,
+  userId,
   initialPrompt = "",
   onInsertIntoChat,
   onOpenStudioAction,
@@ -218,7 +225,7 @@ export function HermesAgentModal({
   const [enabledTools, setEnabledTools] = useState<HermesToolName[]>(DEFAULT_TOOLS);
   const [autoLearnSkill, setAutoLearnSkill] = useState(true);
   const [sessionId, setSessionId] = useState("");
-  const [history, setHistory] = useState<HermesHistoryItem[]>(() => loadHermesHistory());
+  const [history, setHistory] = useState<HermesHistoryItem[]>(() => loadHermesHistory(userId));
 
   const [running, setRunning] = useState(false);
   const [steps, setSteps] = useState<HermesStepEvent[]>([]);
@@ -238,6 +245,7 @@ export function HermesAgentModal({
   const [memorySaved, setMemorySaved] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  useModalEscape(isOpen, onClose, { disabled: running || modelModalOpen });
 
   const loadStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -362,7 +370,7 @@ export function HermesAgentModal({
     setHistory((prev) => {
       const deduplicated = prev.filter((item) => item.prompt.trim() !== trimmedPrompt);
       const next = [entry, ...deduplicated].slice(0, MAX_HERMES_HISTORY);
-      saveHermesHistory(next);
+      saveHermesHistory(next, userId);
       return next;
     });
   }
@@ -383,14 +391,14 @@ export function HermesAgentModal({
   function removeHistoryItem(id: string) {
     setHistory((prev) => {
       const next = prev.filter((item) => item.id !== id);
-      saveHermesHistory(next);
+      saveHermesHistory(next, userId);
       return next;
     });
   }
 
   function clearHistory() {
     setHistory([]);
-    saveHermesHistory([]);
+    saveHermesHistory([], userId);
   }
 
   async function handleRun(event?: FormEvent) {
@@ -532,7 +540,7 @@ export function HermesAgentModal({
         aria-modal="true"
         aria-labelledby="hermes-modal-title"
         onClick={(e) => {
-          if (e.target === e.currentTarget && !running) onClose();
+          if (e.target === e.currentTarget && !running && !prompt.trim()) onClose();
         }}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !running && !modelModalOpen) onClose();

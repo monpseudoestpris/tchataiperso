@@ -58,12 +58,30 @@ def register_gateway_mission_lease(
     return lease
 
 
-def unregister_gateway_mission_lease(session_id: str) -> list[dict[str, Any]]:
+def unregister_gateway_mission_lease(
+    session_id: str,
+    *,
+    expected_token: str | None = None,
+) -> list[dict[str, Any]]:
+    existing = _ACTIVE_LEASES.get(session_id)
+    if existing is None:
+        return []
+    if expected_token and existing.mission_token != expected_token:
+        return []
     lease = _ACTIVE_LEASES.pop(session_id, None)
     return list(lease.created_pages) if lease else []
 
 
-def pop_gateway_mission_artifacts(session_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def pop_gateway_mission_artifacts(
+    session_id: str,
+    *,
+    expected_token: str | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    existing = _ACTIVE_LEASES.get(session_id)
+    if existing is None:
+        return [], []
+    if expected_token and existing.mission_token != expected_token:
+        return [], []
     lease = _ACTIVE_LEASES.pop(session_id, None)
     if lease is None:
         return [], []

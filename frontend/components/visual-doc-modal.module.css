@@ -279,7 +279,7 @@
   border-radius: 9px;
   border: 1px solid #fecaca;
   background: #fef2f2;
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -470,7 +470,7 @@
 }
 
 .queuedLinkChip button:hover {
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
 }
 
 .field {

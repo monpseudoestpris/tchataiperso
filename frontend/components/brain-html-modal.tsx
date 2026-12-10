@@ -4,6 +4,7 @@ import { Download, Globe, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatBrainHtml, type BrainHtmlExportResult, type BrainHtmlTheme } from "@/lib/brain-api";
 import { renderLatexInHtml } from "@/lib/brain-html-katex";
+import { injectSandboxStorageShim } from "@/lib/code-canvas";
 import styles from "./brain-studio.module.css";
 
 export interface BrainHtmlModalProps {
@@ -196,7 +197,7 @@ export function BrainHtmlModal({
           ) : result ? (
             <iframe
               title={result.title}
-              srcDoc={renderedHtml}
+              srcDoc={injectSandboxStorageShim(renderedHtml)}
               sandbox="allow-scripts"
               className={styles.docIframe}
             />

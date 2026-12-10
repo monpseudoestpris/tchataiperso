@@ -15,8 +15,10 @@ export interface BrainInlineDialogSpec {
   description?: string;
   placeholder?: string;
   defaultValue?: string;
+  inputType?: "text" | "password";
   multiline?: boolean;
   confirmLabel: string;
+  cancelLabel?: string;
   danger?: boolean;
   onConfirm: (value: string) => void | Promise<void>;
 }
@@ -72,6 +74,7 @@ function BrainInlineDialogInner({
   return (
     <div
       className={styles.modalBackdrop}
+      style={{ zIndex: 220 }}
       onClick={() => {
         if (!busy && (spec.mode === "confirm" || !value.trim())) onClose();
       }}
@@ -86,8 +89,8 @@ function BrainInlineDialogInner({
       >
         <div className={styles.modalHeader}>
           <span className={styles.modalTitle}>
-            {spec.danger ? (
-              <AlertTriangle size={15} style={{ color: "#dc2626" }} aria-hidden="true" />
+              {spec.danger ? (
+              <AlertTriangle size={15} style={{ color: "var(--status-danger-ink, #dc2626)" }} aria-hidden="true" />
             ) : null}
             <span>{spec.title}</span>
           </span>
@@ -122,7 +125,7 @@ function BrainInlineDialogInner({
             />
           ) : (
             <input
-              type="text"
+              type={spec.inputType ?? "text"}
               className={styles.propInput}
               style={{ width: "100%", padding: "9px 11px", fontSize: "0.88rem" }}
               value={value}
@@ -140,7 +143,7 @@ function BrainInlineDialogInner({
 
         <div className={styles.modalFooter}>
           <button type="button" className={styles.iconBtn} onClick={onClose} disabled={busy}>
-            Conserver / Annuler
+            {spec.cancelLabel ?? "Conserver / Annuler"}
           </button>
           <button
             type="button"

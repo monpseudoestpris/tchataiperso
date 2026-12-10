@@ -1,7 +1,32 @@
 /** Client HTTP léger partagé par les modules API frontend. */
 
-export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Une erreur inattendue est survenue.";
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
+const RAW_NETWORK_ERROR_PATTERNS = [
+  /^failed to fetch$/i,
+  /^load failed$/i,
+  /^fetch failed$/i,
+  /networkerror when attempting to fetch resource/i,
+  /network request failed/i,
+];
+
+export function errorMessage(error: unknown): string {
+  if (isAbortError(error)) {
+    return "Opération interrompue.";
+  }
+  if (error instanceof Error) {
+    const trimmed = error.message.trim();
+    if (RAW_NETWORK_ERROR_PATTERNS.some((rx) => rx.test(trimmed))) {
+      return "Connexion au serveur cLAIr interrompue — vos saisies locales sont préservées. Vérifiez que le service est démarré puis réessayez.";
+    }
+    return trimmed || "Une erreur inattendue est survenue.";
+  }
+  return "Une erreur inattendue est survenue.";
 }
 
 export class ApiError extends Error {

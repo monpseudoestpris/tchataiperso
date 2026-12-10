@@ -60,6 +60,9 @@ class TestGracefulShutdown(unittest.TestCase):
         self.assertTrue(data["shutting_down"])
         self.assertTrue(data["main_db_flushed"])
         self.assertTrue(data["warehouse_checkpoint"]["checkpointed"])
+        self.assertTrue(data["brain_worker_stopped"])
+        self.assertEqual(data["arena_jobs_cancelled"], 0)
+        self.assertIn("brain_checkpoint", data)
 
         # Writes are frozen while shutting down
         blocked_res = self.admin_client.post("/api/conversations", json={"title": "Blocked"})
@@ -75,6 +78,13 @@ class TestGracefulShutdown(unittest.TestCase):
 
         ok_res = self.admin_client.post("/api/conversations", json={"title": "After Resume"})
         self.assertEqual(ok_res.status_code, 201)
+
+    def test_brain_upload_quota_aligned_with_brain_io(self):
+        from app.brain_io import MAX_IMPORT_FILE_BYTES
+        from app.routers.brain import _MAX_BRAIN_UPLOAD_BYTES
+
+        self.assertEqual(_MAX_BRAIN_UPLOAD_BYTES, MAX_IMPORT_FILE_BYTES)
+        self.assertEqual(_MAX_BRAIN_UPLOAD_BYTES, 40 * 1024 * 1024)
 
 
 if __name__ == "__main__":

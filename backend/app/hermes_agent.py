@@ -592,6 +592,7 @@ async def _stream_gateway_mission(
     created_pages: list[dict[str, Any]] = []
     studio_actions: list[dict[str, Any]] = []
     lease_registered = False
+    lease_token: str | None = None
     if user_id:
         lease = register_gateway_mission_lease(
             session_id=session_id,
@@ -600,6 +601,7 @@ async def _stream_gateway_mission(
             model=model,
         )
         lease_registered = True
+        lease_token = lease.mission_token
         headers["X-Clair-Mission-Token"] = lease.mission_token
 
     try:
@@ -817,7 +819,10 @@ async def _stream_gateway_mission(
         raise providers.ProviderError("Impossible de joindre le Gateway Hermes.") from None
     finally:
         if lease_registered:
-            created_pages, studio_actions = pop_gateway_mission_artifacts(session_id)
+            created_pages, studio_actions = pop_gateway_mission_artifacts(
+                session_id,
+                expected_token=lease_token,
+            )
 
     for r_id, (r_name, r_msg) in list(running_tools.items()):
         yield {
@@ -1134,7 +1139,14 @@ async def stream_hermes_mission(
 
     active_tools = list(dict.fromkeys(enabled_tools or ["web_search", "memory", "skills", "code_execution"]))
     allowed_permissions = permissions_from_enabled_tools(active_tools)
-    active_session = (session_id or "").strip() or f"clair-{uuid4().hex[:12]}"
+    raw_session = (session_id or "").strip() or f"clair-{uuid4().hex[:12]}"
+    if user_id:
+        import hashlib
+
+        scoped_digest = hashlib.sha256(f"{user_id}:{raw_session}".encode("utf-8")).hexdigest()[:24]
+        active_session = f"clair-u-{scoped_digest}"
+    else:
+        active_session = raw_session
     selected_model = (model or "").strip() or getattr(settings, "hermes_default_model", "") or settings.default_model
 
     pref = (execution_mode or "auto").strip()

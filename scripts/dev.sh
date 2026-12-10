@@ -9,7 +9,11 @@ if [[ ! -x backend/.venv/bin/uvicorn || ! -d frontend/node_modules ]]; then
   echo 'Exécutez ./scripts/install.sh --local au préalable.' >&2
   exit 1
 fi
-if command -v docker >/dev/null 2>&1; then
+docker_ready=false
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  docker_ready=true
+fi
+if [[ "$docker_ready" == true ]]; then
   # Libère les ports 8001/3001 si la stack Docker complète tournait, puis démarre DB + SearXNG.
   # clair-hermes est démarré après uvicorn + le pont MCP afin qu'il découvre les outils MCP cLAIr dès le boot.
   ./scripts/compose.sh stop clair-api clair-web >/dev/null 2>&1 || true
@@ -35,7 +39,7 @@ cleanup() {
   wait 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
-if command -v docker >/dev/null 2>&1; then
+if [[ "$docker_ready" == true ]]; then
   bridge_gw="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
   compose_gw="$(docker network inspect tchataiperso_default -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
   gateways=()
@@ -80,13 +84,13 @@ asyncio.run(main())
 fi
 (
   cd backend
-  if command -v docker >/dev/null 2>&1; then
+  if [[ "$docker_ready" == true ]]; then
     export SEARXNG_URL="http://127.0.0.1:8080"
   fi
   exec .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload --env-file "$CLAIR_ENV_FILE"
 ) &
 backend_pid=$!
-if command -v docker >/dev/null 2>&1; then
+if [[ "$docker_ready" == true ]]; then
   "$repo_dir/backend/.venv/bin/python" -c "
 import time, urllib.request
 for _ in range(60):
@@ -102,6 +106,7 @@ for _ in range(60):
 fi
 (
   cd frontend
+  node scripts/sync-vad-assets.mjs
   export BACKEND_URL=http://127.0.0.1:8001
   exec node node_modules/next/dist/bin/next dev --hostname "$web_host" --port 3001
 ) &

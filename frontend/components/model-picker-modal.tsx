@@ -346,7 +346,7 @@ export function ModelPickerModal({
         {/* Models List */}
         <div className={styles.list} ref={listRef}>
           {sortedModels.length === 0 ? (
-            <div style={{ padding: "2rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+            <div style={{ padding: "2rem", textAlign: "center", color: "var(--ink-muted, #64748b)", fontSize: "0.85rem" }}>
               Aucun modèle ne correspond à votre recherche.
             </div>
           ) : (
@@ -365,9 +365,20 @@ export function ModelPickerModal({
                 <div
                   key={m.id}
                   className={`${styles.modelCard} ${isSelected ? styles.selected : ""} ${isNew && !isSelected ? updateStyles.newCardHighlight : ""}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Sélectionner le modèle ${m.name || m.id}`}
                   onClick={() => {
                     onSelectModel(m.id);
                     onClose();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.code === "Enter" || e.code === "Space") {
+                      e.preventDefault();
+                      onSelectModel(m.id);
+                      onClose();
+                    }
                   }}
                 >
                   <div className={styles.cardTop}>

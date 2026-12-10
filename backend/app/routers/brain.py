@@ -56,6 +56,7 @@ from ..brain_index import (
     upsert_indexed_note,
 )
 from ..brain_io import (
+    MAX_IMPORT_FILE_BYTES,
     attach_file_to_note,
     attach_url_to_note,
     export_vault_zip,
@@ -855,7 +856,19 @@ def brain_delete_canvas(
     return Response(status_code=204)
 
 
+_MAX_BRAIN_UPLOAD_BYTES = MAX_IMPORT_FILE_BYTES
+_MAX_BRAIN_ZIP_BYTES = 62 * 1024 * 1024
+
+
+async def _read_bounded_upload(upload: UploadFile, max_bytes: int) -> bytes:
+    raw = await upload.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"Fichier trop volumineux (limite {max_bytes // (1024 * 1024)} Mo).")
+    return raw
+
+
 @router.post("/notes/{note_id}/attach", status_code=201)
+@router.post("/notes/{note_id}/attach-file", status_code=201)
 async def brain_attach_file(
     note_id: str,
     file: UploadFile = File(...),
@@ -865,7 +878,7 @@ async def brain_attach_file(
 ) -> dict[str, Any]:
     bdir = _brain_dir(settings)
     _, norm_rel, _, _ = _load_owned_note_file(bdir, user.id, note_id)
-    content = await file.read()
+    content = await _read_bounded_upload(file, _MAX_BRAIN_UPLOAD_BYTES)
     res = await attach_file_to_note(
         settings,
         bdir,
@@ -942,7 +955,7 @@ async def brain_import_file(
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    content = await file.read()
+    content = await _read_bounded_upload(file, _MAX_BRAIN_UPLOAD_BYTES)
     bdir = _brain_dir(settings)
     return await ingest_uploaded_file(
         settings,
@@ -962,7 +975,7 @@ async def brain_import_zip(
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, int]:
-    content = await file.read()
+    content = await _read_bounded_upload(file, _MAX_BRAIN_ZIP_BYTES)
     bdir = _brain_dir(settings)
     return import_zip_vault(
         bdir,

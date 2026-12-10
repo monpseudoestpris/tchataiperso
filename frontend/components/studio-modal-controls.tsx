@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Maximize2, Minimize2, X } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   buildStandaloneStudioHref,
   type StandaloneStudioSlug,
@@ -53,6 +53,7 @@ export function StudioFullscreenButton({
     <button
       type="button"
       className={resolvedClass}
+      data-studio-fullscreen-btn="true"
       onClick={onToggle}
       aria-label={label}
       aria-pressed={isFullscreen}
@@ -61,6 +62,31 @@ export function StudioFullscreenButton({
       {isFullscreen ? <Minimize2 size={size} /> : <Maximize2 size={size} />}
     </button>
   );
+}
+
+export function isStandaloneStudioLocation(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/studio/");
+}
+
+export function useModalEscape(
+  isOpen: boolean,
+  onClose: () => void,
+  options?: { disabled?: boolean },
+): void {
+  const disabled = Boolean(options?.disabled);
+  useEffect(() => {
+    if (!isOpen || disabled) return;
+    if (isStandaloneStudioLocation()) return;
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.code === "Escape") {
+        if (ev.defaultPrevented) return;
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose, disabled]);
 }
 
 export interface StudioOverlayModalProps {
@@ -79,16 +105,33 @@ export function StudioOverlayModal({
   children,
 }: StudioOverlayModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleEscape = (ev: KeyboardEvent) => {
+    const handleKey = (ev: KeyboardEvent) => {
       if (ev.code === "Escape") {
         onClose();
+        return;
+      }
+      if (ev.code === "Tab" && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
       }
     };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -105,6 +148,7 @@ export function StudioOverlayModal({
       }}
     >
       <div
+        ref={modalRef}
         className={styles.overlayModal}
         data-studio-modal-fullscreen={modalFsAttr}
         onClick={(ev) => ev.stopPropagation()}

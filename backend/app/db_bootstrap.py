@@ -17,6 +17,7 @@ from .dynamic_component_manifest import convert_legacy_app_to_component_fields
 from .models import Base, DynamicComponent, User, WebPage
 from . import language_models  # noqa: F401  (enregistre les tables Langues dans Base.metadata — ADR-0014)
 from . import code_models  # noqa: F401  (enregistre les tables Studio Code dans Base.metadata — ADR-0015)
+from . import arena_models  # noqa: F401  (enregistre les tables Arène de Réflexion dans Base.metadata)
 
 
 def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Settings) -> None:
@@ -40,6 +41,8 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
             conn.execute(text("ALTER TABLE conversations ADD COLUMN creativity FLOAT"))
         if "sampling_params" not in conv_columns:
             conn.execute(text("ALTER TABLE conversations ADD COLUMN sampling_params JSON"))
+        if "is_pinned" not in conv_columns:
+            conn.execute(text("ALTER TABLE conversations ADD COLUMN is_pinned BOOLEAN NOT NULL DEFAULT FALSE"))
 
     table_names = set(inspector.get_table_names())
 
@@ -116,6 +119,8 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
                 conn.execute(text("ALTER TABLE blogs ADD COLUMN categories JSON NOT NULL DEFAULT '[\"news\"]'"))
             if "topic_category" not in blog_columns:
                 conn.execute(text("ALTER TABLE blogs ADD COLUMN topic_category VARCHAR(60) NOT NULL DEFAULT 'general'"))
+            if "design_config" not in blog_columns:
+                conn.execute(text("ALTER TABLE blogs ADD COLUMN design_config JSON NOT NULL DEFAULT '{}'"))
 
     if "saved_videos" in table_names:
         sv_columns = {column["name"] for column in inspector.get_columns("saved_videos")}

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..auth import hash_password, new_token, token_digest, verify_password
+from ..auth import hash_password, new_token, resolve_cookie_secure, token_digest, verify_password
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings
 from ..models import AuthSession, Invitation, User, now
@@ -36,7 +36,17 @@ def login(
                 login_failures.pop(address, None)
 
     address = request.client.host if request.client else "unknown"
-    attempts, window_start = login_failures.get(address, (0, current_time))
+    uname_norm = body.username.strip().lower()
+    user_bucket = f"{address}:{uname_norm}"
+    ip_bucket = f"ip:{address}"
+
+    ip_attempts, ip_start = login_failures.get(ip_bucket, (0, current_time))
+    if current_time - ip_start >= 60:
+        ip_attempts, ip_start = 0, current_time
+    if ip_attempts >= 80:
+        raise HTTPException(429, "Trop de tentatives. Réessayez dans une minute.")
+
+    attempts, window_start = login_failures.get(user_bucket, (0, current_time))
     if current_time - window_start >= 60:
         attempts, window_start = 0, current_time
     if attempts >= 10:
@@ -45,21 +55,27 @@ def login(
     with sessions() as db:
         user = db.scalar(select(User).where(User.username == body.username, User.active.is_(True)))
         if not user or not verify_password(body.password, user.password_hash):
-            login_failures[address] = (attempts + 1, window_start)
+            login_failures[user_bucket] = (attempts + 1, window_start)
+            login_failures[ip_bucket] = (ip_attempts + 1, ip_start)
             raise HTTPException(401, "Identifiant ou mot de passe incorrect")
-        login_failures.pop(address, None)
+        login_failures.pop(user_bucket, None)
         token = new_token()
         expires_at = now() + timedelta(days=settings.session_days)
         db.add(AuthSession(user_id=user.id, token_hash=token_digest(token), expires_at=expires_at))
         db.commit()
         result = user_json(user)
 
+    cookie_secure = resolve_cookie_secure(
+        configured_secure=settings.session_cookie_secure,
+        url_scheme=request.url.scheme,
+        forwarded_proto_header=request.headers.get("x-forwarded-proto"),
+    )
     response.set_cookie(
         settings.session_cookie_name,
         token,
         max_age=settings.session_days * 86400,
         httponly=True,
-        secure=settings.session_cookie_secure,
+        secure=cookie_secure,
         samesite="lax",
         path="/",
     )
@@ -80,16 +96,22 @@ def logout(
     sessions: sessionmaker = Depends(get_sessions),
 ):
     token = request.cookies.get(settings.session_cookie_name)
-    with sessions() as db:
-        auth_session = db.scalar(select(AuthSession).where(AuthSession.token_hash == token_digest(token)))
-        if auth_session and not auth_session.revoked_at:
-            auth_session.revoked_at = now()
-            db.commit()
+    if token:
+        with sessions() as db:
+            auth_session = db.scalar(select(AuthSession).where(AuthSession.token_hash == token_digest(token)))
+            if auth_session and not auth_session.revoked_at:
+                auth_session.revoked_at = now()
+                db.commit()
+    cookie_secure = resolve_cookie_secure(
+        configured_secure=settings.session_cookie_secure,
+        url_scheme=request.url.scheme,
+        forwarded_proto_header=request.headers.get("x-forwarded-proto"),
+    )
     response.delete_cookie(
         settings.session_cookie_name,
         path="/",
         httponly=True,
-        secure=settings.session_cookie_secure,
+        secure=cookie_secure,
         samesite="lax",
     )
     response.status_code = 204

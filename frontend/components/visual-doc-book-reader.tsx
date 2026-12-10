@@ -384,6 +384,7 @@ export function VisualDocBookReader({
                               <button
                                 type="button"
                                 className={styles.inlineFigureBtn}
+                                aria-label={`Agrandir l'illustration : ${imgAlt}`}
                                 onClick={() => onZoomImage?.({ src: imgSrc, caption: imgAlt })}
                               >
                                 <img src={imgSrc} alt={imgAlt} className={styles.inlineFigureImg} loading="lazy" />
@@ -420,6 +421,7 @@ export function VisualDocBookReader({
                             <button
                               type="button"
                               className={styles.inlineFigureBtn}
+                              aria-label={`Agrandir l'illustration : ${imgAlt}`}
                               onClick={() => onZoomImage?.({ src: imgSrc, caption: imgAlt })}
                             >
                               <img src={imgSrc} alt={imgAlt} className={styles.inlineFigureImg} loading="lazy" />
@@ -452,6 +454,7 @@ export function VisualDocBookReader({
                       <button
                         type="button"
                         className={styles.inlineFigureBtn}
+                        aria-label={`Agrandir la figure : ${fig.short_title || fig.alt || "Illustration"}`}
                         onClick={() => onZoomImage?.({ src: fig.url, caption: fig.alt })}
                       >
                         <img src={fig.url} alt={fig.short_title} className={styles.inlineFigureImg} loading="lazy" />
@@ -591,6 +594,7 @@ export function VisualDocBookReader({
                             <button
                               type="button"
                               className={styles.extractedFigureThumbBtn}
+                              aria-label={`Agrandir le schéma : ${fig.short_title || fig.alt || `Figure ${fIdx + 1}`}`}
                               onClick={() =>
                                 onZoomImage?.({
                                   src: fig.url,

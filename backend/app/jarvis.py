@@ -33,7 +33,7 @@ from .jarvis_tools import (
     run_jarvis_agent_stream,
     store_cached_ack_audio,
 )
-from .models import Conversation, ConversationSkill, ConversationVisualDoc, Memory, Message, User, now
+from .models import Conversation, ConversationSkill, ConversationVisualDoc, Memory, Message, TopicMemory, TopicSpace, User, now
 from .serializers import attachment_json, conversation_json, message_json, skill_json, sse, visual_doc_json
 from .topic_agent import build_topic_prompt_context
 from .voice import (
@@ -431,7 +431,22 @@ def _load_conversation_snapshot(
         ]
         topic_ctx = None
         if getattr(conv, "topic_space_id", None):
-            topic_ctx = build_topic_prompt_context(db, conv.topic_space_id, user_id)
+            t_space = db.scalar(
+                select(TopicSpace).where(
+                    TopicSpace.id == conv.topic_space_id,
+                    TopicSpace.user_id == user_id,
+                )
+            )
+            if t_space is not None:
+                t_mems = list(
+                    db.scalars(
+                        select(TopicMemory).where(
+                            TopicMemory.topic_space_id == t_space.id,
+                            TopicMemory.is_archived.is_(False),
+                        )
+                    )
+                )
+                topic_ctx = build_topic_prompt_context(t_space, t_mems)
 
         history_msgs = [
             {

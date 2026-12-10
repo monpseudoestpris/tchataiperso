@@ -22,7 +22,7 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-color, #e2e8f0);
-  transition: all 0.2s ease;
+  transition: opacity 0.2s ease-out, transform 0.2s ease-out;
 }
 
 .modal.maximized {
@@ -75,7 +75,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .sidebarToggleBtn:hover {
@@ -165,7 +165,7 @@
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .segmentedBtn,
@@ -197,7 +197,7 @@
   border: 1px solid var(--border-color, #cbd5e1);
   background: var(--bg-surface, #ffffff);
   color: var(--text-primary, #0f172a);
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .btn,
@@ -250,7 +250,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .iconBtn:hover {
@@ -327,7 +327,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .sidebarTabBtn,
@@ -412,7 +412,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .pageItemBtn,
@@ -610,7 +610,7 @@
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .suggestionChip,
@@ -709,7 +709,7 @@
   flex-direction: column;
   gap: 0.35rem;
   flex-shrink: 0;
-  transition: all 0.2s ease;
+  transition: opacity 0.2s ease-out, transform 0.2s ease-out;
 }
 
 .refineBar.isCollapsed {
@@ -735,7 +735,7 @@
   gap: 0.3rem;
   cursor: pointer;
   flex-shrink: 0;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .collapseBarBtn:hover {
@@ -898,7 +898,7 @@
   color: var(--text-primary, #0f172a);
   cursor: pointer;
   text-align: center;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1055,7 +1055,7 @@
   color: var(--text-primary, #0f172a);
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
@@ -1120,7 +1120,7 @@
   color: var(--text-primary, #0f172a);
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -1193,7 +1193,7 @@
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .presetBtnStrict {
@@ -1354,7 +1354,7 @@
   color: var(--text-primary, #0f172a);
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
@@ -1413,7 +1413,7 @@
   color: var(--text-primary, #0f172a);
   cursor: pointer;
   font-size: 0.82rem;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 :global([data-theme="dark"]) .modelTriggerBtn {
@@ -1448,7 +1448,7 @@
   color: var(--text-primary, #0f172a);
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1588,7 +1588,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .topicsCloseBtn:hover {
@@ -1645,7 +1645,7 @@
   font-size: 0.72rem;
   color: #475569;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   font-family: inherit;
 }
 
@@ -1689,7 +1689,7 @@
   padding: 0.7rem 0.8rem;
   text-align: left;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease-out, border-color 0.18s ease-out, color 0.18s ease-out, opacity 0.18s ease-out, transform 0.18s ease-out;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -1764,7 +1764,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .topicCard.selected .topicCheckCircle {
@@ -1876,7 +1876,7 @@
   align-items: center;
   gap: 0.25rem;
   color: var(--text-primary, #0f172a);
-  transition: all 0.15s;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   font-family: inherit;
 }
 
@@ -1989,7 +1989,7 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
   font-family: inherit;
 }
 
@@ -2087,5 +2087,11 @@
 :global(.dark) .topicsFooter {
   background: #0f172a;
   border-color: #334155;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal * {
+    transition: none !important;
+  }
 }
 

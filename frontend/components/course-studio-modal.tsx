@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Archive,
@@ -164,6 +165,7 @@ export function CourseStudioModal({
   const [searching, setSearching] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
+  const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
 
   const loadList = useCallback(async (view: LeftView, theme: string, cls: string) => {
     setLoadingList(true);
@@ -1042,6 +1044,8 @@ export function CourseStudioModal({
                         type="button"
                         className={styles.btn}
                         style={{ minHeight: 32, padding: "4px 8px" }}
+                        aria-label="Annuler le renommage"
+                        title="Annuler"
                         onClick={() => setEditingTitle(false)}
                       >
                         <X size={14} />
@@ -1226,10 +1230,14 @@ export function CourseStudioModal({
                         type="button"
                         className={`${styles.btn} ${styles.btnPrimary}`}
                         onClick={async () => {
-                          await restoreCourse(detail.course.id);
-                          setLeftView("courses");
-                          await loadList("courses", themeFilter, classFilter);
-                          await loadDetail(detail.course.id);
+                          try {
+                            await restoreCourse(detail.course.id);
+                            setLeftView("courses");
+                            await loadList("courses", themeFilter, classFilter);
+                            await loadDetail(detail.course.id);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Échec de la restauration du cours.");
+                          }
                         }}
                       >
                         <RotateCcw size={14} /> Restaurer
@@ -1237,14 +1245,27 @@ export function CourseStudioModal({
                       <button
                         type="button"
                         className={`${styles.btn} ${styles.btnDanger}`}
-                        onClick={async () => {
-                          if (!window.confirm(`Supprimer définitivement le cours « ${detail.course.title} » ? Cette action est irréversible.`)) {
-                            return;
-                          }
-                          await deleteCourse(detail.course.id, true);
-                          setDetail(null);
-                          setSelectedId(null);
-                          await loadList("trash", themeFilter, classFilter);
+                        style={{ marginLeft: 10 }}
+                        onClick={() => {
+                          const targetCourse = detail.course;
+                          setConfirmSpec({
+                            mode: "confirm",
+                            title: "Supprimer définitivement le cours",
+                            description: `Supprimer définitivement « ${targetCourse.title} » et toutes ses activités ? Cette action est irréversible.`,
+                            confirmLabel: "Supprimer définitivement",
+                            cancelLabel: "Conserver dans la corbeille",
+                            danger: true,
+                            onConfirm: async () => {
+                              try {
+                                await deleteCourse(targetCourse.id, true);
+                                setDetail(null);
+                                setSelectedId(null);
+                                await loadList("trash", themeFilter, classFilter);
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : "Échec de la suppression définitive.");
+                              }
+                            },
+                          });
                         }}
                       >
                         <Trash2 size={14} /> Supprimer définitivement
@@ -1256,29 +1277,17 @@ export function CourseStudioModal({
                         type="button"
                         className={styles.btn}
                         onClick={async () => {
-                          await deleteCourse(detail.course.id, false);
-                          setDetail(null);
-                          setSelectedId(null);
-                          await loadList(leftView, themeFilter, classFilter);
-                        }}
-                      >
-                        <Archive size={14} /> Corbeille
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.btnDanger}`}
-                        onClick={async () => {
-                          if (!window.confirm(`Supprimer complètement le cours « ${detail.course.title} » (blocs, activités et profs) ?`)) {
-                            return;
+                          try {
+                            await deleteCourse(detail.course.id, false);
+                            setDetail(null);
+                            setSelectedId(null);
+                            await loadList(leftView, themeFilter, classFilter);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Impossible de placer le cours dans la corbeille.");
                           }
-                          await deleteCourse(detail.course.id, false);
-                          await deleteCourse(detail.course.id, true);
-                          setDetail(null);
-                          setSelectedId(null);
-                          await loadList(leftView, themeFilter, classFilter);
                         }}
                       >
-                        <Trash2 size={14} /> Supprimer
+                        <Archive size={14} /> Mettre à la corbeille
                       </button>
                     </>
                   )}
@@ -1508,6 +1517,7 @@ export function CourseStudioModal({
           )}
         </section>
       </div>
+      <BrainInlineDialog spec={confirmSpec} onClose={() => setConfirmSpec(null)} />
     </div>
   );
 

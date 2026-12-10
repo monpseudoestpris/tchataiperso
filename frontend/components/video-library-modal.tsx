@@ -21,12 +21,14 @@ import {
   Plus,
   Search,
   Sparkles,
+  Square,
   SquarePlay,
   Trash2,
   Tv,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -38,6 +40,7 @@ import {
   fetchYoutubeChannels,
   generateSavedVideoAnalysis,
   importSavedVideo,
+  isAbortError,
   updateSavedVideo,
   type Attachment,
   type SavedVideoDetail,
@@ -151,6 +154,21 @@ export function VideoLibraryModal({
   const [deleting, setDeleting] = useState(false);
   const [showBrainBar, setShowBrainBar] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
+  const videoAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      videoAbortRef.current?.abort();
+    };
+  }, []);
+
+  function cancelVideoJob() {
+    videoAbortRef.current?.abort();
+    videoAbortRef.current = null;
+    setImporting(false);
+    setGeneratingAction(null);
+  }
 
   const loadList = useCallback(
     async (keepSelectionId?: string | null) => {
@@ -375,13 +393,19 @@ export function VideoLibraryModal({
     if (importAction === "custom" && !importCustomPrompt.trim()) return;
     setImporting(true);
     setError("");
+    videoAbortRef.current?.abort();
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
     try {
-      const created = await importSavedVideo({
-        url: clean,
-        action: importAction,
-        custom_prompt: importCustomPrompt.trim(),
-        model: defaultModel || undefined,
-      });
+      const created = await importSavedVideo(
+        {
+          url: clean,
+          action: importAction,
+          custom_prompt: importCustomPrompt.trim(),
+          model: defaultModel || undefined,
+        },
+        { signal: controller.signal },
+      );
       setImportUrl("");
       setImportCustomPrompt("");
       setShowImportBar(false);
@@ -390,8 +414,10 @@ export function VideoLibraryModal({
       setActiveTab(created.has_summary ? "summary" : "transcript");
       await loadList(created.id);
     } catch (err) {
+      if (isAbortError(err)) return;
       setError(errorMessage(err));
     } finally {
+      if (videoAbortRef.current === controller) videoAbortRef.current = null;
       setImporting(false);
     }
   }
@@ -401,12 +427,19 @@ export function VideoLibraryModal({
     if (action === "custom" && !customPromptText.trim()) return;
     setGeneratingAction(action);
     setError("");
+    videoAbortRef.current?.abort();
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
     try {
-      const updated = await generateSavedVideoAnalysis(detail.id, {
-        action,
-        custom_prompt: customPromptText.trim(),
-        model: defaultModel || undefined,
-      });
+      const updated = await generateSavedVideoAnalysis(
+        detail.id,
+        {
+          action,
+          custom_prompt: customPromptText.trim(),
+          model: defaultModel || undefined,
+        },
+        { signal: controller.signal },
+      );
       setDetail(updated);
       setSelectedAnalysisId(updated.analyses[0]?.id ?? null);
       setActiveTab("summary");
@@ -427,8 +460,10 @@ export function VideoLibraryModal({
         ),
       );
     } catch (err) {
+      if (isAbortError(err)) return;
       setError(errorMessage(err));
     } finally {
+      if (videoAbortRef.current === controller) videoAbortRef.current = null;
       setGeneratingAction(null);
     }
   }
@@ -462,23 +497,33 @@ export function VideoLibraryModal({
     }
   }
 
-  async function handleDeleteVideo() {
+  function handleDeleteVideo() {
     if (!detail || deleting) return;
-    if (!window.confirm(`Supprimer « ${detail.title} » de votre espace Mes Vidéos ?`)) return;
-    setDeleting(true);
-    setError("");
-    try {
-      await deleteSavedVideo(detail.id);
-      const remaining = videos.filter((v) => v.id !== detail.id);
-      setVideos(remaining);
-      onCountChange?.(remaining.length);
-      setSelectedId(remaining[0]?.id ?? null);
-      if (remaining.length === 0) setDetail(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setDeleting(false);
-    }
+    const targetVideo = detail;
+    setConfirmSpec({
+      mode: "confirm",
+      title: "Supprimer la vidéo sauvegardée",
+      description: `Supprimer « ${targetVideo.title} » de votre espace Mes Vidéos ?`,
+      confirmLabel: "Supprimer la vidéo",
+      cancelLabel: "Conserver la vidéo",
+      danger: true,
+      onConfirm: async () => {
+        setDeleting(true);
+        setError("");
+        try {
+          await deleteSavedVideo(targetVideo.id);
+          const remaining = videos.filter((v) => v.id !== targetVideo.id);
+          setVideos(remaining);
+          onCountChange?.(remaining.length);
+          setSelectedId(remaining[0]?.id ?? null);
+          if (remaining.length === 0) setDetail(null);
+        } catch (err) {
+          setError(errorMessage(err));
+        } finally {
+          setDeleting(false);
+        }
+      },
+    });
   }
 
   const activeDetail = selectedId && detail?.id === selectedId ? detail : null;
@@ -577,14 +622,26 @@ export function VideoLibraryModal({
                 <option value="custom">Importer + Consigne libre…</option>
                 <option value="none">Transcript intégral uniquement</option>
               </select>
-              <button
-                type="submit"
-                className={styles.importSubmitBtn}
-                disabled={importing || !importUrl.trim() || (importAction === "custom" && !importCustomPrompt.trim())}
-              >
-                {importing ? <LoaderCircle size={14} className="spin" /> : <SquarePlay size={14} />}
-                <span>{importing ? "Extraction…" : "Importer"}</span>
-              </button>
+              {importing ? (
+                <button
+                  type="button"
+                  className={styles.importSubmitBtn}
+                  onClick={cancelVideoJob}
+                  aria-label="Interrompre l'extraction de la vidéo"
+                >
+                  <Square size={13} />
+                  <span>Interrompre</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className={styles.importSubmitBtn}
+                  disabled={!importUrl.trim() || (importAction === "custom" && !importCustomPrompt.trim())}
+                >
+                  <SquarePlay size={14} />
+                  <span>Importer</span>
+                </button>
+              )}
             </div>
             {importAction === "custom" && (
               <input
@@ -780,13 +837,14 @@ export function VideoLibraryModal({
                           maxLength={255}
                           autoFocus
                         />
-                        <button type="submit" className={styles.miniBtn} title="Enregistrer">
+                        <button type="submit" className={styles.miniBtn} aria-label="Enregistrer le titre" title="Enregistrer">
                           <Check size={14} />
                         </button>
                         <button
                           type="button"
                           className={styles.miniBtn}
                           onClick={() => setRenaming(false)}
+                          aria-label="Annuler le renommage"
                           title="Annuler"
                         >
                           <X size={14} />
@@ -946,6 +1004,17 @@ export function VideoLibraryModal({
                         <Pencil size={13} />
                         <span>Consigne libre</span>
                       </button>
+                      {generatingAction && (
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={cancelVideoJob}
+                          aria-label="Interrompre l'analyse en cours"
+                        >
+                          <Square size={12} />
+                          <span>Interrompre</span>
+                        </button>
+                      )}
                       {displayedSummary && (
                         <button
                           type="button"
@@ -1166,6 +1235,7 @@ export function VideoLibraryModal({
           </section>
         </div>
       </div>
+      <BrainInlineDialog spec={confirmSpec} onClose={() => setConfirmSpec(null)} />
     </div>
   );
 }

@@ -22,6 +22,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { useModalEscape } from "./studio-modal-controls";
 import { ModelModal } from "./model-modal";
 import { useModelFavorites } from "@/lib/model-favorites";
 import {
@@ -142,6 +144,8 @@ function DynamicComponentsModalInner({
   const [headerModelModalOpen, setHeaderModelModalOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(true);
   const [builderCollapsed, setBuilderCollapsed] = useState(false);
+  const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
+  useModalEscape(true, onClose, { disabled: Boolean(confirmSpec) || headerModelModalOpen });
   const { isFavorite } = useModelFavorites("llm");
   const headerModelInfo = useMemo(
     () => models.find((m) => m.id === selectedExecModel) ?? null,
@@ -417,22 +421,29 @@ function DynamicComponentsModalInner({
     }
   }
 
-  async function handleDelete(comp: DynamicComponentSummary) {
-    if (!window.confirm(`Supprimer définitivement le composant « ${comp.name} » ?`)) {
-      return;
-    }
-    try {
-      await deleteDynamicComponent(comp.id);
-      const nextList = components.filter((c) => c.id !== comp.id);
-      setComponents(nextList);
-      onComponentsChanged?.(nextList);
-      if (selectedDetail?.id === comp.id) {
-        setSelectedDetail(null);
-        setPosture("library");
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    }
+  function handleDelete(comp: DynamicComponentSummary) {
+    setConfirmSpec({
+      mode: "confirm",
+      title: "Supprimer le composant",
+      description: `Supprimer définitivement le composant « ${comp.name} » et son historique ?`,
+      confirmLabel: "Supprimer le composant",
+      cancelLabel: "Conserver le composant",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await deleteDynamicComponent(comp.id);
+          const nextList = components.filter((c) => c.id !== comp.id);
+          setComponents(nextList);
+          onComponentsChanged?.(nextList);
+          if (selectedDetail?.id === comp.id) {
+            setSelectedDetail(null);
+            setPosture("library");
+          }
+        } catch (err) {
+          setError(errorMessage(err));
+        }
+      },
+    });
   }
 
   // Build live preview object during Split-Screen design
@@ -1032,6 +1043,7 @@ function DynamicComponentsModalInner({
           onRefreshModels={onRefreshModels}
         />
       )}
+      <BrainInlineDialog spec={confirmSpec} onClose={() => setConfirmSpec(null)} />
     </div>
   );
 }

@@ -230,7 +230,7 @@
 }
 
 .iconBtnDanger {
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
 }
 
 .statusToast {
@@ -261,7 +261,7 @@
   padding: 8px 16px;
   background: color-mix(in srgb, #dc2626 11%, var(--bg-surface, var(--sidebar)));
   border-bottom: 1px solid color-mix(in srgb, #dc2626 32%, var(--border-subtle, var(--line)));
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
   font-size: 0.84rem;
   flex-shrink: 0;
 }
@@ -1564,7 +1564,7 @@
 }
 
 .modalError {
-  color: #dc2626;
+  color: var(--status-danger-ink, #dc2626);
   font-size: 0.82rem;
 }
 

@@ -228,13 +228,15 @@ def delete_generated_sound(
     upload_dir = get_upload_dir(request)
     with sessions() as db:
         item = db.scalar(
-            select(GeneratedSound).where(GeneratedSound.id == sound_id, GeneratedSound.user_id == user.id)
+            select(GeneratedSound)
+            .where(GeneratedSound.id == sound_id, GeneratedSound.user_id == user.id)
+            .with_for_update()
         )
         if not item:
             raise HTTPException(404, "Effet sonore introuvable")
-        storage_path = upload_dir / item.storage_name
+        storage_name = item.storage_name
         db.delete(item)
         db.commit()
-        storage_path.unlink(missing_ok=True)
+    (upload_dir / storage_name).unlink(missing_ok=True)
     return None
 

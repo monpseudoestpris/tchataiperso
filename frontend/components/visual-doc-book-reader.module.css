@@ -184,7 +184,7 @@
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease-out, border-color 0.16s ease-out, color 0.16s ease-out, opacity 0.16s ease-out, transform 0.16s ease-out;
 }
 
 .themePill:hover {
@@ -227,7 +227,7 @@
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .segmentBtn:hover {
@@ -252,7 +252,7 @@
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .iconToggleBtn:hover,
@@ -1059,7 +1059,7 @@
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .copyExtractBtn:hover {
@@ -1291,7 +1291,7 @@
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
 .pageDotBtn:hover {
@@ -1323,5 +1323,11 @@
   }
   .pageSheetInner {
     padding: 12px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bookStage * {
+    transition: none !important;
   }
 }

@@ -24,13 +24,20 @@ router = APIRouter(tags=["images"])
 
 @router.get("/api/images/models")
 def list_image_models(
+    request: Request,
     force_refresh: bool = False,
     refresh: bool = False,
     settings: Settings = Depends(get_settings),
 ):
     if settings.demo_mode:
         return []
-    return settings.get_image_models(force_refresh=bool(force_refresh or refresh))
+    is_authed = False
+    try:
+        current_user(request)
+        is_authed = True
+    except HTTPException:
+        is_authed = False
+    return settings.get_image_models(force_refresh=bool((force_refresh or refresh) and is_authed))
 
 
 @router.get("/api/images/upscale-models")

@@ -189,7 +189,13 @@ run_docker_cmd() {
       sg docker -c "$escaped"
       ;;
     sudo)
-      run_privileged "$@"
+      if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+        "$@"
+      elif has_cmd sudo; then
+        sudo -E "$@"
+      else
+        run_privileged "$@"
+      fi
       ;;
     *)
       "$@"

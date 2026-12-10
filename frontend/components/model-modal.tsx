@@ -714,21 +714,16 @@ export function ModelModal({
                   >
                     {/* Card Header */}
                     <div className="model-card-header">
-                      <div className="model-card-title-group">
-                        <span
-                          className="model-provider-badge"
-                          style={{
-                            backgroundColor: `${pColor}15`,
-                            color: pColor,
-                            borderColor: `${pColor}30`,
-                          }}
-                        >
-                          {item.provider || "OpenRouter"}
-                        </span>
-                        <h4 className="model-card-name" title={item.name}>
-                          {item.name}
-                        </h4>
-                      </div>
+                      <span
+                        className="model-provider-badge"
+                        style={{
+                          backgroundColor: `${pColor}15`,
+                          color: pColor,
+                          borderColor: `${pColor}30`,
+                        }}
+                      >
+                        {item.provider || "OpenRouter"}
+                      </span>
                       <div className="model-card-actions">
                         <button
                           type="button"
@@ -787,6 +782,9 @@ export function ModelModal({
                         )}
                       </div>
                     </div>
+                    <h4 className="model-card-name" title={item.name}>
+                      {item.name}
+                    </h4>
 
                     {/* Model ID snippet */}
                     <div className="model-card-id-row">

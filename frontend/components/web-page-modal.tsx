@@ -39,6 +39,8 @@ import {
   injectArtifactInspectorHtml,
   type PickedArtifactElement,
 } from "@/lib/artifacts";
+import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { useModalEscape } from "./studio-modal-controls";
 import { ArtifactPreviewToolbar, type ArtifactViewport } from "./artifact-toolbar";
 import {
   createWebPage,
@@ -258,6 +260,7 @@ export function WebPageModal({
   const [selectedPage, setSelectedPage] = useState<WebPage | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [bricksModalOpen, setBricksModalOpen] = useState(false);
+  const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>(currentModel || models?.[0]?.id || "");
   const { isFavorite } = useModelFavorites("llm");
 
@@ -1343,27 +1346,46 @@ export function WebPageModal({
     setTimeout(() => setCopiedCode(false), 2000);
   }
 
-  // Delete page
-  async function handleDeletePage() {
-    if (!selectedPage) return;
-    if (!window.confirm(`Supprimer définitivement la page « ${selectedPage.title} » ?`)) return;
+  useModalEscape(isOpen, onClose, {
+    disabled:
+      working ||
+      Boolean(confirmSpec) ||
+      bricksModalOpen ||
+      isModelPickerOpen ||
+      showTopicsModal ||
+      wizardOpen,
+  });
 
-    setWorking(true);
-    try {
-      await deleteWebPage(selectedPage.id);
-      const remaining = pages.filter((p) => p.id !== selectedPage.id);
-      setPages(remaining);
-      if (remaining.length > 0) {
-        void selectPage(remaining[0].id);
-      } else {
-        setSelectedPageId(null);
-        setSelectedPage(null);
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setWorking(false);
-    }
+  // Delete page
+  function handleDeletePage() {
+    if (!selectedPage || working) return;
+    const targetPage = selectedPage;
+    setConfirmSpec({
+      mode: "confirm",
+      title: `Supprimer « ${targetPage.title} » ?`,
+      description: "Cette page web interactive et toutes ses versions seront définitivement supprimées.",
+      confirmLabel: "Supprimer la page",
+      cancelLabel: "Conserver",
+      danger: true,
+      onConfirm: async () => {
+        setWorking(true);
+        try {
+          await deleteWebPage(targetPage.id);
+          const remaining = pages.filter((p) => p.id !== targetPage.id);
+          setPages(remaining);
+          if (remaining.length > 0) {
+            void selectPage(remaining[0].id);
+          } else {
+            setSelectedPageId(null);
+            setSelectedPage(null);
+          }
+        } catch (err) {
+          setError(errorMessage(err));
+        } finally {
+          setWorking(false);
+        }
+      },
+    });
   }
 
   if (!isOpen) return null;
@@ -1372,7 +1394,14 @@ export function WebPageModal({
     <div
       className={styles.backdrop}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (
+          e.target === e.currentTarget &&
+          !working &&
+          !prompt.trim() &&
+          !refineInstruction.trim()
+        ) {
+          onClose();
+        }
       }}
       role="dialog"
       aria-modal="true"
@@ -1729,7 +1758,7 @@ export function WebPageModal({
 
             <ul className={styles.pageList}>
               {loading && (
-                <li style={{ padding: "1rem", textAlign: "center", color: "#64748b" }}>
+                <li style={{ padding: "1rem", textAlign: "center", color: "var(--ink-muted, #64748b)" }}>
                   <LoaderCircle size={18} className="spin" style={{ margin: "0 auto" }} />
                 </li>
               )}
@@ -3254,7 +3283,7 @@ export function WebPageModal({
 
                           {/* Output Format Selector on each topic */}
                           <div style={{ marginTop: "0.4rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.2rem", flexWrap: "wrap" }}>
-                            <span style={{ fontSize: "0.66rem", fontWeight: 600, color: "#64748b" }}>Format :</span>
+                            <span style={{ fontSize: "0.66rem", fontWeight: 600, color: "var(--ink-muted, #64748b)" }}>Format :</span>
                             <div className={styles.topicFormatRow}>
                               {[
                                 { id: "auto", label: "Auto", icon: "✨" },
@@ -3406,6 +3435,7 @@ export function WebPageModal({
           onClose={() => setBricksModalOpen(false)}
         />
       )}
+      <BrainInlineDialog spec={confirmSpec} onClose={() => setConfirmSpec(null)} />
     </div>
   );
 }
