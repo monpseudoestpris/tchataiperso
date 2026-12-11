@@ -190,6 +190,26 @@ export const FALLBACK_UPSCALE_MODELS: UpscaleModelSpec[] = [
     supports_redefine_controls: false,
     supports_seed: false,
   },
+  {
+    id: "nano-banana-3",
+    name: "Nano Banana 3 (Vertex AI)",
+    kind: "regenerate",
+    kind_label: "Upscale natif 2K / 4K / 8K",
+    description: "Upscale direct haute fidélité sur Google Cloud Vertex AI jusqu'en 8K.",
+    supported_factors: [],
+    supported_tiers: ["2K", "4K", "8K"],
+    max_side_px: null,
+    max_megapixels: null,
+    supports_prompt: true,
+    supports_autoprompt: false,
+    supports_creativity: false,
+    supports_color_preservation: false,
+    supports_enhancement_strength: false,
+    supports_topaz_controls: false,
+    supports_redefine_controls: false,
+    supports_seed: false,
+    routed_via: "google_cloud",
+  },
 ];
 
 function formatBytesCompact(bytes: number): string {
@@ -211,6 +231,7 @@ type ImageStudioUpscalePanelProps = {
   previewingSource: boolean;
   busy: boolean;
   canUseIdeogram: boolean;
+  canUseGoogleCloud?: boolean;
   onPickFile: () => void;
   onTogglePreviewSource: () => void;
   onClearSource: () => void;
@@ -226,6 +247,7 @@ export function ImageStudioUpscalePanel({
   previewingSource,
   busy,
   canUseIdeogram,
+  canUseGoogleCloud = false,
   onPickFile,
   onTogglePreviewSource,
   onClearSource,
@@ -234,7 +256,9 @@ export function ImageStudioUpscalePanel({
   onBusyChange,
 }: ImageStudioUpscalePanelProps) {
   const catalog = models.length > 0 ? models : FALLBACK_UPSCALE_MODELS;
-  const [modelId, setModelId] = useState<UpscaleModelId>("auto");
+  const [modelId, setModelId] = useState<UpscaleModelId>(() =>
+    !canUseIdeogram && canUseGoogleCloud ? "nano-banana-3" : "auto",
+  );
   const [factor, setFactor] = useState<UpscaleFactor>("x2");
   const [tier, setTier] = useState<UpscaleResolutionTier>("2K");
   const [prompt, setPrompt] = useState("");
@@ -294,8 +318,16 @@ export function ImageStudioUpscalePanel({
   const activeProjection =
     activeSpec.supported_factors.length > 0 ? evaluateFactor(effectiveFactor) : null;
 
+  const effectiveTier: UpscaleResolutionTier =
+    activeSpec.supported_tiers.length > 0 && !activeSpec.supported_tiers.includes(tier)
+      ? activeSpec.supported_tiers[0]
+      : tier;
+
+  const isNb3Upscale = activeSpec.id === "nano-banana-3";
+  const hasProviderAccess = isNb3Upscale ? canUseGoogleCloud : canUseIdeogram;
+
   const canSubmit =
-    canUseIdeogram &&
+    hasProviderAccess &&
     !!sourceImage &&
     !isUnsupportedSourceFormat &&
     !activeProjection?.blockedReason &&
@@ -319,7 +351,7 @@ export function ImageStudioUpscalePanel({
     };
 
     if (activeSpec.supported_tiers.length > 0) {
-      payload.resolution_tier = tier;
+      payload.resolution_tier = effectiveTier;
     } else {
       payload.upscale_factor = effectiveFactor;
     }

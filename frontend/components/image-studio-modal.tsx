@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  Ban, Brush, Check, CircleAlert, Coins, Copy, Download, Eraser, Expand, ExternalLink, Eye, FileCode2, Grid2x2, ImagePlus,
+  Ban, BookOpen, Brush, Check, CircleAlert, Coins, Copy, Download, Eraser, Expand, ExternalLink, Eye, FileCode2, Grid2x2, ImagePlus,
   Layers, LoaderCircle, Maximize2, Minimize2, Paintbrush, RefreshCw, Replace, RotateCcw, Scissors, SlidersHorizontal, Sparkles, Star, Trash2, Type, Undo2, Upload, WandSparkles, X,
 } from "lucide-react";
 import {
@@ -13,6 +13,9 @@ import {
   type GeneratedImage,
   type ImageModel,
   type LayerizeTextBlock,
+  type Nb3BackgroundMode,
+  type Nb3ImageSize,
+  type Nb3ThinkingLevel,
   type UpscaleModelSpec,
 } from "@/lib/api";
 import { ImageModelModal } from "@/components/image-model-modal";
@@ -22,6 +25,12 @@ import {
   type StudioSourceImage,
 } from "@/components/image-studio-upscale-panel";
 import { ImageStudioSvgPanel } from "@/components/image-studio-svg-panel";
+import { ImageStudioComicPanel } from "@/components/image-studio-comic-panel";
+import {
+  ImageStudioLayerInspector,
+  ImageStudioNb3Controls,
+  isNanoBanana3ModelId,
+} from "@/components/image-studio-nb3-controls";
 import { useModelFavorites } from "@/lib/model-favorites";
 import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
@@ -172,6 +181,11 @@ const STYLE_PRESETS: StylePreset[] = [
   },
   // Illustration & Beaux-Arts
   {
+    label: "Bande dessinée moderne humoristique",
+    prompt: "Illustration de bande dessinée moderne au trait noir précis et expressif à épaisseur modulée, mise en couleur numérique lumineuse avec dégradés légers et ombres portées douces, expressions faciales exagérées dans un registre humoristique, cadres bien délimités",
+    category: "art",
+  },
+  {
     label: "Bande dessinée franco-belge",
     prompt: "Style bande dessinée franco-belge ligne claire, encrage précis au trait noir, aplats de couleurs lumineux et détaillés",
     category: "art",
@@ -271,7 +285,7 @@ function formatDate(value: string) {
 
 type SourceImage = StudioSourceImage;
 
-type StudioTab = "create" | "upscale" | "svg";
+type StudioTab = "create" | "upscale" | "svg" | "comic";
 
 type EditMode =
   | "remix"
@@ -279,14 +293,15 @@ type EditMode =
   | "remove_background"
   | "replace_background"
   | "remove_object"
-  | "layerize";
+  | "layerize"
+  | "decompose_layers";
 
 function isMaskEditMode(mode: EditMode): boolean {
   return mode === "inpaint" || mode === "remove_object";
 }
 
 function isPromptOptionalEditMode(mode: EditMode): boolean {
-  return mode === "remove_background" || mode === "remove_object" || mode === "layerize";
+  return mode === "remove_background" || mode === "remove_object" || mode === "layerize" || mode === "decompose_layers";
 }
 
 function isBinaryPromptlessEditMode(mode: EditMode): boolean {
@@ -355,6 +370,15 @@ const EDIT_MODE_COPY: Record<
       "Optionnel : décrivez brièvement l’affiche ou l’image pour aider la détection des calques de texte…",
     buttonLabel: "Extraire les calques texte",
     busyLabel: "Analyse Layerize",
+  },
+  decompose_layers: {
+    label: "Décomposer calques",
+    title: "Nano Banana 3 — Découper la scène en calques RGBA (fond inpainté + objets/textes isolés)",
+    promptLabel: "Consigne de découpage (optionnel)",
+    promptPlaceholder:
+      "Optionnel : précisez les éléments à isoler en calques séparés (ex : fond, personnage, titre, produit)…",
+    buttonLabel: "Décomposer en calques RGBA",
+    busyLabel: "Décomposition en calques",
   },
 };
 
@@ -488,6 +512,14 @@ export function ImageStudioModal({
   const [transparentBg, setTransparentBg] = useState(false);
   const [showCheckerboard, setShowCheckerboard] = useState(false);
   const [layerizeBlocksByImageId, setLayerizeBlocksByImageId] = useState<Record<string, LayerizeTextBlock[]>>({});
+  const [nb3ImageSize, setNb3ImageSize] = useState<Nb3ImageSize>("2K");
+  const [nb3ThinkingLevel, setNb3ThinkingLevel] = useState<Nb3ThinkingLevel>("MEDIUM");
+  const [nb3BackgroundMode, setNb3BackgroundMode] = useState<Nb3BackgroundMode>("AUTO");
+  const [nb3Grounding, setNb3Grounding] = useState(false);
+  const [nb3HexColors, setNb3HexColors] = useState<string[]>([]);
+  const [nb3TypographyFont, setNb3TypographyFont] = useState("");
+  const [activeLayers, setActiveLayers] = useState<GeneratedImage[]>([]);
+  const [hiddenLayerIds, setHiddenLayerIds] = useState<Record<string, boolean>>({});
   const [copiedBlockIndex, setCopiedBlockIndex] = useState<number | null>(null);
   const [copiedLayerizeJsonId, setCopiedLayerizeJsonId] = useState<string | null>(null);
   const [copiedSvgCodeId, setCopiedSvgCodeId] = useState<string | null>(null);
@@ -687,21 +719,30 @@ export function ImageStudioModal({
   }, []);
 
   const selected = images.find(item => item.id === selectedId) ?? images[0] ?? null;
+  const isNb3Selected = isNanoBanana3ModelId(generationModel);
+  const supportsStudioEditing = isIdeogramSelected || isNb3Selected;
   const canUseIdeogram = Boolean(
     config?.features.image_generation &&
       !config.demo_mode &&
       availableImageModels.some(m => m.provider === "ideogram" || m.id === "ideogram" || m.id.startsWith("ideogram-")),
   );
+  const canUseGoogleCloud = Boolean(
+    config?.features.image_generation &&
+      !config.demo_mode &&
+      availableImageModels.some(m => m.routed_via === "google_cloud" || m.id.startsWith("google/")),
+  );
   const activeMaskEdit = studioTab === "create" && Boolean(sourceImage) && isMaskEditMode(editMode);
   const invertMaskPolarity = editMode === "remove_object";
   const isPromptRequired = !sourceImage || !isPromptOptionalEditMode(editMode);
   const effectiveTransparentBg =
-    !sourceImage && isIdeogramSelected && (transparentBg || generationModel === "ideogram-3-transparent");
+    !sourceImage &&
+    ((isIdeogramSelected && (transparentBg || generationModel === "ideogram-3-transparent")) ||
+      (isNb3Selected && nb3BackgroundMode === "TRANSPARENT"));
   const canGenerate =
     !!config?.features.image_generation &&
     !config.demo_mode &&
     availableImageModels.length > 0 &&
-    (!sourceImage || isIdeogramSelected) &&
+    (!sourceImage || supportsStudioEditing) &&
     (!isPromptRequired || !!prompt.trim()) &&
     prompt.length <= 4000 &&
     !busy;
@@ -1110,17 +1151,36 @@ export function ImageStudioModal({
             sourceImage && editMode === "remix" && supportsIdeogramWeight ? imageWeight : undefined,
           edit_action: sourceImage ? editMode : undefined,
           transparent_background: effectiveTransparentBg ? true : undefined,
+          ...(isNb3Selected
+            ? {
+                image_size: nb3ImageSize,
+                thinking_level: nb3ThinkingLevel,
+                background_mode: nb3BackgroundMode,
+                grounding_search: nb3Grounding,
+                hex_colors: nb3HexColors.length > 0 ? nb3HexColors : undefined,
+                typography_font: nb3TypographyFont.trim() || undefined,
+              }
+            : {}),
         }),
       });
-      setImages(current => [created, ...current]);
-      setSelectedId(created.id);
+      if (Array.isArray(created.layers) && created.layers.length > 0) {
+        setImages(current => [...created.layers!, ...current.filter(item => !created.layers!.some(l => l.id === item.id))]);
+        setSelectedId(created.layers[0].id);
+        setActiveLayers(created.layers);
+        setHiddenLayerIds({});
+        setShowCheckerboard(true);
+      } else {
+        setImages(current => [created, ...current]);
+        setSelectedId(created.id);
+        setActiveLayers([]);
+      }
       if (Array.isArray(created.text_blocks)) {
         setLayerizeBlocksByImageId(prev => ({
           ...prev,
           [created.id]: created.text_blocks ?? [],
         }));
       }
-      if (effectiveTransparentBg || (sourceImage && editMode === "remove_background")) {
+      if (effectiveTransparentBg || (sourceImage && (editMode === "remove_background" || editMode === "decompose_layers"))) {
         setShowCheckerboard(true);
       } else {
         setShowCheckerboard(false);
@@ -1198,6 +1258,8 @@ export function ImageStudioModal({
       case "remove_object":
         return <Eraser size={size} />;
       case "layerize":
+        return <Layers size={size} />;
+      case "decompose_layers":
         return <Layers size={size} />;
     }
   };
@@ -1369,6 +1431,17 @@ export function ImageStudioModal({
                 <FileCode2 size={13} />
                 <span>Vecteur SVG</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioTab === "comic"}
+                className={`${extStyles.modeTab} ${studioTab === "comic" ? extStyles.modeTabActive : ""}`}
+                onClick={() => handleSwitchStudioTab("comic")}
+                disabled={!!busy}
+              >
+                <BookOpen size={13} />
+                <span>BD &amp; Storyboard</span>
+              </button>
             </div>
 
             {studioTab === "upscale" ? (
@@ -1379,6 +1452,7 @@ export function ImageStudioModal({
                 previewingSource={previewingSource}
                 busy={!!busy}
                 canUseIdeogram={canUseIdeogram}
+                canUseGoogleCloud={canUseGoogleCloud}
                 onPickFile={() => fileInputRef.current?.click()}
                 onTogglePreviewSource={() => setPreviewingSource(old => !old)}
                 onClearSource={clearSourceImage}
@@ -1402,6 +1476,7 @@ export function ImageStudioModal({
                 previewingSource={previewingSource}
                 busy={busy}
                 canUseIdeogram={canUseIdeogram}
+                canUseGoogleCloud={canUseGoogleCloud}
                 canImproveChat={Boolean(config?.features.chat && !config.demo_mode)}
                 improveModel={improveModel}
                 onPickFile={() => fileInputRef.current?.click()}
@@ -1412,6 +1487,29 @@ export function ImageStudioModal({
                   setSelectedId(created.id);
                   setPreviewingSource(false);
                   setShowCheckerboard(true);
+                }}
+                onError={msg => setError(msg)}
+                onBusyChange={(nextBusy, statusLabel) => {
+                  setBusy(nextBusy);
+                  setCustomBusyLabel(nextBusy ? (statusLabel ?? null) : null);
+                }}
+              />
+            ) : studioTab === "comic" ? (
+              <ImageStudioComicPanel
+                selectedModel={generationModel}
+                selectedModelLabel={selectedGenModel?.name || generationModel}
+                onOpenModelPicker={() => setShowModelModal(true)}
+                sourceImage={sourceImage}
+                busy={busy}
+                canGenerateImage={Boolean(config?.features.image_generation && !config.demo_mode && availableImageModels.length > 0)}
+                canGenerateStoryboard={Boolean(config?.features.chat && !config.demo_mode)}
+                improveModel={improveModel}
+                onComicCreated={created => {
+                  setImages(current => [created, ...current]);
+                  setSelectedId(created.id);
+                  setActiveLayers([]);
+                  setPreviewingSource(false);
+                  setShowCheckerboard(false);
                 }}
                 onError={msg => setError(msg)}
                 onBusyChange={(nextBusy, statusLabel) => {
@@ -1551,12 +1649,18 @@ export function ImageStudioModal({
                   </div>
                 )}
 
-                {sourceImage && !isIdeogramSelected && (
+                {sourceImage && editMode === "decompose_layers" && (
+                  <div className="image-inpaint-hint">
+                    <span>Décomposition en calques RGBA (Nano Banana 3 · Vertex AI) : sépare automatiquement l’arrière-plan inpainté, les objets et les textes.</span>
+                  </div>
+                )}
+
+                {sourceImage && !supportsStudioEditing && (
                   <div className="image-source-warning" role="status">
                     <CircleAlert size={14} />
                     <div>
                       <span>
-                        L’édition et les outils spécialisés (détourage, effacement d’objet, calques) sont uniquement pris en charge par <strong>Ideogram</strong>.
+                        L’édition et les outils spécialisés (détourage, masque strict, calques) sont pris en charge par <strong>Ideogram</strong> et <strong>Google Nano Banana 3</strong>.
                       </span>
                       <button
                         type="button"
@@ -1954,6 +2058,49 @@ export function ImageStudioModal({
                     {effectiveTransparentBg ? "Activé" : "Désactivé"}
                   </span>
                 </button>
+              )}
+
+              {isNb3Selected && (
+                <ImageStudioNb3Controls
+                  imageSize={nb3ImageSize}
+                  onImageSizeChange={setNb3ImageSize}
+                  thinkingLevel={nb3ThinkingLevel}
+                  onThinkingLevelChange={setNb3ThinkingLevel}
+                  backgroundMode={nb3BackgroundMode}
+                  onBackgroundModeChange={setNb3BackgroundMode}
+                  groundingSearch={nb3Grounding}
+                  onGroundingSearchChange={setNb3Grounding}
+                  hexColors={nb3HexColors}
+                  onHexColorsChange={setNb3HexColors}
+                  typographyFont={nb3TypographyFont}
+                  onTypographyFontChange={setNb3TypographyFont}
+                  disabled={!!busy}
+                />
+              )}
+
+              {activeLayers.length > 0 && (
+                <ImageStudioLayerInspector
+                  layers={activeLayers}
+                  hiddenIds={hiddenLayerIds}
+                  onToggleVisibility={id =>
+                    setHiddenLayerIds(prev => ({ ...prev, [id]: !prev[id] }))
+                  }
+                  onMoveLayer={(index, delta) =>
+                    setActiveLayers(prev => {
+                      const target = index + delta;
+                      if (target < 0 || target >= prev.length) return prev;
+                      const next = [...prev];
+                      const [moved] = next.splice(index, 1);
+                      next.splice(target, 0, moved);
+                      return next;
+                    })
+                  }
+                  onSelectLayer={layer => {
+                    setSelectedId(layer.id);
+                    setPreviewingSource(false);
+                  }}
+                  onClose={() => setActiveLayers([])}
+                />
               )}
 
               <button type="submit" className="image-generate-button" disabled={!canGenerate}>

@@ -1366,8 +1366,19 @@ def _google_image_fallback_targets(
     mode: str,
 ) -> list[tuple[str, str]]:
     """Build ordered (location, model_id) pairs on Google Cloud so regional/preview 404s stay on Vertex AI."""
-    candidates: list[tuple[str, str]] = [(loc, bare)]
+    from .nano_banana_3 import is_nano_banana_3_model
+
     low = bare.lower()
+    if is_nano_banana_3_model(bare) and mode == "vertex_oauth":
+        # Nano Banana 3 est servi prioritairement sur l'endpoint Vertex AI `global`.
+        nb3_candidates: list[tuple[str, str]] = [("global", bare)]
+        if not low.endswith("-preview"):
+            nb3_candidates.append(("global", f"{bare}-preview"))
+        if loc != "global":
+            nb3_candidates.append((loc, bare))
+        return nb3_candidates
+
+    candidates: list[tuple[str, str]] = [(loc, bare)]
     needs_preview_variant = (
         (low.startswith("gemini-3") or low.startswith("gemini-nano-banana"))
         and not low.endswith("-preview")
@@ -1389,9 +1400,27 @@ async def generate_google_cloud_image(
     aspect_ratio: str = "1:1",
     negative_prompt: str | None = None,
     reference_image: tuple[bytes, str] | None = None,
+    mask_image: tuple[bytes, str] | None = None,
+    edit_action: str | None = None,
+    transparent_background: bool = False,
+    image_size: str | None = None,
+    thinking_level: str | None = None,
+    background_mode: str | None = None,
+    grounding_search: bool = False,
+    task: str | None = None,
+    hex_colors: list[str] | None = None,
+    typography_font: str | None = None,
+    out_metadata: dict[str, Any] | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> tuple[bytes, str]:
     """Generate an image via Google Cloud (Vertex AI / Gemini API) using Imagen `:predict` or Gemini `:generateContent`."""
+    from .nano_banana_3 import (
+        NB3_MAX_HIGHRES_BYTES,
+        build_nb3_generate_content_body,
+        extract_nb3_media_from_payload,
+        is_nano_banana_3_model,
+    )
+
     mode = resolve_google_cloud_mode(settings)
     if not mode:
         raise ProviderError(
@@ -1401,6 +1430,25 @@ async def generate_google_cloud_image(
 
     bare = normalize_google_model_id(model, settings=settings, for_vertex_openapi=False)
     is_imagen = bare.lower().startswith("imagen-")
+    use_nb3 = not is_imagen and (
+        is_nano_banana_3_model(bare)
+        or any(
+            val is not None and val is not False
+            for val in (
+                mask_image,
+                edit_action,
+                transparent_background,
+                image_size,
+                thinking_level,
+                background_mode,
+                grounding_search,
+                task,
+                hex_colors,
+                typography_font,
+            )
+        )
+    )
+    expect_svg = (task or "").strip().upper() == "SVG_LAYERING"
 
     final_prompt = prompt.strip()
     if negative_prompt and negative_prompt.strip() and not is_imagen:
@@ -1417,6 +1465,24 @@ async def generate_google_cloud_image(
             "parameters": params,
         }
         action = "predict"
+    elif use_nb3:
+        req_body = build_nb3_generate_content_body(
+            prompt,
+            aspect_ratio=aspect_ratio,
+            negative_prompt=negative_prompt,
+            reference_image=reference_image,
+            mask_image=mask_image,
+            edit_action=edit_action,
+            transparent_background=transparent_background,
+            image_size=image_size,
+            thinking_level=thinking_level,
+            background_mode=background_mode,
+            grounding_search=grounding_search,
+            task=task,
+            hex_colors=hex_colors,
+            typography_font=typography_font,
+        )
+        action = "generateContent"
     else:
         parts: list[dict[str, Any]] = [{"text": final_prompt}]
         if reference_image is not None:
@@ -1502,6 +1568,34 @@ async def generate_google_cloud_image(
                 response = await _exec_with_fallbacks(local_client)
         check_response(response, route_label)
         payload = json_body(response, route_label)
+        max_bytes = (
+            NB3_MAX_HIGHRES_BYTES
+            if ((image_size or "").strip().upper() in {"4K", "8K"} or (task or "").strip().upper() == "UPSCALE")
+            else _MAX_IMAGE_BYTES
+        )
+        if use_nb3:
+            raw_items = extract_nb3_media_from_payload(payload, expect_svg=expect_svg)
+            if not raw_items:
+                raise ProviderError(
+                    f"{route_label} n'a pas renvoyé de {'SVG' if expect_svg else 'visuel'}."
+                )
+            validated_items: list[tuple[bytes, str]] = []
+            for raw_bytes, raw_mime in raw_items:
+                if len(raw_bytes) > max_bytes:
+                    limit_mb = max_bytes // (1024 * 1024)
+                    raise ProviderError(f"L'image dépasse la limite de {limit_mb} Mio.")
+                if raw_mime == "image/svg+xml":
+                    validated_items.append((raw_bytes, "image/svg+xml"))
+                else:
+                    det = detect_image_mime(raw_bytes)
+                    final_mime = det or raw_mime
+                    if not det and not image_signature_matches(raw_bytes, final_mime):
+                        raise ProviderError("Le fichier renvoyé par Google Cloud n'est pas une image reconnue.")
+                    validated_items.append((raw_bytes, final_mime))
+            if out_metadata is not None and (len(validated_items) > 1 or edit_action == "decompose_layers"):
+                out_metadata["layers"] = validated_items
+            return validated_items[0]
+
         extracted = (
             _extract_image_from_imagen_payload(payload)
             if is_imagen
@@ -1510,7 +1604,7 @@ async def generate_google_cloud_image(
         if not extracted:
             raise ProviderError(f"{route_label} n'a pas renvoyé d'image.")
         image_bytes, mime_type = extracted
-        if len(image_bytes) > _MAX_IMAGE_BYTES:
+        if len(image_bytes) > max_bytes:
             raise ProviderError("L'image dépasse la limite de 10 Mio.")
         detected_mime = detect_image_mime(image_bytes)
         if detected_mime:

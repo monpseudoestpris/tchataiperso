@@ -61,6 +61,7 @@ def clear_openrouter_cache() -> None:
 # Top 12 ranked image generation models on OpenRouter
 # (Source: https://openrouter.ai/collections/image-models)
 TOP_IMAGE_MODELS: list[str] = [
+    "google/gemini-nano-banana-3",
     "google/gemini-3.1-flash-image",
     "openai/gpt-image-2.5-sunburst",
     "google/gemini-nano-banana-2.1",

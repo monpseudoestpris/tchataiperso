@@ -41,6 +41,7 @@ type ImageStudioSvgPanelProps = {
   previewingSource: boolean;
   busy: "improve" | "generate" | "delete" | null;
   canUseIdeogram: boolean;
+  canUseGoogleCloud?: boolean;
   canImproveChat: boolean;
   improveModel: string;
   onPickFile: () => void;
@@ -58,6 +59,7 @@ export function ImageStudioSvgPanel({
   previewingSource,
   busy,
   canUseIdeogram,
+  canUseGoogleCloud = false,
   canImproveChat,
   improveModel,
   onPickFile,
@@ -67,6 +69,9 @@ export function ImageStudioSvgPanel({
   onError,
   onBusyChange,
 }: ImageStudioSvgPanelProps) {
+  const [svgEngine, setSvgEngine] = useState<"ideogram" | "nano-banana-3">(() =>
+    !canUseIdeogram && canUseGoogleCloud ? "nano-banana-3" : "ideogram",
+  );
   const [prompt, setPrompt] = useState("");
   const [previousPrompt, setPreviousPrompt] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState("auto");
@@ -80,6 +85,7 @@ export function ImageStudioSvgPanel({
   const isBusy = busy !== null;
   const isUnsupportedRaster =
     !!sourceImage?.mimeType && !["image/png", "image/jpeg", "image/webp"].includes(sourceImage.mimeType);
+  const hasSvgEngineAccess = svgEngine === "nano-banana-3" ? canUseGoogleCloud : canUseIdeogram;
 
   const canImprove =
     operation === "generate" &&
@@ -89,7 +95,7 @@ export function ImageStudioSvgPanel({
     !isBusy;
 
   const canSubmit =
-    canUseIdeogram &&
+    hasSvgEngineAccess &&
     !isBusy &&
     !isUnsupportedRaster &&
     (operation === "generate" ? !!prompt.trim() && prompt.length <= 4000 : !!sourceImage);
@@ -133,6 +139,7 @@ export function ImageStudioSvgPanel({
     const payload: CreateSvgPayload =
       operation === "generate"
         ? {
+            engine: svgEngine,
             operation: "generate",
             prompt: prompt.trim(),
             reference_image_data: sourceImage?.dataUrl,
@@ -143,6 +150,7 @@ export function ImageStudioSvgPanel({
             seed: parsedSeed,
           }
         : {
+            engine: svgEngine,
             operation: "vectorize",
             reference_image_data: sourceImage?.dataUrl,
             source_image_id: sourceImage?.sourceImageId,
@@ -152,11 +160,12 @@ export function ImageStudioSvgPanel({
             use_gradient: useGradient,
           };
 
+    const engineLabel = svgEngine === "nano-banana-3" ? "Nano Banana 3 SVG" : "Ideogram Vector 1.0";
     onBusyChange(
       "generate",
       operation === "generate"
-        ? "Génération du vecteur SVG (Ideogram Vector 1.0)"
-        : "Vectorisation Image → SVG (Ideogram Vector 1.0)",
+        ? `Génération du vecteur SVG (${engineLabel})`
+        : `Vectorisation Image → SVG (${engineLabel})`,
     );
     try {
       const created = await api<GeneratedImage>("/images/svg", {
@@ -173,11 +182,38 @@ export function ImageStudioSvgPanel({
 
   return (
     <form className={styles.panelForm} onSubmit={event => void handleSubmit(event)}>
-      {/* Sous-commutateur Generate SVG vs Image-to-SVG */}
+      {/* Sous-commutateur Moteur SVG + Generate SVG vs Image-to-SVG */}
       <div className={styles.card}>
         <div className={styles.cardHeader}>
-          <span className={styles.sectionTitle}>Outil vectoriel Ideogram Vector 1.0</span>
-          <span className={styles.pillAccent}>SVG éditable</span>
+          <span className={styles.sectionTitle}>Moteur vectoriel SVG</span>
+          <span className={styles.pillAccent}>
+            {svgEngine === "nano-banana-3" ? "Calques <g> + <text>" : "SVG éditable"}
+          </span>
+        </div>
+
+        <div className={styles.segmentedRow} role="radiogroup" aria-label="Moteur SVG">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={svgEngine === "ideogram"}
+            className={`${styles.segmentBtn} ${svgEngine === "ideogram" ? styles.segmentBtnSelected : ""}`}
+            onClick={() => setSvgEngine("ideogram")}
+            disabled={isBusy}
+          >
+            <strong>Ideogram Vector 1.0</strong>
+            <small>Tracé vectoriel</small>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={svgEngine === "nano-banana-3"}
+            className={`${styles.segmentBtn} ${svgEngine === "nano-banana-3" ? styles.segmentBtnSelected : ""}`}
+            onClick={() => setSvgEngine("nano-banana-3")}
+            disabled={isBusy}
+          >
+            <strong>Nano Banana 3</strong>
+            <small>Vertex AI · Calques</small>
+          </button>
         </div>
 
         <div className={styles.segmentedRow} role="tablist" aria-label="Opération SVG">

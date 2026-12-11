@@ -535,6 +535,29 @@ _CURATED_IMAGE_PROFILES: list[tuple[tuple[str, ...], dict[str, Any]]] = [
         },
     ),
     (
+        ("google/gemini-nano-banana-3",),
+        {
+            "summary_fr": "Nouvelle génération Google sur Vertex AI (global) : édition structurée interactive, décomposition en calques RGBA, transparence alpha native, export SVG en calques éditables, contrôle Hex/typographie, niveaux de réflexion, Grounding Search et résolutions jusqu'en 8K.",
+            "best_for": [
+                "BD, affiches & textes denses (2K/4K)",
+                "Calques RGBA & transparence alpha native",
+                "SVG éditable en calques & retouche par masque strict",
+                "Upscale direct jusqu'en 8K & Grounding Search",
+            ],
+            "strengths_fr": [
+                "Compréhension spatiale avancée avec niveaux de réflexion réglables (minimal / medium / high)",
+                "Décomposition automatique en calques (fond inpainté + objets/textes isolés)",
+                "Rendu alpha natif, SVG structuré (<g> + <text>) et ancrage Google Web/Image Search",
+            ],
+            "limitations_fr": "Nécessite Google Cloud Vertex AI (endpoint global) ; les sorties 4K/8K et le mode High Thinking augmentent la latence.",
+            "benchmarks": [
+                {"benchmark": "Édition spatiale & Calques", "score": "State of the Art"},
+                {"benchmark": "Résolution & Upscale", "score": "1K / 2K / 4K / 8K"},
+            ],
+            "competitors": ["Ideogram 4.5", "Nano Banana Pro", "GPT Image 2.5 Sunburst"],
+        },
+    ),
+    (
         ("google/gemini-3-pro-image",),
         {
             "summary_fr": "Fleuron visuel de Google (Nano Banana Pro) sur Google Cloud : excelle dans les planches de présentation 16:9 riches en texte, infographies pédagogiques, schémas explicatifs et scènes 4K.",

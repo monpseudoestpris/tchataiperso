@@ -22,6 +22,10 @@ from .ideogram_upscale_svg import (
     execute_ideogram_svg,
     execute_ideogram_upscale,
 )
+from .nano_banana_3 import (
+    NANO_BANANA_3_MODEL_ID,
+    is_nano_banana_3_model,
+)
 from .google_cloud import (
     ProviderError,
     can_fallback_to_model,
@@ -511,6 +515,13 @@ async def generate_image(
     image_weight: int | None = None,
     edit_action: str | None = None,
     transparent_background: bool = False,
+    image_size: str | None = None,
+    thinking_level: str | None = None,
+    background_mode: str | None = None,
+    grounding_search: bool = False,
+    task: str | None = None,
+    hex_colors: list[str] | None = None,
+    typography_font: str | None = None,
     out_metadata: dict[str, Any] | None = None,
 ) -> tuple[bytes, str]:
     if mask_image is not None and reference_image is None:
@@ -520,9 +531,9 @@ async def generate_image(
         or mask_image is not None
         or edit_action is not None
         or transparent_background
-    ) and not is_ideogram_model(model):
+    ) and not (is_ideogram_model(model) or is_nano_banana_3_model(model)):
         raise ProviderError(
-            "La modification, l'inpainting et ces outils spécialisés sont uniquement disponibles avec Ideogram."
+            "La modification, l'inpainting et ces outils spécialisés sont uniquement disponibles avec Ideogram ou Google Nano Banana 3."
         )
     if is_ideogram_model(model):
         target = IDEOGRAM_MODEL_TARGETS[model.strip()]
@@ -591,14 +602,33 @@ async def generate_image(
         providers_mod = sys.modules.get(f"{__package__}.providers")
         client_cls = getattr(providers_mod, "httpx", httpx).AsyncClient
         async with client_cls(timeout=httpx.Timeout(180.0, connect=10.0), follow_redirects=False) as client:
+            gc_kwargs: dict[str, Any] = {
+                "aspect_ratio": aspect_ratio,
+                "negative_prompt": negative_prompt,
+                "reference_image": reference_image,
+                "client": client,
+            }
+            if is_nano_banana_3_model(model):
+                gc_kwargs.update(
+                    {
+                        "mask_image": mask_image,
+                        "edit_action": edit_action,
+                        "transparent_background": transparent_background,
+                        "image_size": image_size,
+                        "thinking_level": thinking_level,
+                        "background_mode": background_mode,
+                        "grounding_search": grounding_search,
+                        "task": task,
+                        "hex_colors": hex_colors,
+                        "typography_font": typography_font,
+                        "out_metadata": out_metadata,
+                    }
+                )
             return await generate_google_cloud_image(
                 settings,
                 model,
                 prompt,
-                aspect_ratio=aspect_ratio,
-                negative_prompt=negative_prompt,
-                reference_image=reference_image,
-                client=client,
+                **gc_kwargs,
             )
 
     # Text-to-image generation via OpenRouter Image API (editing is restricted to Ideogram)
@@ -714,4 +744,68 @@ async def generate_svg_image(
         check_download_url_fn=_check_download_url,
         out_metadata=out_metadata,
         **svg_kwargs,
+    )
+
+
+async def upscale_image_with_nb3(
+    settings: Any,
+    reference_image: tuple[bytes, str],
+    *,
+    resolution_tier: str = "4K",
+    prompt: str | None = None,
+    thinking_level: str | None = "MEDIUM",
+) -> tuple[bytes, str]:
+    """Direct 2K/4K/8K upscaling via Google Nano Banana 3 on Vertex AI."""
+    tier = (resolution_tier or "4K").strip().upper()
+    if tier not in {"2K", "4K", "8K"}:
+        raise ProviderError("Le palier de résolution Nano Banana 3 doit être 2K, 4K ou 8K.")
+    effective_prompt = (
+        (prompt or "").strip()
+        or f"Upscale this image cleanly to {tier} resolution, preserving exact composition, details, typography, and colors."
+    )
+    return await generate_google_cloud_image(
+        settings,
+        NANO_BANANA_3_MODEL_ID,
+        effective_prompt,
+        aspect_ratio="",
+        reference_image=reference_image,
+        image_size=tier,
+        thinking_level=thinking_level,
+        task="UPSCALE",
+    )
+
+
+async def generate_svg_with_nb3(
+    settings: Any,
+    operation: str,
+    *,
+    prompt: str = "",
+    reference_image: tuple[bytes, str] | None = None,
+    aspect_ratio: str = "auto",
+    thinking_level: str | None = "MEDIUM",
+) -> tuple[bytes, str]:
+    """Generate or vectorize a layered, editable SVG (`<g>` + `<text>`) via Google Nano Banana 3."""
+    if operation == "vectorize":
+        if reference_image is None:
+            raise ProviderError("Une image source est requise pour convertir une image en SVG.")
+        effective_prompt = (
+            (prompt or "").strip()
+            or "Decompose and convert this reference image into a clean, layered, editable SVG with semantic <g> groups and live editable <text> elements."
+        )
+    else:
+        effective_prompt = (prompt or "").strip()
+        if not effective_prompt:
+            raise ProviderError("Un prompt est requis pour générer un vecteur SVG.")
+        effective_prompt = (
+            f"{effective_prompt}\n\n"
+            "Output a clean, layered, editable SVG with semantic <g> groups and live editable <text> elements."
+        )
+    return await generate_google_cloud_image(
+        settings,
+        NANO_BANANA_3_MODEL_ID,
+        effective_prompt,
+        aspect_ratio="" if aspect_ratio == "auto" else aspect_ratio,
+        reference_image=reference_image,
+        thinking_level=thinking_level,
+        task="SVG_LAYERING",
     )

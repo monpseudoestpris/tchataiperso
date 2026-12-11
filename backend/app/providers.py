@@ -60,9 +60,12 @@ from .providers_images import (
     decode_reference_image,
     generate_image,
     generate_svg_image,
+    generate_svg_with_nb3,
     improve_image_prompt,
     is_ideogram_model,
+    is_nano_banana_3_model,
     upscale_image,
+    upscale_image_with_nb3,
 )
 from .providers_study import (
     _is_methodology_study_item,
