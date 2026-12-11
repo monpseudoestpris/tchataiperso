@@ -513,8 +513,18 @@ async def _enrich_figure_with_vision(
     page_markdown: str,
     base_caption: str,
     semaphore: asyncio.Semaphore,
+    work_language: str = "fr",
 ) -> str | None:
     """Affine la description anatomique d'un schéma en croisant l'image WebP et le texte OCR de sa page."""
+    from .visual_doc_profiles import get_visual_doc_language_spec, normalize_visual_doc_language
+
+    lang_id = normalize_visual_doc_language(work_language)
+    lang_spec = get_visual_doc_language_spec(lang_id)
+    lang_instruction = (
+        f"en {lang_spec['prompt_name']} (en conservant entre parenthèses les libellés visibles originaux si le document est dans une autre langue)"
+        if lang_id != "auto"
+        else "dans la langue du document"
+    )
     async with semaphore:
         try:
             raw_bytes = await asyncio.to_thread(figure_path.read_bytes)
@@ -522,7 +532,7 @@ async def _enrich_figure_with_vision(
             page_excerpt = (page_markdown or "").strip()[:2200]
             prompt = (
                 f"Tu analyses un schéma extrait de la page {page_num} d'un document (ex. règle de jeu, manuel).\n"
-                "Produis UNE description anatomique ultra-précise, dense et factuelle en français (1 à 4 phrases maximum, "
+                f"Produis UNE description anatomique ultra-précise, dense et factuelle {lang_instruction} (1 à 4 phrases maximum, "
                 "sans saut de ligne, sans crochets `[` ou `]`) destinée à servir de texte alternatif Markdown `![...]`.\n"
                 "Exigences :\n"
                 "- Commence par un intitulé court suivi de ` : ` (ex. `Anatomie d'une carte Bâtiment : ...`).\n"
@@ -669,6 +679,7 @@ async def ingest_visual_document(
     *,
     enrich_vision: bool = True,
     asset_prefix: str = "",
+    work_language: str = "fr",
 ) -> dict[str, Any]:
     """Pipeline complet d'ingestion : PDF ou liste ordonnée d'images -> WebP + Markdown compilé."""
     if not files:
@@ -797,6 +808,7 @@ async def ingest_visual_document(
                                 page_md,
                                 rich_alt,
                                 vision_sem,
+                                work_language=work_language,
                             )
                         )
                         vision_tasks.append((fig_entry, task))
@@ -830,6 +842,19 @@ async def ingest_visual_document(
             }
             for p in pages_meta
         ]
+
+        if not settings.demo_mode and (work_language or "fr").strip().lower() != "auto":
+            from .visual_doc_translate import translate_visual_doc_pages
+
+            compiled_markdown, clean_pages_meta, _did_translate = await translate_visual_doc_pages(
+                settings,
+                slug=slug,
+                title=title,
+                pages_meta=clean_pages_meta,
+                work_language=work_language,
+                force=False,
+                translate_figures=True,
+            )
 
         return {
             "source_type": source_type,
@@ -1129,9 +1154,15 @@ def build_visual_docs_context(
         links_section = _format_attached_external_links(ext_links, links_budget) if ext_links else ""
         doc_pages_budget = max(500, per_doc_budget - (len(links_section) + 4 if links_section else 0))
 
+        from .visual_doc_profiles import get_visual_doc_language_spec, normalize_visual_doc_language
+
+        lang_id = normalize_visual_doc_language(doc.get("work_language"))
+        lang_spec = get_visual_doc_language_spec(lang_id)
+        lang_meta = f" · Langue de travail : {lang_spec['label']}" if lang_id != "auto" else ""
+
         header = (
             f"=== DOCUMENT ILLUSTRÉ COMPILÉ : {title} ===\n"
-            f"Slug : `{slug}` · {page_count} page(s) · {figure_count} schéma(s) WebP · "
+            f"Slug : `{slug}` · {page_count} page(s) · {figure_count} schéma(s) WebP{lang_meta} · "
             f"Pages originales : `/api/docs/{slug}/page_<N>.webp`\n"
         )
         suffix = f"\n\n{links_section}" if links_section else ""

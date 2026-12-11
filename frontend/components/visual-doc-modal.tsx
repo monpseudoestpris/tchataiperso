@@ -19,6 +19,7 @@ import {
   FileText,
   Globe,
   Image as ImageIcon,
+  Languages,
   Layers,
   Link2,
   LoaderCircle,
@@ -26,33 +27,69 @@ import {
   Pencil,
   Plus,
   Save,
+  Send,
   Sparkles,
   Trash2,
   Unlink,
   Upload,
+  Users,
   X,
 } from "lucide-react";
 import {
   deleteVisualDoc,
   errorMessage,
+  getFamilyGroup,
   getVisualDoc,
   ingestVisualDoc,
   listVisualDocs,
   renameVisualDocLink,
+  shareVisualDocWithFamily,
+  translateVisualDoc,
   updateVisualDoc,
   uploadVisualDocCover,
   VISUAL_DOC_CATEGORIES,
+  VISUAL_DOC_LANGUAGES,
+  type FamilyMember,
   type VisualDocCategoryId,
   type VisualDocDetail,
+  type VisualDocLanguageId,
   type VisualDocSummary,
 } from "@/lib/api";
 import { VisualDocBookReader } from "./visual-doc-book-reader";
 import { VisualDocGallery } from "./visual-doc-gallery";
+import { VisualDocQaPanel } from "./visual-doc-qa-panel";
 import { VisualDocLinksPanel } from "./visual-doc-links-panel";
 import styles from "./visual-doc-modal.module.css";
 import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
 
 const VISUAL_DOC_MODEL_STORAGE_KEY = "clair_visual_doc_model";
+
+function toCompactVisualDocSummary(doc: VisualDocSummary): VisualDocSummary {
+  return {
+    id: doc.id,
+    slug: doc.slug,
+    title: doc.title,
+    filename: doc.filename,
+    source_type: doc.source_type,
+    doc_category: doc.doc_category,
+    doc_category_label: doc.doc_category_label,
+    work_language: doc.work_language,
+    work_language_label: doc.work_language_label,
+    forum_label: doc.forum_label,
+    ocr_model: doc.ocr_model,
+    vision_enriched: doc.vision_enriched,
+    page_count: doc.page_count,
+    figure_count: doc.figure_count,
+    link_count: doc.link_count,
+    supplementary_docs: doc.supplementary_docs,
+    has_custom_cover: doc.has_custom_cover,
+    cover_url: doc.cover_url,
+    compiled_chars: doc.compiled_chars,
+    warnings: doc.warnings,
+    created_at: doc.created_at,
+    updated_at: doc.updated_at,
+  };
+}
 
 const VISUAL_DOC_ANALYSIS_MODELS = [
   { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash", hint: "Rapide & économique · 1M" },
@@ -135,7 +172,15 @@ export function VisualDocModal({
   const [savingMd, setSavingMd] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const [error, setError] = useState("");
+  const [statusNotice, setStatusNotice] = useState("");
   const [busyAction, setBusyAction] = useState(false);
+  const [translatingDoc, setTranslatingDoc] = useState(false);
+  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
+  const [familyGroupName, setFamilyGroupName] = useState<string | null>(null);
+  const [familyShareDoc, setFamilyShareDoc] = useState<VisualDocSummary | null>(null);
+  const [familyShareMode, setFamilyShareMode] = useState<"copy" | "move">("copy");
+  const [familySelectedIds, setFamilySelectedIds] = useState<string[]>([]);
+  const [sharingFamily, setSharingFamily] = useState(false);
 
   // État d'ingestion
   const [queuedFiles, setQueuedFiles] = useState<File[]>([]);
@@ -143,6 +188,7 @@ export function VisualDocModal({
   const [coverFileInput, setCoverFileInput] = useState<File | null>(null);
   const [titleInput, setTitleInput] = useState("");
   const [categoryInput, setCategoryInput] = useState<VisualDocCategoryId>("boardgame");
+  const [workLanguageInput, setWorkLanguageInput] = useState<VisualDocLanguageId>("fr");
   const [queuedLinks, setQueuedLinks] = useState<string[]>([]);
   const [linkDraftInput, setLinkDraftInput] = useState("");
   const [enrichVision, setEnrichVision] = useState(true);
@@ -174,18 +220,29 @@ export function VisualDocModal({
     };
   }, [previewUrls]);
 
-  // Chargement de la bibliothèque à l'ouverture
+  // Chargement de la bibliothèque et du foyer familial à l'ouverture
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     (async () => {
       setError("");
+      setStatusNotice("");
       setTab(initialTab);
       setLoadingList(true);
       try {
-        const items = await listVisualDocs();
+        const [items, fam] = await Promise.all([
+          listVisualDocs(),
+          getFamilyGroup().catch(() => null),
+        ]);
         if (cancelled) return;
         setDocs(items);
+        if (fam && fam.id) {
+          setFamilyGroupName(fam.name || null);
+          setFamilyMembers((fam.members || []).filter((m) => !m.is_current && m.active));
+        } else {
+          setFamilyGroupName(null);
+          setFamilyMembers([]);
+        }
         if (initialDocId && items.some((d) => d.id === initialDocId)) {
           setSelectedDocId(initialDocId);
         } else {
@@ -203,7 +260,7 @@ export function VisualDocModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, initialDocId, initialTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen, initialDocId, initialTab]);
 
   // Chargement du détail du document sélectionné
   useEffect(() => {
@@ -366,6 +423,7 @@ export function VisualDocModal({
         coverImage: coverFileInput,
         title: titleInput.trim() || undefined,
         docCategory: categoryInput,
+        workLanguage: workLanguageInput,
         links: allInitialLinks.length > 0 ? allInitialLinks : undefined,
         enrichVision,
       });
@@ -411,6 +469,91 @@ export function VisualDocModal({
       setDocs((prev) => prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d)));
     } catch (err) {
       setError(errorMessage(err));
+    }
+  }
+
+  async function handleChangeWorkLanguage(docId: string, nextLang: string) {
+    setError("");
+    setStatusNotice("");
+    try {
+      const updated = await updateVisualDoc(docId, { work_language: nextLang });
+      setDetail(updated);
+      setDocs((prev) => prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d)));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function handleTranslateDoc(doc: VisualDocDetail) {
+    const targetLang = doc.work_language || "fr";
+    if (targetLang === "auto" || translatingDoc) return;
+    setTranslatingDoc(true);
+    setError("");
+    setStatusNotice("");
+    try {
+      const updated = await translateVisualDoc(doc.id, targetLang);
+      setDetail(updated);
+      setMarkdownDraft(updated.compiled_markdown || "");
+      setDocs((prev) => prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d)));
+      const langLabel = updated.work_language_label || targetLang;
+      setStatusNotice(`Document traduit intégralement en ${langLabel} (images WebP conservées).`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setTranslatingDoc(false);
+    }
+  }
+
+  function openFamilyShare(doc: VisualDocSummary) {
+    setError("");
+    setStatusNotice("");
+    setFamilyShareDoc(doc);
+    setFamilyShareMode("copy");
+    setFamilySelectedIds(familyMembers.length === 1 ? [familyMembers[0].id] : familyMembers.map((m) => m.id));
+  }
+
+  function toggleFamilyRecipient(memberId: string) {
+    if (familyShareMode === "move") {
+      setFamilySelectedIds([memberId]);
+      return;
+    }
+    setFamilySelectedIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId],
+    );
+  }
+
+  async function handleConfirmFamilyShare(e: React.FormEvent) {
+    e.preventDefault();
+    if (!familyShareDoc || !familySelectedIds.length || sharingFamily) return;
+    setSharingFamily(true);
+    setError("");
+    setStatusNotice("");
+    try {
+      const res = await shareVisualDocWithFamily(familyShareDoc.id, {
+        targetUserIds: familyShareMode === "move" ? [familySelectedIds[0]] : familySelectedIds,
+        mode: familyShareMode,
+      });
+      const names = res.recipients.map((r) => r.username).join(", ");
+      if (res.mode === "move") {
+        setDocs((prev) => prev.filter((d) => d.id !== familyShareDoc.id));
+        if (selectedDocId === familyShareDoc.id) {
+          setSelectedDocId(null);
+          setDetail(null);
+        }
+        if (attachedDocIds.includes(familyShareDoc.id) && onDetachFromConversation) {
+          await onDetachFromConversation(familyShareDoc.id);
+        }
+        setStatusNotice(`« ${familyShareDoc.title} » a été transféré à ${names}.`);
+      } else {
+        setStatusNotice(
+          `Copie de « ${familyShareDoc.title} » envoyée à ${names} (sans relancer l'OCR).`,
+        );
+      }
+      setFamilyShareDoc(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSharingFamily(false);
     }
   }
 
@@ -544,6 +687,21 @@ export function VisualDocModal({
           <div className={styles.errorBanner} role="alert">
             <CircleAlert size={16} />
             <span>{error}</span>
+          </div>
+        )}
+
+        {statusNotice && (
+          <div className={styles.successBanner} role="status">
+            <Check size={16} />
+            <span>{statusNotice}</span>
+            <button
+              type="button"
+              className={styles.bannerDismissBtn}
+              onClick={() => setStatusNotice("")}
+              aria-label="Fermer la notification"
+            >
+              <X size={13} />
+            </button>
           </div>
         )}
 
@@ -729,6 +887,32 @@ export function VisualDocModal({
                 </div>
               </div>
 
+              <div className={styles.workLanguageCard}>
+                <div className={styles.workLanguageHeader}>
+                  <label htmlFor="vdoc-work-language" className={styles.workLanguageLabel}>
+                    <Languages size={14} />
+                    <span>Langue de travail sur ce document</span>
+                  </label>
+                  <select
+                    id="vdoc-work-language"
+                    className={styles.workLanguageSelect}
+                    value={workLanguageInput}
+                    onChange={(e) => setWorkLanguageInput(e.target.value as VisualDocLanguageId)}
+                    disabled={ingesting}
+                  >
+                    {VISUAL_DOC_LANGUAGES.map((lang) => (
+                      <option key={lang.id} value={lang.id}>
+                        {lang.flag} {lang.label}
+                        {lang.nativeLabel !== lang.label && lang.id !== "auto" ? ` (${lang.nativeLabel})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <small className={styles.workLanguageHint}>
+                  Ex. importez un document en anglais et choisissez <strong>Français</strong> : descriptions de schémas, synthèses et réponses IA seront en français tout en conservant les termes exacts originaux en référence.
+                </small>
+              </div>
+
               <div className={styles.formGrid}>
                 <div className={styles.field}>
                   <label htmlFor="vdoc-title">Nom du document / jeu / étude (recommandé pour cibler les forums)</label>
@@ -904,13 +1088,13 @@ export function VisualDocModal({
               attachedDocIds={attachedDocIds}
               onSelectDoc={(docId) => setSelectedDocId(docId)}
               onStartChatWithDoc={async (doc) => {
-                await onStartChatWithDoc(doc, analysisModel);
+                await onStartChatWithDoc(toCompactVisualDocSummary(doc), analysisModel);
                 onClose();
               }}
               onStartVoiceWithDoc={
                 onStartVoiceWithDoc
                   ? async (doc) => {
-                      await onStartVoiceWithDoc(doc, analysisModel);
+                      await onStartVoiceWithDoc(toCompactVisualDocSummary(doc), analysisModel);
                       onClose();
                     }
                   : undefined
@@ -920,6 +1104,8 @@ export function VisualDocModal({
                 setDocs((prev) => prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d)));
                 if (detail?.id === updated.id) setDetail(updated);
               }}
+              hasFamilyMembers={familyMembers.length > 0}
+              onShareWithFamily={openFamilyShare}
               onOpenIngest={() => setTab("ingest")}
               onError={setError}
             />
@@ -1069,6 +1255,36 @@ export function VisualDocModal({
                                 </option>
                               ))}
                             </select>
+                            <select
+                              className={styles.categorySelectInline}
+                              value={activeDetail.work_language || "fr"}
+                              onChange={(e) => void handleChangeWorkLanguage(activeDetail.id, e.target.value)}
+                              aria-label="Langue de travail sur ce document"
+                              title="Langue dans laquelle l'IA explique, résume et répond sur ce document (modifiable à tout moment)"
+                              disabled={translatingDoc}
+                            >
+                              {VISUAL_DOC_LANGUAGES.map((lang) => (
+                                <option key={lang.id} value={lang.id}>
+                                  {lang.flag} {lang.label}
+                                </option>
+                              ))}
+                            </select>
+                            {(activeDetail.work_language || "fr") !== "auto" && (
+                              <button
+                                type="button"
+                                className={styles.translateInlineBtn}
+                                disabled={translatingDoc || busyAction}
+                                onClick={() => void handleTranslateDoc(activeDetail)}
+                                title="Traduire intégralement tout le texte compilé et les légendes de ce document dans la langue choisie (les images WebP restent intactes)"
+                              >
+                                {translatingDoc ? (
+                                  <LoaderCircle size={12} className="spin" />
+                                ) : (
+                                  <Languages size={12} />
+                                )}
+                                <span>{translatingDoc ? "Traduction en cours…" : "Traduire le livre"}</span>
+                              </button>
+                            )}
                             <small>
                               {activeDetail.page_count} page{activeDetail.page_count > 1 ? "s" : ""} ·{" "}
                               {activeDetail.figure_count} schéma{activeDetail.figure_count > 1 ? "s" : ""} ·{" "}
@@ -1081,6 +1297,18 @@ export function VisualDocModal({
                         </div>
                       </div>
                       <div className={styles.detailActions}>
+                        {familyMembers.length > 0 && (
+                          <button
+                            type="button"
+                            className={styles.secondaryBtn}
+                            disabled={busyAction || translatingDoc}
+                            onClick={() => openFamilyShare(activeDetail)}
+                            title="Envoyer une copie ou transférer ce document à un membre de la famille"
+                          >
+                            <Users size={14} />
+                            <span>Famille</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={styles.secondaryBtn}
@@ -1098,7 +1326,7 @@ export function VisualDocModal({
                           onClick={async () => {
                             setBusyAction(true);
                             try {
-                              await onStartChatWithDoc(activeDetail, analysisModel);
+                              await onStartChatWithDoc(toCompactVisualDocSummary(activeDetail), analysisModel);
                               onClose();
                             } finally {
                               setBusyAction(false);
@@ -1117,7 +1345,7 @@ export function VisualDocModal({
                             onClick={async () => {
                               setBusyAction(true);
                               try {
-                                await onStartVoiceWithDoc(activeDetail, analysisModel);
+                                await onStartVoiceWithDoc(toCompactVisualDocSummary(activeDetail), analysisModel);
                                 onClose();
                               } finally {
                                 setBusyAction(false);
@@ -1514,6 +1742,7 @@ export function VisualDocModal({
                           )}
                         </div>
                       )}
+                      <VisualDocQaPanel docId={activeDetail.id} onError={setError} />
                     </div>
                   </>
                 )}
@@ -1522,6 +1751,152 @@ export function VisualDocModal({
           )}
         </div>
       </div>
+
+      {familyShareDoc && (
+        <div
+          className={styles.familyShareBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="family-share-doc-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !sharingFamily) setFamilyShareDoc(null);
+          }}
+        >
+          <form
+            className={styles.familyShareDialog}
+            onSubmit={(e) => void handleConfirmFamilyShare(e)}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.familyShareHeader}>
+              <div>
+                <h3 id="family-share-doc-title" className={styles.familyShareTitle}>
+                  <Users size={16} />
+                  <span>Partager avec la famille{familyGroupName ? ` · ${familyGroupName}` : ""}</span>
+                </h3>
+                <p className={styles.familyShareDocName}>{familyShareDoc.title}</p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                disabled={sharingFamily}
+                onClick={() => setFamilyShareDoc(null)}
+                aria-label="Fermer le partage famille"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className={styles.familyModeToggle} role="radiogroup" aria-label="Mode d'envoi">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={familyShareMode === "copy"}
+                disabled={sharingFamily}
+                className={`${styles.familyModeOption} ${familyShareMode === "copy" ? styles.familyModeOptionActive : ""}`}
+                onClick={() => {
+                  setFamilyShareMode("copy");
+                  if (familySelectedIds.length === 0 && familyMembers.length > 0) {
+                    setFamilySelectedIds(familyMembers.map((m) => m.id));
+                  }
+                }}
+              >
+                <strong>Envoyer une copie (Recommandé)</strong>
+                <small>Vous gardez le document ; chaque membre reçoit sa propre copie (0 coût OCR).</small>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={familyShareMode === "move"}
+                disabled={sharingFamily}
+                className={`${styles.familyModeOption} ${familyShareMode === "move" ? styles.familyModeOptionActive : ""}`}
+                onClick={() => {
+                  setFamilyShareMode("move");
+                  setFamilySelectedIds((prev) =>
+                    prev.length > 0 ? [prev[0]] : familyMembers[0] ? [familyMembers[0].id] : [],
+                  );
+                }}
+              >
+                <strong>Transférer la propriété</strong>
+                <small>Le document quitte votre bibliothèque et passe définitivement dans la sienne.</small>
+              </button>
+            </div>
+
+            <div className={styles.familyMembersSection}>
+              <div className={styles.familyMembersTopRow}>
+                <span>
+                  {familyShareMode === "copy" ? "Destinataire(s) :" : "Nouveau propriétaire :"}
+                </span>
+                {familyShareMode === "copy" && familyMembers.length > 1 && (
+                  <button
+                    type="button"
+                    className={styles.familySelectAllBtn}
+                    disabled={sharingFamily}
+                    onClick={() => {
+                      if (familySelectedIds.length === familyMembers.length) {
+                        setFamilySelectedIds([]);
+                      } else {
+                        setFamilySelectedIds(familyMembers.map((m) => m.id));
+                      }
+                    }}
+                  >
+                    {familySelectedIds.length === familyMembers.length ? "Tout désélectionner" : "Toute la famille"}
+                  </button>
+                )}
+              </div>
+              <div className={styles.familyMembersList}>
+                {familyMembers.map((member) => {
+                  const checked = familySelectedIds.includes(member.id);
+                  return (
+                    <label
+                      key={member.id}
+                      className={`${styles.familyMemberRow} ${checked ? styles.familyMemberRowSelected : ""}`}
+                    >
+                      <input
+                        type={familyShareMode === "move" ? "radio" : "checkbox"}
+                        name="family-recipient"
+                        checked={checked}
+                        disabled={sharingFamily}
+                        onChange={() => toggleFamilyRecipient(member.id)}
+                      />
+                      <span className={styles.familyMemberAvatar}>
+                        {member.username.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className={styles.familyMemberName}>{member.username}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className={styles.familyShareFooter}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                disabled={sharingFamily}
+                onClick={() => setFamilyShareDoc(null)}
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className={styles.primaryBtn}
+                disabled={sharingFamily || familySelectedIds.length === 0}
+              >
+                {sharingFamily ? <LoaderCircle size={14} className="spin" /> : <Send size={14} />}
+                <span>
+                  {sharingFamily
+                    ? "Envoi en cours…"
+                    : familyShareMode === "move"
+                      ? "Transférer le document"
+                      : familySelectedIds.length > 1
+                        ? `Envoyer à ${familySelectedIds.length} membres`
+                        : "Envoyer la copie"}
+                </span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {zoomedAsset && (
         <div

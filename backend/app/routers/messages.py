@@ -525,6 +525,7 @@ async def send_message(
                 and execute_learn_mode is _DEFAULT_EXECUTE_LEARN_MODE
             )
             deep_model = None
+            qa_cache_hit_meta: dict[str, Any] | None = None
             if use_direct_research:
                 raw_query = body.content.strip()[:1500]
                 with sessions() as db:
@@ -663,9 +664,67 @@ async def send_message(
                     if web_imgs:
                         sources = list(sources) + web_imgs
             else:
-                perform_search = body.web_search
+                if (
+                    not body.bypass_qa_cache
+                    and not body.multi_agent
+                    and not body.attachment_ids
+                    and not body.code_mode
+                    and body.content.strip()
+                ):
+                    from ..visual_doc_qa import find_best_qa_cache_hit
+
+                    with sessions() as db:
+                        conv_for_qa = get_conversation(db, conversation_id, user.id)
+                        qa_doc_ids = [v.id for v in conv_for_qa.visual_docs]
+                        qa_work_lang = (
+                            getattr(conv_for_qa.visual_docs[0], "work_language", "fr") or "fr"
+                            if conv_for_qa.visual_docs
+                            else None
+                        )
+                        if qa_doc_ids:
+                            forced_qa_id = (body.force_qa_id or "").strip()
+                            hit = None
+                            if forced_qa_id:
+                                from ..models import VisualDocumentQA
+
+                                forced_row = db.scalar(
+                                    select(VisualDocumentQA).where(
+                                        VisualDocumentQA.id == forced_qa_id,
+                                        VisualDocumentQA.user_id == user.id,
+                                        VisualDocumentQA.visual_doc_id.in_(qa_doc_ids),
+                                    )
+                                )
+                                if forced_row is not None:
+                                    forced_row.hit_count = int(forced_row.hit_count or 1) + 1
+                                    forced_row.updated_at = now()
+                                    db.commit()
+                                    hit = {"qa": forced_row, "score": 1.0, "match_source": "user_confirmed"}
+                            if hit is None:
+                                hit = await find_best_qa_cache_hit(
+                                    db,
+                                    settings,
+                                    user.id,
+                                    qa_doc_ids,
+                                    body.content.strip(),
+                                    work_language=qa_work_lang,
+                                )
+                            if hit is not None:
+                                qa_row = hit["qa"]
+                                accumulated = qa_row.answer
+                                qa_cache_hit_meta = {
+                                    "qa_id": qa_row.id,
+                                    "visual_doc_id": qa_row.visual_doc_id,
+                                    "original_question": qa_row.question,
+                                    "score": hit["score"],
+                                    "match_source": hit["match_source"],
+                                }
+                    if qa_cache_hit_meta is not None:
+                        yield sse("delta", {"text": accumulated})
+
+                perform_search = False if qa_cache_hit_meta is not None else body.web_search
                 auto_search_allowed = (
-                    settings.web_search_enabled
+                    qa_cache_hit_meta is None
+                    and settings.web_search_enabled
                     and not perform_search
                     and not body.deep_search
                     and not body.learn_mode
@@ -990,6 +1049,7 @@ async def send_message(
                         "slug": vdoc.slug,
                         "title": vdoc.title,
                         "doc_category": getattr(vdoc, "doc_category", "general") or "general",
+                        "work_language": getattr(vdoc, "work_language", "fr") or "fr",
                         "page_count": vdoc.page_count,
                         "figure_count": vdoc.figure_count,
                         "compiled_markdown": vdoc.compiled_markdown,
@@ -998,7 +1058,9 @@ async def send_message(
                     }
                     for vdoc in conversation.visual_docs
                 ]
-            if use_direct_research:
+            if qa_cache_hit_meta is not None:
+                pass
+            elif use_direct_research:
                 # La recherche directe (Sonar ou Google Deep Research) a directement investigué, rédigé et diffusé le document complet.
                 pass
             elif body.multi_agent and body.multi_agent_config and body.multi_agent_config.agents:
@@ -1750,9 +1812,33 @@ async def send_message(
                 except Exception as t_exc:
                     _logger.warning("Échec traitement mémoire espace thématique: %s", t_exc)
 
+            if (
+                visual_docs_payload
+                and qa_cache_hit_meta is None
+                and body.content.strip()
+                and len(accumulated.strip()) >= 40
+            ):
+                from ..visual_doc_qa import save_visual_doc_qa
+
+                try:
+                    with sessions() as db:
+                        for vdoc_info in visual_docs_payload:
+                            save_visual_doc_qa(
+                                db,
+                                user.id,
+                                vdoc_info["id"],
+                                body.content.strip(),
+                                accumulated.strip(),
+                                model=model or "",
+                                work_language=vdoc_info.get("work_language") or "fr",
+                            )
+                except Exception as qa_exc:
+                    _logger.warning("Échec sauvegarde mémoire Q&R document illustré: %s", qa_exc)
+
             yield sse("done", {
                 "message": final_msg_json,
                 "conversation": final_conv_json,
+                "qa_cache_hit": qa_cache_hit_meta,
                 "deep_search_report_id": deep_search_report_id,
                 "learn_report_id": learn_report_id,
                 "tool_actions": emitted_tool_actions,

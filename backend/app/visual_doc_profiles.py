@@ -21,6 +21,40 @@ from .google_cloud import has_llm_access, post_chat_completion, should_route_to_
 _logger = logging.getLogger("uvicorn.error")
 
 DEFAULT_VISUAL_DOC_CATEGORY = "general"
+DEFAULT_VISUAL_DOC_LANGUAGE = "fr"
+
+VISUAL_DOC_LANGUAGES: list[dict[str, str]] = [
+    {"id": "fr", "label": "Français", "native_label": "Français", "prompt_name": "français", "flag": "🇫🇷"},
+    {"id": "en", "label": "Anglais", "native_label": "English", "prompt_name": "anglais", "flag": "🇬🇧"},
+    {"id": "es", "label": "Espagnol", "native_label": "Español", "prompt_name": "espagnol", "flag": "🇪🇸"},
+    {"id": "de", "label": "Allemand", "native_label": "Deutsch", "prompt_name": "allemand", "flag": "🇩🇪"},
+    {"id": "it", "label": "Italien", "native_label": "Italiano", "prompt_name": "italien", "flag": "🇮🇹"},
+    {"id": "pt", "label": "Portugais", "native_label": "Português", "prompt_name": "portugais", "flag": "🇵🇹"},
+    {"id": "nl", "label": "Néerlandais", "native_label": "Nederlands", "prompt_name": "néerlandais", "flag": "🇳🇱"},
+    {"id": "ja", "label": "Japonais", "native_label": "日本語", "prompt_name": "japonais", "flag": "🇯🇵"},
+    {"id": "zh", "label": "Chinois", "native_label": "中文", "prompt_name": "chinois", "flag": "🇨🇳"},
+    {"id": "ar", "label": "Arabe", "native_label": "العربية", "prompt_name": "arabe", "flag": "🇸🇦"},
+    {"id": "auto", "label": "Auto (langue du doc)", "native_label": "Auto", "prompt_name": "", "flag": "🌐"},
+]
+
+_LANGUAGE_BY_ID: dict[str, dict[str, str]] = {item["id"]: item for item in VISUAL_DOC_LANGUAGES}
+
+
+def is_valid_visual_doc_language(value: str | None) -> bool:
+    cleaned = (value or "").strip().lower()
+    return cleaned in _LANGUAGE_BY_ID
+
+
+def normalize_visual_doc_language(value: str | None) -> str:
+    cleaned = (value or "").strip().lower()
+    if cleaned in _LANGUAGE_BY_ID:
+        return cleaned
+    return DEFAULT_VISUAL_DOC_LANGUAGE
+
+
+def get_visual_doc_language_spec(language_id: str | None) -> dict[str, str]:
+    cleaned = (language_id or "").strip().lower()
+    return _LANGUAGE_BY_ID.get(cleaned, _LANGUAGE_BY_ID[DEFAULT_VISUAL_DOC_LANGUAGE])
 
 VISUAL_DOC_CATEGORIES: list[dict[str, Any]] = [
     {
@@ -278,24 +312,55 @@ def clean_doc_subject_for_search(title: str) -> str:
 
 
 def build_category_prompt_supplement(docs: list[dict[str, Any]] | None) -> str:
-    """Construit le bloc d'instructions spécialisées selon la catégorie des documents attachés."""
+    """Construit le bloc d'instructions spécialisées selon la catégorie et la langue de travail des documents attachés."""
     if not docs:
         return ""
     seen_categories: list[str] = []
     doc_lines: list[str] = []
+    forced_languages: list[tuple[str, dict[str, str]]] = []
     for doc in docs:
         cat_id = normalize_visual_doc_category(doc.get("doc_category"))
         spec = get_visual_doc_category_spec(cat_id)
+        lang_id = normalize_visual_doc_language(doc.get("work_language"))
+        lang_spec = get_visual_doc_language_spec(lang_id)
         title = str(doc.get("title") or "Document")
+        lang_suffix = f" · Langue de travail : {lang_spec['label']}" if lang_id != "auto" else ""
         doc_lines.append(
-            f"- « {title} » — Type : {spec['label']} (Sources dédiées : {spec['forum_label']})"
+            f"- « {title} » — Type : {spec['label']}{lang_suffix} (Sources dédiées : {spec['forum_label']})"
         )
         if cat_id not in seen_categories:
             seen_categories.append(cat_id)
+        if lang_id != "auto":
+            forced_languages.append((title, lang_spec))
 
     parts: list[str] = [
         "Typologie des documents illustrés actifs :\n" + "\n".join(doc_lines)
     ]
+    if forced_languages:
+        distinct_langs = list({spec["id"]: spec for _, spec in forced_languages}.values())
+        if len(distinct_langs) == 1:
+            target = distinct_langs[0]
+            parts.append(
+                f"Langue de travail imposée : **{target['label']}** ({target['native_label']}).\n"
+                f"- Rédige IMPÉRATIVEMENT toutes tes réponses, explications, synthèses et raisonnements déductifs en {target['prompt_name']}, "
+                "même si le document source est rédigé dans une autre langue (ex. un livret ou rapport en anglais).\n"
+                f"- Traduis clairement les concepts, règles, tableaux et passages pertinents en {target['prompt_name']}, "
+                "tout en conservant entre guillemets ou parenthèses les termes exacts originaux du document "
+                "(noms de cartes, mots-clés, titres de sections, clauses, libellés de figures) afin que l'utilisateur puisse se repérer immédiatement sur son document original.\n"
+                "- Conserve intactes toutes les citations de pages `[p. X]` et toutes les balises d'images WebP `![...](/api/docs/...)`."
+            )
+        else:
+            per_doc_lang = "\n".join(
+                f"- Pour « {doc_t} » : travaille en **{spec['label']}** ({spec['native_label']})."
+                for doc_t, spec in forced_languages
+            )
+            parts.append(
+                "Langues de travail imposées par document :\n"
+                f"{per_doc_lang}\n"
+                "- Traduis clairement les concepts et passages pertinents dans la langue de travail du document concerné, "
+                "tout en conservant entre guillemets ou parenthèses les termes exacts originaux du document, "
+                "ainsi que les citations `[p. X]` et images WebP `![...](/api/docs/...)` intactes."
+            )
     for cat_id in seen_categories:
         spec = get_visual_doc_category_spec(cat_id)
         if spec.get("reasoning_prompt"):

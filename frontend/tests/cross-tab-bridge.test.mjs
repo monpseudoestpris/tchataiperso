@@ -233,3 +233,22 @@ test("Standalone Studio shell and multi-tab UI triggers obey modern-ui, a11y and
   assert.doesNotMatch(toolsSrc, /<button[^>]*>[\s\S]*?<a\s[\s\S]*?<\/button>/);
 });
 
+test("VisualDoc standalone chat/voice handoff stashes compact summary and navigates current tab to /?handoff=1", () => {
+  const shellSrc = fs.readFileSync(path.join(rootDir, "components/studio-standalone-shell.tsx"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(rootDir, "components/visual-doc-modal.tsx"), "utf8");
+  const chatSrc = fs.readFileSync(path.join(rootDir, "components/chat-app.tsx"), "utf8");
+
+  assert.match(modalSrc, /function toCompactVisualDocSummary/);
+  assert.match(modalSrc, /toCompactVisualDocSummary\(activeDetail\)/);
+  assert.match(shellSrc, /stashPendingChatHandoff\(payload\)/);
+  assert.match(shellSrc, /router\.push\("\/\?handoff=1"\)/);
+  assert.match(shellSrc, /navigateToChatWithPayload\(\{\s*kind:\s*"start_chat_with_visual_doc"/);
+  assert.match(chatSrc, /if \(payload\.kind === "start_chat_with_visual_doc"\) \{\s*conversationIdRef\.current = null;/);
+  // Vocal Plein Écran depuis un Document Illustré ouvre le mode dédié (ChatFocusDiscussionModal), jamais Jarvis/Einstein
+  assert.match(chatSrc, /if \(payload\.openVoiceFullscreen\) \{\s*setFocusDiscussionOpen\(true\);/);
+  const focusSrc = fs.readFileSync(path.join(rootDir, "components/chat-focus-discussion-modal.tsx"), "utf8");
+  assert.match(focusSrc, /activeVisualDocs\?: VisualDocSummary\[\]/);
+  assert.match(focusSrc, /linkifyPageCitations\(/);
+  assert.match(focusSrc, /parsePageCitationHref\(/);
+});
+

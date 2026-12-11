@@ -76,6 +76,17 @@ IDEOGRAM_IMAGE_MODELS: list[dict[str, Any]] = [
 DEFAULT_IMAGE_MODELS: list[dict[str, Any]] = [
     *IDEOGRAM_IMAGE_MODELS,
     {
+        "id": "google/gemini-nano-banana-3",
+        "name": "Google: Nano Banana 3 (Gemini Nano Banana 3)",
+        "provider": "openrouter",
+        "pricing_text": "Vertex AI (1K–8K)",
+        "description": "Génération et édition structurée Google (Vertex AI global) : décomposition en calques RGBA, masques binaires stricts, fond transparent natif, SVG en calques, 4K/8K, Thinking et Google Search Grounding.",
+        "supported_aspect_ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9"],
+        "supported_resolutions": ["1K", "2K", "4K", "8K"],
+        "supports_image_editing": True,
+        "is_top": True,
+    },
+    {
         "id": "google/gemini-3.1-flash-image",
         "name": "Google: Nano Banana 2 (Gemini 3.1 Flash Image)",
         "provider": "openrouter",

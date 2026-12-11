@@ -322,6 +322,8 @@ class SendMessage(BaseModel):
     creativity: float | None = Field(default=None, ge=0.0, le=1.0)
     sampling_params: SamplingParameters | None = None
     canvas_files: list[CanvasFileSchema] = Field(default_factory=list, max_length=60)
+    bypass_qa_cache: bool = False
+    force_qa_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("attachment_ids")
     @classmethod
@@ -464,19 +466,41 @@ class CreateImage(BaseModel):
         "replace_background",
         "remove_object",
         "layerize",
+        "decompose_layers",
     ] | None = None
     transparent_background: bool = False
+    # Options avancées Google Nano Banana 3 (Vertex AI)
+    image_size: Literal["1K", "2K", "4K", "8K"] | None = None
+    thinking_level: Literal["MINIMAL", "MEDIUM", "HIGH"] | None = None
+    background_mode: Literal["AUTO", "OPAQUE", "TRANSPARENT"] | None = None
+    grounding_search: bool = False
+    hex_colors: list[str] = Field(default_factory=list, max_length=6)
+    typography_font: str | None = Field(default=None, max_length=80)
 
     @model_validator(mode="after")
     def validate_image_prompt(self) -> "CreateImage":
         cleaned = (self.prompt or "").strip()
-        promptless_actions = {"remove_background", "remove_object", "layerize"}
+        promptless_actions = {"remove_background", "remove_object", "layerize", "decompose_layers"}
         if not cleaned and self.edit_action not in promptless_actions:
             raise ValueError("Le prompt ne peut pas être vide")
         self.prompt = cleaned
         return self
 
-    @field_validator("negative_prompt", "reference_image_data", "mask_image_data", "source_image_id")
+    @field_validator("hex_colors")
+    @classmethod
+    def validate_hex_colors(cls, value: list[str]) -> list[str]:
+        out: list[str] = []
+        for raw in value:
+            token = (raw or "").strip().upper()
+            if not token:
+                continue
+            if not re.match(r"^#[0-9A-F]{6}$", token):
+                raise ValueError(f"Code couleur hexadécimal invalide : {raw} (format attendu #RRGGBB)")
+            if token not in out:
+                out.append(token)
+        return out
+
+    @field_validator("negative_prompt", "reference_image_data", "mask_image_data", "source_image_id", "typography_font")
     @classmethod
     def sanitize_optional_image_field(cls, value: str | None) -> str | None:
         if value is None:
@@ -528,6 +552,7 @@ UpscaleModelId = Literal[
     "topaz-bloom-2",
     "topaz-redefine",
     "nano-banana-pro",
+    "nano-banana-3",
 ]
 
 
@@ -536,7 +561,8 @@ class UpscaleImageRequest(BaseModel):
     reference_image_data: str | None = Field(default=None, max_length=15_000_000)
     source_image_id: str | None = Field(default=None, max_length=64)
     upscale_factor: Literal["x2", "x4", "x8"] = "x2"
-    resolution_tier: Literal["1K", "2K", "4K"] = "2K"
+    resolution_tier: Literal["1K", "2K", "4K", "8K"] = "2K"
+    thinking_level: Literal["MINIMAL", "MEDIUM", "HIGH"] | None = None
     prompt: str | None = Field(default=None, max_length=1024)
     autoprompt: bool | None = None
     creativity: int | None = Field(default=None, ge=1, le=9)
@@ -569,6 +595,10 @@ class UpscaleImageRequest(BaseModel):
             raise ValueError("Une image source est requise pour l'agrandissement (Upscale)")
         if self.model == "topaz-wonder-4" and self.upscale_factor == "x8":
             raise ValueError("Topaz Wonder 4 prend uniquement en charge les facteurs x2 et x4")
+        if self.model == "nano-banana-pro" and self.resolution_tier == "8K":
+            raise ValueError("Nano Banana Pro prend en charge les paliers 1K, 2K et 4K (utilisez Nano Banana 3 pour le 8K)")
+        if self.model == "nano-banana-3" and self.resolution_tier == "1K":
+            raise ValueError("Nano Banana 3 Upscale prend en charge les paliers 2K, 4K et 8K")
         return self
 
 
@@ -595,6 +625,7 @@ SVG_ALLOWED_ASPECT_RATIOS = {
 
 
 class CreateSvgRequest(BaseModel):
+    engine: Literal["ideogram", "nano-banana-3"] = "ideogram"
     operation: Literal["generate", "vectorize"] = "generate"
     prompt: str = Field(default="", max_length=4000)
     reference_image_data: str | None = Field(default=None, max_length=15_000_000)
@@ -606,6 +637,7 @@ class CreateSvgRequest(BaseModel):
     color_variety: float | None = Field(default=None, ge=1.0, le=8.0)
     use_gradient: bool = True
     seed: int | None = Field(default=None, ge=0, le=2147483647)
+    thinking_level: Literal["MINIMAL", "MEDIUM", "HIGH"] | None = None
 
     @field_validator("reference_image_data", "source_image_id")
     @classmethod
@@ -627,6 +659,90 @@ class CreateSvgRequest(BaseModel):
         elif self.operation == "vectorize":
             if not self.reference_image_data and not self.source_image_id:
                 raise ValueError("Une image source est requise pour convertir une image en SVG")
+        return self
+
+
+ComicLayoutId = Literal["strip-3", "grid-4", "page-6", "single"]
+ComicToneId = Literal["humor", "adventure", "slice_of_life", "satire", "educational"]
+ComicLanguageId = Literal["fr", "en", "es", "de", "none"]
+
+
+class ComicCharacter(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    appearance: str = Field(default="", max_length=240)
+
+    @field_validator("name", "appearance")
+    @classmethod
+    def trim_comic_char(cls, value: str) -> str:
+        return (value or "").strip()
+
+
+class ComicPanel(BaseModel):
+    shot: str = Field(default="Plan moyen", max_length=40)
+    description: str = Field(default="", max_length=600)
+    dialogue: str = Field(default="", max_length=240)
+    caption: str = Field(default="", max_length=200)
+    sfx: str = Field(default="", max_length=40)
+
+    @field_validator("shot", "description", "dialogue", "caption", "sfx")
+    @classmethod
+    def trim_comic_panel_field(cls, value: str) -> str:
+        return (value or "").strip()
+
+
+class CreateComicStoryboardRequest(BaseModel):
+    idea: str = Field(min_length=1, max_length=2000)
+    layout: ComicLayoutId = "grid-4"
+    tone: ComicToneId = "humor"
+    language: ComicLanguageId = "fr"
+    panel_count: int | None = Field(default=None, ge=1, le=8)
+    model: str | None = Field(default=None, max_length=150)
+    style_summary: str | None = Field(default=None, max_length=600)
+    style_do: list[str] | None = Field(default=None, max_length=10)
+    style_dont: list[str] | None = Field(default=None, max_length=10)
+
+    @field_validator("idea")
+    @classmethod
+    def validate_comic_idea(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise ValueError("Décrivez une idée de BD pour générer le storyboard")
+        return cleaned
+
+
+class RenderComicRequest(BaseModel):
+    title: str = Field(default="", max_length=120)
+    layout: ComicLayoutId = "grid-4"
+    aspect_ratio: str = Field(default="1:1", max_length=16)
+    language: ComicLanguageId = "fr"
+    model: str = Field(default="ideogram", max_length=150)
+    characters: list[ComicCharacter] = Field(default_factory=list, max_length=8)
+    panels: list[ComicPanel] = Field(min_length=1, max_length=8)
+    style_summary: str | None = Field(default=None, max_length=600)
+    style_do: list[str] | None = Field(default=None, max_length=10)
+    style_dont: list[str] | None = Field(default=None, max_length=10)
+    custom_prompt: str | None = Field(default=None, max_length=4000)
+    reference_image_data: str | None = Field(default=None, max_length=15_000_000)
+    source_image_id: str | None = Field(default=None, max_length=64)
+    image_weight: int | None = Field(default=None, ge=1, le=100)
+    image_size: Literal["1K", "2K", "4K", "8K"] | None = None
+    thinking_level: Literal["MINIMAL", "MEDIUM", "HIGH"] | None = None
+    grounding_search: bool = False
+
+    @field_validator("title", "model", "style_summary", "custom_prompt", "reference_image_data", "source_image_id")
+    @classmethod
+    def sanitize_comic_str(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @model_validator(mode="after")
+    def validate_comic_panels(self) -> "RenderComicRequest":
+        if not self.model:
+            self.model = "ideogram"
+        if not self.custom_prompt and not any(p.description.strip() for p in self.panels):
+            raise ValueError("Renseignez au moins une description de case dans le storyboard")
         return self
 
 
@@ -1473,6 +1589,8 @@ class CreateWebPage(BaseModel):
     selected_topics: list[PageTopicItem] = Field(default_factory=list, max_length=100)
     html_content: str | None = Field(default=None, max_length=2000000)
     canvas_files: list[CanvasFileSchema] = Field(default_factory=list, max_length=60)
+    bypass_qa_cache: bool = False
+    force_qa_id: str | None = Field(default=None, max_length=64)
     bricks: list[PageBrickSchema] = Field(default_factory=list, max_length=20)
     web_search: bool = True
     multipass_exhaustive: bool = False
@@ -1710,6 +1828,7 @@ class UpdateVisualDocumentRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     filename: str | None = Field(default=None, min_length=1, max_length=255)
     doc_category: str | None = Field(default=None, max_length=40)
+    work_language: str | None = Field(default=None, max_length=16)
     compiled_markdown: str | None = Field(default=None, max_length=2_000_000)
 
     @field_validator("title")
@@ -1743,6 +1862,57 @@ class UpdateVisualDocumentRequest(BaseModel):
         if cleaned not in valid_ids:
             raise ValueError(f"Catégorie de document invalide ({cleaned}).")
         return cleaned
+
+    @field_validator("work_language")
+    @classmethod
+    def validate_visual_doc_work_language(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from .visual_doc_profiles import is_valid_visual_doc_language
+        cleaned = value.strip().lower()
+        if not is_valid_visual_doc_language(cleaned):
+            raise ValueError(f"Langue de travail invalide ({cleaned}).")
+        return cleaned
+
+
+class TranslateVisualDocumentRequest(BaseModel):
+    work_language: str | None = Field(default=None, max_length=16)
+
+    @field_validator("work_language")
+    @classmethod
+    def validate_target_language(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from .visual_doc_profiles import is_valid_visual_doc_language
+        cleaned = value.strip().lower()
+        if not is_valid_visual_doc_language(cleaned) or cleaned == "auto":
+            raise ValueError("Choisissez une langue de traduction explicite (ex. Français, Anglais…).")
+        return cleaned
+
+
+class ShareVisualDocFamilyRequest(BaseModel):
+    target_user_ids: list[str] = Field(min_length=1, max_length=12)
+    mode: Literal["copy", "move"] = "copy"
+
+    @field_validator("target_user_ids")
+    @classmethod
+    def clean_target_user_ids(cls, value: list[str]) -> list[str]:
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for raw in value:
+            cleaned = (raw or "").strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                deduped.append(cleaned)
+        if not deduped:
+            raise ValueError("Sélectionnez au moins un membre de la famille.")
+        return deduped
+
+    @model_validator(mode="after")
+    def validate_mode_cardinality(self) -> "ShareVisualDocFamilyRequest":
+        if self.mode == "move" and len(self.target_user_ids) != 1:
+            raise ValueError("Le transfert de propriété ne peut cibler qu'un seul membre de la famille.")
+        return self
 
 
 class UpdateVisualDocLinkRequest(BaseModel):
@@ -1889,6 +2059,19 @@ class PresentationSlidesReorderRequest(BaseModel):
 class PresentationRegenerateSlideRequest(BaseModel):
     image_prompt: str | None = Field(default=None, max_length=3000)
     image_model: str | None = Field(default=None, max_length=160)
+
+
+class SearchVisualDocQARequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    limit: int = Field(default=5, ge=1, le=10)
+    min_score: float = Field(default=0.35, ge=0.0, le=1.0)
+    use_semantic: bool = False
+
+
+class UpdateVisualDocQARequest(BaseModel):
+    question: str | None = Field(default=None, min_length=1, max_length=2000)
+    answer: str | None = Field(default=None, min_length=1, max_length=30000)
+    is_pinned: bool | None = None
 
 
 

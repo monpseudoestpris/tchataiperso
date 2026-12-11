@@ -15,6 +15,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -23,6 +24,7 @@ import {
   updateVisualDoc,
   uploadVisualDocCover,
   VISUAL_DOC_CATEGORIES,
+  VISUAL_DOC_LANGUAGES,
   type VisualDocDetail,
   type VisualDocSummary,
 } from "@/lib/api";
@@ -37,6 +39,8 @@ export interface VisualDocGalleryProps {
   onStartVoiceWithDoc?: (doc: VisualDocSummary) => Promise<void> | void;
   onDeleteDoc: (docId: string) => Promise<void> | void;
   onDocCoverUpdated: (updated: VisualDocDetail) => void;
+  hasFamilyMembers?: boolean;
+  onShareWithFamily?: (doc: VisualDocSummary) => void;
   onOpenIngest: () => void;
   onError: (msg: string) => void;
 }
@@ -45,6 +49,13 @@ function getCategoryMeta(catId?: string) {
   return (
     VISUAL_DOC_CATEGORIES.find((c) => c.id === catId) ||
     VISUAL_DOC_CATEGORIES[VISUAL_DOC_CATEGORIES.length - 1]
+  );
+}
+
+function getLanguageMeta(langId?: string) {
+  return (
+    VISUAL_DOC_LANGUAGES.find((l) => l.id === langId) ||
+    VISUAL_DOC_LANGUAGES[0]
   );
 }
 
@@ -57,6 +68,8 @@ export function VisualDocGallery({
   onStartVoiceWithDoc,
   onDeleteDoc,
   onDocCoverUpdated,
+  hasFamilyMembers = false,
+  onShareWithFamily,
   onOpenIngest,
   onError,
 }: VisualDocGalleryProps) {
@@ -91,6 +104,7 @@ export function VisualDocGallery({
       return (
         doc.title.toLowerCase().includes(q) ||
         (doc.doc_category_label || "").toLowerCase().includes(q) ||
+        (doc.work_language_label || "").toLowerCase().includes(q) ||
         (doc.forum_label || "").toLowerCase().includes(q)
       );
     });
@@ -246,6 +260,7 @@ export function VisualDocGallery({
       <div className={styles.cardsGrid}>
         {filteredDocs.map((doc) => {
           const catMeta = getCategoryMeta(doc.doc_category);
+          const langMeta = getLanguageMeta(doc.work_language);
           const isLinked = attachedDocIds.includes(doc.id);
           const isUploadingCover = uploadingCoverDocId === doc.id;
           const isBusy = busyDocId === doc.id;
@@ -385,6 +400,12 @@ export function VisualDocGallery({
                   <span className={styles.statChip}>
                     {doc.figure_count} schéma{doc.figure_count > 1 ? "s" : ""}
                   </span>
+                  <span
+                    className={styles.statChip}
+                    title={`Langue de travail IA : ${doc.work_language_label || langMeta.label}`}
+                  >
+                    {langMeta.flag} {doc.work_language_label || langMeta.label}
+                  </span>
                   {(doc.link_count ?? 0) > 0 && (
                     <span className={`${styles.statChip} ${styles.statChipAccent}`}>
                       +{doc.link_count} doc/lien{(doc.link_count ?? 0) > 1 ? "s" : ""}
@@ -409,6 +430,21 @@ export function VisualDocGallery({
                     <BookOpen size={14} />
                     <span>Ouvrir le livre</span>
                   </button>
+                  {hasFamilyMembers && onShareWithFamily && (
+                    <button
+                      type="button"
+                      className={styles.quickActionBtn}
+                      disabled={isBusy}
+                      title="Envoyer une copie ou transférer à un membre de la famille"
+                      aria-label={`Partager ${doc.title} avec la famille`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onShareWithFamily(doc);
+                      }}
+                    >
+                      <Users size={14} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={styles.quickActionBtn}

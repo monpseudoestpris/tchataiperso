@@ -234,9 +234,15 @@ export type GeneratedImage = {
   created_at: string;
   edit_action?: string;
   text_blocks?: LayerizeTextBlock[];
+  layers?: GeneratedImage[];
+  compiled_prompt?: string;
   output_width?: number;
   output_height?: number;
 };
+
+export type Nb3ImageSize = "1K" | "2K" | "4K" | "8K";
+export type Nb3ThinkingLevel = "MINIMAL" | "MEDIUM" | "HIGH";
+export type Nb3BackgroundMode = "AUTO" | "OPAQUE" | "TRANSPARENT";
 
 export type UpscaleModelId =
   | "auto"
@@ -246,10 +252,11 @@ export type UpscaleModelId =
   | "topaz-wonder-4"
   | "topaz-bloom-2"
   | "topaz-redefine"
-  | "nano-banana-pro";
+  | "nano-banana-pro"
+  | "nano-banana-3";
 
 export type UpscaleFactor = "x2" | "x4" | "x8";
-export type UpscaleResolutionTier = "1K" | "2K" | "4K";
+export type UpscaleResolutionTier = "1K" | "2K" | "4K" | "8K";
 
 export type UpscaleModelSpec = {
   id: UpscaleModelId;
@@ -269,6 +276,7 @@ export type UpscaleModelSpec = {
   supports_topaz_controls: boolean;
   supports_redefine_controls: boolean;
   supports_seed: boolean;
+  routed_via?: string;
 };
 
 export type UpscaleImagePayload = {
@@ -277,6 +285,7 @@ export type UpscaleImagePayload = {
   source_image_id?: string;
   upscale_factor?: UpscaleFactor;
   resolution_tier?: UpscaleResolutionTier;
+  thinking_level?: Nb3ThinkingLevel;
   prompt?: string;
   autoprompt?: boolean;
   creativity?: number;
@@ -297,6 +306,7 @@ export type UpscaleImagePayload = {
 };
 
 export type CreateSvgPayload = {
+  engine?: "ideogram" | "nano-banana-3";
   operation: "generate" | "vectorize";
   prompt?: string;
   reference_image_data?: string;
@@ -308,6 +318,56 @@ export type CreateSvgPayload = {
   color_variety?: number;
   use_gradient?: boolean;
   seed?: number;
+  thinking_level?: Nb3ThinkingLevel;
+};
+
+export type ComicLayoutId = "strip-3" | "grid-4" | "page-6" | "single";
+export type ComicToneId = "humor" | "adventure" | "slice_of_life" | "satire" | "educational";
+export type ComicLanguageId = "fr" | "en" | "es" | "de" | "none";
+
+export type ComicCharacter = {
+  name: string;
+  appearance: string;
+};
+
+export type ComicPanel = {
+  shot: string;
+  description: string;
+  dialogue: string;
+  caption: string;
+  sfx: string;
+};
+
+export type ComicStoryboardResponse = {
+  title: string;
+  layout: ComicLayoutId;
+  aspect_ratio: string;
+  tone: ComicToneId;
+  language: ComicLanguageId;
+  characters: ComicCharacter[];
+  panels: ComicPanel[];
+  compiled_prompt: string;
+  negative_prompt: string;
+};
+
+export type RenderComicPayload = {
+  title: string;
+  layout: ComicLayoutId;
+  aspect_ratio: string;
+  language: ComicLanguageId;
+  model: string;
+  characters: ComicCharacter[];
+  panels: ComicPanel[];
+  style_summary: string;
+  style_do: string[];
+  style_dont: string[];
+  custom_prompt?: string;
+  reference_image_data?: string;
+  source_image_id?: string;
+  image_weight?: number;
+  image_size?: Nb3ImageSize;
+  thinking_level?: Nb3ThinkingLevel;
+  grounding_search?: boolean;
 };
 export type GeneratedSound = {
   id: string;
@@ -845,6 +905,29 @@ export type FamilyGroupInfo = {
   members: FamilyMember[];
 };
 export type AdminUser = AuthUser & { active: boolean; created_at: string };
+export type QaCacheHitMeta = {
+  qa_id: string;
+  visual_doc_id: string;
+  original_question: string;
+  score: number;
+  match_source: "exact" | "semantic" | "lexical" | string;
+};
+
+export type VisualDocQAItem = {
+  id: string;
+  visual_doc_id: string;
+  question: string;
+  answer: string;
+  model: string;
+  work_language: string;
+  hit_count: number;
+  is_pinned: boolean;
+  created_at: string;
+  updated_at: string;
+  score?: number;
+  is_exact_match?: boolean;
+};
+
 export type StreamEvent =
   | { type: "meta"; data: { user_message: Message; assistant_message_id: string } }
   | { type: "status"; data: { message: string } }
@@ -857,6 +940,7 @@ export type StreamEvent =
       data: {
         message: Message;
         conversation: Conversation;
+        qa_cache_hit?: QaCacheHitMeta | null;
         deep_search_report_id?: string | null;
         learn_report_id?: string | null;
         tool_actions?: ChatToolAction[];
@@ -921,6 +1005,8 @@ export async function streamMessage(
     creativity?: number | null;
     sampling_params?: SamplingParameters | null;
     canvas_files?: { path: string; language: string; content: string }[];
+    bypass_qa_cache?: boolean;
+    force_qa_id?: string;
   },
   signal: AbortSignal,
   onEvent: (event: StreamEvent) => void,
@@ -3817,6 +3903,40 @@ export const VISUAL_DOC_CATEGORIES: VisualDocCategorySpec[] = [
   },
 ];
 
+export type VisualDocLanguageId =
+  | "fr"
+  | "en"
+  | "es"
+  | "de"
+  | "it"
+  | "pt"
+  | "nl"
+  | "ja"
+  | "zh"
+  | "ar"
+  | "auto";
+
+export type VisualDocLanguageSpec = {
+  id: VisualDocLanguageId;
+  flag: string;
+  label: string;
+  nativeLabel: string;
+};
+
+export const VISUAL_DOC_LANGUAGES: VisualDocLanguageSpec[] = [
+  { id: "fr", flag: "🇫🇷", label: "Français", nativeLabel: "Français" },
+  { id: "en", flag: "🇬🇧", label: "Anglais", nativeLabel: "English" },
+  { id: "es", flag: "🇪🇸", label: "Espagnol", nativeLabel: "Español" },
+  { id: "de", flag: "🇩🇪", label: "Allemand", nativeLabel: "Deutsch" },
+  { id: "it", flag: "🇮🇹", label: "Italien", nativeLabel: "Italiano" },
+  { id: "pt", flag: "🇵🇹", label: "Portugais", nativeLabel: "Português" },
+  { id: "nl", flag: "🇳🇱", label: "Néerlandais", nativeLabel: "Nederlands" },
+  { id: "ja", flag: "🇯🇵", label: "Japonais", nativeLabel: "日本語" },
+  { id: "zh", flag: "🇨🇳", label: "Chinois", nativeLabel: "中文" },
+  { id: "ar", flag: "🇸🇦", label: "Arabe", nativeLabel: "العربية" },
+  { id: "auto", flag: "🌐", label: "Auto (langue du doc)", nativeLabel: "Auto" },
+];
+
 export type SupplementaryDocRoleId = "faq_errata" | "aide_de_jeu" | "extension" | "annexe";
 
 export const SUPPLEMENTARY_DOC_ROLES: { id: SupplementaryDocRoleId; emoji: string; label: string }[] = [
@@ -3859,6 +3979,8 @@ export type VisualDocSummary = {
   source_type: "pdf" | "images" | string;
   doc_category?: VisualDocCategoryId | string;
   doc_category_label?: string;
+  work_language?: VisualDocLanguageId | string;
+  work_language_label?: string;
   forum_label?: string;
   ocr_model?: string;
   vision_enriched?: boolean;
@@ -3899,6 +4021,7 @@ export async function ingestVisualDoc(params: {
   coverImage?: File | null;
   title?: string;
   docCategory?: string;
+  workLanguage?: string;
   links?: string[];
   enrichVision?: boolean;
 }): Promise<VisualDocDetail> {
@@ -3919,6 +4042,9 @@ export async function ingestVisualDoc(params: {
   }
   if (params.docCategory?.trim()) {
     form.append("doc_category", params.docCategory.trim());
+  }
+  if (params.workLanguage?.trim()) {
+    form.append("work_language", params.workLanguage.trim());
   }
   if (params.links && params.links.length > 0) {
     form.append("links", JSON.stringify(params.links));
@@ -4011,11 +4137,87 @@ export async function renameVisualDocLink(
 
 export async function updateVisualDoc(
   docId: string,
-  body: { title?: string; filename?: string; doc_category?: string; compiled_markdown?: string },
+  body: { title?: string; filename?: string; doc_category?: string; work_language?: string; compiled_markdown?: string },
 ): Promise<VisualDocDetail> {
   return api<VisualDocDetail>(`/visual-docs/${docId}`, {
     method: "PATCH",
     body: JSON.stringify(body),
+  });
+}
+
+export async function translateVisualDoc(
+  docId: string,
+  workLanguage?: string,
+): Promise<VisualDocDetail> {
+  return api<VisualDocDetail>(`/visual-docs/${docId}/translate`, {
+    method: "POST",
+    body: JSON.stringify(workLanguage ? { work_language: workLanguage } : {}),
+  });
+}
+
+export async function listVisualDocQas(
+  docId: string,
+  query?: string,
+): Promise<VisualDocQAItem[]> {
+  const qs = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  const res = await api<{ items: VisualDocQAItem[] }>(`/visual-docs/${docId}/qa${qs}`);
+  return res.items ?? [];
+}
+
+export async function searchVisualDocQas(
+  docId: string,
+  query: string,
+  limit = 4,
+  minScore = 0.38,
+  useSemantic = false,
+): Promise<VisualDocQAItem[]> {
+  const res = await api<{ items: VisualDocQAItem[] }>(`/visual-docs/${docId}/qa/search`, {
+    method: "POST",
+    body: JSON.stringify({ query, limit, min_score: minScore, use_semantic: useSemantic }),
+  });
+  return res.items ?? [];
+}
+
+export async function updateVisualDocQa(
+  docId: string,
+  qaId: string,
+  body: { question?: string; answer?: string; is_pinned?: boolean },
+): Promise<VisualDocQAItem> {
+  return api<VisualDocQAItem>(`/visual-docs/${docId}/qa/${qaId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteVisualDocQa(docId: string, qaId: string): Promise<void> {
+  await api<void>(`/visual-docs/${docId}/qa/${qaId}`, { method: "DELETE" });
+}
+
+export type ShareVisualDocFamilyResult = {
+  mode: "copy" | "move";
+  source_doc_id: string;
+  recipients: Array<{
+    user_id: string;
+    username: string;
+    doc_id: string;
+    slug: string;
+  }>;
+};
+
+export async function getFamilyGroup(): Promise<FamilyGroupInfo> {
+  return api<FamilyGroupInfo>("/family");
+}
+
+export async function shareVisualDocWithFamily(
+  docId: string,
+  params: { targetUserIds: string[]; mode: "copy" | "move" },
+): Promise<ShareVisualDocFamilyResult> {
+  return api<ShareVisualDocFamilyResult>(`/visual-docs/${docId}/share-family`, {
+    method: "POST",
+    body: JSON.stringify({
+      target_user_ids: params.targetUserIds,
+      mode: params.mode,
+    }),
   });
 }
 

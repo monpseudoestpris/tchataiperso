@@ -49,6 +49,7 @@ import { DynamicComponentsModal, type StudioPosture } from "@/components/dynamic
 import { PresentationStudioModal } from "@/components/presentation-studio-modal";
 import { SoundStudioModal } from "@/components/sound-studio-modal";
 import { FinanceModal, type FinanceMainTab } from "@/components/finance-modal";
+import { EarningsTodayAlertModal } from "@/components/earnings-today-alert-modal";
 import { MultiAgentModal } from "@/components/multi-agent-modal";
 import { ArenaStudioModal } from "@/components/arena-studio-modal";
 import { HermesAgentModal } from "@/components/hermes-agent-modal";
@@ -75,6 +76,7 @@ import { QuickThemeToggle } from "@/components/quick-theme-toggle";
 import { SidebarCreativityPotentiometer } from "@/components/sidebar-creativity-potentiometer";
 import { WebPageModal } from "@/components/web-page-modal";
 import { VisualDocModal } from "@/components/visual-doc-modal";
+import { searchVisualDocQas, type QaCacheHitMeta, type VisualDocQAItem } from "@/lib/api";
 import { ChatStudioInlinePill, ChatToolActionCards, SlashCommandMenu } from "@/components/chat-tool-action-card";
 import {
   filterSlashToolCommands,
@@ -90,6 +92,7 @@ import { VoiceSettingsMenu } from "@/components/voice-settings-menu";
 import { ComposerCollapseHandle, ComposerCollapsedDock } from "@/components/composer-collapse-bar";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { synthesizeSpeech } from "@/lib/voice-api";
+import { PipelinedTtsPlayer } from "@/lib/streaming-tts-queue";
 import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchDynamicComponents, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type DynamicComponentSummary, type FamilyGroupInfo, type FinancialDashboardData, type GeneratedSound, type ImageModel, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
 import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import { extractDocMetaFromImageSrc, isIncompleteLocalDocImage, isLocalVisualDocImage, linkifyPageCitations, parseAssetCitationHref, parsePageCitationHref, prepareStreamingVisualMarkdown } from "@/lib/visual-doc-markdown";
@@ -1490,6 +1493,8 @@ export function ChatApp() {
   const [visualDocModalTab, setVisualDocModalTab] = useState<"library" | "ingest">("library");
   const [visualDocModalInitialId, setVisualDocModalInitialId] = useState<string | null>(null);
   const [pendingVisualDocs, setPendingVisualDocs] = useState<VisualDocSummary[]>([]);
+  const [qaCacheHitsByMessageId, setQaCacheHitsByMessageId] = useState<Record<string, QaCacheHitMeta>>({});
+  const [pendingQaPrompt, setPendingQaPrompt] = useState<{ question: string; match: VisualDocQAItem } | null>(null);
   const [topics, setTopics] = useState<TopicSpace[]>([]);
   const [topicModalOpen, setTopicModalOpen] = useState(false);
   const [topicModalId, setTopicModalId] = useState<string | null>(null);
@@ -1651,7 +1656,10 @@ export function ChatApp() {
   const [loadingTtsMessageId, setLoadingTtsMessageId] = useState<string | null>(null);
   const [voiceFullscreenOpen, setVoiceFullscreenOpen] = useState(false);
   const [focusDiscussionOpen, setFocusDiscussionOpen] = useState(false);
+  const [focusAutoRead, setFocusAutoRead] = useState(true);
   const voiceFullscreenOpenRef = useRef(voiceFullscreenOpen);
+  const focusDiscussionOpenRef = useRef(focusDiscussionOpen);
+  const focusAutoReadRef = useRef(focusAutoRead);
   useEffect(() => {
     conversationIdRef.current = conversation?.id ?? null;
     autoReadEnabledRef.current = autoReadEnabled;
@@ -1659,13 +1667,21 @@ export function ChatApp() {
     ttsToneRef.current = ttsTone;
     ttsSpeedRef.current = ttsSpeed;
     voiceFullscreenOpenRef.current = voiceFullscreenOpen;
-  }, [conversation?.id, autoReadEnabled, ttsVoice, ttsTone, ttsSpeed, voiceFullscreenOpen]);
+    focusDiscussionOpenRef.current = focusDiscussionOpen;
+    focusAutoReadRef.current = focusAutoRead;
+  }, [conversation?.id, autoReadEnabled, ttsVoice, ttsTone, ttsSpeed, voiceFullscreenOpen, focusDiscussionOpen, focusAutoRead]);
   const [speechEndTick, setSpeechEndTick] = useState(0);
+  const [ttsProgress, setTtsProgress] = useState<{ current: number; total: number } | null>(null);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const streamingTtsRef = useRef<PipelinedTtsPlayer | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
 
   function stopSpeech() {
+    if (streamingTtsRef.current) {
+      streamingTtsRef.current.stop();
+      streamingTtsRef.current = null;
+    }
     if (ttsAbortRef.current) {
       ttsAbortRef.current.abort();
       ttsAbortRef.current = null;
@@ -1678,9 +1694,55 @@ export function ChatApp() {
     setSpeakingMessageId(null);
     setIsSpeechPaused(false);
     setLoadingTtsMessageId(null);
+    setTtsProgress(null);
+  }
+
+  function createStreamingTtsPlayer(messageId: string): PipelinedTtsPlayer {
+    stopSpeech();
+    const voiceId = ttsVoiceRef.current || config?.voice?.default_voice || "Aoede";
+    const toneValue = ttsToneRef.current || "natural";
+    const player = new PipelinedTtsPlayer({
+      voice: voiceId,
+      tone: toneValue,
+      playbackRate: ttsSpeedRef.current,
+      onStateChange: (state) => {
+        if (streamingTtsRef.current !== player) return;
+        setLoadingTtsMessageId(state.loading ? messageId : null);
+        setSpeakingMessageId(state.playing || state.paused ? messageId : null);
+        setIsSpeechPaused(state.paused);
+        setTtsProgress(
+          state.totalChunks > 1 && (state.playing || state.paused || state.loading)
+            ? { current: Math.max(1, state.currentIndex), total: state.totalChunks }
+            : null,
+        );
+      },
+      onEnded: () => {
+        if (streamingTtsRef.current !== player) return;
+        streamingTtsRef.current = null;
+        setSpeakingMessageId(null);
+        setIsSpeechPaused(false);
+        setLoadingTtsMessageId(null);
+        setTtsProgress(null);
+        setSpeechEndTick((n) => n + 1);
+      },
+      onError: (err) => {
+        if (streamingTtsRef.current !== player) return;
+        setError(errorMessage(err));
+      },
+    });
+    streamingTtsRef.current = player;
+    return player;
   }
 
   function togglePauseSpeech() {
+    if (streamingTtsRef.current) {
+      if (isSpeechPaused) {
+        void streamingTtsRef.current.resume();
+      } else {
+        streamingTtsRef.current.pause();
+      }
+      return;
+    }
     const audio = activeAudioRef.current;
     if (!audio) return;
     if (audio.paused) {
@@ -1697,6 +1759,9 @@ export function ChatApp() {
     ttsSpeedRef.current = nextSpeed;
     if (typeof window !== "undefined") {
       window.localStorage.setItem("clair_tts_speed", String(nextSpeed));
+    }
+    if (streamingTtsRef.current) {
+      streamingTtsRef.current.setPlaybackRate(nextSpeed);
     }
     if (activeAudioRef.current) {
       activeAudioRef.current.playbackRate = nextSpeed;
@@ -1740,6 +1805,14 @@ export function ChatApp() {
         setIsSpeechPaused(false);
         setError(errorMessage(err));
       }
+      return;
+    }
+
+    // Pour les réponses longues (> 400 car.), démarrer immédiatement par paquets de 2 phrases
+    if (cleanBody.length > 400) {
+      const player = createStreamingTtsPlayer(messageId);
+      player.pushDelta(cleanBody);
+      player.finish();
       return;
     }
 
@@ -2988,6 +3061,8 @@ export function ChatApp() {
     overrideText?: string,
     overrideFiles?: Attachment[],
     forceCodeMode?: boolean,
+    bypassQaCache?: boolean,
+    forceQaId?: string,
   ) {
     event?.preventDefault();
     if (!config) return;
@@ -3056,6 +3131,32 @@ export function ChatApp() {
 
     const messageSkillIds = extractMentionedSkillIds(text, skills);
     const controller = new AbortController();
+    setPendingQaPrompt(null);
+    if (
+      activeVisualDocs.length > 0
+      && !bypassQaCache
+      && !forceQaId
+      && !useDeepSearch
+      && !useLearnMode
+      && !multiAgentActive
+      && !forceCodeMode
+      && !codeMode
+      && files.length === 0
+      && text.length >= 6
+    ) {
+      setStatus("Vérification des questions déjà posées sur le document…");
+      try {
+        const matches = await searchVisualDocQas(activeVisualDocs[0].id, text, 1, 0.55, true);
+        if (matches.length > 0) {
+          setStatus("");
+          setPendingQaPrompt({ question: text, match: matches[0] });
+          return;
+        }
+      } catch {
+        // Repli silencieux vers la génération IA normale
+      }
+      setStatus("");
+    }
     setBusy("send"); setError(""); setStatus("Connexion au modèle…"); setDraft(""); setAttachments([]); setAtBottom(true);
     setMentionQuery(null);
     setSlashQuery(null);
@@ -3107,6 +3208,7 @@ export function ChatApp() {
         setCanvasOpen(true);
       }
       let accumulatedText = "";
+      let liveTtsPlayer: PipelinedTtsPlayer | null = null;
       const openedToolActionKeys = new Set<string>();
       await streamMessage(
         activeId,
@@ -3146,6 +3248,8 @@ export function ChatApp() {
           creativity: conversation ? conversation.creativity : pendingCreativity,
           sampling_params: conversation ? conversation.sampling_params : pendingSamplingParams,
           canvas_files: canvasFilesPayload,
+          bypass_qa_cache: bypassQaCache || undefined,
+          force_qa_id: forceQaId || undefined,
         },
         controller.signal,
         event => {
@@ -3165,6 +3269,13 @@ export function ChatApp() {
               if (useCodeMode) setCanvasMessageId(assistantId);
               setConversation(old => (old && old.id === activeId ? { ...old, messages: [...(old.messages ?? []), event.data.user_message, empty] } : old));
               setStatus(useCodeMode ? "Canvas Code · Architecture du projet…" : "Le modèle réfléchit…");
+              const shouldStreamVoice =
+                (autoReadEnabledRef.current || (focusDiscussionOpenRef.current && focusAutoReadRef.current))
+                && !voiceFullscreenOpenRef.current
+                && Boolean(config?.features?.tts);
+              if (shouldStreamVoice) {
+                liveTtsPlayer = createStreamingTtsPlayer(assistantId);
+              }
             }
           } else if (event.type === "status") {
             if (useDeepSearch) appendResearchActivity(assistantId, { kind: "stage", timestamp: new Date().toISOString(), message: event.data.message });
@@ -3254,6 +3365,9 @@ export function ChatApp() {
                 ...old,
                 messages: (old.messages ?? []).map(item => item.id === assistantId ? { ...item, content: item.content + event.data.text } : item)
               } : old));
+              if (liveTtsPlayer && (autoReadEnabledRef.current || (focusDiscussionOpenRef.current && focusAutoReadRef.current))) {
+                liveTtsPlayer.pushDelta(event.data.text);
+              }
             }
           } else if (event.type === "done") {
             setResearchRuns(old => old[assistantId] ? { ...old, [assistantId]: { ...old[assistantId], state: "completed" } } : old);
@@ -3269,20 +3383,31 @@ export function ChatApp() {
               }).catch(() => undefined);
             }
             if (conversationIdRef.current === activeId) {
+              if (event.data.qa_cache_hit && event.data.message?.id) {
+                setQaCacheHitsByMessageId(prev => ({
+                  ...prev,
+                  [event.data.message.id]: event.data.qa_cache_hit!,
+                }));
+              }
               setConversation(old => (old && old.id === activeId ? {
                 ...event.data.conversation,
                 skills: event.data.conversation.skills ?? old.skills ?? [],
                 visual_docs: event.data.conversation.visual_docs ?? old.visual_docs ?? [],
                 messages: event.data.conversation.messages ?? (old.messages ?? []).map(item => item.id === assistantId ? event.data.message : item)
               } : old));
-              if (
-                autoReadEnabledRef.current
-                && !voiceFullscreenOpenRef.current
-                && config?.features?.tts
-                && event.data.message?.id
-                && event.data.message?.content
-              ) {
-                void speakMessageContent(event.data.message.id, event.data.message.content);
+              if (liveTtsPlayer) {
+                liveTtsPlayer.finish();
+                liveTtsPlayer = null;
+              } else {
+                const shouldAutoSpeak =
+                  (autoReadEnabledRef.current || (focusDiscussionOpenRef.current && focusAutoReadRef.current))
+                  && !voiceFullscreenOpenRef.current
+                  && Boolean(config?.features?.tts)
+                  && Boolean(event.data.message?.id)
+                  && Boolean(event.data.message?.content);
+                if (shouldAutoSpeak) {
+                  void speakMessageContent(event.data.message.id, event.data.message.content);
+                }
               }
             }
             if (event.data.memories) {
@@ -3429,12 +3554,13 @@ export function ChatApp() {
       return;
     }
     if (payload.kind === "start_chat_with_visual_doc") {
+      conversationIdRef.current = null;
       setConversation(null);
       setPendingVisualDocs([payload.doc]);
       if (payload.modelId) setModel(payload.modelId);
       setDraft("");
       if (payload.openVoiceFullscreen) {
-        setVoiceFullscreenOpen(true);
+        setFocusDiscussionOpen(true);
       } else {
         setComposerCollapsed(false);
         notify(`↗ Document illustré prêt dans le tchat : « ${payload.doc.title} »`);
@@ -4999,6 +5125,72 @@ export function ChatApp() {
                 disabled={working || !config}
                 aria-describedby="composer-hint"
               />
+              {pendingQaPrompt && !focusDiscussionOpen && (
+                <div
+                  role="region"
+                  aria-label="Question similaire déjà posée sur ce document"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    padding: "10px 12px",
+                    margin: "6px 0",
+                    borderRadius: "var(--radius-md, 10px)",
+                    border: "1px solid var(--accent-border)",
+                    background: "var(--accent-soft)",
+                    color: "var(--ink-primary)",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <strong>
+                      Une question similaire avait déjà été posée
+                      {typeof pendingQaPrompt.match.score === "number"
+                        ? ` (${Math.round(pendingQaPrompt.match.score * 100)} %)`
+                        : ""}
+                      {" :"}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => setPendingQaPrompt(null)}
+                      aria-label="Fermer la proposition"
+                      style={{ border: "none", background: "transparent", color: "var(--ink-muted)", cursor: "pointer", padding: 2 }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                  <div style={{ fontStyle: "italic", color: "var(--ink-secondary)" }}>
+                    « {pendingQaPrompt.match.question} »
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ color: "var(--ink-secondary)" }}>Voulez-vous voir la réponse ?</span>
+                    <button
+                      type="button"
+                      className="tool-button active"
+                      disabled={working}
+                      onClick={() => {
+                        const { question, match } = pendingQaPrompt;
+                        setPendingQaPrompt(null);
+                        void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, question, undefined, undefined, false, match.id);
+                      }}
+                    >
+                      <span>Oui, voir la réponse</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-button"
+                      disabled={working}
+                      onClick={() => {
+                        const { question } = pendingQaPrompt;
+                        setPendingQaPrompt(null);
+                        void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, question, undefined, undefined, true);
+                      }}
+                    >
+                      <span>Non, demander à l&apos;IA</span>
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="composer-toolbar"><div className="composer-tools"><div className="composer-attach-wrapper" ref={attachMenuRef}><input className="sr-only" type="file" ref={docInputRef} multiple accept=".txt,.md,.csv,.json,.pdf,.docx,image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "ocr")} tabIndex={-1} /><input className="sr-only" type="file" ref={visionInputRef} multiple accept="image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "vision")} tabIndex={-1} /><IconButton label="Joindre un document ou analyser une image" aria-expanded={attachMenuOpen} aria-haspopup="menu" disabled={working || !config} onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(prev => !prev); }}><Paperclip size={19} /></IconButton>{attachMenuOpen && <div className="composer-attach-popover" role="menu" onMouseDown={e => e.stopPropagation()}><div className="attach-popover-header"><span className="attach-popover-title">Joindre une pièce</span></div><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); docInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-doc"><FileText size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document (Mistral OCR)</span><span className="attach-item-desc">PDF, Word, scans, tableaux — extraction structurée & fidèle</span></div></button><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); visionInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-vision"><Eye size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Image (Vision IA détaillée)</span><span className="attach-item-desc">Photos, infographies, schémas — analyse visuelle exhaustive</span></div></button><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(false); setVisualDocModalInitialId(null); setVisualDocModalTab("ingest"); setVisualDocModalOpen(true); }}><span className="attach-popover-icon is-doc"><BookOpen size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document illustré (Règle / Manuel)</span><span className="attach-item-desc">PDF ou photos — Mistral OCR + schémas WebP &amp; citations [p. X]</span></div></button></div>}</div><IconButton label="Analyser un lien web ou vidéo YouTube (URL)" disabled={working || !config} onClick={() => { setUrlError(""); setUrlInputValue(""); setShowUrlModal(true); }}><Link2 size={19} /></IconButton><span className="tool-divider" /><GoogleQuickModelsBar models={config?.models ?? []} currentModel={model} serverDefaultModel={config?.default_model} reasoningEffort={effectiveReasoningEffort} inheritedReasoningEffort={inheritedReasoningEffort} disabled={!config || working} onSelectModel={(selectedId) => { void changeModel(selectedId); }} onChangeReasoningEffort={commitReasoningEffort} onOpenAllModels={() => setModelModalOpen(true)} /><span className="tool-divider" /><button type="button" className={`tool-button web-trigger ${effectiveWebMode !== "off" && !deepSearch && !learnMode ? "active" : ""} ${effectiveWebMode === "auto" && !deepSearch && !learnMode ? "web-auto" : ""} ${effectiveWebMode === "always" && !deepSearch && !learnMode ? "web-always" : ""} ${effectiveWebMode === "off" && !deepSearch && !learnMode ? "web-off" : ""}`} disabled={working || !isWebSearchAvailable} aria-pressed={effectiveWebMode !== "off" && !deepSearch && !learnMode} title={webSearchTooltip} aria-describedby={showDuckDuckGoNotice ? "web-search-hint" : undefined} onClick={() => { if (deepSearch || learnMode) { setDeepSearch(false); setLearnMode(false); setWebSearchMode("auto"); return; } setWebSearchMode(current => { if (current === "auto") return "always"; if (current === "always") return "off"; return "auto"; }); }}><Globe2 size={16} /><span>Web</span>{effectiveWebMode === "auto" && !deepSearch && !learnMode && <span className="auto-badge" title="Décision automatique par agent rapide">Auto</span>}{effectiveWebMode === "always" && !deepSearch && !learnMode && <Check size={12} />}</button><button type="button" className={`tool-button deepsearch-trigger ${deepSearch ? "active" : ""}`} disabled={working || !isWebSearchAvailable} aria-pressed={deepSearch} title={isWebSearchAvailable ? "DeepSearch : recherche large multi-requêtes via SearXNG et grand rapport d’analyse approfondi" : webSearchTooltip} onClick={() => { setDeepSearch(old => { if (!old) setLearnMode(false); return !old; }); }}><Compass size={16} /><span>DeepSearch</span>{deepSearch && <Check size={12} />}</button><button type="button" className={`tool-button codecanvas-trigger ${codeMode ? "active" : ""}`} disabled={working || !config} aria-pressed={codeMode} title="Mode Code Canvas : générer une application ou un projet multi-fichiers dans l’éditeur interactif avec téléchargement .zip" onClick={toggleCodeMode}><Code2 size={16} /><span>Code · Canvas</span>{codeMode && <Check size={12} />}</button><button type="button" className={`tool-button finance-trigger ${financeMode ? "active" : ""}`} disabled={working || !config} aria-pressed={financeMode} title="Mode Finances & Screener : forcer l'accès direct à tout votre entrepôt boursier (Screener, Piotroski, RSI, IsoPressure, dossiers, watchlists, MOAT, rapports)" onClick={() => setFinanceMode(old => !old)}><TrendingUp size={16} /><span>Finance</span>{financeMode && <Check size={12} />}</button><button type="button" className={`tool-button followup-trigger ${followupQuestionsEnabled ? "active" : ""}`} disabled={working || !config} aria-pressed={followupQuestionsEnabled} title="Relances auto : proposer en fin de message au moins 5 questions, affirmations ou réponses pour continuer (désactivé par défaut)" onClick={() => setFollowupQuestionsEnabled(old => !old)}><Sparkles size={16} /><span>Relances</span>{followupQuestionsEnabled && <Check size={12} />}</button></div><div className="composer-submit"><VoiceSettingsMenu disabled={!config} ttsEnabled={Boolean(config?.features?.tts)} voices={config?.voice?.voices ?? []} tones={config?.voice?.tones} selectedVoice={ttsVoice} selectedTone={ttsTone} playbackSpeed={ttsSpeed} autoReadEnabled={autoReadEnabled} isSpeaking={Boolean(speakingMessageId)} isPaused={isSpeechPaused} onSelectVoice={handleSelectVoice} onSelectTone={handleSelectTone} onSelectSpeed={handleSelectSpeed} onToggleAutoRead={handleToggleAutoRead} onTogglePause={togglePauseSpeech} onStopSpeaking={stopSpeech} /><VoiceRecorderButton disabled={working || !config} sttEnabled={Boolean(config?.features?.stt)} sttProvider={config?.voice?.stt_provider} onTranscribed={handleVoiceTranscript} onError={setError} /><button type="button" className="voice-icon-btn" disabled={!config} onClick={() => setFocusDiscussionOpen(true)} title="Mode Discussion plein écran (texte en grand format + micro animé)" aria-label="Activer le Mode Discussion plein écran"><Maximize2 size={16} /></button><button type="button" className="voice-icon-btn" disabled={!config} onClick={() => setVoiceFullscreenOpen(true)} title="Mode Jarvis (assistant vocal temps réel mains-libres)" aria-label="Activer le Mode Jarvis"><AudioLines size={17} /></button><span className="enter-hint">↵ pour envoyer</span>{isCurrentStreaming ? <button className="send-button stop-button" type="button" onClick={stopCurrentStream} aria-label="Interrompre la génération" title="Interrompre la génération"><Square size={14} fill="currentColor" /></button> : <button className="send-button" type="submit" disabled={!canSend} aria-label="Envoyer le message">{busy === "upload" ? <LoaderCircle size={19} className="spin" /> : <ArrowUp size={20} />}</button>}</div></div>
             </form>
             <div className="composer-footnote" id="composer-hint"><span>cLAIr peut se tromper. Gardez un regard critique sur les réponses.</span><span>Maj + Entrée pour un saut de ligne</span></div>
@@ -5240,6 +5432,12 @@ export function ChatApp() {
           setTimeout(() => textareaRef.current?.focus(), 60);
         }
       }}
+    />
+    <EarningsTodayAlertModal
+      userId={user?.id ?? null}
+      suppressed={financeModalOpen}
+      onOpenSymbol={(sym) => openFinanceModal(sym, null, "fundamentals")}
+      onOpenCalendar={() => openFinanceModal("", null, "earnings")}
     />
     <ToolsModal
       isOpen={toolsModalOpen}
@@ -5613,6 +5811,7 @@ export function ChatApp() {
         }
       }}
       onStartChatWithDoc={async (doc, modelId) => {
+        conversationIdRef.current = null;
         setConversation(null);
         setPendingVisualDocs([doc]);
         if (modelId) setModel(modelId);
@@ -5620,11 +5819,12 @@ export function ChatApp() {
         setTimeout(() => textareaRef.current?.focus(), 60);
       }}
       onStartVoiceWithDoc={async (doc, modelId) => {
+        conversationIdRef.current = null;
         setConversation(null);
         setPendingVisualDocs([doc]);
         if (modelId) setModel(modelId);
         setDraft("");
-        setVoiceFullscreenOpen(true);
+        setFocusDiscussionOpen(true);
       }}
     />
 
@@ -5752,17 +5952,48 @@ export function ChatApp() {
     <ChatFocusDiscussionModal
       isOpen={focusDiscussionOpen}
       onClose={() => setFocusDiscussionOpen(false)}
-      conversationTitle={conversation?.title || "Nouvelle discussion"}
+      conversationTitle={conversation?.title || activeVisualDocs[0]?.title || "Nouvelle discussion"}
       modelName={currentModelInfo?.name || model || ""}
+      activeVisualDocs={activeVisualDocs}
       messages={messages}
       streamingMessageId={streamingId}
       working={working}
       sttEnabled={Boolean(config?.features?.stt)}
       sttProvider={config?.voice?.stt_provider}
       ttsEnabled={Boolean(config?.features?.tts)}
+      autoReadEnabled={focusAutoRead}
+      onToggleAutoRead={() => {
+        setFocusAutoRead(old => {
+          const next = !old;
+          if (!next) {
+            stopSpeech();
+          }
+          return next;
+        });
+      }}
       speakingMessageId={speakingMessageId}
       isSpeechPaused={isSpeechPaused}
       loadingTtsMessageId={loadingTtsMessageId}
+      ttsProgress={ttsProgress}
+      onTogglePauseSpeech={togglePauseSpeech}
+      qaCacheHitsByMessageId={qaCacheHitsByMessageId}
+      pendingQaPrompt={pendingQaPrompt}
+      onAcceptQaPrompt={async () => {
+        if (!pendingQaPrompt) return;
+        const { question, match } = pendingQaPrompt;
+        setPendingQaPrompt(null);
+        await send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, question, undefined, undefined, false, match.id);
+      }}
+      onDeclineQaPrompt={async () => {
+        if (!pendingQaPrompt) return;
+        const { question } = pendingQaPrompt;
+        setPendingQaPrompt(null);
+        await send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, question, undefined, undefined, true);
+      }}
+      onDismissQaPrompt={() => setPendingQaPrompt(null)}
+      onRegenerateWithoutQaCache={async (question) => {
+        await send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, question, undefined, undefined, true);
+      }}
       onSendText={async (text) => {
         await send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, text);
       }}

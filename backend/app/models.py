@@ -556,6 +556,7 @@ class VisualDocument(Base):
     filename: Mapped[str] = mapped_column(String(255))
     source_type: Mapped[str] = mapped_column(String(20), default="pdf")  # pdf | images | finance
     doc_category: Mapped[str] = mapped_column(String(40), default="general")
+    work_language: Mapped[str] = mapped_column(String(16), default="fr")
     ocr_model: Mapped[str] = mapped_column(String(120), default="")
     vision_enriched: Mapped[bool] = mapped_column(Boolean, default=False)
     page_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -570,6 +571,29 @@ class VisualDocument(Base):
     conversation_links: Mapped[list["ConversationVisualDoc"]] = relationship(
         back_populates="visual_doc", cascade="all, delete-orphan",
     )
+    qa_entries: Mapped[list["VisualDocumentQA"]] = relationship(
+        back_populates="visual_doc", cascade="all, delete-orphan",
+    )
+
+
+class VisualDocumentQA(Base):
+    """Mémoire persistante des questions/réponses posées sur un document illustré."""
+    __tablename__ = "visual_document_qas"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    visual_doc_id: Mapped[str] = mapped_column(ForeignKey("visual_documents.id", ondelete="CASCADE"), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    question_normalized: Mapped[str] = mapped_column(Text, default="")
+    answer: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(String(160), default="")
+    work_language: Mapped[str] = mapped_column(String(16), default="fr")
+    hit_count: Mapped[int] = mapped_column(Integer, default=1)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    visual_doc: Mapped[VisualDocument] = relationship(back_populates="qa_entries")
 
 
 class ConversationVisualDoc(Base):

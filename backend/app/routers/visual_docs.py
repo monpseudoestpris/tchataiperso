@@ -9,15 +9,31 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import sessionmaker
 
 from .. import providers
 from ..config import Settings
 from ..deps import current_user, get_conversation, get_sessions, get_settings
-from ..models import ConversationVisualDoc, User, VisualDocument, now
-from ..schemas import AddVisualDocLinksRequest, UpdateVisualDocLinkRequest, UpdateVisualDocumentRequest
+from ..models import ConversationVisualDoc, User, VisualDocument, VisualDocumentQA, now
+from ..schemas import (
+    AddVisualDocLinksRequest,
+    SearchVisualDocQARequest,
+    ShareVisualDocFamilyRequest,
+    TranslateVisualDocumentRequest,
+    UpdateVisualDocLinkRequest,
+    UpdateVisualDocQARequest,
+    UpdateVisualDocumentRequest,
+)
 from ..serializers import conversation_json, visual_doc_json
+from ..visual_doc_family import clone_visual_doc_assets_dir, rewrite_visual_doc_payload_refs
+from ..visual_doc_qa import (
+    find_similar_visual_doc_qas,
+    list_visual_doc_qas,
+    normalize_qa_question,
+    serialize_visual_doc_qa,
+)
+from ..visual_doc_translate import translate_visual_doc_pages
 from ..visual_doc_links import (
     MAX_LINKS_PER_VISUAL_DOC,
     extract_and_summarize_supplementary_file,
@@ -27,9 +43,13 @@ from ..visual_doc_links import (
     resolve_supplementary_file_path,
 )
 from ..visual_doc_profiles import (
+    DEFAULT_VISUAL_DOC_LANGUAGE,
     VISUAL_DOC_CATEGORIES,
+    VISUAL_DOC_LANGUAGES,
     infer_visual_doc_category,
+    is_valid_visual_doc_language,
     normalize_visual_doc_category,
+    normalize_visual_doc_language,
 )
 from ..visual_documents import (
     ASSET_NAME_RE,
@@ -66,6 +86,21 @@ def list_visual_doc_categories(
     ]
 
 
+@router.get("/api/visual-docs/languages")
+def list_visual_doc_languages(
+    user: User = Depends(current_user),
+):
+    return [
+        {
+            "id": item["id"],
+            "label": item["label"],
+            "native_label": item["native_label"],
+            "flag": item["flag"],
+        }
+        for item in VISUAL_DOC_LANGUAGES
+    ]
+
+
 @router.get("/api/visual-docs")
 def list_visual_docs(
     user: User = Depends(current_user),
@@ -88,6 +123,7 @@ async def create_visual_doc(
     cover_image: UploadFile | None = File(default=None),
     title: str = Form(""),
     doc_category: str = Form(""),
+    work_language: str = Form(DEFAULT_VISUAL_DOC_LANGUAGE),
     links: str = Form(""),
     enrich_vision: bool = Form(True),
     user: User = Depends(current_user),
@@ -151,6 +187,13 @@ async def create_visual_doc(
         resolved_category = normalize_visual_doc_category(raw_cat)
     else:
         resolved_category = infer_visual_doc_category(title=resolved_title, filename=first_name)
+    raw_lang = (work_language or "").strip().lower()
+    if raw_lang:
+        if not is_valid_visual_doc_language(raw_lang):
+            raise HTTPException(422, f"Langue de travail inconnue : {raw_lang}")
+        resolved_language = normalize_visual_doc_language(raw_lang)
+    else:
+        resolved_language = DEFAULT_VISUAL_DOC_LANGUAGE
     doc_id = str(uuid4())
     slug = make_visual_doc_slug(resolved_title or first_name)
 
@@ -163,6 +206,7 @@ async def create_visual_doc(
             title=resolved_title,
             files=prepared_files,
             enrich_vision=bool(enrich_vision),
+            work_language=resolved_language,
         )
     except providers.ProviderError as exc:
         raise HTTPException(502, str(exc)) from exc
@@ -184,6 +228,7 @@ async def create_visual_doc(
                     doc_title=resolved_title,
                     doc_slug=slug,
                     doc_category=resolved_category,
+                    work_language=resolved_language,
                 )
 
         supp_outcomes = await asyncio.gather(
@@ -205,6 +250,7 @@ async def create_visual_doc(
                     u,
                     doc_title=resolved_title,
                     doc_category=resolved_category,
+                    work_language=resolved_language,
                 )
 
         link_outcomes = await asyncio.gather(*(_ingest_one_url(u) for u in initial_urls), return_exceptions=True)
@@ -237,6 +283,7 @@ async def create_visual_doc(
                 filename=first_name if len(prepared_files) == 1 else f"{len(prepared_files)} images ({first_name}…)"[:255],
                 source_type=result["source_type"],
                 doc_category=resolved_category,
+                work_language=resolved_language,
                 ocr_model=result["ocr_model"],
                 vision_enriched=result["vision_enriched"],
                 page_count=result["page_count"],
@@ -297,12 +344,228 @@ def update_visual_doc(
             item.filename = body.filename
         if body.doc_category is not None:
             item.doc_category = body.doc_category
+        if body.work_language is not None:
+            item.work_language = body.work_language
         if body.compiled_markdown is not None:
             item.compiled_markdown = body.compiled_markdown
         item.updated_at = now()
         db.commit()
         db.refresh(item)
         return visual_doc_json(item, detail=True, app_data_dir=settings.app_data_dir)
+
+
+@router.post("/api/visual-docs/{doc_id}/translate")
+async def translate_visual_doc(
+    doc_id: str,
+    body: TranslateVisualDocumentRequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    with sessions() as db:
+        item = db.scalar(
+            select(VisualDocument).where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+        )
+        if not item:
+            raise HTTPException(404, "Document illustré introuvable")
+        target_lang = body.work_language or normalize_visual_doc_language(getattr(item, "work_language", None))
+        if target_lang == "auto":
+            raise HTTPException(422, "Sélectionnez une langue cible explicite avant de traduire le document.")
+        slug = item.slug
+        title = item.title
+        pages_meta = list(item.pages_meta if isinstance(item.pages_meta, list) else [])
+
+    if not pages_meta:
+        raise HTTPException(422, "Ce document ne contient aucune page à traduire.")
+
+    new_compiled_md, new_pages_meta, _did_translate = await translate_visual_doc_pages(
+        settings,
+        slug=slug,
+        title=title,
+        pages_meta=pages_meta,
+        work_language=target_lang,
+        force=True,
+        translate_figures=True,
+    )
+
+    with sessions() as db:
+        item = db.scalar(
+            select(VisualDocument)
+            .where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+            .with_for_update()
+        )
+        if not item:
+            raise HTTPException(404, "Document illustré introuvable")
+        item.work_language = target_lang
+        item.compiled_markdown = new_compiled_md
+        item.pages_meta = new_pages_meta
+        item.updated_at = now()
+        db.commit()
+        db.refresh(item)
+        return visual_doc_json(item, detail=True, app_data_dir=settings.app_data_dir)
+
+
+@router.post("/api/visual-docs/{doc_id}/share-family")
+async def share_visual_doc_with_family(
+    doc_id: str,
+    body: ShareVisualDocFamilyRequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    with sessions() as db:
+        sender = db.get(User, user.id)
+        if not sender or not sender.family_group_id:
+            raise HTTPException(400, "Vous n'appartenez à aucun groupe familial.")
+
+        source = db.scalar(
+            select(VisualDocument).where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+        )
+        if not source:
+            raise HTTPException(404, "Document illustré introuvable")
+
+        if any(tid == user.id for tid in body.target_user_ids):
+            raise HTTPException(422, "Vous ne pouvez pas vous transférer un document à vous-même.")
+
+        targets = list(
+            db.scalars(
+                select(User).where(
+                    User.id.in_(body.target_user_ids),
+                    User.family_group_id == sender.family_group_id,
+                    User.active.is_(True),
+                )
+            )
+        )
+        targets_by_id = {t.id: t for t in targets}
+        if len(targets_by_id) != len(body.target_user_ids):
+            raise HTTPException(404, "Membre de la famille introuvable.")
+
+        ordered_targets = [targets_by_id[tid] for tid in body.target_user_ids]
+
+        if body.mode == "move":
+            target = ordered_targets[0]
+            locked_source = db.scalar(
+                select(VisualDocument)
+                .where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+                .with_for_update()
+            )
+            if not locked_source:
+                raise HTTPException(404, "Document illustré introuvable")
+            db.execute(
+                delete(ConversationVisualDoc).where(ConversationVisualDoc.visual_doc_id == locked_source.id)
+            )
+            locked_source.user_id = target.id
+            locked_source.updated_at = now()
+            db.commit()
+            return {
+                "mode": "move",
+                "source_doc_id": locked_source.id,
+                "recipients": [
+                    {
+                        "user_id": target.id,
+                        "username": target.username,
+                        "doc_id": locked_source.id,
+                        "slug": locked_source.slug,
+                    }
+                ],
+            }
+
+        source_snapshot = {
+            "id": source.id,
+            "slug": source.slug,
+            "title": source.title,
+            "filename": source.filename,
+            "source_type": source.source_type or "pdf",
+            "doc_category": source.doc_category or "general",
+            "work_language": getattr(source, "work_language", DEFAULT_VISUAL_DOC_LANGUAGE) or DEFAULT_VISUAL_DOC_LANGUAGE,
+            "ocr_model": source.ocr_model or "",
+            "vision_enriched": bool(source.vision_enriched),
+            "page_count": int(source.page_count or 0),
+            "figure_count": int(source.figure_count or 0),
+            "compiled_markdown": source.compiled_markdown or "",
+            "pages_meta": list(source.pages_meta) if isinstance(source.pages_meta, list) else [],
+            "external_links": list(source.external_links) if isinstance(source.external_links, list) else [],
+            "warnings": list(source.warnings) if isinstance(source.warnings, list) else [],
+        }
+        target_specs = [(t.id, t.username) for t in ordered_targets]
+
+    created_doc_ids: list[str] = []
+    clones_to_insert: list[tuple[str, str, dict]] = []
+    try:
+        for target_id, target_username in target_specs:
+            new_doc_id = str(uuid4())
+            new_slug = make_visual_doc_slug(source_snapshot["title"] or source_snapshot["filename"])
+            await asyncio.to_thread(
+                clone_visual_doc_assets_dir,
+                settings.app_data_dir,
+                source_snapshot["id"],
+                new_doc_id,
+            )
+            created_doc_ids.append(new_doc_id)
+            new_md, new_pages, new_links = rewrite_visual_doc_payload_refs(
+                source_snapshot["compiled_markdown"],
+                source_snapshot["pages_meta"],
+                source_snapshot["external_links"],
+                old_slug=source_snapshot["slug"],
+                new_slug=new_slug,
+                old_doc_id=source_snapshot["id"],
+                new_doc_id=new_doc_id,
+            )
+            clones_to_insert.append(
+                (
+                    target_id,
+                    target_username,
+                    {
+                        "id": new_doc_id,
+                        "slug": new_slug,
+                        "compiled_markdown": new_md,
+                        "pages_meta": new_pages,
+                        "external_links": new_links,
+                    },
+                )
+            )
+
+        recipients_out: list[dict] = []
+        with sessions() as db:
+            for target_id, target_username, clone_data in clones_to_insert:
+                clone_item = VisualDocument(
+                    id=clone_data["id"],
+                    user_id=target_id,
+                    slug=clone_data["slug"],
+                    title=source_snapshot["title"],
+                    filename=source_snapshot["filename"],
+                    source_type=source_snapshot["source_type"],
+                    doc_category=source_snapshot["doc_category"],
+                    work_language=source_snapshot["work_language"],
+                    ocr_model=source_snapshot["ocr_model"],
+                    vision_enriched=source_snapshot["vision_enriched"],
+                    page_count=source_snapshot["page_count"],
+                    figure_count=source_snapshot["figure_count"],
+                    compiled_markdown=clone_data["compiled_markdown"],
+                    pages_meta=clone_data["pages_meta"],
+                    external_links=clone_data["external_links"],
+                    warnings=source_snapshot["warnings"],
+                )
+                db.add(clone_item)
+                recipients_out.append(
+                    {
+                        "user_id": target_id,
+                        "username": target_username,
+                        "doc_id": clone_data["id"],
+                        "slug": clone_data["slug"],
+                    }
+                )
+            db.commit()
+
+        return {
+            "mode": "copy",
+            "source_doc_id": source_snapshot["id"],
+            "recipients": recipients_out,
+        }
+    except Exception:
+        for orphan_id in created_doc_ids:
+            remove_visual_doc_dir(settings.app_data_dir, orphan_id)
+        raise
 
 
 @router.post("/api/visual-docs/{doc_id}/cover")
@@ -413,6 +676,7 @@ async def add_links_to_visual_doc(
         doc_title = item.title
         doc_slug = item.slug
         doc_category = item.doc_category or "general"
+        doc_work_language = getattr(item, "work_language", DEFAULT_VISUAL_DOC_LANGUAGE) or DEFAULT_VISUAL_DOC_LANGUAGE
         existing_links = list(item.external_links if isinstance(item.external_links, list) else [])
 
     existing_by_url = {str(l.get("url") or "").strip(): l for l in existing_links}
@@ -431,6 +695,7 @@ async def add_links_to_visual_doc(
                 u,
                 doc_title=doc_title,
                 doc_category=doc_category,
+                work_language=doc_work_language,
                 custom_title=custom_title,
                 existing_id=str(prev["id"]) if prev and prev.get("id") else None,
             )
@@ -495,6 +760,7 @@ async def add_supplementary_files_to_visual_doc(
         doc_title = item.title
         doc_slug = item.slug
         doc_category = item.doc_category or "general"
+        doc_work_language = getattr(item, "work_language", DEFAULT_VISUAL_DOC_LANGUAGE) or DEFAULT_VISUAL_DOC_LANGUAGE
         existing_links = list(item.external_links if isinstance(item.external_links, list) else [])
 
     if len(existing_links) + len(files) > MAX_LINKS_PER_VISUAL_DOC:
@@ -530,6 +796,7 @@ async def add_supplementary_files_to_visual_doc(
                 doc_title=doc_title,
                 doc_slug=doc_slug,
                 doc_category=doc_category,
+                work_language=doc_work_language,
                 doc_role=doc_role,
                 custom_title=custom_title,
             )
@@ -658,6 +925,7 @@ async def refresh_visual_doc_link(
         doc_title = item.title
         doc_slug = item.slug
         doc_category = item.doc_category or "general"
+        doc_work_language = getattr(item, "work_language", DEFAULT_VISUAL_DOC_LANGUAGE) or DEFAULT_VISUAL_DOC_LANGUAGE
         target_snapshot = dict(target)
 
     if target_snapshot.get("link_type") == "document":
@@ -676,6 +944,7 @@ async def refresh_visual_doc_link(
             doc_title=doc_title,
             doc_slug=doc_slug,
             doc_category=doc_category,
+            work_language=doc_work_language,
             doc_role=str(target_snapshot.get("doc_role") or ""),
             custom_title=str(target_snapshot.get("title") or ""),
             existing_id=link_id,
@@ -688,6 +957,7 @@ async def refresh_visual_doc_link(
             str(target_snapshot["url"]),
             doc_title=doc_title,
             doc_category=doc_category,
+            work_language=doc_work_language,
             existing_id=link_id,
         )
 
@@ -839,6 +1109,118 @@ def detach_visual_doc_from_conversation(
             db.commit()
             db.refresh(conv)
         return conversation_json(conv, detail=True)
+
+
+@router.get("/api/visual-docs/{doc_id}/qa")
+def get_visual_doc_qas(
+    doc_id: str,
+    q: str | None = None,
+    user: User = Depends(current_user),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    with sessions() as db:
+        doc = db.scalar(
+            select(VisualDocument).where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+        )
+        if not doc:
+            raise HTTPException(404, "Document illustré introuvable")
+        return {"items": list_visual_doc_qas(db, user.id, doc.id, query=q)}
+
+
+@router.post("/api/visual-docs/{doc_id}/qa/search")
+async def search_visual_doc_qas_endpoint(
+    doc_id: str,
+    body: SearchVisualDocQARequest,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    from ..visual_doc_qa import find_best_qa_cache_hit
+
+    with sessions() as db:
+        doc = db.scalar(
+            select(VisualDocument).where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+        )
+        if not doc:
+            raise HTTPException(404, "Document illustré introuvable")
+        work_lang = getattr(doc, "work_language", None)
+        items = find_similar_visual_doc_qas(
+            db,
+            user.id,
+            [doc.id],
+            body.query,
+            work_language=work_lang,
+            min_score=body.min_score,
+            limit=body.limit,
+        )
+        if body.use_semantic:
+            sem_hit = await find_best_qa_cache_hit(
+                db,
+                settings,
+                user.id,
+                [doc.id],
+                body.query,
+                work_language=work_lang,
+                increment_hit=False,
+            )
+            if sem_hit is not None:
+                sem_item = serialize_visual_doc_qa(sem_hit["qa"], score=sem_hit["score"])
+                sem_item["match_source"] = sem_hit["match_source"]
+                items = [sem_item, *[it for it in items if it["id"] != sem_item["id"]]][: body.limit]
+        return {"items": items}
+
+
+@router.patch("/api/visual-docs/{doc_id}/qa/{qa_id}")
+def update_visual_doc_qa(
+    doc_id: str,
+    qa_id: str,
+    body: UpdateVisualDocQARequest,
+    user: User = Depends(current_user),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    with sessions() as db:
+        row = db.scalar(
+            select(VisualDocumentQA).where(
+                VisualDocumentQA.id == qa_id,
+                VisualDocumentQA.visual_doc_id == doc_id,
+                VisualDocumentQA.user_id == user.id,
+            )
+        )
+        if not row:
+            raise HTTPException(404, "Question/réponse introuvable")
+        if body.question is not None:
+            row.question = body.question.strip()
+            row.question_normalized = normalize_qa_question(row.question)
+        if body.answer is not None:
+            row.answer = body.answer.strip()
+        if body.is_pinned is not None:
+            row.is_pinned = bool(body.is_pinned)
+        row.updated_at = now()
+        db.commit()
+        db.refresh(row)
+        return serialize_visual_doc_qa(row)
+
+
+@router.delete("/api/visual-docs/{doc_id}/qa/{qa_id}", status_code=204)
+def delete_visual_doc_qa(
+    doc_id: str,
+    qa_id: str,
+    user: User = Depends(current_user),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    with sessions() as db:
+        row = db.scalar(
+            select(VisualDocumentQA).where(
+                VisualDocumentQA.id == qa_id,
+                VisualDocumentQA.visual_doc_id == doc_id,
+                VisualDocumentQA.user_id == user.id,
+            )
+        )
+        if not row:
+            raise HTTPException(404, "Question/réponse introuvable")
+        db.delete(row)
+        db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/api/docs/{slug}/{asset_name}")

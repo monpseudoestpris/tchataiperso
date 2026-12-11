@@ -3,11 +3,13 @@
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   LoaderCircle,
   Pause,
   SendHorizontal,
   Square,
   Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -25,8 +27,16 @@ import {
   normalizeMathMarkdown,
 } from "@/components/chat-attachment-analysis";
 import { FocusMicReactor, type FocusMicPhase } from "@/components/focus-mic-reactor";
-import { errorMessage, type Message } from "@/lib/api";
+import { errorMessage, type Message, type QaCacheHitMeta, type VisualDocQAItem, type VisualDocSummary } from "@/lib/api";
 import { safeChatUrlTransform, safeExternalHref } from "@/lib/url-safety";
+import {
+  isIncompleteLocalDocImage,
+  isLocalVisualDocImage,
+  linkifyPageCitations,
+  parseAssetCitationHref,
+  parsePageCitationHref,
+  prepareStreamingVisualMarkdown,
+} from "@/lib/visual-doc-markdown";
 import { transcribeAudio } from "@/lib/voice-api";
 import styles from "./chat-focus-discussion-modal.module.css";
 
@@ -84,15 +94,26 @@ export interface ChatFocusDiscussionModalProps {
   onClose: () => void;
   conversationTitle: string;
   modelName: string;
+  activeVisualDocs?: VisualDocSummary[];
   messages: Message[];
   streamingMessageId: string | null;
   working: boolean;
   sttEnabled: boolean;
   sttProvider?: string | null;
   ttsEnabled: boolean;
+  autoReadEnabled?: boolean;
+  onToggleAutoRead?: () => void;
   speakingMessageId: string | null;
   isSpeechPaused: boolean;
   loadingTtsMessageId: string | null;
+  ttsProgress?: { current: number; total: number } | null;
+  onTogglePauseSpeech?: () => void;
+  qaCacheHitsByMessageId?: Record<string, QaCacheHitMeta>;
+  pendingQaPrompt?: { question: string; match: VisualDocQAItem } | null;
+  onAcceptQaPrompt?: () => Promise<void> | void;
+  onDeclineQaPrompt?: () => Promise<void> | void;
+  onDismissQaPrompt?: () => void;
+  onRegenerateWithoutQaCache?: (question: string) => Promise<void> | void;
   onSendText: (text: string) => Promise<void> | void;
   onStopStream: () => void;
   onSpeakMessage: (message: Message) => void;
@@ -104,20 +125,32 @@ export function ChatFocusDiscussionModal({
   onClose,
   conversationTitle,
   modelName,
+  activeVisualDocs = [],
   messages,
   streamingMessageId,
   working,
   sttEnabled,
   sttProvider,
   ttsEnabled,
+  autoReadEnabled = true,
+  onToggleAutoRead,
   speakingMessageId,
   isSpeechPaused,
   loadingTtsMessageId,
+  ttsProgress = null,
+  onTogglePauseSpeech,
+  qaCacheHitsByMessageId = {},
+  pendingQaPrompt = null,
+  onAcceptQaPrompt,
+  onDeclineQaPrompt,
+  onDismissQaPrompt,
+  onRegenerateWithoutQaCache,
   onSendText,
   onStopStream,
   onSpeakMessage,
   onStopSpeech,
 }: ChatFocusDiscussionModalProps) {
+  const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
   const [fontSize, setFontSize] = useState<number>(loadInitialFontSize);
   const [recordPhase, setRecordPhase] = useState<"idle" | "recording" | "transcribing">("idle");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -432,7 +465,7 @@ export function ChatFocusDiscussionModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, recordPhase, cancelRecording, handleClose, handleReactorClick]);
+  }, [isOpen, lightbox, recordPhase, cancelRecording, handleClose, handleReactorClick]);
 
   const handleTextSubmit = useCallback(
     (event: FormEvent) => {
@@ -478,25 +511,44 @@ export function ChatFocusDiscussionModal({
           ? "Cliquer pour interrompre la génération"
           : `Parler pour répondre (${providerLabel})`;
 
+  const primaryDoc = activeVisualDocs[0] ?? null;
+  const hasVisualDocs = activeVisualDocs.length > 0;
+
   return (
     <div
       className={styles.overlay}
       role="dialog"
       aria-modal="true"
-      aria-label="Mode Discussion Plein Écran"
+      aria-label={hasVisualDocs ? "Mode Vocal Document Illustré" : "Mode Discussion Plein Écran"}
       style={{ "--focus-font-size": `${fontSize}px` } as CSSProperties}
     >
       {/* Barre supérieure épurée */}
       <header className={styles.topbar}>
         <div className={styles.topbarLeft}>
           <span className={styles.modeBadge}>
-            <span className={styles.modeDot} aria-hidden="true" />
-            <span>Discussion</span>
+            {hasVisualDocs ? (
+              <>
+                <BookOpen size={12} aria-hidden="true" />
+                <span>Document illustré</span>
+              </>
+            ) : (
+              <>
+                <span className={styles.modeDot} aria-hidden="true" />
+                <span>Discussion</span>
+              </>
+            )}
           </span>
           <div className={styles.titleGroup}>
             <h2 className={styles.title} title={conversationTitle}>
               {conversationTitle}
             </h2>
+            {primaryDoc && (
+              <span className={styles.docMetaPill}>
+                {primaryDoc.page_count} p.
+                {primaryDoc.figure_count > 0 ? ` · ${primaryDoc.figure_count} fig.` : ""}
+                {activeVisualDocs.length > 1 ? ` · +${activeVisualDocs.length - 1} doc` : ""}
+              </span>
+            )}
             {modelName && (
               <span className={styles.modelPill} title={modelName}>
                 {modelName}
@@ -530,16 +582,52 @@ export function ChatFocusDiscussionModal({
             </button>
           </div>
 
-          {speakingMessageId && (
+          {ttsEnabled && onToggleAutoRead && (
             <button
               type="button"
-              className={`${styles.pillBtn} ${styles.pillBtnActive}`}
-              onClick={onStopSpeech}
-              title="Arrêter la lecture vocale"
+              className={`${styles.pillBtn} ${autoReadEnabled ? styles.pillBtnActive : ""}`}
+              onClick={onToggleAutoRead}
+              aria-pressed={autoReadEnabled}
+              title={
+                autoReadEnabled
+                  ? "Audio activé par défaut (cliquer pour couper la voix)"
+                  : "Audio coupé (cliquer pour réactiver la lecture vocale)"
+              }
             >
-              <Square size={12} fill="currentColor" />
-              <span>Stop audio</span>
+              {autoReadEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              <span>{autoReadEnabled ? "Audio activé" : "Audio coupé"}</span>
             </button>
+          )}
+
+          {speakingMessageId && (
+            <>
+              {onTogglePauseSpeech && (
+                <button
+                  type="button"
+                  className={styles.pillBtn}
+                  onClick={onTogglePauseSpeech}
+                  title={isSpeechPaused ? "Reprendre la lecture vocale" : "Mettre en pause la lecture vocale"}
+                >
+                  {isSpeechPaused ? <Volume2 size={13} /> : <Pause size={13} />}
+                  <span>
+                    {isSpeechPaused
+                      ? "Reprendre"
+                      : ttsProgress
+                        ? `Pause (${ttsProgress.current}/${ttsProgress.total})`
+                        : "Pause"}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${styles.pillBtn} ${styles.pillBtnActive}`}
+                onClick={onStopSpeech}
+                title="Arrêter la lecture vocale"
+              >
+                <Square size={12} fill="currentColor" />
+                <span>Stop audio</span>
+              </button>
+            </>
           )}
 
           <button
@@ -558,10 +646,13 @@ export function ChatFocusDiscussionModal({
       <div className={styles.scrollArea} ref={scrollRef} onScroll={handleScroll}>
         {messages.length === 0 ? (
           <div className={styles.emptyStage}>
-            <h3 className={styles.emptyTitle}>Prêt à discuter.</h3>
+            <h3 className={styles.emptyTitle}>
+              {primaryDoc ? `Prêt à explorer « ${primaryDoc.title} ».` : "Prêt à discuter."}
+            </h3>
             <p className={styles.emptySubtitle}>
-              Appuyez sur le micro ci-dessous (ou sur la barre d&apos;espace) pour parler directement,
-              ou tapez votre message. Les réponses s&apos;afficheront ici en grand format.
+              {primaryDoc
+                ? "Posez votre question à la voix (micro ou barre d'espace) ou au clavier : les réponses s'affichent ici en grand format avec les schémas WebP et les citations [p. X] cliquables."
+                : "Appuyez sur le micro ci-dessous (ou sur la barre d'espace) pour parler directement, ou tapez votre message. Les réponses s'afficheront ici en grand format."}
             </p>
           </div>
         ) : (
@@ -601,13 +692,34 @@ export function ChatFocusDiscussionModal({
                 );
               }
 
+              const qaHit = qaCacheHitsByMessageId[msg.id];
               return (
                 <article key={msg.id} className={`${styles.messageRow} ${styles.messageRowAssistant}`}>
                   <div className={styles.assistantMeta}>
                     <span className={styles.assistantAuthor}>
                       {isMsgStreaming && <span className={styles.streamingDot} aria-hidden="true" />}
                       <span>cLAIr</span>
+                      {qaHit && (
+                        <span
+                          className={styles.docMetaPill}
+                          title={`Réponse retrouvée sur ce document (${Math.round(qaHit.score * 100)} %) · Question d'origine : ${qaHit.original_question}`}
+                        >
+                          Mémoire doc · {Math.round(qaHit.score * 100)} %
+                        </span>
+                      )}
                     </span>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      {qaHit && onRegenerateWithoutQaCache && !isMsgStreaming && (
+                        <button
+                          type="button"
+                          className={styles.speakMiniBtn}
+                          disabled={working}
+                          onClick={() => void onRegenerateWithoutQaCache(qaHit.original_question)}
+                          title="Ignorer la réponse enregistrée et générer une nouvelle réponse avec l'IA"
+                        >
+                          <span>Régénérer avec l&apos;IA</span>
+                        </button>
+                      )}
                     {ttsEnabled && !isMsgStreaming && msg.content?.trim() && (
                       <button
                         type="button"
@@ -634,6 +746,7 @@ export function ChatFocusDiscussionModal({
                         </span>
                       </button>
                     )}
+                    </div>
                   </div>
 
                   {msg.content ? (
@@ -644,6 +757,44 @@ export function ChatFocusDiscussionModal({
                         rehypePlugins={markdownRehypePlugins}
                         components={{
                           a: ({ href, children }) => {
+                            const pageCit = parsePageCitationHref(href);
+                            if (pageCit) {
+                              const matchedDoc = activeVisualDocs.find((d) => d.slug === pageCit.slug) ?? primaryDoc;
+                              return (
+                                <button
+                                  type="button"
+                                  className={styles.docCitationBtn}
+                                  onClick={() =>
+                                    setLightbox({
+                                      src: `/api/docs/${pageCit.slug}/page_${pageCit.page}.webp`,
+                                      title: `${matchedDoc?.title ?? pageCit.slug} — Page ${pageCit.page}`,
+                                    })
+                                  }
+                                  title={`Ouvrir la page ${pageCit.page}`}
+                                >
+                                  {children}
+                                </button>
+                              );
+                            }
+                            const assetCit = parseAssetCitationHref(href);
+                            if (assetCit) {
+                              const matchedDoc = activeVisualDocs.find((d) => d.slug === assetCit.slug) ?? primaryDoc;
+                              return (
+                                <button
+                                  type="button"
+                                  className={styles.docCitationBtn}
+                                  onClick={() =>
+                                    setLightbox({
+                                      src: `/api/docs/${assetCit.slug}/${assetCit.filename}`,
+                                      title: `${matchedDoc?.title ?? assetCit.slug}${assetCit.page ? ` — Page ${assetCit.page}` : ""}`,
+                                    })
+                                  }
+                                  title="Ouvrir l'extrait du document"
+                                >
+                                  {children}
+                                </button>
+                              );
+                            }
                             const safeHref = safeExternalHref(href);
                             if (!safeHref) return <span>{children}</span>;
                             return (
@@ -652,9 +803,33 @@ export function ChatFocusDiscussionModal({
                               </a>
                             );
                           },
+                          img: ({ src, alt }) => {
+                            const srcStr = typeof src === "string" ? src : "";
+                            if (isIncompleteLocalDocImage(srcStr)) {
+                              return <span className={styles.docCitationBtn}>Chargement du schéma…</span>;
+                            }
+                            if (isLocalVisualDocImage(srcStr)) {
+                              return (
+                                <button
+                                  type="button"
+                                  className={styles.docFigureBtn}
+                                  onClick={() => setLightbox({ src: srcStr, title: alt || primaryDoc?.title || "Schéma" })}
+                                  title="Cliquer pour agrandir"
+                                >
+                                  <img src={srcStr} alt={alt || "Schéma du document"} className={styles.docFigureImg} />
+                                </button>
+                              );
+                            }
+                            return <img src={srcStr} alt={alt || ""} className={styles.docFigureImg} />;
+                          },
                         }}
                       >
-                        {normalizeMathMarkdown(msg.content)}
+                        {hasVisualDocs
+                          ? linkifyPageCitations(
+                              prepareStreamingVisualMarkdown(normalizeMathMarkdown(msg.content), isMsgStreaming),
+                              activeVisualDocs,
+                            )
+                          : normalizeMathMarkdown(msg.content)}
                       </ReactMarkdown>
                     </div>
                   ) : isMsgStreaming ? (
@@ -748,6 +923,72 @@ export function ChatFocusDiscussionModal({
           </div>
         </div>
 
+        {/* Proposition si une question similaire existe déjà sur ce document */}
+        {pendingQaPrompt && (
+          <div
+            role="region"
+            aria-label="Question similaire déjà posée sur ce document"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              padding: "12px 16px",
+              marginBottom: 10,
+              borderRadius: "var(--radius-md, 12px)",
+              border: "1px solid var(--accent-border)",
+              background: "var(--accent-soft)",
+              color: "var(--ink-primary)",
+              fontSize: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <strong>
+                Une question similaire avait déjà été posée
+                {typeof pendingQaPrompt.match.score === "number"
+                  ? ` (${Math.round(pendingQaPrompt.match.score * 100)} %)`
+                  : ""}
+                {" :"}
+              </strong>
+              {onDismissQaPrompt && (
+                <button
+                  type="button"
+                  onClick={onDismissQaPrompt}
+                  aria-label="Fermer la proposition"
+                  style={{ border: "none", background: "transparent", color: "var(--ink-muted)", cursor: "pointer", padding: 2 }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <div style={{ fontStyle: "italic", color: "var(--ink-secondary)" }}>
+              « {pendingQaPrompt.match.question} »
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 13, color: "var(--ink-secondary)" }}>Voulez-vous voir la réponse ?</span>
+              {onAcceptQaPrompt && (
+                <button
+                  type="button"
+                  className={`${styles.pillBtn} ${styles.pillBtnActive}`}
+                  onClick={() => void onAcceptQaPrompt()}
+                  disabled={working}
+                >
+                  <span>Oui, voir la réponse</span>
+                </button>
+              )}
+              {onDeclineQaPrompt && (
+                <button
+                  type="button"
+                  className={styles.pillBtn}
+                  onClick={() => void onDeclineQaPrompt()}
+                  disabled={working}
+                >
+                  <span>Non, demander à l&apos;IA</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Saisie clavier rapide complémentaire */}
         <form className={styles.textForm} onSubmit={handleTextSubmit}>
           <input
@@ -756,7 +997,11 @@ export function ChatFocusDiscussionModal({
             className={styles.textInput}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Ou écrivez votre réponse ici…"
+            placeholder={
+              primaryDoc
+                ? `Ou posez votre question au clavier sur « ${primaryDoc.title} »…`
+                : "Ou écrivez votre réponse ici…"
+            }
             disabled={working || isStreaming}
             aria-label="Écrire un message dans le mode discussion plein écran"
           />
@@ -771,6 +1016,29 @@ export function ChatFocusDiscussionModal({
           </button>
         </form>
       </footer>
+
+      {lightbox && (
+        <div
+          className={styles.lightbox}
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightbox.title}
+          onClick={() => setLightbox(null)}
+        >
+          <div className={styles.lightboxCard} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.lightboxHead}>
+              <strong>{lightbox.title}</strong>
+              <button type="button" className={styles.closeBtn} onClick={() => setLightbox(null)}>
+                <X size={15} />
+                <span>Fermer</span>
+              </button>
+            </div>
+            <div className={styles.lightboxBody}>
+              <img src={lightbox.src} alt={lightbox.title} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

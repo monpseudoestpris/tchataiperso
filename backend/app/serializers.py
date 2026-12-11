@@ -286,11 +286,18 @@ def blog_json(item: Blog, include_posts: bool = False) -> dict:
 
 
 def visual_doc_json(item: VisualDocument, detail: bool = False, app_data_dir=None) -> dict:
-    from .visual_doc_profiles import get_visual_doc_category_spec, normalize_visual_doc_category
+    from .visual_doc_profiles import (
+        get_visual_doc_category_spec,
+        get_visual_doc_language_spec,
+        normalize_visual_doc_category,
+        normalize_visual_doc_language,
+    )
     from .visual_documents import resolve_visual_doc_asset
 
     cat_id = normalize_visual_doc_category(getattr(item, "doc_category", None))
     cat_spec = get_visual_doc_category_spec(cat_id)
+    lang_id = normalize_visual_doc_language(getattr(item, "work_language", None))
+    lang_spec = get_visual_doc_language_spec(lang_id)
     raw_links = item.external_links if isinstance(getattr(item, "external_links", None), list) else []
     has_custom_cover = False
     cover_url: str | None = f"/api/docs/{item.slug}/page_1.webp" if (item.page_count or 0) > 0 else None
@@ -318,6 +325,8 @@ def visual_doc_json(item: VisualDocument, detail: bool = False, app_data_dir=Non
         "source_type": item.source_type or "pdf",
         "doc_category": cat_id,
         "doc_category_label": cat_spec["short_label"],
+        "work_language": lang_id,
+        "work_language_label": lang_spec["label"],
         "forum_label": cat_spec["forum_label"],
         "ocr_model": item.ocr_model or "",
         "vision_enriched": bool(item.vision_enriched),

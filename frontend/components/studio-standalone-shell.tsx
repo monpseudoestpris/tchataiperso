@@ -51,6 +51,7 @@ import {
   broadcastCatalogMutated,
   broadcastCrossTabLogout,
   dispatchToChatTab,
+  stashPendingChatHandoff,
   subscribeCrossTabMessages,
   type CrossTabChatPayload,
 } from "@/lib/cross-tab-bridge";
@@ -115,9 +116,23 @@ export function StudioStandaloneShell({
 }: StudioStandaloneShellProps) {
   useInterfaceTheme();
   const router = useRouter();
+  const suppressNextExitRef = useRef(false);
   const exitStandaloneStudio = useCallback(() => {
+    if (suppressNextExitRef.current) {
+      suppressNextExitRef.current = false;
+      return;
+    }
     router.push("/");
   }, [router]);
+
+  const navigateToChatWithPayload = useCallback(
+    (payload: CrossTabChatPayload) => {
+      stashPendingChatHandoff(payload);
+      suppressNextExitRef.current = true;
+      router.push("/?handoff=1");
+    },
+    [router],
+  );
 
   const spec = resolveStandaloneStudio(rawToolSlug);
   const [authState, setAuthState] = useState<"loading" | "unauthenticated" | "ready" | "error">("loading");
@@ -609,14 +624,14 @@ export function StudioStandaloneShell({
             ocrEnabled={Boolean(config.features.ocr)}
             demoMode={Boolean(config.demo_mode)}
             onAttachToConversation={async (doc) => {
-              await sendToChat({ kind: "start_chat_with_visual_doc", doc });
+              navigateToChatWithPayload({ kind: "start_chat_with_visual_doc", doc });
             }}
             onDetachFromConversation={async () => undefined}
             onStartChatWithDoc={async (doc, modelId) => {
-              await sendToChat({ kind: "start_chat_with_visual_doc", doc, modelId });
+              navigateToChatWithPayload({ kind: "start_chat_with_visual_doc", doc, modelId });
             }}
             onStartVoiceWithDoc={async (doc, modelId) => {
-              await sendToChat({
+              navigateToChatWithPayload({
                 kind: "start_chat_with_visual_doc",
                 doc,
                 modelId,

@@ -690,7 +690,7 @@ def test_visual_doc_attach_links_at_ingest_and_afterwards_with_summary_and_ssrf(
             },
         )
 
-    async def fake_summarize_link(s, *, doc_title, doc_category, url, link_title, link_type, extracted_text):
+    async def fake_summarize_link(s, *, doc_title, doc_category, url, link_title, link_type, extracted_text, work_language="fr"):
         return f"### Synthèse IA ({link_type})\n- Point clé résumé pour **{link_title}**."
 
     captured_context: list[dict] = []
@@ -1069,6 +1069,334 @@ def test_rename_visual_doc_and_supplementary_file(tmp_path):
         assert "attachment" in serve_spoofed.headers.get("content-disposition", "")
         assert serve_spoofed.headers.get("content-type", "").startswith("application/octet-stream")
         assert "sandbox" in serve_spoofed.headers.get("content-security-policy", "")
+
+
+def test_visual_doc_work_language_ingest_patch_validation_and_context_injection(tmp_path, monkeypatch):
+    settings = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path,
+        demo_mode=False,
+        mistral_api_key="test-mistral-key",
+        llm_api_key="test-llm-key",
+    )
+    app = _create_app_with_users(settings)
+
+    async def fake_extract_visual_ocr_pages(*_args, **_kwargs):
+        return [
+            {
+                "index": 0,
+                "markdown": "# Brass: Birmingham Rulebook\nDuring the Canal Era, players build Industry tiles and Beer barrels.",
+                "images": [],
+                "dimensions": {"width": 1200, "height": 1600},
+            }
+        ]
+
+    captured_contexts: list[list[dict]] = []
+
+    async def fake_stream_chat(_settings, context, _model, **_kwargs):
+        captured_contexts.append(context)
+        yield "En français : durant l'ère des canaux (*Canal Era*) [p. 1], vous construisez des tuiles industrie."
+
+    monkeypatch.setattr(visual_documents, "extract_visual_ocr_pages", fake_extract_visual_ocr_pages)
+    monkeypatch.setattr(providers, "stream_chat", fake_stream_chat)
+
+    with _login(app, settings, "alice") as client:
+        # 1. Liste des langues disponibles
+        langs_resp = client.get("/api/visual-docs/languages")
+        assert langs_resp.status_code == 200
+        lang_ids = [item["id"] for item in langs_resp.json()]
+        assert "fr" in lang_ids and "en" in lang_ids and "auto" in lang_ids
+
+        # 2. Rejet 422 si langue inconnue à l'ingestion
+        bad_ingest = client.post(
+            "/api/visual-docs",
+            files=[("files", ("brass_en.pdf", _make_pdf_bytes(1), "application/pdf"))],
+            data={"title": "Brass Birmingham", "work_language": "klingon", "enrich_vision": "false"},
+        )
+        assert bad_ingest.status_code == 422
+
+        # 3. Ingestion d'un livret anglais avec langue de travail par défaut ("fr")
+        created_resp = client.post(
+            "/api/visual-docs",
+            files=[("files", ("brass_en.pdf", _make_pdf_bytes(1), "application/pdf"))],
+            data={"title": "Brass Birmingham", "doc_category": "boardgame", "enrich_vision": "false"},
+        )
+        assert created_resp.status_code == 201
+        doc = created_resp.json()
+        assert doc["work_language"] == "fr"
+        assert doc["work_language_label"] == "Français"
+
+        # 4. Vérification de l'injection dans le contexte LLM (français imposé + termes originaux conservés)
+        conv = client.post(
+            "/api/conversations",
+            json={"title": "Règles Brass", "visual_doc_ids": [doc["id"]]},
+        ).json()
+        msg_resp = client.post(
+            f"/api/conversations/{conv['id']}/messages",
+            json={"content": "Comment fonctionne la Canal Era ?", "web_search": False},
+        )
+        assert msg_resp.status_code == 200
+        assert len(captured_contexts) == 1
+        sys_prompt_fr = captured_contexts[-1][0]["content"]
+        assert "Langue de travail imposée : **Français**" in sys_prompt_fr
+        assert "termes exacts originaux" in sys_prompt_fr
+        vdoc_ctx_fr = "\n".join(m["content"] for m in captured_contexts[-1] if isinstance(m.get("content"), str))
+        assert "Langue de travail : Français" in vdoc_ctx_fr
+
+        # 5. Changement vers "en" via PATCH puis validation 422 sur langue inconnue
+        bad_patch = client.patch(f"/api/visual-docs/{doc['id']}", json={"work_language": "invalid_lang"})
+        assert bad_patch.status_code == 422
+
+        patch_en = client.patch(f"/api/visual-docs/{doc['id']}", json={"work_language": "en"})
+        assert patch_en.status_code == 200
+        assert patch_en.json()["work_language"] == "en"
+        assert patch_en.json()["work_language_label"] == "Anglais"
+
+        msg_en = client.post(
+            f"/api/conversations/{conv['id']}/messages",
+            json={"content": "Explain Canal Era", "web_search": False},
+        )
+        assert msg_en.status_code == 200
+        sys_prompt_en = captured_contexts[-1][0]["content"]
+        assert "Langue de travail imposée : **Anglais**" in sys_prompt_en
+
+        # 6. Passage en mode "auto" : aucune langue forcée dans le prompt système
+        patch_auto = client.patch(f"/api/visual-docs/{doc['id']}", json={"work_language": "auto"})
+        assert patch_auto.status_code == 200
+        assert patch_auto.json()["work_language"] == "auto"
+
+        msg_auto = client.post(
+            f"/api/conversations/{conv['id']}/messages",
+            json={"content": "Explain Canal Era", "web_search": False},
+        )
+        assert msg_auto.status_code == 200
+        sys_prompt_auto = captured_contexts[-1][0]["content"]
+        assert "Langue de travail imposée" not in sys_prompt_auto
+
+
+def test_visual_doc_family_share_copy_and_move_with_strict_isolation(tmp_path, monkeypatch):
+    from app.models import FamilyGroup, User
+
+    settings = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path,
+        demo_mode=True,
+    )
+    app = _create_app_with_users(settings)
+
+    # Créer un groupe familial (alice, bob, claire) + un utilisateur externe (eve)
+    from app.auth import hash_password
+
+    with app.state.sessions() as db:
+        alice_u = db.query(User).filter(User.username == "alice").one()
+        bob_u = db.query(User).filter(User.username == "bob").one()
+        fam = FamilyGroup(name="Foyer Test", created_by_user_id=alice_u.id)
+        db.add(fam)
+        db.flush()
+        alice_u.family_group_id = fam.id
+        bob_u.family_group_id = fam.id
+        claire_u = User(
+            username="claire",
+            password_hash=hash_password("claire-pass-123"),
+            is_admin=False,
+            active=True,
+            family_group_id=fam.id,
+        )
+        eve_u = User(
+            username="eve",
+            password_hash=hash_password("eve-pass-123"),
+            is_admin=False,
+            active=True,
+        )
+        db.add_all([claire_u, eve_u])
+        db.commit()
+        bob_id = bob_u.id
+        claire_id = claire_u.id
+        eve_id = eve_u.id
+        alice_id = alice_u.id
+
+    with _login(app, settings, "alice") as alice:
+        created = alice.post(
+            "/api/visual-docs",
+            files=[("files", ("ankh_rules.pdf", _make_pdf_bytes(1), "application/pdf"))],
+            data={"title": "Ankh Rulebook", "doc_category": "boardgame", "work_language": "fr"},
+        )
+        assert created.status_code == 201
+        doc = created.json()
+
+        # Rejets sécurité : utilisateur hors famille, soi-même, move multi-cibles
+        assert alice.post(
+            f"/api/visual-docs/{doc['id']}/share-family",
+            json={"target_user_ids": [eve_id], "mode": "copy"},
+        ).status_code == 404
+        assert alice.post(
+            f"/api/visual-docs/{doc['id']}/share-family",
+            json={"target_user_ids": [alice_id], "mode": "copy"},
+        ).status_code == 422
+        assert alice.post(
+            f"/api/visual-docs/{doc['id']}/share-family",
+            json={"target_user_ids": [bob_id, claire_id], "mode": "move"},
+        ).status_code == 422
+
+        # 1. Mode COPY vers toute la famille (bob + claire)
+        copy_resp = alice.post(
+            f"/api/visual-docs/{doc['id']}/share-family",
+            json={"target_user_ids": [bob_id, claire_id], "mode": "copy"},
+        )
+        assert copy_resp.status_code == 200
+        copy_payload = copy_resp.json()
+        assert copy_payload["mode"] == "copy"
+        assert len(copy_payload["recipients"]) == 2
+        bob_rec = next(r for r in copy_payload["recipients"] if r["user_id"] == bob_id)
+        claire_rec = next(r for r in copy_payload["recipients"] if r["user_id"] == claire_id)
+        assert bob_rec["doc_id"] != doc["id"]
+        assert bob_rec["slug"] != doc["slug"]
+        assert claire_rec["doc_id"] != bob_rec["doc_id"]
+
+        # Alice conserve son document original
+        assert alice.get(f"/api/visual-docs/{doc['id']}").status_code == 200
+        assert alice.get(f"/api/docs/{doc['slug']}/page_1.webp").status_code == 200
+
+        # Bob accède à sa copie + son image WebP, mais pas à celle d'Alice ni de Claire
+        with _login(app, settings, "bob") as bob:
+            bob_doc = bob.get(f"/api/visual-docs/{bob_rec['doc_id']}")
+            assert bob_doc.status_code == 200
+            bob_json = bob_doc.json()
+            assert f"/api/docs/{bob_rec['slug']}/page_1.webp" in bob_json["compiled_markdown"]
+            assert f"/api/docs/{doc['slug']}/" not in bob_json["compiled_markdown"]
+            assert bob.get(f"/api/docs/{bob_rec['slug']}/page_1.webp").status_code == 200
+            assert bob.get(f"/api/docs/{doc['slug']}/page_1.webp").status_code == 404
+            assert bob.get(f"/api/docs/{claire_rec['slug']}/page_1.webp").status_code == 404
+
+        # 2. Mode MOVE vers Bob : détache la conversation d'Alice et transfère la propriété
+        conv = alice.post(
+            "/api/conversations",
+            json={"title": "Test Ankh", "visual_doc_ids": [doc["id"]]},
+        ).json()
+        assert len(conv["visual_docs"]) == 1
+
+        move_resp = alice.post(
+            f"/api/visual-docs/{doc['id']}/share-family",
+            json={"target_user_ids": [bob_id], "mode": "move"},
+        )
+        assert move_resp.status_code == 200
+        assert move_resp.json()["mode"] == "move"
+
+        # Alice n'a plus le document et sa conversation ne le référence plus
+        assert alice.get(f"/api/visual-docs/{doc['id']}").status_code == 404
+        conv_after = alice.get(f"/api/conversations/{conv['id']}").json()
+        assert conv_after["visual_docs"] == []
+
+        # Bob est désormais propriétaire du document transféré
+        with _login(app, settings, "bob") as bob:
+            assert bob.get(f"/api/visual-docs/{doc['id']}").status_code == 200
+            assert bob.get(f"/api/docs/{doc['slug']}/page_1.webp").status_code == 200
+
+
+def test_visual_doc_translate_preserves_images_and_translates_full_book(tmp_path, monkeypatch):
+    from app import visual_doc_translate
+
+    # 1. Test unitaire des placeholders d'images (y compris récupération d'un jeton oublié)
+    sample = "Intro\n\n![Carte](/api/docs/s/p1_fig1.webp)\n\nMilieu\n\n![Plateau](/api/docs/s/p1_fig2.webp)"
+    tokenized, imgs = visual_doc_translate.extract_image_placeholders(sample)
+    assert "[[IMG_0]]" in tokenized and "[[IMG_1]]" in tokenized
+    # Même si le LLM oublie [[IMG_1]], restore_image_placeholders ne perd jamais l'image
+    restored = visual_doc_translate.restore_image_placeholders("Début\n\n[[IMG_0]]\n\nMilieu traduit", imgs)
+    assert "![Carte](/api/docs/s/p1_fig1.webp)" in restored
+    assert "![Plateau](/api/docs/s/p1_fig2.webp)" in restored
+
+    # 2. Test d'intégration POST /api/visual-docs/{id}/translate
+    settings = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path,
+        demo_mode=False,
+        mistral_api_key="test-mistral-key",
+        llm_api_key="test-llm-key",
+    )
+    app = _create_app_with_users(settings)
+
+    async def fake_extract_visual_ocr_pages(*_args, **_kwargs):
+        return [
+            {
+                "index": 0,
+                "markdown": "## ADJACENCY\nFigures and Monuments are adjacent if they share a hex border.\n\n![fig](img-0.jpeg)",
+                "images": [
+                    {
+                        "id": "img-0.jpeg",
+                        "top_left_x": 0,
+                        "top_left_y": 0,
+                        "bottom_right_x": 100,
+                        "bottom_right_y": 100,
+                        "image_annotation": json.dumps(
+                            {
+                                "short_title": "Board hex map",
+                                "detailed_description": "Shows two adjacent hexes separated by a river.",
+                                "image_type": "Diagram",
+                            }
+                        ),
+                    }
+                ],
+                "dimensions": {"width": 600, "height": 800},
+            }
+        ]
+
+    class _FakeResp:
+        status_code = 200
+        is_success = True
+        text = ""
+
+        def __init__(self, content: str):
+            self._content = content
+
+        def json(self):
+            return {"choices": [{"message": {"content": self._content}}]}
+
+    async def fake_post_chat(_settings, payload, **_kwargs):
+        user_content = payload["messages"][-1]["content"]
+        if '"same_language"' in user_content:
+            return _FakeResp('{"same_language": false}')
+        if '"items"' in user_content:
+            return _FakeResp(
+                json.dumps(
+                    {
+                        "items": [
+                            {
+                                "index": 0,
+                                "short_title": "Carte hexagonale du plateau",
+                                "alt": "Carte hexagonale du plateau : montre deux cases adjacentes séparées par une rivière.",
+                            }
+                        ]
+                    }
+                )
+            )
+        return _FakeResp("## ADJACENCE\nLes figurines et monuments sont adjacents s'ils partagent un bord d'hexagone.\n\n[[IMG_0]]")
+
+    monkeypatch.setattr(visual_documents, "extract_visual_ocr_pages", fake_extract_visual_ocr_pages)
+    monkeypatch.setattr(visual_doc_translate, "post_chat_completion", fake_post_chat)
+
+    with _login(app, settings, "alice") as client:
+        # Ingestion avec work_language="fr" : traduit automatiquement le texte anglais
+        created = client.post(
+            "/api/visual-docs",
+            files=[("files", ("ankh_en.pdf", _make_pdf_bytes(1), "application/pdf"))],
+            data={"title": "Ankh Rulebook", "work_language": "fr", "enrich_vision": "false"},
+        )
+        assert created.status_code == 201
+        doc = created.json()
+        assert "ADJACENCE" in doc["compiled_markdown"]
+        assert "figurines et monuments" in doc["compiled_markdown"]
+        assert f"/api/docs/{doc['slug']}/p1_fig1.webp" in doc["compiled_markdown"]
+        assert doc["pages"][0]["figures"][0]["short_title"] == "Carte hexagonale du plateau"
+
+        # Traduction à la demande via POST /translate (et rejet 422 pour "auto")
+        assert client.post(f"/api/visual-docs/{doc['id']}/translate", json={"work_language": "auto"}).status_code == 422
+        tr_resp = client.post(f"/api/visual-docs/{doc['id']}/translate", json={"work_language": "fr"})
+        assert tr_resp.status_code == 200
+        tr_doc = tr_resp.json()
+        assert "ADJACENCE" in tr_doc["compiled_markdown"]
+        assert f"/api/docs/{doc['slug']}/p1_fig1.webp" in tr_doc["compiled_markdown"]
+
+
 
 
 

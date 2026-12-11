@@ -181,6 +181,10 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
                 conn.execute(
                     text("ALTER TABLE visual_documents ADD COLUMN external_links JSON NOT NULL DEFAULT '[]'")
                 )
+            if "work_language" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN work_language VARCHAR(16) NOT NULL DEFAULT 'fr'")
+                )
 
     if "presentations" in table_names:
         pres_columns = {column["name"] for column in inspector.get_columns("presentations")}
