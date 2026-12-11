@@ -327,3 +327,87 @@ def test_bank_excludes_fcf_based_models():
     assert by_id["buffett"]["corrected_value"] is not None
     assert by_id["residual_income"]["corrected_value"] is not None
 
+
+
+def test_extract_consensus_revenue_growth():
+    from app.finance_intrinsic import extract_consensus_revenue_growth
+
+    # Cas nominal 0y + +1y avec >= 2 analystes
+    payload = {
+        "Earnings": {
+            "Trend": {
+                "2026-12-31": {"period": "0y", "revenueEstimateGrowth": "-0.04", "earningsEstimateNumberOfAnalysts": "4"},
+                "2027-12-31": {"period": "+1y", "revenueEstimateGrowth": "0.10", "earningsEstimateNumberOfAnalysts": "3"},
+                "2026-09-30": {"period": "0q", "revenueEstimateGrowth": "0.50", "earningsEstimateNumberOfAnalysts": "4"},
+            }
+        }
+    }
+    rg, n = extract_consensus_revenue_growth(payload)
+    assert rg == 0.03
+    assert n == 4
+
+    # Rejet si < 2 analystes
+    low_cov = {"Earnings": {"Trend": {"2026-12-31": {"period": "0y", "revenueEstimateGrowth": "0.12", "earningsEstimateNumberOfAnalysts": "1"}}}}
+    rg_low, n_low = extract_consensus_revenue_growth(low_cov)
+    assert rg_low is None and n_low == 1
+
+    # Bornage [-15%, +20%]
+    extreme = {"Earnings": {"Trend": {"2026-12-31": {"period": "0y", "revenueEstimateGrowth": "0.85", "earningsEstimateNumberOfAnalysts": "6"}}}}
+    rg_ext, _ = extract_consensus_revenue_growth(extreme)
+    assert rg_ext == 0.20
+
+    assert extract_consensus_revenue_growth(None) == (None, 0)
+
+
+def test_dcf_consensus_blend_and_fallback():
+    dates = ["2021-12-31", "2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    shares = 100_000_000.0
+    base = {
+        "TotalRevenue": {d: 10e9 * (1.10**i) for i, d in enumerate(dates)},
+        "OperatingIncome": {d: 2e9 * (1.10**i) for i, d in enumerate(dates)},
+        "EBITDA": {d: 2.5e9 * (1.10**i) for i, d in enumerate(dates)},
+        "DepreciationAndAmortization": {d: 0.5e9 for d in dates},
+        "InterestExpense": {d: 0.1e9 for d in dates},
+        "PretaxIncome": {d: 1.9e9 * (1.10**i) for i, d in enumerate(dates)},
+        "TaxProvision": {d: 0.4e9 * (1.10**i) for i, d in enumerate(dates)},
+        "NetIncome": {d: 1.5e9 * (1.10**i) for i, d in enumerate(dates)},
+        "DilutedEPS": {d: 15.0 * (1.10**i) for i, d in enumerate(dates)},
+        "CommonStockSharesOutstanding": {d: shares for d in dates},
+        "StockholdersEquity": {d: 12e9 for d in dates},
+        "TotalDebt": {d: 3e9 for d in dates},
+        "CashCashEquivalentsAndShortTermInvestments": {d: 2e9 for d in dates},
+        "OperatingCashFlow": {d: 2.2e9 * (1.15**i) for i, d in enumerate(dates)},
+        "CapitalExpenditure": {d: -0.4e9 for d in dates},
+        "FreeCashFlow": {d: 1.8e9 * (1.15**i) for i, d in enumerate(dates)},
+        "CashDividendsPaid": {d: -0.5e9 for d in dates},
+    }
+    res_no_cons = compute_intrinsic_valuations(
+        ann_series=base, dates=dates, current_price=250.0, currency="EUR", country_iso3="FRA", beta=1.0
+    )
+    res_blend = compute_intrinsic_valuations(
+        ann_series=base, dates=dates, current_price=250.0, currency="EUR", country_iso3="FRA", beta=1.0,
+        consensus_rev_growth=0.02, consensus_analysts=12,
+    )
+    dcf_no = next(m for m in res_no_cons["methods"] if m["id"] == "dcf_fcf")
+    dcf_bl = next(m for m in res_blend["methods"] if m["id"] == "dcf_fcf")
+    # Mode Uncle Stock littéral inchangé ; mode corrigé abaissé par le blend 50/50 avec consensus +2%
+    assert dcf_bl["unclestock_value"] == dcf_no["unclestock_value"]
+    assert dcf_bl["corrected_value"] < dcf_no["corrected_value"]
+    assert dcf_bl["intermediates"]["consensus_analysts"] == 12
+
+    # Cas FCF historiques majoritairement négatifs (g_fcff is None) -> fallback 100% consensus négatif
+    broken = dict(base)
+    broken["FreeCashFlow"] = {
+        "2021-12-31": 1.0e9,
+        "2022-12-31": -0.5e9,
+        "2023-12-31": -0.8e9,
+        "2024-12-31": -0.3e9,
+        "2025-12-31": 1.2e9,
+    }
+    res_fb = compute_intrinsic_valuations(
+        ann_series=broken, dates=dates, current_price=250.0, currency="EUR", country_iso3="FRA", beta=1.0,
+        consensus_rev_growth=-0.04, consensus_analysts=4,
+    )
+    dcf_fb = next(m for m in res_fb["methods"] if m["id"] == "dcf_fcf")
+    assert dcf_fb["intermediates"]["g_dcf_corrected_pct"] == -4.0
+    assert dcf_fb["corrected_value"] < dcf_fb["unclestock_value"]

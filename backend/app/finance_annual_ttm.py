@@ -18,7 +18,7 @@ from .finance_currency import (
     scale_bars_prices,
 )
 from .finance_eodhd_extras import resolve_country_iso3
-from .finance_intrinsic import compute_intrinsic_valuations
+from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
 from .finance_ratio_guards import resolve_eod_dividend_yield_pct, sanitize_beta
 from .finance_scores import compute_uncle_stock_scores
 from .finance_screener_metrics import load_fx_to_eur_map
@@ -508,6 +508,7 @@ def build_ttm_history_row(db_path: Path, symbol: str) -> dict[str, Any] | None:
     _, _, latest_pref, latest_nci = extract_balance_deductions_by_year(eod_fund)
     pio_f = _num(snap_row.get("piotroski_f"))
 
+    _cons_rg, _cons_n = extract_consensus_revenue_growth(eod_fund)
     iv_res = compute_intrinsic_valuations(
         ann_series=ann_series,
         dates=ann_dates,
@@ -525,6 +526,8 @@ def build_ttm_history_row(db_path: Path, symbol: str) -> dict[str, Any] | None:
         qtr_series=qtr_series,
         sector=gen.get("Sector"),
         industry=gen.get("Industry"),
+        consensus_rev_growth=_cons_rg,
+        consensus_analysts=_cons_n,
     )
     if not iv_res.get("available"):
         return None

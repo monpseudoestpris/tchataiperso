@@ -55,7 +55,7 @@ from .finance_eodhd_extras import (
     resolve_country_iso3,
     resolve_eodhd_logo_url,
 )
-from .finance_intrinsic import compute_intrinsic_valuations
+from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
 from .finance_scores import compute_uncle_stock_scores
 from .finance_uncle_stock_catalog import compute_uncle_stock_catalog
 from .finance_news import _deduplicate_articles, fetch_eodhd_news, fetch_yahoo_symbol_news
@@ -1939,6 +1939,7 @@ async def get_financial_dossier(
     piotroski_latest = annual_tables["piotroski"].get("latest_score")
     effective_shares = shares_out or ((mcap_rep / price_rep) if (mcap_rep and price_rep and price_rep > 0) else None)
     _gen_iv = (eod_fund or {}).get("General") or {}
+    _cons_rg, _cons_n = extract_consensus_revenue_growth(eod_fund)
     intrinsic_valuation = compute_intrinsic_valuations(
         ann_series=deduped_ann_series,
         dates=deduped_ann_dates,
@@ -1956,6 +1957,8 @@ async def get_financial_dossier(
         qtr_series=qtr_series,
         sector=_gen_iv.get("Sector"),
         industry=_gen_iv.get("Industry"),
+        consensus_rev_growth=_cons_rg,
+        consensus_analysts=_cons_n,
     )
 
     cap_val_dict = {

@@ -17,15 +17,19 @@ import {
   type EarningsCalendarItem,
   type EarningsCalendarResponse,
   type EarningsCalendarScope,
+  type EarningsCalendarStatus,
 } from "@/lib/finance-api";
 import styles from "./finance-earnings-calendar.module.css";
 
-type HorizonKey = "7d" | "30d" | "90d" | "reported_14d";
+type HorizonKey = "7d" | "30d" | "90d" | "1y" | "reported_14d" | "reported_1y" | "pm_1y" | "custom";
 
 type FinanceEarningsCalendarPanelProps = {
   isActive: boolean;
+  isAdmin?: boolean;
   onSelectSymbol: (symbol: string, openTab?: "fundamentals" | "chart_tech") => void;
 };
+
+const EARNINGS_MAX_WINDOW_DAYS = 365;
 
 function addDaysIso(days: number): string {
   const dt = new Date();
@@ -34,6 +38,24 @@ function addDaysIso(days: number): string {
   const m = String(dt.getMonth() + 1).padStart(2, "0");
   const d = String(dt.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function clampIsoDate(val: string, minIso: string, maxIso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return minIso;
+  if (val < minIso) return minIso;
+  if (val > maxIso) return maxIso;
+  return val;
+}
+
+function resolvePresetRange(preset: Exclude<HorizonKey, "custom">): { from: string; to: string } {
+  if (preset === "reported_14d") return { from: addDaysIso(-14), to: addDaysIso(0) };
+  if (preset === "reported_1y") return { from: addDaysIso(-EARNINGS_MAX_WINDOW_DAYS), to: addDaysIso(0) };
+  if (preset === "pm_1y") {
+    return { from: addDaysIso(-EARNINGS_MAX_WINDOW_DAYS), to: addDaysIso(EARNINGS_MAX_WINDOW_DAYS) };
+  }
+  const daysAhead =
+    preset === "7d" ? 7 : preset === "90d" ? 90 : preset === "1y" ? EARNINGS_MAX_WINDOW_DAYS : 30;
+  return { from: addDaysIso(0), to: addDaysIso(daysAhead) };
 }
 
 function formatDayHeadingFr(isoDate: string): string {
@@ -62,20 +84,28 @@ function formatSyncTimestamp(iso: string | null | undefined): string {
 
 export function FinanceEarningsCalendarPanel({
   isActive,
+  isAdmin = true,
   onSelectSymbol,
 }: FinanceEarningsCalendarPanelProps) {
-  const [scope, setScope] = useState<EarningsCalendarScope>("portfolio");
+  const [scope, setScope] = useState<Exclude<EarningsCalendarScope, "followed">>("portfolio");
   const [horizon, setHorizon] = useState<HorizonKey>("30d");
+  const [customFrom, setCustomFrom] = useState<string>(() => addDaysIso(0));
+  const [customTo, setCustomTo] = useState<string>(() => addDaysIso(30));
+  const [statusFilter, setStatusFilter] = useState<EarningsCalendarStatus>("all");
   const [indexCode, setIndexCode] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [data, setData] = useState<EarningsCalendarResponse | null>(null);
   const [loadedQueryKey, setLoadedQueryKey] = useState<string>("");
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [syncing, setSyncing] = useState(false);
+  const [syncingMode, setSyncingMode] = useState<"quick" | "year" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hasAutoFallback, setHasAutoFallback] = useState(false);
+
+  const minDateIso = addDaysIso(-EARNINGS_MAX_WINDOW_DAYS);
+  const maxDateIso = addDaysIso(EARNINGS_MAX_WINDOW_DAYS);
+  const syncing = syncingMode !== null;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -85,14 +115,56 @@ export function FinanceEarningsCalendarPanel({
   }, [searchInput]);
 
   const queryRange = useMemo(() => {
-    if (horizon === "reported_14d") {
-      return { from_date: addDaysIso(-14), to_date: addDaysIso(0), status: "reported" as const };
+    if (horizon === "custom") {
+      const from = clampIsoDate(customFrom, minDateIso, maxDateIso);
+      const to = clampIsoDate(customTo, from, maxDateIso);
+      return { from_date: from, to_date: to, status: statusFilter };
     }
-    const daysAhead = horizon === "7d" ? 7 : horizon === "90d" ? 90 : 30;
-    return { from_date: addDaysIso(0), to_date: addDaysIso(daysAhead), status: "all" as const };
-  }, [horizon]);
+    if (horizon === "reported_14d" || horizon === "reported_1y") {
+      const { from, to } = resolvePresetRange(horizon);
+      return { from_date: from, to_date: to, status: "reported" as const };
+    }
+    if (horizon === "pm_1y") {
+      const { from, to } = resolvePresetRange("pm_1y");
+      return { from_date: from, to_date: to, status: statusFilter };
+    }
+    const { from, to } = resolvePresetRange(horizon);
+    return { from_date: from, to_date: to, status: "all" as const };
+  }, [customFrom, customTo, horizon, maxDateIso, minDateIso, statusFilter]);
 
-  const activeQueryKey = `${scope}|${queryRange.from_date}|${queryRange.to_date}|${queryRange.status}|${searchQuery}|${scope === "indices" ? indexCode : ""}|${reloadNonce}`;
+  const isWideWindow =
+    horizon === "1y" || horizon === "reported_1y" || horizon === "pm_1y" || horizon === "custom";
+  const isMixedWindow = horizon === "pm_1y" || horizon === "custom";
+  const queryLimit = isWideWindow ? 600 : 300;
+
+  function selectPreset(preset: Exclude<HorizonKey, "custom">) {
+    const { from, to } = resolvePresetRange(preset);
+    setHorizon(preset);
+    setCustomFrom(from);
+    setCustomTo(to);
+  }
+
+  function handleCustomFromChange(nextRaw: string) {
+    if (!nextRaw) return;
+    const clamped = clampIsoDate(nextRaw, minDateIso, maxDateIso);
+    setCustomFrom(clamped);
+    if (customTo < clamped) {
+      setCustomTo(clamped);
+    }
+    setHorizon("custom");
+  }
+
+  function handleCustomToChange(nextRaw: string) {
+    if (!nextRaw) return;
+    const clamped = clampIsoDate(nextRaw, minDateIso, maxDateIso);
+    setCustomTo(clamped);
+    if (customFrom > clamped) {
+      setCustomFrom(clamped);
+    }
+    setHorizon("custom");
+  }
+
+  const activeQueryKey = `${scope}|${queryRange.from_date}|${queryRange.to_date}|${queryRange.status}|${searchQuery}|${scope === "indices" ? indexCode : ""}|${queryLimit}|${reloadNonce}`;
   const loading = isActive && loadedQueryKey !== activeQueryKey;
 
   useEffect(() => {
@@ -105,7 +177,7 @@ export function FinanceEarningsCalendarPanel({
       status: queryRange.status,
       search: searchQuery,
       index_code: scope === "indices" ? indexCode : "",
-      limit: 300,
+      limit: queryLimit,
       signal: ctrl.signal,
     })
       .then(res => {
@@ -138,14 +210,18 @@ export function FinanceEarningsCalendarPanel({
         setLoadedQueryKey(activeQueryKey);
       });
     return () => ctrl.abort();
-  }, [activeQueryKey, hasAutoFallback, indexCode, isActive, queryRange, scope, searchQuery]);
+  }, [activeQueryKey, hasAutoFallback, indexCode, isActive, queryLimit, queryRange, scope, searchQuery]);
 
-  async function handleSync() {
-    setSyncing(true);
+  async function handleSync(mode: "quick" | "year" = "quick") {
+    setSyncingMode(mode);
     setError(null);
     setNotice(null);
     try {
-      const res = await syncEarningsCalendar({ days_back: 14, days_ahead: 90 });
+      const payload =
+        mode === "year"
+          ? { days_back: EARNINGS_MAX_WINDOW_DAYS, days_ahead: EARNINGS_MAX_WINDOW_DAYS }
+          : { days_back: 14, days_ahead: 90 };
+      const res = await syncEarningsCalendar(payload);
       if (!res.ok) {
         setError(
           res.reason === "eodhd_unavailable"
@@ -161,7 +237,7 @@ export function FinanceEarningsCalendarPanel({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur lors de la synchronisation EODHD.");
     } finally {
-      setSyncing(false);
+      setSyncingMode(null);
     }
   }
 
@@ -192,21 +268,35 @@ export function FinanceEarningsCalendarPanel({
               Calendrier des publications de résultats
             </h3>
             <p className={styles.subtitle}>
-              Dates officielles, moment de séance (avant ouverture / après clôture), consensus BPA et surprises — source EODHD (1 crédit pour toute la fenêtre J-14 → J+90).
+              Dates officielles, moment de séance (avant ouverture / après clôture), consensus BPA et surprises — filtrable jusqu&apos;à ±1 an ({minDateIso} → {maxDateIso}).
             </p>
           </div>
           <div className={styles.syncGroup}>
             <span className={styles.syncMeta}>{formatSyncTimestamp(data?.last_synced_at)}</span>
-            <button
-              type="button"
-              className={styles.syncBtn}
-              onClick={() => void handleSync()}
-              disabled={syncing}
-              title="Télécharge toutes les publications mondiales de J-14 à J+90 en 1 seul crédit API EODHD"
-            >
-              <RefreshCw size={14} className={syncing ? "spin" : undefined} aria-hidden="true" />
-              {syncing ? "Synchronisation…" : "Actualiser EODHD (1 crédit)"}
-            </button>
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  className={styles.syncBtn}
+                  onClick={() => void handleSync("quick")}
+                  disabled={syncing}
+                  title="Télécharge toutes les publications mondiales de J-14 à J+90 en 1 seul crédit API EODHD"
+                >
+                  <RefreshCw size={14} className={syncingMode === "quick" ? "spin" : undefined} aria-hidden="true" />
+                  {syncingMode === "quick" ? "Synchronisation…" : "Actualiser (1 crédit)"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.syncBtnSecondary}
+                  onClick={() => void handleSync("year")}
+                  disabled={syncing}
+                  title="Télécharge toutes les publications mondiales sur ±1 an (J-365 → J+365) en 1 crédit API EODHD"
+                >
+                  <RefreshCw size={13} className={syncingMode === "year" ? "spin" : undefined} aria-hidden="true" />
+                  {syncingMode === "year" ? "Synchro ±1 an…" : "Synchro ±1 an"}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -258,17 +348,20 @@ export function FinanceEarningsCalendarPanel({
             <div className={styles.pillGroup} role="group" aria-label="Fenêtre temporelle">
               {(
                 [
-                  ["7d", "7 jours"],
-                  ["30d", "30 jours"],
-                  ["90d", "90 jours"],
+                  ["7d", "7j"],
+                  ["30d", "30j"],
+                  ["90d", "90j"],
+                  ["1y", "+1 an"],
                   ["reported_14d", "Publiés (14j)"],
+                  ["reported_1y", "Passés (1 an)"],
+                  ["pm_1y", "±1 an"],
                 ] as const
               ).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   className={`${styles.pill} ${horizon === key ? styles.pillActive : ""}`}
-                  onClick={() => setHorizon(key)}
+                  onClick={() => selectPreset(key)}
                 >
                   {label}
                 </button>
@@ -287,6 +380,59 @@ export function FinanceEarningsCalendarPanel({
               />
             </div>
           </div>
+        </div>
+
+        <div className={styles.dateRangeRow}>
+          <div className={styles.dateInputsGroup}>
+            <label className={styles.dateField}>
+              <span className={styles.dateLabel}>Du</span>
+              <input
+                type="date"
+                className={styles.dateInput}
+                aria-label="Date de début (jusqu'à -1 an)"
+                min={minDateIso}
+                max={maxDateIso}
+                value={queryRange.from_date}
+                onChange={e => handleCustomFromChange(e.target.value)}
+              />
+            </label>
+            <label className={styles.dateField}>
+              <span className={styles.dateLabel}>Au</span>
+              <input
+                type="date"
+                className={styles.dateInput}
+                aria-label="Date de fin (jusqu'à +1 an)"
+                min={minDateIso}
+                max={maxDateIso}
+                value={queryRange.to_date}
+                onChange={e => handleCustomToChange(e.target.value)}
+              />
+            </label>
+            {horizon === "custom" && (
+              <span className={styles.customBadge}>Plage libre</span>
+            )}
+          </div>
+
+          {isMixedWindow && (
+            <div className={styles.pillGroup} role="group" aria-label="Filtrer par statut de publication">
+              {(
+                [
+                  ["all", "Tous"],
+                  ["upcoming", "À venir"],
+                  ["reported", "Publiés"],
+                ] as const
+              ).map(([stKey, stLabel]) => (
+                <button
+                  key={stKey}
+                  type="button"
+                  className={`${styles.pill} ${statusFilter === stKey ? styles.pillActive : ""}`}
+                  onClick={() => setStatusFilter(stKey)}
+                >
+                  {stLabel}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -332,8 +478,13 @@ export function FinanceEarningsCalendarPanel({
             Essayez d&apos;élargir la fenêtre temporelle (90 jours) ou de changer de portée.
           </p>
           <div className={styles.emptyActions}>
+            {horizon !== "pm_1y" && (
+              <button type="button" className={styles.pill} onClick={() => selectPreset("pm_1y")}>
+                Élargir à ±1 an
+              </button>
+            )}
             {horizon !== "90d" && (
-              <button type="button" className={styles.pill} onClick={() => setHorizon("90d")}>
+              <button type="button" className={styles.pill} onClick={() => selectPreset("90d")}>
                 Élargir à 90 jours
               </button>
             )}
@@ -400,7 +551,18 @@ export function FinanceEarningsCalendarPanel({
                                 Portefeuille{item.portfolio_names[0] ? ` · ${item.portfolio_names[0]}` : ""}
                               </span>
                             )}
-                            {item.in_watchlist && <span className={styles.tagWatchlist}>Watchlist</span>}
+                            {item.in_watchlist && (
+                              <span
+                                className={styles.tagWatchlist}
+                                title={item.watchlist_names?.length ? item.watchlist_names.join(", ") : "Watchlist"}
+                              >
+                                Watchlist
+                                {item.watchlist_names?.[0] ? ` · ${item.watchlist_names[0]}` : ""}
+                                {(item.watchlist_names?.length || 0) > 1
+                                  ? ` +${(item.watchlist_names?.length || 1) - 1}`
+                                  : ""}
+                              </span>
+                            )}
                             {item.indices.slice(0, 2).map(ic => (
                               <span key={ic} className={styles.tagIndex}>
                                 {ic}

@@ -230,8 +230,8 @@ async def sync_earnings_calendar_window(
     """
     init_warehouse(db_path)
     today = datetime.date.today()
-    from_date = (today - datetime.timedelta(days=max(0, min(days_back, 60)))).isoformat()
-    to_date = (today + datetime.timedelta(days=max(7, min(days_ahead, 180)))).isoformat()
+    from_date = (today - datetime.timedelta(days=max(0, min(days_back, 365)))).isoformat()
+    to_date = (today + datetime.timedelta(days=max(1, min(days_ahead, 365)))).isoformat()
 
     if not api_token:
         return {
@@ -422,26 +422,44 @@ def _load_user_portfolio_symbols(conn: sqlite3.Connection, user_id: str) -> dict
     return out
 
 
-def _load_user_watchlist_symbols(conn: sqlite3.Connection, user_id: str) -> set[str]:
-    """Retourne l'ensemble des aliases de symboles suivis dans les watchlists de l'utilisateur."""
+def _load_user_watchlist_symbol_names(conn: sqlite3.Connection, user_id: str) -> dict[str, list[str]]:
+    """Retourne `symbol_alias -> [nom_watchlist, ...]` pour l'utilisateur courant."""
     if not user_id:
-        return set()
+        return {}
     rows = conn.execute(
         """
-        SELECT symbol, eod_ticker, yahoo_symbol
-        FROM finance_user_watchlist_items
-        WHERE user_id = ?
+        SELECT i.symbol, i.eod_ticker, i.yahoo_symbol, w.name AS watchlist_name
+        FROM finance_user_watchlist_items i
+        LEFT JOIN finance_user_watchlists w
+          ON w.id = i.list_id AND w.user_id = i.user_id
+        WHERE i.user_id = ?
         """,
         (user_id,),
     ).fetchall()
-    raw_syms: set[str] = set()
+    raw_by_sym: dict[str, list[str]] = {}
     for r in rows:
+        wname = str(r["watchlist_name"] or "").strip()
         for col in ("symbol", "eod_ticker", "yahoo_symbol"):
             val = _norm_sym(r[col])
             if val:
-                raw_syms.add(val)
-    alias_map = _collect_symbol_aliases(conn, raw_syms)
-    return set(alias_map)
+                lst = raw_by_sym.setdefault(val, [])
+                if wname and wname not in lst:
+                    lst.append(wname)
+    alias_map = _collect_symbol_aliases(conn, set(raw_by_sym))
+    out: dict[str, list[str]] = {}
+    for alias, orig_syms in alias_map.items():
+        names: list[str] = []
+        for s_orig in orig_syms:
+            for wname in raw_by_sym.get(s_orig, []):
+                if wname not in names:
+                    names.append(wname)
+        out[alias] = names
+    return out
+
+
+def _load_user_watchlist_symbols(conn: sqlite3.Connection, user_id: str) -> set[str]:
+    """Retourne l'ensemble des aliases de symboles suivis dans les watchlists de l'utilisateur."""
+    return set(_load_user_watchlist_symbol_names(conn, user_id))
 
 
 def _load_index_symbols(conn: sqlite3.Connection, index_code: str = "") -> tuple[dict[str, list[str]], list[dict[str, str]]]:
@@ -497,7 +515,7 @@ def get_earnings_calendar_view(
     init_warehouse(db_path)
     today = datetime.date.today()
     today_iso = today.isoformat()
-    clean_scope = scope if scope in {"portfolio", "watchlist", "indices", "all"} else "portfolio"
+    clean_scope = scope if scope in {"portfolio", "watchlist", "indices", "followed", "all"} else "portfolio"
     clean_status = status if status in {"all", "upcoming", "reported"} else "all"
     start_iso = (from_date or today_iso)[:10]
     end_iso = (to_date or (today + datetime.timedelta(days=30)).isoformat())[:10]
@@ -505,12 +523,12 @@ def get_earnings_calendar_view(
         start_iso = (today - datetime.timedelta(days=14)).isoformat()
         end_iso = today_iso
     clean_search = str(search or "").strip().lower()
-    max_rows = max(1, min(int(limit or 300), 600))
+    max_rows = max(1, min(int(limit or 300), 1000))
 
     with _connect(db_path) as conn:
         total_stored = int(conn.execute("SELECT COUNT(*) FROM finance_earnings_calendar").fetchone()[0] or 0)
         portfolio_map = _load_user_portfolio_symbols(conn, user_id)
-        watchlist_set = _load_user_watchlist_symbols(conn, user_id)
+        watchlist_map = _load_user_watchlist_symbol_names(conn, user_id)
         index_map, available_indices = _load_index_symbols(conn, index_code=index_code if clean_scope == "indices" else "")
 
         raw_rows = conn.execute(
@@ -537,7 +555,7 @@ def get_earnings_calendar_view(
 
             sym = _norm_sym(r["symbol"])
             in_port = sym in portfolio_map
-            in_wl = sym in watchlist_set
+            in_wl = sym in watchlist_map
             in_idx = sym in index_map
 
             scope_counts["all"] += 1
@@ -553,6 +571,8 @@ def get_earnings_calendar_view(
             if clean_scope == "watchlist" and not in_wl:
                 continue
             if clean_scope == "indices" and not in_idx:
+                continue
+            if clean_scope == "followed" and not (in_port or in_wl or in_idx):
                 continue
             filtered_rows.append(r)
 
@@ -643,13 +663,14 @@ def get_earnings_calendar_view(
             "market_cap": sm.get("market_cap"),
             "in_portfolio": sym in portfolio_map,
             "portfolio_names": portfolio_map.get(sym, []),
-            "in_watchlist": sym in watchlist_set,
+            "in_watchlist": sym in watchlist_map,
+            "watchlist_names": watchlist_map.get(sym, []),
             "indices": index_map.get(sym, []),
         })
         if len(items) >= max_rows:
             break
 
-    if clean_status == "reported":
+    if clean_status == "reported" or end_iso < today_iso:
         items.sort(key=lambda x: (x["report_date"], -(x["market_cap"] or 0.0), x["symbol"]), reverse=True)
     else:
         items.sort(key=lambda x: (x["report_date"], 0 if x["in_portfolio"] else (1 if x["in_watchlist"] else 2), -(x["market_cap"] or 0.0), x["symbol"]))

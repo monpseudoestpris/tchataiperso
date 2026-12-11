@@ -2682,6 +2682,7 @@ export function FinanceModal({
               <div hidden={mainTab !== "earnings"}>
                 <FinanceEarningsCalendarPanel
                   isActive={isOpen && mainTab === "earnings"}
+                  isAdmin={isAdmin}
                   onSelectSymbol={async (target, openTab = "fundamentals") => {
                     setQuery(target);
                     setMainTab(openTab);

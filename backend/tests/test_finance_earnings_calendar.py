@@ -180,7 +180,7 @@ def test_earnings_calendar_view_scopes_and_user_isolation(tmp_path: Path):
     assert port_b["count"] == 1
     assert port_b["items"][0]["symbol"] == "NVDA.US"
 
-    # Watchlist user-A : MC.PA
+    # Watchlist user-A : MC.PA (avec nom de la liste)
     wl_view = get_earnings_calendar_view(
         db_path,
         user_id="user-a",
@@ -191,6 +191,43 @@ def test_earnings_calendar_view_scopes_and_user_isolation(tmp_path: Path):
     assert wl_view["count"] == 1
     assert wl_view["items"][0]["symbol"] == "MC.PA"
     assert wl_view["items"][0]["status"] == "today"
+    assert wl_view["items"][0]["watchlist_names"] == ["Suivi Europe"]
+
+    # Portée followed (portefeuille ∪ watchlists ∪ grands indices) pour user-A : AAPL.US + MC.PA (pas NVDA.US de user-B)
+    followed_view = get_earnings_calendar_view(
+        db_path,
+        user_id="user-a",
+        scope="followed",
+        from_date=from_iso,
+        to_date=to_iso,
+    )
+    assert followed_view["count"] == 2
+    assert {it["symbol"] for it in followed_view["items"]} == {"AAPL.US", "MC.PA"}
+
+    # Jour même uniquement (from_date = to_date = today) en portée followed : MC.PA uniquement
+    today_view = get_earnings_calendar_view(
+        db_path,
+        user_id="user-a",
+        scope="followed",
+        from_date=today.isoformat(),
+        to_date=today.isoformat(),
+    )
+    assert today_view["count"] == 1
+    assert today_view["items"][0]["symbol"] == "MC.PA"
+    assert today_view["items"][0]["watchlist_names"] == ["Suivi Europe"]
+    assert today_view["items"][0]["indices"] == ["CAC40"]
+
+    # Isolation utilisateur : user-B ne voit pas les watchlist_names de user-A
+    today_b = get_earnings_calendar_view(
+        db_path,
+        user_id="user-b",
+        scope="followed",
+        from_date=today.isoformat(),
+        to_date=today.isoformat(),
+    )
+    assert today_b["count"] == 1  # MC.PA est dans CAC40 (grand indice partagé)
+    assert today_b["items"][0]["in_watchlist"] is False
+    assert today_b["items"][0]["watchlist_names"] == []
 
     # Indices filtré sur CAC40 : MC.PA uniquement
     idx_view = get_earnings_calendar_view(
@@ -283,8 +320,82 @@ def test_earnings_calendar_rest_endpoints_and_watchlist_enrichment(tmp_path: Pat
         assert body["items"][0]["symbol"] == "AIR.PA"
         assert body["items"][0]["days_until"] == 5
 
-        # POST /api/finance/earnings-calendar/sync en mode demo -> réponse propre sans appel réseau
-        sync_resp = client.post("/api/finance/earnings-calendar/sync", json={"days_ahead": 60})
+        # POST /api/finance/earnings-calendar/sync en mode demo -> réponse propre sans appel réseau (jusqu'à ±365j)
+        sync_resp = client.post("/api/finance/earnings-calendar/sync", json={"days_back": 365, "days_ahead": 365})
         assert sync_resp.status_code == 200
-        assert sync_resp.json()["credits_used"] == 0
+        sync_body = sync_resp.json()
+        assert sync_body["credits_used"] == 0
+        assert sync_body["from_date"] == (today - datetime.timedelta(days=365)).isoformat()
+        assert sync_body["to_date"] == (today + datetime.timedelta(days=365)).isoformat()
+
+
+def test_earnings_calendar_plus_minus_one_year_window_and_sync_bounds(tmp_path: Path):
+    db_path = tmp_path / "finance_warehouse.db"
+    today = _seed_sample_db(db_path)
+    d_old = (today - datetime.timedelta(days=300)).isoformat()
+    d_far = (today + datetime.timedelta(days=300)).isoformat()
+    upsert_earnings_calendar_rows(
+        db_path,
+        [
+            {
+                "symbol": "AAPL.US",
+                "report_date": d_old,
+                "fiscal_date": "2025-12-31",
+                "timing": "AfterMarket",
+                "currency": "USD",
+                "eps_estimate": 1.60,
+                "eps_actual": 1.72,
+                "surprise_pct": 7.5,
+            },
+            {
+                "symbol": "AAPL.US",
+                "report_date": d_far,
+                "fiscal_date": "2027-06-30",
+                "timing": "AfterMarket",
+                "currency": "USD",
+                "eps_estimate": 2.40,
+                "eps_actual": None,
+            },
+        ],
+    )
+
+    pm_view = get_earnings_calendar_view(
+        db_path,
+        user_id="user-a",
+        scope="portfolio",
+        from_date=(today - datetime.timedelta(days=365)).isoformat(),
+        to_date=(today + datetime.timedelta(days=365)).isoformat(),
+        status="all",
+    )
+    dates = [it["report_date"] for it in pm_view["items"]]
+    assert d_old in dates
+    assert d_far in dates
+    assert dates == sorted(dates)  # tri chronologique croissant sur fenêtre mixte ±1 an
+
+    # Fenêtre entièrement passée : tri décroissant (le plus récent en premier)
+    past_view = get_earnings_calendar_view(
+        db_path,
+        user_id="user-a",
+        scope="portfolio",
+        from_date=(today - datetime.timedelta(days=365)).isoformat(),
+        to_date=(today - datetime.timedelta(days=1)).isoformat(),
+        status="all",
+    )
+    past_dates = [it["report_date"] for it in past_view["items"]]
+    assert len(past_dates) >= 2
+    assert past_dates == sorted(past_dates, reverse=True)
+
+    # Sync ±365 jours acceptée sans troncature à 60/180j
+    with patch(
+        "app.finance_earnings_calendar.fetch_eodhd_earnings_calendar_range",
+        new=AsyncMock(return_value=[]),
+    ) as mock_fetch:
+        res = asyncio.run(
+            sync_earnings_calendar_window(db_path, "fake-token", days_back=365, days_ahead=365)
+        )
+    assert res["ok"] is True
+    assert res["from_date"] == (today - datetime.timedelta(days=365)).isoformat()
+    assert res["to_date"] == (today + datetime.timedelta(days=365)).isoformat()
+    mock_fetch.assert_awaited_once()
+
 

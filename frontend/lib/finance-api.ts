@@ -828,7 +828,7 @@ export async function hydrateDividendUniverse(
 // Calendrier des publications de résultats (EODHD /api/calendar/earnings)
 // ---------------------------------------------------------------------------
 
-export type EarningsCalendarScope = "portfolio" | "watchlist" | "indices" | "all";
+export type EarningsCalendarScope = "portfolio" | "watchlist" | "indices" | "followed" | "all";
 export type EarningsCalendarStatus = "all" | "upcoming" | "reported";
 
 export type EarningsCalendarItem = {
@@ -854,6 +854,7 @@ export type EarningsCalendarItem = {
   in_portfolio: boolean;
   portfolio_names: string[];
   in_watchlist: boolean;
+  watchlist_names?: string[];
   indices: string[];
 };
 
@@ -866,7 +867,7 @@ export type EarningsCalendarResponse = {
   from_date: string;
   to_date: string;
   today: string;
-  scope_counts: Record<EarningsCalendarScope, number>;
+  scope_counts: Record<"portfolio" | "watchlist" | "indices" | "all", number>;
   available_indices: Array<{ code: string; name: string; flag: string }>;
   last_synced_at: string | null;
   synced_from: string | null;

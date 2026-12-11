@@ -2874,18 +2874,27 @@ def export_screener_to_watchlist(
 
 @router.get("/earnings-calendar")
 async def get_earnings_calendar(
-    scope: str = Query("portfolio", description="Portée: portfolio | watchlist | indices | all"),
+    scope: str = Query("portfolio", description="Portée: portfolio | watchlist | indices | followed | all"),
     from_date: str | None = Query(None, description="Date de début YYYY-MM-DD"),
     to_date: str | None = Query(None, description="Date de fin YYYY-MM-DD"),
     status: str = Query("all", description="Statut: all | upcoming | reported"),
     search: str = Query("", description="Filtre texte (ticker, nom, secteur)"),
     index_code: str = Query("", description="Code indice (quand scope=indices)"),
-    limit: int = Query(300, ge=1, le=600),
+    limit: int = Query(300, ge=1, le=1000),
+    sessions: sessionmaker = Depends(get_sessions),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     """Retourne le calendrier des publications de résultats stocké en local (0 crédit EODHD)."""
     from ..finance_earnings_calendar import get_earnings_calendar_view
+
+    if scope in {"watchlist", "followed", "all"}:
+        with sessions() as db:
+            has_pg_wl = db.scalar(
+                select(FinanceWatchlist.id).where(FinanceWatchlist.user_id == user.id).limit(1)
+            ) is not None
+            if has_pg_wl:
+                _backup_user_watchlists_to_warehouse(settings, db, user.id)
 
     return await asyncio.to_thread(
         get_earnings_calendar_view,
@@ -2912,8 +2921,8 @@ async def sync_earnings_calendar(
 
     body = payload if isinstance(payload, dict) else {}
     try:
-        days_back = max(0, min(90, int(body.get("days_back") or 14)))
-        days_ahead = max(1, min(180, int(body.get("days_ahead") or 90)))
+        days_back = max(0, min(365, int(body.get("days_back") or 14)))
+        days_ahead = max(1, min(365, int(body.get("days_ahead") or 90)))
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, "Plage de jours invalide.") from exc
     raw_symbols = body.get("symbols")

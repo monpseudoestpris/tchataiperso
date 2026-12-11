@@ -806,7 +806,7 @@ def build_screener_snapshot_from_warehouse(
     """Reconstruit une ligne Screener + ses 4 unités techniques (`day`/`week`/`month`/`quarter`) 100 % localement."""
     from .finance_dossier import _cap_category, _compute_annual_dossier_tables, _dedupe_annual_series_by_year
     from .finance_eodhd_extras import resolve_country_iso3
-    from .finance_intrinsic import compute_intrinsic_valuations
+    from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
 
     canonical = resolve_canonical_symbol(db_path, symbol)
     if not canonical:
@@ -1031,6 +1031,7 @@ def build_screener_snapshot_from_warehouse(
         if price_rep and price_rep > 0 and deduped_dates:
             try:
                 _gen_iv = (eod_fund or {}).get("General") or {}
+                _cons_rg, _cons_n = extract_consensus_revenue_growth(eod_fund)
                 intr_val = compute_intrinsic_valuations(
                     ann_series=deduped_ann,
                     dates=deduped_dates,
@@ -1045,6 +1046,8 @@ def build_screener_snapshot_from_warehouse(
                     qtr_series=qtr_series,
                     sector=_gen_iv.get("Sector"),
                     industry=_gen_iv.get("Industry"),
+                    consensus_rev_growth=_cons_rg,
+                    consensus_analysts=_cons_n,
                 )
                 intr_sum_v = intr_val.get("summary") or {}
                 mos_pct = _num((intr_sum_v.get("corrected") or {}).get("margin_of_safety_pct"))

@@ -61,7 +61,7 @@ from .finance_statements import (
 )
 from .finance_technicals import normalize_split_adjusted_bars
 
-METRICS_SCHEMA_VERSION = 13
+METRICS_SCHEMA_VERSION = 14
 _logger = logging.getLogger("uvicorn.error")
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_RUNNING_PATHS: set[str] = set()
@@ -1075,7 +1075,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
 
     from .finance_dossier import _compute_annual_dossier_tables, _dedupe_annual_series_by_year
     from .finance_eodhd_extras import resolve_country_iso3
-    from .finance_intrinsic import compute_intrinsic_valuations
+    from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
     from .finance_scores import compute_uncle_stock_scores
     from .finance_warehouse import (
         _connect,
@@ -1215,6 +1215,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                     if price_rep and price_rep > 0 and deduped_dates:
                         try:
                             _gen_iv = (eod_fund or {}).get("General") or {}
+                            _cons_rg, _cons_n = extract_consensus_revenue_growth(eod_fund)
                             intr_val = compute_intrinsic_valuations(
                                 ann_series=deduped_ann,
                                 dates=deduped_dates,
@@ -1229,6 +1230,8 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                                 qtr_series=qtr_series,
                                 sector=_gen_iv.get("Sector") or r["sector"],
                                 industry=_gen_iv.get("Industry") or r["industry"],
+                                consensus_rev_growth=_cons_rg,
+                                consensus_analysts=_cons_n,
                             )
                         except Exception:
                             intr_val = None

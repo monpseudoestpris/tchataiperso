@@ -1514,7 +1514,99 @@
         }
       ],
       "new_rules_needed": 0
+    },
+    {
+      "run_id": 11,
+      "date": "2026-12-11",
+      "phase": "Validation complète 4 couches — 10 actions européennes aléatoires (v13)",
+      "seed": 2026121111,
+      "schema_version": 13,
+      "region_split": {
+        "europe": 10,
+        "usa": 0
+      },
+      "summary": {
+        "statements_within_10pct": "45/60",
+        "piv_direction_agreement": "35/40 (87.5%)",
+        "score_median_abs_diff": {
+          "altman_z": 0.24,
+          "quality": 4.61,
+          "financial_health": 5.91,
+          "uncle_stock": 6.77,
+          "beneish_m": 0.79,
+          "piotroski": 1.23,
+          "ohlson_o_pct": 13.2
+        },
+        "new_general_rules": 0,
+        "multi_currency_tested": [
+          "KEOC.ST (SEK/USD)",
+          "CAVEN.OL (NOK/EUR)",
+          "PSE.OL (NOK/USD)"
+        ]
+      },
+      "stocks": [
+        {
+          "symbol": "TFF.PA",
+          "country": "France",
+          "currency": "EUR/EUR",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "TINGS-A.ST",
+          "country": "Suède",
+          "currency": "SEK/SEK",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "TURA.ST",
+          "country": "Suède",
+          "currency": "SEK/SEK",
+          "verdict": "PASS_CAPEX_EODHD"
+        },
+        {
+          "symbol": "KEOC.ST",
+          "country": "Suède",
+          "currency": "SEK/USD",
+          "verdict": "PASS_FX"
+        },
+        {
+          "symbol": "ATIN.ST",
+          "country": "Suède",
+          "currency": "SEK/SEK",
+          "verdict": "PASS_TIMING_DIFF"
+        },
+        {
+          "symbol": "CAVEN.OL",
+          "country": "Norvège",
+          "currency": "NOK/EUR",
+          "verdict": "PASS_FX"
+        },
+        {
+          "symbol": "EGTX.ST",
+          "country": "Suède",
+          "currency": "SEK/SEK",
+          "verdict": "PASS_EQUITY_Q3"
+        },
+        {
+          "symbol": "LOOMIS.ST",
+          "country": "Suède",
+          "currency": "SEK/SEK",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "PIERCE.ST",
+          "country": "Suède",
+          "currency": "SEK/SEK",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "PSE.OL",
+          "country": "Norvège",
+          "currency": "NOK/USD",
+          "verdict": "PASS_FX_EODHD_DEBT_NULL"
+        }
+      ]
     }
   ],
-  "total_stocks_validated": 100
+  "total_stocks_validated": 110
 }

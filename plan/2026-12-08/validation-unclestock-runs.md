@@ -390,3 +390,19 @@ Validation complète sur les **4 couches** (Bilans + Ratios + Scores + 7 Valoris
 | `CCL.US` | `7.5 / 6.4` | **`1.11 / 1.41`** | **`38.3 / 44.6`** | **`-2.51 / -2.71`** | **`50 / 48`** | **`24 / 24`** 🎯 | `49 / 32` | **`2.22 / 2.05`** 🎯 | `14.8 / 9.8` | **`2.61 / 2.53`** 🎯 | **`1.85 / 1.60`** 🎯 |
 
 **Verdict final (100 actions aléatoires + 40 CAC 40 = 140 validations)** : **0 nouvelle règle corrective.** Le moteur `v13` est robuste sur toute la gamme (méga-caps, small caps FR, micro-caps nordiques, biotechs pré-revenus, foncières, assureurs, banques, dossiers en détresse).
+
+
+---
+
+## Run #11 — 10 actions européennes aléatoires (Validation complète 4 couches, `v13`, 2026-12-11)
+
+- **Seed** : `2026121111` · **Schéma** : `METRICS_SCHEMA_VERSION = 13` · **Univers** : 10 actions européennes inédites (France 1, Suède 7, Norvège 2 — dont **3 titres multi-devises** `KEOC.ST` SEK/USD, `CAVEN.OL` NOK/EUR, `PSE.OL` NOK/USD)
+- **Référence** : Uncle Stock Gold MCP (`currency="reporting"`, `exclude_minor_exchanges=false`, 10/10 matchées).
+
+### Synthèse des 4 couches
+1. **Bilans & Comptes TTM/MRQ** : `45 / 60` (`75%`) dans ±10%. Zéro erreur FX ou d'unité sur les 3 titres multi-devises (`KEOC.ST`, `CAVEN.OL`, `PSE.OL`). Les 15 écarts sont 100% amont EODHD (`PSE.OL` dette non renseignée sur le bilan semestriel `2026-06-30` + IS/CF arrêté à `2025-06-30` ; `TURA.ST` CapEx à 0 sur 4 trimestres ; `EGTX.ST` capitaux propres Q3 `340M` vs `486M` ; `ATIN.ST` décalage de trimestre).
+2. **Ratios de base** : Current Ratio exact au centième sur `8/10`, Debt/Equity % exact sur `6/10`, Operating Margin % exact sur `7/10`, P/E, P/B et EV/EBITDA cohérents.
+3. **Scores `v13` (écart absolu médian vs Uncle Stock)** : Altman Z `0.24`, Quality `4.6 pts`, Financial Health `5.9 pts`, Uncle Stock Score `6.8 pts`, Beneish M `0.79`, Piotroski `1.23 pts`, Ohlson O `13.2 pts`.
+4. **7 Valorisations Intrinsèques (`Price / IV`)** : accord directionnel global **`35 / 40` (`87.5%`)** — Composite `8/9`, DCF FCF `5/5`, Buffett `7/9`, Graham `3/4`, Peter Lynch `4/4`, RIM `4/5`, Value Driver `4/4`.
+
+**Verdict Run #11 (110 actions aléatoires + 40 CAC 40 = 150 validations)** : **0 nouvelle règle corrective.** Le moteur `v13` confirme sa robustesse sur les small/mid caps européennes et les cotations multi-devises.

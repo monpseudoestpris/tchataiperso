@@ -30,3 +30,27 @@ test("portfolio, watchlist and glossary expose next_earnings column and term", (
   assert.match(wlSrc, /key:\s*"next_earnings"/);
   assert.match(glossSrc, /next_earnings:\s*\{/);
 });
+
+test("earnings calendar panel supports ±1 year presets, custom date inputs and watchlist_names", () => {
+  const calSrc = fs.readFileSync(path.join(FRONTEND_DIR, "components", "finance-earnings-calendar.tsx"), "utf8");
+  const apiSrc = fs.readFileSync(path.join(FRONTEND_DIR, "lib", "finance-api.ts"), "utf8");
+  assert.match(apiSrc, /"followed"/);
+  assert.match(apiSrc, /watchlist_names\?:\s*string\[\]/);
+  assert.match(calSrc, /EARNINGS_MAX_WINDOW_DAYS\s*=\s*365/);
+  assert.match(calSrc, /"pm_1y"/);
+  assert.match(calSrc, /"reported_1y"/);
+  assert.match(calSrc, /type="date"/);
+  assert.match(calSrc, /item\.watchlist_names/);
+});
+
+test("chat-app mounts EarningsTodayAlertModal and alert storage deduplicates per user and day", () => {
+  const chatSrc = fs.readFileSync(path.join(FRONTEND_DIR, "components", "chat-app.tsx"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(FRONTEND_DIR, "components", "earnings-today-alert-modal.tsx"), "utf8");
+  const storageSrc = fs.readFileSync(path.join(FRONTEND_DIR, "lib", "earnings-alert-storage.ts"), "utf8");
+  assert.match(chatSrc, /EarningsTodayAlertModal/);
+  assert.match(modalSrc, /scope:\s*"followed"/);
+  assert.match(modalSrc, /role="dialog"/);
+  assert.match(storageSrc, /clair_earnings_alert_dismissed/);
+  assert.match(storageSrc, /getUnseenEarningsSymbols/);
+  assert.match(storageSrc, /writeDismissedEarningsSymbols/);
+});

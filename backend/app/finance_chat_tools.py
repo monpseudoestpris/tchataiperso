@@ -50,7 +50,7 @@ from .finance_indices import (
     get_index_performances,
     search_finance_catalog,
 )
-from .finance_intrinsic import compute_intrinsic_valuations
+from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
 from .finance_ratio_guards import (
     dec_to_pct,
     first_not_none,
@@ -888,6 +888,8 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
     macro_snap = get_snapshot(db_path, canonical, "macro_context", include_raw=False)
     macro_ctx = macro_snap.get("normalized") if macro_snap else None
 
+    _gen_iv = (eod_fund or {}).get("General") or {}
+    _cons_rg, _cons_n = extract_consensus_revenue_growth(eod_fund)
     intrinsic_valuation = compute_intrinsic_valuations(
         ann_series=deduped_ann_series,
         dates=deduped_ann_dates,
@@ -903,6 +905,10 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
         piotroski_score=int(piotroski_latest) if isinstance(piotroski_latest, (int, float)) else None,
         bars=bars_rep,
         qtr_series=qtr_series,
+        sector=_gen_iv.get("Sector"),
+        industry=_gen_iv.get("Industry"),
+        consensus_rev_growth=_cons_rg,
+        consensus_analysts=_cons_n,
     )
 
     cap_val_dict = {

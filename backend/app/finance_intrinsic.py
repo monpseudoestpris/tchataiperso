@@ -372,6 +372,55 @@ def _compute_dcf_sensitivity_and_scenarios(
     return scenarios, sensitivity
 
 
+def extract_consensus_revenue_growth(
+    eod_fund: dict[str, Any] | None,
+    *,
+    min_analysts: int = 2,
+    cap_min: float = -0.15,
+    cap_max: float = 0.20,
+) -> tuple[float | None, int]:
+    """Extrait la croissance CA forward consensus (`0y` / `+1y`) depuis `Earnings.Trend` EODHD.
+
+    Retourne `(rev_growth_decimal, max_analysts)` uniquement si au moins `min_analysts`
+    analystes couvrent l'exercice concerné, borné prudemment à `[cap_min, cap_max]`.
+    """
+    if not isinstance(eod_fund, dict):
+        return None, 0
+    trend = (eod_fund.get("Earnings") or {}).get("Trend")
+    if not isinstance(trend, dict) or not trend:
+        return None, 0
+
+    best_by_period: dict[str, dict[str, Any]] = {}
+    for dt in sorted(trend, reverse=True):
+        entry = trend.get(dt)
+        if not isinstance(entry, dict):
+            continue
+        per = str(entry.get("period") or "").strip()
+        if per in ("0y", "+1y") and per not in best_by_period:
+            best_by_period[per] = entry
+
+    rev_gs: list[float] = []
+    max_analysts = 0
+    for per in ("0y", "+1y"):
+        entry = best_by_period.get(per)
+        if not entry:
+            continue
+        n_raw = _num(entry.get("earningsEstimateNumberOfAnalysts")) or _num(entry.get("revenueEstimateNumberOfAnalysts"))
+        n_analysts = int(n_raw) if (n_raw is not None and n_raw > 0) else 0
+        if n_analysts > max_analysts:
+            max_analysts = n_analysts
+        if n_analysts >= min_analysts:
+            rg = _num(entry.get("revenueEstimateGrowth"))
+            if rg is not None and -0.95 < rg < 5.0:
+                rev_gs.append(rg)
+
+    if not rev_gs:
+        return None, max_analysts
+    avg_rg = sum(rev_gs) / len(rev_gs)
+    clamped = max(cap_min, min(cap_max, avg_rg))
+    return round(clamped, 5), max_analysts
+
+
 def _is_bank_entity(sector: str | None, industry: str | None) -> bool:
     """Détecte les banques (où FCF / Cash-NOPAT sont faussés par les dépôts et prêts clients)."""
     ind = (industry or "").strip().lower()
@@ -399,6 +448,8 @@ def compute_intrinsic_valuations(
     payback_years: int = 5,
     sector: str | None = None,
     industry: str | None = None,
+    consensus_rev_growth: float | None = None,
+    consensus_analysts: int = 0,
 ) -> dict[str, Any]:
     """Calcule toutes les valeurs intrinsèques (Uncle Stock + mode corrigé) à partir des séries normalisées."""
     is_bank = _is_bank_entity(sector, industry)
@@ -794,6 +845,22 @@ def compute_intrinsic_valuations(
 
     # 1. DCF FCF (poids: 5) — non pertinent sur les banques (flux dépôts/prêts clients)
     g_dcf_fcf = g_fcff if g_fcff is not None else (g_ebitda if g_ebitda is not None else 0.03)
+    cons_rg_valid = (
+        max(-0.15, min(0.20, float(consensus_rev_growth)))
+        if (consensus_rev_growth is not None and math.isfinite(float(consensus_rev_growth)) and consensus_analysts >= 2)
+        else None
+    )
+    if cons_rg_valid is not None:
+        if g_fcff is not None:
+            g_dcf_corr = round(0.5 * g_fcff + 0.5 * cons_rg_valid, 5)
+            g_dcf_corr_label = f"Croissance corrigée (blend 50/50 rCAGR {g_fcff * 100:.2f}% + consensus CA {cons_rg_valid * 100:.2f}%, {consensus_analysts} analystes) = {g_dcf_corr * 100:.2f}%"
+        else:
+            g_dcf_corr = round(cons_rg_valid, 5)
+            g_dcf_corr_label = f"Croissance corrigée (fallback consensus CA {consensus_analysts} analystes) = {g_dcf_corr * 100:.2f}%"
+    else:
+        g_dcf_corr = g_dcf_fcf
+        g_dcf_corr_label = None
+
     if is_bank:
         methods.append(_method_entry(
             "dcf_fcf", "DCF FCF (Unlevered)", "weighted", 5,
@@ -803,36 +870,53 @@ def compute_intrinsic_valuations(
         ))
     elif latest_fcff is not None and latest_fcff > 0:
         res = _pv_5y_plus_perpetuity(latest_fcff, g_dcf_fcf, wacc)
+        res_corr = res if g_dcf_corr == g_dcf_fcf else _pv_5y_plus_perpetuity(latest_fcff, g_dcf_corr, wacc)
         if res:
             ev_dcf, pv_5y, pv_tv = res
             eq_dcf = ev_dcf - deductions
             iv_dcf = eq_dcf / shares_latest
-            st = "valid" if iv_dcf > 0 else "excluded"
+            st_u = "valid" if iv_dcf > 0 else "excluded"
+            if res_corr:
+                ev_dcf_c, pv_5y_c, pv_tv_c = res_corr
+                eq_dcf_c = ev_dcf_c - deductions
+                iv_dcf_c = eq_dcf_c / shares_latest
+                st_c = "valid" if iv_dcf_c > 0 else "excluded"
+            else:
+                ev_dcf_c, pv_5y_c, pv_tv_c, eq_dcf_c, iv_dcf_c, st_c = ev_dcf, pv_5y, pv_tv, eq_dcf, iv_dcf, st_u
+            dcf_assumptions = [
+                f"FCFF₀ = {latest_fcff / 1e6:,.1f} M {cur_upper}",
+                f"Croissance prudente (rCAGR 67%) = {g_dcf_fcf * 100:.2f}%",
+            ]
+            if g_dcf_corr_label:
+                dcf_assumptions.append(g_dcf_corr_label)
+            dcf_assumptions.append(f"WACC = {wacc * 100:.2f}% (horizon 5 ans, croissance terminale 0%)")
+            dcf_inter: dict[str, Any] = {
+                "fcff_initial": round(latest_fcff, 2),
+                "pv_5y_cashflows": round(pv_5y_c, 2),
+                "pv_terminal_value": round(pv_tv_c, 2),
+                "enterprise_value": round(ev_dcf_c, 2),
+                "deductions_net_debt_nci_pref": round(-deductions, 2),
+                "equity_value": round(eq_dcf_c, 2),
+                "shares": round(shares_latest, 0),
+                "g_dcf_unclestock_pct": round(g_dcf_fcf * 100.0, 2),
+                "g_dcf_corrected_pct": round(g_dcf_corr * 100.0, 2),
+            }
+            if cons_rg_valid is not None:
+                dcf_inter["consensus_rev_growth_pct"] = round(cons_rg_valid * 100.0, 2)
+                dcf_inter["consensus_analysts"] = consensus_analysts
             methods.append(_method_entry(
                 "dcf_fcf",
                 "DCF FCF (Unlevered)",
                 "weighted",
                 5,
                 unclestock_val=iv_dcf,
-                corrected_val=iv_dcf if iv_dcf > 0 else None,
+                corrected_val=iv_dcf_c if iv_dcf_c > 0 else None,
                 current_price=current_price,
-                status_unclestock=st,
-                status_corrected=st,
-                exclusion_reason="Valeur des fonds propres négative après déduction de la dette nette" if st == "excluded" else None,
-                assumptions=[
-                    f"FCFF₀ = {latest_fcff / 1e6:,.1f} M {cur_upper}",
-                    f"Croissance prudente (rCAGR 67%) = {g_dcf_fcf * 100:.2f}%",
-                    f"WACC = {wacc * 100:.2f}% (horizon 5 ans, croissance terminale 0%)",
-                ],
-                intermediates={
-                    "fcff_initial": round(latest_fcff, 2),
-                    "pv_5y_cashflows": round(pv_5y, 2),
-                    "pv_terminal_value": round(pv_tv, 2),
-                    "enterprise_value": round(ev_dcf, 2),
-                    "deductions_net_debt_nci_pref": round(-deductions, 2),
-                    "equity_value": round(eq_dcf, 2),
-                    "shares": round(shares_latest, 0),
-                },
+                status_unclestock=st_u,
+                status_corrected=st_c,
+                exclusion_reason="Valeur des fonds propres négative après déduction de la dette nette" if st_c == "excluded" else None,
+                assumptions=dcf_assumptions,
+                intermediates=dcf_inter,
             ))
         else:
             methods.append(_method_entry("dcf_fcf", "DCF FCF (Unlevered)", "weighted", 5, unclestock_val=None, corrected_val=None, current_price=current_price, status_unclestock="unavailable", status_corrected="unavailable", exclusion_reason="WACC invalide"))
@@ -1457,7 +1541,7 @@ def compute_intrinsic_valuations(
     sensitivity: dict[str, Any] | None = None
     if latest_fcff is not None and latest_fcff > 0:
         scenarios, sensitivity = _compute_dcf_sensitivity_and_scenarios(
-            latest_fcff, g_dcf_fcf, wacc, deductions, shares_latest, current_price
+            latest_fcff, g_dcf_corr, wacc, deductions, shares_latest, current_price
         )
 
     return {
