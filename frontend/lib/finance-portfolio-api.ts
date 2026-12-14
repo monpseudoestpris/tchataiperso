@@ -662,6 +662,8 @@ export type PortfolioBuilderComparisonItem = {
   delta_pct: number;
 };
 
+export type BuilderDividendPolicy = "any" | "dividend" | "no_dividend";
+
 export type PortfolioBuilderLine = {
   symbol: string;
   eod_ticker: string;
@@ -684,6 +686,12 @@ export type PortfolioBuilderLine = {
   pe_ttm: number | null;
   roic_pct: number | null;
   mos_intrinsic_pct: number | null;
+  uncle_stock_score?: number | null;
+  ih_score?: number | null;
+  piotroski_f?: number | null;
+  quality_score?: number | null;
+  financial_health_score?: number | null;
+  value_score?: number | null;
   dividend_yield_pct: number;
   annual_dividend_eur: number;
   div_safety_score?: number | null;
@@ -699,12 +707,19 @@ export type PortfolioBuilderGenerateResponse = {
     lines_count: number;
     distinct_sectors: number;
     distinct_zones: number;
+    eligible_universe_count?: number;
     annual_dividend_eur: number;
     monthly_dividend_eur: number;
     dividend_yield_pct: number;
+    target_dividend_yield_pct?: number | null;
     weighted_pe: number | null;
     weighted_roic_pct: number | null;
     weighted_mos_pct: number | null;
+    weighted_uncle_score?: number | null;
+    weighted_ih_score?: number | null;
+    weighted_piotroski_f?: number | null;
+    weighted_quality_score?: number | null;
+    weighted_financial_health_score?: number | null;
     avg_composite_score: number;
   };
   sector_comparison: PortfolioBuilderComparisonItem[];
@@ -715,22 +730,13 @@ export type PortfolioBuilderGenerateResponse = {
   warnings: string[];
 };
 
-export async function fetchPortfolioBuilderCatalog(): Promise<PortfolioBuilderCatalogResponse> {
-  return api<PortfolioBuilderCatalogResponse>("/finance/portfolios/builder/catalog");
-}
-
-export async function generateCustomPortfolio(payload: {
-  portfolio_id?: string;
-  expand_existing?: boolean;
-  total_capital_eur: number;
-  target_lines: number;
-  max_per_sector?: number;
-  pea_only: boolean;
-  exclude_held: boolean;
-  max_single_stock_pct: number;
-  sector_weights: Record<string, number>;
-  zone_weights: Record<string, number>;
-  criteria_weights: Record<string, number>;
+export type PortfolioBuilderPreviewCountRequest = {
+  pea_only?: boolean;
+  exclude_held?: boolean;
+  exclude_symbols?: string[];
+  dividend_policy?: BuilderDividendPolicy;
+  no_dividend_strict?: boolean;
+  target_dividend_yield_pct?: number | null;
   dividend_profile?: string;
   min_dividend_yield_pct?: number | null;
   min_safety_score?: number | null;
@@ -738,7 +744,54 @@ export async function generateCustomPortfolio(payload: {
   min_chowder_score?: number | null;
   max_fcf_payout_pct?: number | null;
   payment_frequency?: number | null;
-}): Promise<PortfolioBuilderGenerateResponse> {
+  min_uncle_score?: number | null;
+  min_ih_score?: number | null;
+  min_piotroski_f?: number | null;
+  min_quality_score?: number | null;
+  min_financial_health_score?: number | null;
+  min_value_score?: number | null;
+  min_mos_pct?: number | null;
+  max_pe_ttm?: number | null;
+};
+
+export type PortfolioBuilderPreviewCountResponse = {
+  eligible_count: number;
+  total_universe_count: number;
+  by_zone: Record<string, number>;
+  by_simple_zone: Record<string, number>;
+  by_sector: Record<string, number>;
+};
+
+export async function fetchPortfolioBuilderCatalog(): Promise<PortfolioBuilderCatalogResponse> {
+  return api<PortfolioBuilderCatalogResponse>("/finance/portfolios/builder/catalog");
+}
+
+export async function previewPortfolioBuilderCount(
+  payload: PortfolioBuilderPreviewCountRequest,
+  options?: { signal?: AbortSignal },
+): Promise<PortfolioBuilderPreviewCountResponse> {
+  return api<PortfolioBuilderPreviewCountResponse>("/finance/portfolios/builder/preview-count", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal: options?.signal,
+  });
+}
+
+export async function generateCustomPortfolio(
+  payload: PortfolioBuilderPreviewCountRequest & {
+    portfolio_id?: string;
+    expand_existing?: boolean;
+    total_capital_eur: number;
+    target_lines: number;
+    max_per_sector?: number;
+    pea_only: boolean;
+    exclude_held: boolean;
+    max_single_stock_pct: number;
+    sector_weights: Record<string, number>;
+    zone_weights: Record<string, number>;
+    criteria_weights: Record<string, number>;
+  },
+): Promise<PortfolioBuilderGenerateResponse> {
   return api<PortfolioBuilderGenerateResponse>("/finance/portfolios/builder/generate", {
     method: "POST",
     body: JSON.stringify(payload),

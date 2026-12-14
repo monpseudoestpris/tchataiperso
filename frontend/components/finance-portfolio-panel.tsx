@@ -21,6 +21,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FinancePortfolioArchitect } from "@/components/finance-portfolio-architect";
+import { FinancePortfolioGenerator } from "@/components/finance-portfolio-generator";
 import { FinanceInteractiveDataTable, type FinanceInteractiveCol } from "@/components/finance-reorderable-th";
 import {
   formatEarningsCountdown,
@@ -51,7 +52,7 @@ import {
 
 import styles from "./finance-portfolio-panel.module.css";
 
-type SubView = "my_portfolio" | "architect";
+type SubView = "my_portfolio" | "generator" | "architect";
 type PortfolioLens = "overview" | "dividends" | "valuation";
 
 type FinancePortfolioPanelProps = {
@@ -957,6 +958,16 @@ export function FinancePortfolioPanel({
           <button
             type="button"
             role="tab"
+            aria-selected={subView === "generator"}
+            className={`${styles.subTabBtn} ${subView === "generator" ? styles.subTabBtnActive : ""}`}
+            onClick={() => setSubView("generator")}
+          >
+            <Compass size={14} />
+            Générateur de portefeuilles
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={subView === "architect"}
             className={`${styles.subTabBtn} ${subView === "architect" ? styles.subTabBtnActive : ""}`}
             onClick={() => setSubView("architect")}
@@ -1011,7 +1022,17 @@ export function FinancePortfolioPanel({
         </div>
       </div>
 
-      {subView === "architect" ? (
+      {subView === "generator" ? (
+        <FinancePortfolioGenerator
+          onCreatedPocket={async createdId => {
+            const nextId = createdId || selectedPocketId;
+            if (createdId) setSelectedPocketId(createdId);
+            await reloadSnapshot(nextId, rangeKey);
+            setSubView("my_portfolio");
+          }}
+          onOpenStock={onOpenStock}
+        />
+      ) : subView === "architect" ? (
         <FinancePortfolioArchitect
           portfolioId={selectedPocketId}
           portfolios={portfolios}
@@ -1656,7 +1677,7 @@ export function FinancePortfolioPanel({
                   },
                   {
                     id: "uncle_stock_score",
-                    label: "Uncle Stock",
+                    label: "Score Global",
                     termId: "uncle_stock_score",
                     align: "right",
                     thClassName: styles.numCol,

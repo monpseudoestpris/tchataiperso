@@ -213,3 +213,105 @@ def test_dividend_profile_aristocrats_filter(tmp_path: Path) -> None:
     picked = {ln["symbol"] for ln in res["lines"]}
     assert picked <= {"JNJ.US", "CVX.US", "NOVN.SW"}
     assert len(picked) == 3
+
+
+def test_quality_scores_europe_shorthand_dividend_policy_and_preview_count(tmp_path: Path) -> None:
+    from app.finance_portfolio_builder import preview_builder_universe_count
+
+    db_path = tmp_path / "finance_warehouse.db"
+    init_warehouse(db_path)
+    _seed_builder_universe(db_path)
+
+    # Enrichir l'univers avec ih_score, piotroski_f varié et scores_json (Uncle, Quality, Health)
+    with_scores = [
+        ("SAN.PA", 7.0, 8.0, 74.0, 72.0, 78.0, 68.0),
+        ("NOVN.SW", 7.5, 8.0, 78.0, 80.0, 82.0, 65.0),
+        ("JNJ.US", 8.0, 8.0, 81.0, 84.0, 86.0, 62.0),
+        ("EXP_HC.US", 2.0, 3.0, 28.0, 25.0, 30.0, 15.0),
+        ("ASML.AS", 8.5, 9.0, 85.0, 92.0, 88.0, 58.0),
+        ("MSFT.US", 8.5, 9.0, 86.0, 94.0, 90.0, 55.0),
+        ("SAP.DE", 6.5, 7.0, 70.0, 76.0, 74.0, 52.0),
+        ("DG.PA", 6.0, 7.0, 68.0, 66.0, 64.0, 72.0),
+        ("ABBN.SW", 7.0, 7.0, 73.0, 78.0, 75.0, 60.0),
+        ("CAT.US", 6.5, 7.0, 71.0, 75.0, 70.0, 63.0),
+        ("TTE.PA", 6.0, 8.0, 72.0, 65.0, 72.0, 84.0),
+        ("CVX.US", 5.5, 7.0, 66.0, 62.0, 74.0, 76.0),
+        ("SONY.T", 6.0, 7.0, 69.0, 70.0, 71.0, 68.0),
+    ]
+    from app.finance_warehouse import _connect
+
+    with _connect(db_path) as conn:
+        for sym, ih, pio, us, qual, fh, val in with_scores:
+            conn.execute(
+                "UPDATE finance_screener_snapshots SET ih_score = ?, piotroski_f = ?, scores_json = ? WHERE symbol = ?",
+                (
+                    ih,
+                    pio,
+                    json.dumps(
+                        {
+                            "uncle_stock_score": us,
+                            "quality_score": qual,
+                            "financial_health_score": fh,
+                            "value_score": val,
+                        }
+                    ),
+                    sym,
+                ),
+            )
+        conn.commit()
+
+    # 1. Preview count : filtres qualité stricts (Uncle >= 70, IH >= 6.5, Piotroski >= 7)
+    cnt = preview_builder_universe_count(
+        db_path,
+        "u4",
+        min_uncle_score=70.0,
+        min_ih_score=6.5,
+        min_piotroski_f=7.0,
+    )
+    assert cnt["eligible_count"] == 8
+    assert cnt["by_simple_zone"]["europe"] == cnt["by_zone"]["eurozone"] + cnt["by_zone"]["europe_ex_euro"]
+    assert cnt["by_simple_zone"]["europe"] >= 4
+
+    # 2. Génération avec raccourci "europe": 60%, "north_america": 40% + filtres qualité + dividendes visés
+    res = generate_custom_portfolio(
+        db_path,
+        "u4",
+        total_capital_eur=10_000.0,
+        target_lines=4,
+        max_single_stock_pct=40.0,
+        zone_weights={"europe": 60.0, "north_america": 40.0},
+        sector_weights={"Healthcare": 50.0, "Technology": 50.0},
+        criteria_weights={"uncle_stock_score": 3.0, "ih_score": 2.0},
+        min_uncle_score=70.0,
+        min_ih_score=6.5,
+        min_piotroski_f=7.0,
+        dividend_policy="dividend",
+        target_dividend_yield_pct=3.5,
+    )
+    assert res["summary"]["lines_count"] == 4
+    assert res["summary"]["weighted_uncle_score"] is not None and res["summary"]["weighted_uncle_score"] >= 70.0
+    assert res["summary"]["weighted_ih_score"] is not None and res["summary"]["weighted_ih_score"] >= 6.5
+    assert res["summary"]["weighted_piotroski_f"] is not None and res["summary"]["weighted_piotroski_f"] >= 7.0
+    assert res["summary"]["target_dividend_yield_pct"] == 3.5
+    for ln in res["lines"]:
+        assert ln["uncle_stock_score"] is not None and ln["uncle_stock_score"] >= 70.0
+        assert ln["ih_score"] is not None and ln["ih_score"] >= 6.5
+        assert ln["piotroski_f"] is not None and ln["piotroski_f"] >= 7.0
+    # Vérifier la part Europe (eurozone + europe_ex_euro) proche de 60%
+    eu_pct = sum(
+        z["achieved_pct"] for z in res["zone_comparison"] if z["id"] in ("eurozone", "europe_ex_euro")
+    )
+    assert abs(eu_pct - 60.0) <= 10.0
+
+    # 3. Mode "no_dividend" (rendement <= 1.0%) et exclusion manuelle d'un ticker
+    res_nodiv = generate_custom_portfolio(
+        db_path,
+        "u4",
+        total_capital_eur=10_000.0,
+        target_lines=2,
+        dividend_policy="no_dividend",
+        exclude_symbols=["EXP_HC.US"],
+    )
+    assert res_nodiv["summary"]["lines_count"] == 2
+    assert all(ln["dividend_yield_pct"] <= 1.0 for ln in res_nodiv["lines"])
+    assert all(ln["symbol"] != "EXP_HC.US" for ln in res_nodiv["lines"])

@@ -9,6 +9,11 @@ import { FinanceEufundBrowser } from "@/components/finance-eufund-browser";
 import { FinanceExpertsPanel } from "@/components/finance-experts-panel";
 import { FinanceFullscreenTickerSwitcher } from "@/components/finance-fullscreen-ticker-switcher";
 import {
+  FinanceGlobalTickerSearch,
+  FinanceHeaderSyncPill,
+} from "@/components/finance-global-ticker-search";
+import { resolveMainTabAfterGlobalTickerSelect } from "@/lib/finance-global-ticker-helpers";
+import {
   FinanceBacktestPanel,
   type PendingScreenerBacktestImport,
 } from "@/components/finance-backtest-panel";
@@ -51,6 +56,7 @@ import { FinanceMoatPanel } from "@/components/finance-moat-panel";
 import { FinancePeersPanel } from "@/components/finance-peers-panel";
 import { FinanceNewsPanel } from "@/components/finance-news-panel";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
+import { FinancePortfolioGenerator } from "@/components/finance-portfolio-generator";
 import { FinancePortfolioPanel } from "@/components/finance-portfolio-panel";
 import { FinanceEarningsCalendarPanel } from "@/components/finance-earnings-calendar";
 import { FinanceInsidersPanel } from "@/components/finance-insiders-panel";
@@ -138,17 +144,16 @@ import {
   fetchPrincipalIndices,
   fetchFinanceAnnualHistory,
   fetchFinanceStatements,
+  fetchTickerSyncStatus,
   fetchWatchlistState,
   importIndexToWatchlist,
   loadIndexPerformances,
   renameWatchlist,
   reorderWatchlistItems,
-  searchFinanceCatalog,
   seedDefaultWatchlist,
   updateCustomIndicator,
   updateWatchlistItemNote,
   type AnnualComputedHistoryResponse,
-  type CatalogSearchItem,
   type Config,
   type CustomIndicator,
   type CustomIndicatorGuideLine,
@@ -168,6 +173,7 @@ import {
   type QuarterlyReport,
   type ScreenerTimeframe,
   type StockDividendItem,
+  type TickerSyncStatus,
   type WarehouseOverview,
   type WatchlistItem,
 } from "@/lib/api";
@@ -179,6 +185,7 @@ export type FinanceMainTab =
   | "chart_tech"
   | "screener"
   | "portfolio"
+  | "portfolio_generator"
   | "earnings"
   | "insiders"
   | "thematic_reports"
@@ -205,6 +212,7 @@ type MainTab = FinanceMainTab;
 
 type ActiveTab =
   | "dossier"
+  | "stock_key"
   | "valuation"
   | "profitability"
   | "balance_sheet"
@@ -619,8 +627,10 @@ export function FinanceModal({
     });
   }
   const [minorQuotesLoaded, setMinorQuotesLoaded] = useState(false);
-  const [catalogMatches, setCatalogMatches] = useState<CatalogSearchItem[]>([]);
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [tickerSyncStatus, setTickerSyncStatus] = useState<TickerSyncStatus | null>(null);
+  const [tickerSyncVersion, setTickerSyncVersion] = useState(0);
+  const tickerRequestSeqRef = useRef(0);
+  const tickerAbortRef = useRef<AbortController | null>(null);
   const chartSectionRef = useRef<HTMLDivElement | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -820,29 +830,73 @@ export function FinanceModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, standalone, modelModalOpen, helpOpen, indicatorModalOpen, fullscreenTickerOpen, chartFullscreen, watchlistFullscreen, onClose]);
 
-  const visibleCatalogMatches = searchFocused && query.trim().length >= 2 ? catalogMatches : [];
+  const handleBackgroundSyncDetected = useCallback((status: TickerSyncStatus) => {
+    if (!status.syncing || !status.canonical_symbol) return;
+    setTickerSyncStatus(prev => {
+      if (
+        prev &&
+        prev.syncing &&
+        prev.canonical_symbol === status.canonical_symbol &&
+        prev.generation === status.generation
+      ) {
+        return prev;
+      }
+      return status;
+    });
+  }, []);
 
+  // Poll léger et non bloquant de la synchro arrière-plan du titre courant
+  const activeSyncSymbol = tickerSyncStatus?.syncing ? tickerSyncStatus.canonical_symbol : null;
   useEffect(() => {
-    if (!isOpen) return;
-    const trimmed = query.trim();
-    if (!searchFocused || trimmed.length < 2) {
-      return;
-    }
+    if (!isOpen || !activeSyncSymbol) return;
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      searchFinanceCatalog(trimmed, 18)
-        .then(items => {
-          if (!cancelled) setCatalogMatches(items);
+    let polls = 0;
+    const maxPolls = 40; // ~60 s max
+
+    const checkStatus = () => {
+      if (cancelled) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      polls += 1;
+      fetchTickerSyncStatus(activeSyncSymbol)
+        .then(st => {
+          if (cancelled) return;
+          if (!st.syncing) {
+            setTickerSyncStatus(st);
+            if (st.status === "done") {
+              void openFetchRef.current.loadDetails(activeSyncSymbol, { silent: true, backgroundSync: false });
+              setTickerSyncVersion(v => v + 1);
+              fetchFinanceSyncStatus()
+                .then(nextSync => {
+                  if (!cancelled) setSyncProgress(nextSync);
+                })
+                .catch(() => {});
+            }
+          } else if (polls >= maxPolls) {
+            setTickerSyncStatus(prev => (prev ? { ...prev, syncing: false } : null));
+          }
         })
         .catch(() => {
-          if (!cancelled) setCatalogMatches([]);
+          if (!cancelled && polls >= maxPolls) {
+            setTickerSyncStatus(prev => (prev ? { ...prev, syncing: false } : null));
+          }
         });
-    }, 150);
+    };
+
+    const timer = window.setInterval(checkStatus, 1500);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        checkStatus();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [isOpen, query, searchFocused]);
+  }, [isOpen, activeSyncSymbol]);
 
   async function loadWorkspaceData(forceRefreshWatchlist = false, targetListId?: string | null) {
     setWatchlistLoading(true);
@@ -1097,7 +1151,6 @@ export function FinanceModal({
   async function handleSelectIndexStock(item: IndexConstituent) {
     const target = item.eod_ticker || item.yahoo_symbol || item.symbol;
     setQuery(item.name || target);
-    setSearchFocused(false);
     await loadDetails(target);
     fetchPrincipalIndices(false)
       .then(r => {
@@ -1115,7 +1168,6 @@ export function FinanceModal({
   async function handleSelectEufund(item: EodhdEufundItem) {
     const target = item.eod_ticker || item.symbol;
     setQuery(item.name || target);
-    setSearchFocused(false);
     await loadDetails(target);
   }
 
@@ -1182,35 +1234,98 @@ export function FinanceModal({
     }
   }
 
-  async function loadDetails(searchTarget: string) {
+  async function loadDetails(
+    searchTarget: string,
+    options?: { silent?: boolean; backgroundSync?: boolean },
+  ) {
     const q = searchTarget.trim();
     if (!q) return;
-    setLoading(true);
-    setError(null);
-    setHoveredBarIndex(null);
+    const silent = Boolean(options?.silent);
+    const useBackgroundSync = options?.backgroundSync ?? true;
+    const seq = ++tickerRequestSeqRef.current;
+
+    if (!silent) {
+      tickerAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      tickerAbortRef.current = ctrl;
+      setLoading(true);
+      setError(null);
+      setHoveredBarIndex(null);
+      try {
+        const widestDaily = getWidestDailyRange(chartTabs);
+        const activeTf = activeChartTab.timeframe;
+        const needsIntraday = activeTf === "1d" || activeTf === "1w";
+        const [dailyRes, intradayRes] = await Promise.all([
+          fetchFinanceDetails(q, widestDaily, false, useBackgroundSync, ctrl.signal),
+          needsIntraday
+            ? fetchFinanceDetails(q, activeTf, false, false, ctrl.signal).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (seq !== tickerRequestSeqRef.current) return;
+        setData(dailyRes);
+        setDailyBars(dailyRes.eod_bars || []);
+        setLoadedDailyRange(widestDaily);
+        setIntradayBarsByRange(
+          needsIntraday && intradayRes?.eod_bars ? { [activeTf]: intradayRes.eod_bars } : {},
+        );
+        if (dailyRes.sync_status) {
+          setTickerSyncStatus(dailyRes.sync_status);
+        } else {
+          setTickerSyncStatus(null);
+        }
+      } catch (err: unknown) {
+        if (seq !== tickerRequestSeqRef.current) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Impossible de charger les données financières pour cette action.",
+        );
+      } finally {
+        if (seq === tickerRequestSeqRef.current) {
+          setLoading(false);
+        }
+      }
+      return;
+    }
+
+    // Rafraîchissement silencieux post-synchro arrière-plan : ne coupe ni le scroll ni la saisie
     try {
       const widestDaily = getWidestDailyRange(chartTabs);
       const activeTf = activeChartTab.timeframe;
       const needsIntraday = activeTf === "1d" || activeTf === "1w";
       const [dailyRes, intradayRes] = await Promise.all([
-        fetchFinanceDetails(q, widestDaily),
-        needsIntraday ? fetchFinanceDetails(q, activeTf).catch(() => null) : Promise.resolve(null),
+        fetchFinanceDetails(q, widestDaily, false, useBackgroundSync),
+        needsIntraday ? fetchFinanceDetails(q, activeTf, false, false).catch(() => null) : Promise.resolve(null),
       ]);
+      if (seq !== tickerRequestSeqRef.current) return;
       setData(dailyRes);
       setDailyBars(dailyRes.eod_bars || []);
       setLoadedDailyRange(widestDaily);
-      setIntradayBarsByRange(
-        needsIntraday && intradayRes?.eod_bars ? { [activeTf]: intradayRes.eod_bars } : {},
-      );
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Impossible de charger les données financières pour cette action.",
-      );
-    } finally {
-      setLoading(false);
+      if (needsIntraday && intradayRes?.eod_bars) {
+        setIntradayBarsByRange({ [activeTf]: intradayRes.eod_bars });
+      }
+      if (dailyRes.sync_status) {
+        setTickerSyncStatus(dailyRes.sync_status);
+      }
+    } catch {
+      // Erreur silencieuse en rafraîchissement de fond : l'utilisateur conserve ses données affichées
     }
+  }
+
+  function handleGlobalSelectTicker(target: string, displayName?: string) {
+    const cleanTarget = target.trim();
+    if (!cleanTarget) return;
+    setWatchlistFullscreen(false);
+    setQuery(displayName || cleanTarget);
+    const nextMainTab = resolveMainTabAfterGlobalTickerSelect(mainTab) as MainTab;
+    if (nextMainTab !== mainTab) {
+      setMainTab(nextMainTab);
+    }
+    void loadDetails(cleanTarget, { backgroundSync: true });
+    window.requestAnimationFrame(() => {
+      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    });
   }
 
   async function handleSelectWatchlistStock(item: WatchlistItem) {
@@ -1377,13 +1492,6 @@ export function FinanceModal({
       persistChartTabs(next);
       return next;
     });
-  }
-
-  function handleSearchSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (query.trim()) {
-      void loadDetails(query.trim());
-    }
   }
 
   function handleSelectChartTab(nextTabId: string) {
@@ -2086,21 +2194,23 @@ export function FinanceModal({
               </div>
             </div>
 
+            <FinanceGlobalTickerSearch
+              isModalOpen={isOpen}
+              currentSymbol={data?.symbol}
+              currentEodTicker={data?.eod_ticker}
+              currentYahooSymbol={data?.yahoo_symbol}
+              watchlist={watchlist}
+              tickerSyncStatus={tickerSyncStatus}
+              isFetchingDetails={loading}
+              onSelectTicker={handleGlobalSelectTicker}
+            />
+
             <div className="finance-modal-header-actions">
-              {syncProgress?.is_running && (
-                <button
-                  type="button"
-                  className="finance-sync-live-pill"
-                  onClick={() => switchMainTab("data_sync")}
-                  title="Synchronisation / mise à jour en cours — cliquer pour ouvrir l'onglet 5 · Données & Synchro"
-                >
-                  <LoaderCircle size={13} className="spin" />
-                  <span>
-                    {syncProgress.current_label || "Synchro auto en cours…"}
-                    {syncProgress.total_steps > 0 ? ` (${syncProgress.percent}%)` : ""}
-                  </span>
-                </button>
-              )}
+              <FinanceHeaderSyncPill
+                syncProgress={syncProgress}
+                tickerSyncStatus={tickerSyncStatus}
+                onOpenDataSync={() => switchMainTab("data_sync")}
+              />
               <button
                 type="button"
                 className={`finance-help-btn finance-wl-toggle-btn ${watchlistSidebarOpen ? "active" : ""}`}
@@ -2150,7 +2260,7 @@ export function FinanceModal({
                       className="finance-guides-item"
                       onClick={() => openHelpGuide("scores")}
                     >
-                      <strong>31 Scores Uncle Stock</strong>
+                      <strong>31 Scores Fondamentaux</strong>
                       <small>Piotroski, Altman, Beneish, MOAT &amp; qualité</small>
                     </button>
                     <button
@@ -2328,6 +2438,17 @@ export function FinanceModal({
               <button
                 type="button"
                 role="tab"
+                aria-selected={mainTab === "portfolio_generator"}
+                className={`finance-main-tab-btn ${mainTab === "portfolio_generator" ? "active" : ""}`}
+                onClick={() => switchMainTab("portfolio_generator")}
+                title="Générateur de portefeuilles sur mesure : Géographie %, Secteurs, Uncle/IH/Piotroski & Dividendes"
+              >
+                <Sparkles size={15} />
+                <span className="finance-main-tab-label">Générateur</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={mainTab === "earnings"}
                 className={`finance-main-tab-btn ${mainTab === "earnings" ? "active" : ""}`}
                 onClick={() => switchMainTab("earnings")}
@@ -2422,56 +2543,10 @@ export function FinanceModal({
               </div>
             )}
 
-            {/* ONGLET 1 : Recherche, Suggestions, Indices & Catalogues */}
+            {/* ONGLET 1 : Suggestions, Indices & Catalogues */}
             {(mainTab === "search_indices" || mountedMainTabs.search_indices) && (
               <div hidden={mainTab !== "search_indices"}>
                 <div className="finance-modal-search-bar">
-                  <div className="finance-search-autocomplete-wrap">
-                    <form className="finance-search-form" onSubmit={handleSearchSubmit}>
-                      <Search size={16} className="finance-search-icon" />
-                      <input
-                        type="text"
-                        className="finance-search-input"
-                        placeholder="Rechercher une action, matière première (Or, Argent, Brent…), fonds EUFUND, ISIN ou ticker..."
-                        value={query}
-                        onChange={e => setQuery(e.target.value)}
-                        onFocus={() => setSearchFocused(true)}
-                        onBlur={() => {
-                          window.setTimeout(() => setSearchFocused(false), 180);
-                        }}
-                        disabled={loading}
-                      />
-                      <button type="submit" className="finance-search-submit" disabled={loading || !query.trim()}>
-                        {loading ? <LoaderCircle size={15} className="spin" /> : "Rechercher"}
-                      </button>
-                    </form>
-                    {visibleCatalogMatches.length > 0 && (
-                      <div className="finance-search-dropdown" role="listbox" aria-label="Suggestions catalogue et entrepôt">
-                        {visibleCatalogMatches.map(m => (
-                          <button
-                            key={`${m.eod_ticker}-${m.index_code ?? ""}`}
-                            type="button"
-                            className="finance-search-dropdown-item"
-                            onMouseDown={e => {
-                              e.preventDefault();
-                              setQuery(m.name || m.eod_ticker);
-                              setSearchFocused(false);
-                              void loadDetails(m.eod_ticker || m.yahoo_symbol || m.symbol);
-                            }}
-                          >
-                            <span className="finance-symbol-tag">{m.eod_ticker || m.yahoo_symbol || m.symbol}</span>
-                            <strong className="finance-search-dropdown-name">{m.name}</strong>
-                            {m.sector && <small className="finance-search-dropdown-meta">{m.sector}</small>}
-                            {(m.index_code || m.exchange) && (
-                              <span className="finance-search-dropdown-idx">{m.index_code || m.exchange}</span>
-                            )}
-                            {m.cached && <span className="finance-cached-dot" title="Déjà en entrepôt local" />}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
                   <div className="finance-quick-chips">
                     <span className="finance-chips-label">Suggestions :</span>
                     {QUICK_SUGGESTIONS.map(name => (
@@ -2479,11 +2554,7 @@ export function FinanceModal({
                         key={name}
                         type="button"
                         className={`finance-chip ${data?.short_name?.toLowerCase().includes(name.toLowerCase()) ? "active" : ""}`}
-                        onClick={() => {
-                          setQuery(name);
-                          void loadDetails(name);
-                        }}
-                        disabled={loading}
+                        onClick={() => handleGlobalSelectTicker(name, name)}
                       >
                         {name}
                       </button>
@@ -2541,11 +2612,9 @@ export function FinanceModal({
 
                   <FinanceCommoditiesStrip
                     selectedSymbol={data?.eod_ticker || data?.yahoo_symbol || data?.symbol || null}
-                    disabled={loading}
+                    disabled={false}
                     onSelectCommodity={(ticker, displayName) => {
-                      setQuery(displayName);
-                      setSearchFocused(false);
-                      void loadDetails(ticker);
+                      handleGlobalSelectTicker(ticker, displayName);
                     }}
                     onAddWatchlist={ticker => handleAddWatchlistStock(ticker)}
                   />
@@ -2665,6 +2734,25 @@ export function FinanceModal({
                   selectedModel={resolvedExpertModel}
                   selectedModelInfo={resolvedExpertModelInfo}
                   onOpenModelModal={() => setModelModalOpen(true)}
+                  onOpenStock={async (target, displayName, openTab) => {
+                    setQuery(displayName || target);
+                    setMainTab(openTab);
+                    await loadDetails(target);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                />
+              </div>
+            )}
+
+            {/* ONGLET 5bis : Générateur de Portefeuilles sur Mesure */}
+            {(mainTab === "portfolio_generator" || mountedMainTabs.portfolio_generator) && (
+              <div hidden={mainTab !== "portfolio_generator"}>
+                <FinancePortfolioGenerator
+                  onCreatedPocket={() => {
+                    switchMainTab("portfolio");
+                  }}
                   onOpenStock={async (target, displayName, openTab) => {
                     setQuery(displayName || target);
                     setMainTab(openTab);
@@ -3235,6 +3323,15 @@ export function FinanceModal({
                     </button>
                     <button
                       type="button"
+                      className={`finance-tab-btn ${activeTab === "stock_key" ? "active" : ""}`}
+                      onClick={() => setActiveTab("stock_key")}
+                      title="Synthèse compacte Stock & Key Fundamentals"
+                    >
+                      <BarChart3 size={15} />
+                      <span>Stock &amp; Key</span>
+                    </button>
+                    <button
+                      type="button"
                       className={`finance-tab-btn ${activeTab === "valuation" ? "active" : ""}`}
                       onClick={() => setActiveTab("valuation")}
                     >
@@ -3346,6 +3443,8 @@ export function FinanceModal({
                   <div className="finance-tab-content" hidden={activeTab !== "dossier"}>
                     <FinanceDossierPanel
                       symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
+                      syncVersion={tickerSyncVersion}
+                      onBackgroundSyncDetected={handleBackgroundSyncDetected}
                       onInsertIntoChat={onInsertIntoChat}
                       onOpenHelp={openHelpGuide}
                       onOpenInsiders={targetSym => {
@@ -3583,7 +3682,13 @@ export function FinanceModal({
                         </tbody>
                       </table>
                     </div>
-                  <FinanceStatements symbol={data.eod_ticker || data.yahoo_symbol || data.symbol} currency={data.currency} />
+                  <FinanceStatements
+                    symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
+                    currency={data.currency}
+                    defaultSection="balance"
+                    syncVersion={tickerSyncVersion}
+                    onBackgroundSyncDetected={handleBackgroundSyncDetected}
+                  />
                   </div>
                   )}
 
@@ -3593,6 +3698,22 @@ export function FinanceModal({
                     <FinanceStatements
                       symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
                       currency={data.currency}
+                      defaultSection="income"
+                      syncVersion={tickerSyncVersion}
+                      onBackgroundSyncDetected={handleBackgroundSyncDetected}
+                    />
+                  </div>
+                )}
+
+                {/* Tab 3c: Synthèse dédiée Stock & Key Fundamentals (Uncle Stock) */}
+                {(activeTab === "stock_key" || mountedSubTabs.stock_key) && (
+                  <div className="finance-tab-content" hidden={activeTab !== "stock_key"}>
+                    <FinanceStatements
+                      symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
+                      currency={data.currency}
+                      defaultSection="summary"
+                      syncVersion={tickerSyncVersion}
+                      onBackgroundSyncDetected={handleBackgroundSyncDetected}
                     />
                   </div>
                 )}

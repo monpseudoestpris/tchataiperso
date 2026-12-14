@@ -35,6 +35,17 @@ from .finance_portfolio_advisor import (
     is_pea_eligible,
     simulate_cash_allocation,
 )
+from .finance_portfolio_generator_filters import (
+    aggregate_simple_zone_counts,
+    compute_weighted_score_averages,
+    eval_ih_score,
+    eval_quality_health_score,
+    eval_uncle_stock_score,
+    expand_zone_weights,
+    extract_scores_from_json,
+    passes_quality_and_policy_filters,
+    score_target_dividend_alignment,
+)
 from .finance_screener_metrics import load_fx_to_eur_map
 from .finance_warehouse import _connect, get_snapshot, init_warehouse
 
@@ -416,6 +427,27 @@ BUILDER_CRITERIA_REGISTRY: list[CriterionSpec] = [
         evaluate=_eval_wide_moat,
     ),
     CriterionSpec(
+        id="uncle_stock_score",
+        label="Uncle Stock Score (/100)",
+        category="qualite_moat",
+        description="Favorise les entreprises obtenant le meilleur score composite global Uncle Stock (/100).",
+        evaluate=eval_uncle_stock_score,
+    ),
+    CriterionSpec(
+        id="ih_score",
+        label="IH Score (/9)",
+        category="qualite_moat",
+        description="Cible les sociétés régulières sur 9 critères fondamentaux (ROCE, faible semi-volatilité, dette maîtrisée).",
+        evaluate=eval_ih_score,
+    ),
+    CriterionSpec(
+        id="quality_health_score",
+        label="Quality & Financial Health (/100)",
+        category="qualite_moat",
+        description="Combine la qualité opérationnelle (Quality Score) et la santé du bilan (Financial Health).",
+        evaluate=eval_quality_health_score,
+    ),
+    CriterionSpec(
         id="fortress_balance",
         label="Bilan forteresse & Piotroski",
         category="solidite_croissance",
@@ -734,8 +766,8 @@ def _load_universe_for_builder(
                    s.currency, s.sector, s.price, s.pe_ttm, s.pe_forward, s.peg_ratio,
                    s.ev_ebitda, s.pb_ratio, s.fcf_yield_pct, s.dividend_yield_pct,
                    s.roic_pct, s.roe_pct, s.op_margin_pct, s.net_debt_ebitda,
-                   s.rev_cagr_3y_pct, s.eps_cagr_3y_pct, s.beta, s.piotroski_f,
-                   s.altman_z, s.mos_intrinsic_pct, s.metrics_json,
+                   s.rev_cagr_3y_pct, s.eps_cagr_3y_pct, s.beta, s.ih_score, s.piotroski_f,
+                   s.altman_z, s.mos_intrinsic_pct, s.scores_json, s.metrics_json,
                    t.rsi_14, t.sma200
             FROM finance_screener_snapshots s
             LEFT JOIN finance_screener_technicals t
@@ -743,7 +775,8 @@ def _load_universe_for_builder(
             WHERE s.asset_type = 'stock'
               AND COALESCE(s.is_primary_listing, 1) = 1
               AND s.price IS NOT NULL AND s.price > 0
-            LIMIT 3500
+            ORDER BY COALESCE(s.has_fundamentals, 0) DESC, COALESCE(s.market_cap, 0) DESC
+            LIMIT 5000
             """
         ).fetchall()
 
@@ -786,6 +819,7 @@ def _load_universe_for_builder(
         price_eur = round(price * fx_unit, 2)
         canon_country = canonicalize_country(r["country"], exchange=exch, symbol=sym) or str(r["country"] or "")
 
+        scores_extracted = extract_scores_from_json(r["scores_json"])
         merged: dict[str, Any] = {
             **dict(r),
             "symbol": sym,
@@ -798,6 +832,11 @@ def _load_universe_for_builder(
             "currency": curr,
             "price": round(price, 2),
             "price_eur": price_eur,
+            "ih_score": _num(r["ih_score"]),
+            "uncle_stock_score": scores_extracted["uncle_stock_score"],
+            "quality_score": scores_extracted["quality_score"],
+            "financial_health_score": scores_extracted["financial_health_score"],
+            "value_score": scores_extracted["value_score"],
             "roe_5y_avg_pct": _num(metrics.get("roe_5y_avg_pct")),
             "div_safety_score": _num(metrics.get("div_safety_score")),
             "div_consecutive_growth_years": int(_num(metrics.get("div_consecutive_growth_years")) or 0),
@@ -926,6 +965,90 @@ def _passes_dividend_filters(
     return True
 
 
+def preview_builder_universe_count(
+    db_path: Path,
+    user_id: str,
+    *,
+    pea_only: bool = False,
+    exclude_held: bool = False,
+    exclude_symbols: list[str] | None = None,
+    dividend_policy: str = "any",
+    no_dividend_strict: bool = False,
+    target_dividend_yield_pct: float | None = None,
+    dividend_profile: str = "",
+    min_dividend_yield_pct: float | None = None,
+    min_safety_score: float | None = None,
+    min_growth_streak_years: int | None = None,
+    min_chowder_score: float | None = None,
+    max_fcf_payout_pct: float | None = None,
+    payment_frequency: int | None = None,
+    min_uncle_score: float | None = None,
+    min_ih_score: float | None = None,
+    min_piotroski_f: float | None = None,
+    min_quality_score: float | None = None,
+    min_financial_health_score: float | None = None,
+    min_value_score: float | None = None,
+    min_mos_pct: float | None = None,
+    max_pe_ttm: float | None = None,
+) -> dict[str, Any]:
+    """Compte rapidement (0 crédit EODHD) les actions éligibles par zone et secteur pour un jeu de filtres."""
+    init_warehouse(db_path)
+    fx_map = load_fx_to_eur_map(db_path)
+    excl: set[str] = {str(s).strip().upper() for s in (exclude_symbols or []) if str(s).strip()}
+    if exclude_held:
+        with _connect(db_path) as conn:
+            rows = conn.execute(
+                "SELECT symbol FROM finance_user_portfolio_holdings WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
+            excl.update(str(r["symbol"]).upper() for r in rows)
+
+    raw_universe, _, _ = _load_universe_for_builder(
+        db_path, pea_only=pea_only, exclude_symbols=excl, fx_map=fx_map
+    )
+    by_zone: dict[str, int] = {z["id"]: 0 for z in BUILDER_ZONES}
+    by_sector: dict[str, int] = {s["id"]: 0 for s in BUILDER_SECTORS}
+    eligible = 0
+    for u in raw_universe:
+        if not _passes_dividend_filters(
+            u,
+            dividend_profile=dividend_profile,
+            min_dividend_yield_pct=min_dividend_yield_pct,
+            min_safety_score=min_safety_score,
+            min_growth_streak_years=min_growth_streak_years,
+            min_chowder_score=min_chowder_score,
+            max_fcf_payout_pct=max_fcf_payout_pct,
+            payment_frequency=payment_frequency,
+        ):
+            continue
+        if not passes_quality_and_policy_filters(
+            u,
+            min_uncle_score=min_uncle_score,
+            min_ih_score=min_ih_score,
+            min_piotroski_f=min_piotroski_f,
+            min_quality_score=min_quality_score,
+            min_financial_health_score=min_financial_health_score,
+            min_value_score=min_value_score,
+            min_mos_pct=min_mos_pct,
+            max_pe_ttm=max_pe_ttm,
+            dividend_policy=dividend_policy,
+            no_dividend_strict=no_dividend_strict,
+            target_dividend_yield_pct=target_dividend_yield_pct,
+        ):
+            continue
+        eligible += 1
+        by_zone[u["zone_id"]] = by_zone.get(u["zone_id"], 0) + 1
+        by_sector[u["sector_id"]] = by_sector.get(u["sector_id"], 0) + 1
+
+    return {
+        "eligible_count": eligible,
+        "total_universe_count": len(raw_universe),
+        "by_zone": by_zone,
+        "by_simple_zone": aggregate_simple_zone_counts(by_zone),
+        "by_sector": by_sector,
+    }
+
+
 def generate_custom_portfolio(
     db_path: Path,
     user_id: str,
@@ -937,10 +1060,14 @@ def generate_custom_portfolio(
     max_per_sector: int = 0,
     pea_only: bool = False,
     exclude_held: bool = False,
+    exclude_symbols: list[str] | None = None,
     max_single_stock_pct: float = 18.0,
     sector_weights: dict[str, float] | None = None,
     zone_weights: dict[str, float] | None = None,
     criteria_weights: dict[str, float] | None = None,
+    dividend_policy: str = "any",
+    no_dividend_strict: bool = False,
+    target_dividend_yield_pct: float | None = None,
     dividend_profile: str = "",
     min_dividend_yield_pct: float | None = None,
     min_safety_score: float | None = None,
@@ -948,6 +1075,14 @@ def generate_custom_portfolio(
     min_chowder_score: float | None = None,
     max_fcf_payout_pct: float | None = None,
     payment_frequency: int | None = None,
+    min_uncle_score: float | None = None,
+    min_ih_score: float | None = None,
+    min_piotroski_f: float | None = None,
+    min_quality_score: float | None = None,
+    min_financial_health_score: float | None = None,
+    min_value_score: float | None = None,
+    min_mos_pct: float | None = None,
+    max_pe_ttm: float | None = None,
 ) -> dict[str, Any]:
     """Génère ou agrandit un portefeuille selon Domaines %, Zones %, Critères & Filtres Dividendes."""
     init_warehouse(db_path)
@@ -975,10 +1110,12 @@ def generate_custom_portfolio(
                 ).fetchall()
                 held_syms = {str(r["symbol"]).upper() for r in rows}
 
-    raw_universe, _, _ = _load_universe_for_builder(
+    manual_excl = {str(s).strip().upper() for s in (exclude_symbols or []) if str(s).strip()}
+    combined_excl = (held_syms if exclude_held else set()) | manual_excl
+    raw_universe, _, raw_zone_counts = _load_universe_for_builder(
         db_path,
         pea_only=pea_only,
-        exclude_symbols=held_syms if exclude_held else set(),
+        exclude_symbols=combined_excl,
         fx_map=fx_map,
     )
     if not raw_universe:
@@ -1000,15 +1137,30 @@ def generate_custom_portfolio(
             max_fcf_payout_pct=max_fcf_payout_pct,
             payment_frequency=payment_frequency,
         )
+        and passes_quality_and_policy_filters(
+            u,
+            min_uncle_score=min_uncle_score,
+            min_ih_score=min_ih_score,
+            min_piotroski_f=min_piotroski_f,
+            min_quality_score=min_quality_score,
+            min_financial_health_score=min_financial_health_score,
+            min_value_score=min_value_score,
+            min_mos_pct=min_mos_pct,
+            max_pe_ttm=max_pe_ttm,
+            dividend_policy=dividend_policy,
+            no_dividend_strict=no_dividend_strict,
+            target_dividend_yield_pct=target_dividend_yield_pct,
+        )
     ]
+    eligible_universe_count = len(filtered_univ)
     if len(filtered_univ) >= 2:
         universe = filtered_univ
     elif len(filtered_univ) == 1 and n_lines <= 2:
         universe = filtered_univ
     else:
-        if filtered_univ != raw_universe:
+        if len(filtered_univ) != len(raw_universe):
             warnings.append(
-                f"Filtres dividendes stricts : {len(filtered_univ)} seul(s) titre(s) exact(s) en base locale ; sélection élargie aux meilleures actions disponibles."
+                f"Filtres qualité/dividendes stricts : {len(filtered_univ)} seul(s) titre(s) exact(s) en base locale ; sélection élargie aux meilleures actions disponibles."
             )
         universe = raw_universe
 
@@ -1023,7 +1175,12 @@ def generate_custom_portfolio(
         present = sorted({u["sector_id"] for u in universe})
         norm_sectors = {s: 100.0 / len(present) for s in present}
 
-    norm_zones = _normalize_pct_map(zone_weights or {}, valid_zones)
+    expanded_zones = expand_zone_weights(
+        zone_weights,
+        universe_zone_counts=raw_zone_counts,
+        pea_only=pea_only,
+    )
+    norm_zones = _normalize_pct_map(expanded_zones, valid_zones)
     if pea_only:
         # Restreindre automatiquement les cibles géographiques aux zones compatibles PEA si besoin
         pea_z = {z: v for z, v in norm_zones.items() if z in ("eurozone", "europe_ex_euro")}
@@ -1077,6 +1234,12 @@ def generate_custom_portfolio(
     crit_by_id = {c.id: c for c in BUILDER_CRITERIA_REGISTRY}
 
     # 1. Notation multicritère de chaque action de l'univers
+    target_yield_active = (
+        (dividend_policy or "any").strip().lower() == "dividend"
+        and target_dividend_yield_pct is not None
+        and target_dividend_yield_pct > 0
+    )
+    eff_total_w = crit_total_w + (1.5 if target_yield_active else 0.0)
     for item in universe:
         weighted_sum = 0.0
         badges: list[str] = []
@@ -1090,7 +1253,9 @@ def generate_custom_portfolio(
             weighted_sum += sc_val * cw
             if badge and len(badges) < 4:
                 badges.append(badge)
-        item["composite_score"] = round(weighted_sum / crit_total_w, 1)
+        if target_yield_active and target_dividend_yield_pct is not None:
+            weighted_sum += score_target_dividend_alignment(item, target_dividend_yield_pct) * 1.5
+        item["composite_score"] = round(weighted_sum / eff_total_w, 1)
         item["criteria_scores"] = sub_scores
         item["match_badges"] = badges
 
@@ -1265,6 +1430,18 @@ def generate_custom_portfolio(
                 "pe_ttm": round(pe_v, 1) if pe_v else None,
                 "roic_pct": round(roic_v, 1) if roic_v is not None else None,
                 "mos_intrinsic_pct": round(mos_v, 1) if mos_v is not None else None,
+                "uncle_stock_score": round(float(item["uncle_stock_score"]), 1)
+                if item.get("uncle_stock_score") is not None
+                else None,
+                "ih_score": round(float(item["ih_score"]), 1) if item.get("ih_score") is not None else None,
+                "piotroski_f": round(float(item["piotroski_f"]), 1) if item.get("piotroski_f") is not None else None,
+                "quality_score": round(float(item["quality_score"]), 1)
+                if item.get("quality_score") is not None
+                else None,
+                "financial_health_score": round(float(item["financial_health_score"]), 1)
+                if item.get("financial_health_score") is not None
+                else None,
+                "value_score": round(float(item["value_score"]), 1) if item.get("value_score") is not None else None,
                 "dividend_yield_pct": round(dy, 2),
                 "div_safety_score": _num(item.get("div_safety_score")),
                 "div_consecutive_growth_years": item.get("div_consecutive_growth_years") or 0,
@@ -1348,6 +1525,8 @@ def generate_custom_portfolio(
         if norm_zones.get(z, 0.0) > 0 or achieved_zone.get(z, 0.0) > 0
     ]
 
+    score_avgs = compute_weighted_score_averages([(ln, float(ln["amount_eur"])) for ln in lines_out])
+
     return {
         "expand_existing": bool(expand_existing),
         "summary": {
@@ -1355,12 +1534,17 @@ def generate_custom_portfolio(
             "lines_count": len(lines_out),
             "distinct_sectors": len(achieved_sec),
             "distinct_zones": len(achieved_zone),
+            "eligible_universe_count": eligible_universe_count,
             "annual_dividend_eur": round(annual_div_eur, 2),
             "monthly_dividend_eur": round(annual_div_eur / 12.0, 2),
             "dividend_yield_pct": round((annual_div_eur / capital) * 100.0, 2) if capital > 0 else 0.0,
+            "target_dividend_yield_pct": round(float(target_dividend_yield_pct), 2)
+            if target_dividend_yield_pct is not None
+            else None,
             "weighted_pe": round(pe_val_sum / pe_earn_sum, 1) if pe_earn_sum > 0 else None,
             "weighted_roic_pct": round(roic_w_sum / roic_val_sum, 1) if roic_val_sum > 0 else None,
             "weighted_mos_pct": round(mos_w_sum / mos_val_sum, 1) if mos_val_sum > 0 else None,
+            **score_avgs,
             "avg_composite_score": round(
                 sum(ln["composite_score"] for ln in lines_out) / max(1, len(lines_out)), 1
             ),

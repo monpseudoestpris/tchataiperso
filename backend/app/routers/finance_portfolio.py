@@ -439,18 +439,13 @@ async def ask_portfolio_advisor_endpoint(
         raise HTTPException(502, str(exc)) from exc
 
 
-class BuilderGenerateIn(BaseModel):
-    portfolio_id: str | None = Field(default="all", max_length=64)
-    expand_existing: bool = Field(default=False)
-    total_capital_eur: float = Field(default=10_000.0, ge=200.0, le=100_000_000.0)
-    target_lines: int = Field(default=10, ge=2, le=40)
-    max_per_sector: int = Field(default=0, ge=0, le=20)
+class BuilderPreviewCountIn(BaseModel):
     pea_only: bool = Field(default=False)
     exclude_held: bool = Field(default=False)
-    max_single_stock_pct: float = Field(default=18.0, ge=5.0, le=100.0)
-    sector_weights: dict[str, float] = Field(default_factory=dict)
-    zone_weights: dict[str, float] = Field(default_factory=dict)
-    criteria_weights: dict[str, float] = Field(default_factory=dict)
+    exclude_symbols: list[str] = Field(default_factory=list, max_length=100)
+    dividend_policy: str = Field(default="any", pattern="^(any|dividend|no_dividend)$")
+    no_dividend_strict: bool = Field(default=False)
+    target_dividend_yield_pct: float | None = Field(default=None, ge=0.0, le=20.0)
     dividend_profile: str = Field(default="", max_length=32)
     min_dividend_yield_pct: float | None = Field(default=None, ge=0.0, le=30.0)
     min_safety_score: float | None = Field(default=None, ge=0.0, le=100.0)
@@ -458,6 +453,26 @@ class BuilderGenerateIn(BaseModel):
     min_chowder_score: float | None = Field(default=None, ge=0.0, le=100.0)
     max_fcf_payout_pct: float | None = Field(default=None, ge=10.0, le=200.0)
     payment_frequency: int | None = Field(default=None, ge=0, le=12)
+    min_uncle_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    min_ih_score: float | None = Field(default=None, ge=0.0, le=9.0)
+    min_piotroski_f: float | None = Field(default=None, ge=0.0, le=9.0)
+    min_quality_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    min_financial_health_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    min_value_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    min_mos_pct: float | None = Field(default=None, ge=-100.0, le=95.0)
+    max_pe_ttm: float | None = Field(default=None, ge=1.0, le=200.0)
+
+
+class BuilderGenerateIn(BuilderPreviewCountIn):
+    portfolio_id: str | None = Field(default="all", max_length=64)
+    expand_existing: bool = Field(default=False)
+    total_capital_eur: float = Field(default=10_000.0, ge=200.0, le=100_000_000.0)
+    target_lines: int = Field(default=10, ge=2, le=40)
+    max_per_sector: int = Field(default=0, ge=0, le=20)
+    max_single_stock_pct: float = Field(default=18.0, ge=5.0, le=100.0)
+    sector_weights: dict[str, float] = Field(default_factory=dict)
+    zone_weights: dict[str, float] = Field(default_factory=dict)
+    criteria_weights: dict[str, float] = Field(default_factory=dict)
 
 
 class BuilderApplyLineIn(BaseModel):
@@ -485,6 +500,42 @@ async def get_portfolio_builder_catalog_endpoint(
     return get_builder_catalog(db_path, user.id)
 
 
+@router.post("/builder/preview-count")
+async def preview_portfolio_builder_count_endpoint(
+    payload: BuilderPreviewCountIn,
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    from ..finance_portfolio_builder import preview_builder_universe_count
+
+    db_path = warehouse_db_path(settings)
+    return preview_builder_universe_count(
+        db_path,
+        user.id,
+        pea_only=payload.pea_only,
+        exclude_held=payload.exclude_held,
+        exclude_symbols=payload.exclude_symbols,
+        dividend_policy=payload.dividend_policy,
+        no_dividend_strict=payload.no_dividend_strict,
+        target_dividend_yield_pct=payload.target_dividend_yield_pct,
+        dividend_profile=payload.dividend_profile,
+        min_dividend_yield_pct=payload.min_dividend_yield_pct,
+        min_safety_score=payload.min_safety_score,
+        min_growth_streak_years=payload.min_growth_streak_years,
+        min_chowder_score=payload.min_chowder_score,
+        max_fcf_payout_pct=payload.max_fcf_payout_pct,
+        payment_frequency=payload.payment_frequency,
+        min_uncle_score=payload.min_uncle_score,
+        min_ih_score=payload.min_ih_score,
+        min_piotroski_f=payload.min_piotroski_f,
+        min_quality_score=payload.min_quality_score,
+        min_financial_health_score=payload.min_financial_health_score,
+        min_value_score=payload.min_value_score,
+        min_mos_pct=payload.min_mos_pct,
+        max_pe_ttm=payload.max_pe_ttm,
+    )
+
+
 @router.post("/builder/generate")
 async def generate_portfolio_builder_endpoint(
     payload: BuilderGenerateIn,
@@ -505,10 +556,14 @@ async def generate_portfolio_builder_endpoint(
             max_per_sector=payload.max_per_sector,
             pea_only=payload.pea_only,
             exclude_held=payload.exclude_held,
+            exclude_symbols=payload.exclude_symbols,
             max_single_stock_pct=payload.max_single_stock_pct,
             sector_weights=payload.sector_weights,
             zone_weights=payload.zone_weights,
             criteria_weights=payload.criteria_weights,
+            dividend_policy=payload.dividend_policy,
+            no_dividend_strict=payload.no_dividend_strict,
+            target_dividend_yield_pct=payload.target_dividend_yield_pct,
             dividend_profile=payload.dividend_profile,
             min_dividend_yield_pct=payload.min_dividend_yield_pct,
             min_safety_score=payload.min_safety_score,
@@ -516,6 +571,14 @@ async def generate_portfolio_builder_endpoint(
             min_chowder_score=payload.min_chowder_score,
             max_fcf_payout_pct=payload.max_fcf_payout_pct,
             payment_frequency=payload.payment_frequency,
+            min_uncle_score=payload.min_uncle_score,
+            min_ih_score=payload.min_ih_score,
+            min_piotroski_f=payload.min_piotroski_f,
+            min_quality_score=payload.min_quality_score,
+            min_financial_health_score=payload.min_financial_health_score,
+            min_value_score=payload.min_value_score,
+            min_mos_pct=payload.min_mos_pct,
+            max_pe_ttm=payload.max_pe_ttm,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
