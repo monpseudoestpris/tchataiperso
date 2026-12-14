@@ -370,15 +370,18 @@ async def ingest_uploaded_file(
             local_text = "\n\n".join(
                 f"### Page {idx + 1}\n\n{txt.strip()}" for idx, txt in enumerate(page_texts) if txt.strip()
             )
+            from .vertex_ocr import has_vertex_ocr_access
+
             extraction_method = "local_pypdf"
-            if not settings.demo_mode and settings.enabled(settings.mistral_api_key):
+            use_vtx_ocr = has_vertex_ocr_access(settings)
+            if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
                 try:
                     _, ocr_text, _ = await documents.extract_document(
                         settings, unlocked_bytes, safe_filename, mode="auto"
                     )
                     if ocr_text and ocr_text.strip():
                         extracted_md = ocr_text.strip()[:120_000]
-                        extraction_method = "mistral_ocr_vision"
+                        extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
                 except Exception:
                     extracted_md = ""
             if not extracted_md and not local_text.strip() and not settings.demo_mode and settings.vision_model:
@@ -439,14 +442,17 @@ async def ingest_uploaded_file(
             extra_meta["extraction_method"] = "python_docx"
             extracted_md = (doc_text or "").strip()[:120_000]
     elif ext in _IMAGE_EXTENSIONS:
+        from .vertex_ocr import has_vertex_ocr_access
+
         extracted_md = f"![{stem_title}]({asset_url})\n\n"
         extraction_method = "image_only"
-        if not settings.demo_mode and settings.enabled(settings.mistral_api_key):
+        use_vtx_ocr = has_vertex_ocr_access(settings)
+        if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
             try:
                 _, ocr_text, _ = await documents.extract_document(settings, content, safe_filename, mode="auto")
                 if ocr_text and ocr_text.strip():
-                    extracted_md += f"## Texte extrait (Mistral OCR / Vision)\n\n{ocr_text.strip()[:40_000]}"
-                    extraction_method = "mistral_ocr_vision"
+                    extracted_md += f"## Texte extrait (OCR / Vision)\n\n{ocr_text.strip()[:40_000]}"
+                    extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
             except Exception:
                 pass
         if extraction_method == "image_only" and not settings.demo_mode and settings.vision_model:
@@ -603,14 +609,17 @@ async def attach_file_to_note(
             local_text = "\n\n".join(
                 f"### Page {idx + 1}\n\n{txt.strip()}" for idx, txt in enumerate(page_texts) if txt.strip()
             )
-            if not settings.demo_mode and settings.enabled(settings.mistral_api_key):
+            from .vertex_ocr import has_vertex_ocr_access
+
+            use_vtx_ocr = has_vertex_ocr_access(settings)
+            if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
                 try:
                     _, ocr_text, _ = await documents.extract_document(
                         settings, unlocked_bytes, safe_filename, mode="auto"
                     )
                     if ocr_text and ocr_text.strip():
                         extracted_md = ocr_text.strip()[:120_000]
-                        extraction_method = "mistral_ocr_vision"
+                        extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
                 except Exception:
                     extracted_md = ""
             if not extracted_md and not local_text.strip() and not settings.demo_mode and settings.vision_model:
@@ -631,13 +640,16 @@ async def attach_file_to_note(
             extracted_md = (doc_text or "").strip()[:120_000]
             extraction_method = "python_docx"
         elif ext in _IMAGE_EXTENSIONS:
+            from .vertex_ocr import has_vertex_ocr_access
+
             extracted_md = f"![{safe_filename}]({asset_url})"
-            if not settings.demo_mode and settings.enabled(settings.mistral_api_key):
+            use_vtx_ocr = has_vertex_ocr_access(settings)
+            if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
                 try:
                     _, ocr_text, _ = await documents.extract_document(settings, content, safe_filename, mode="auto")
                     if ocr_text and ocr_text.strip():
                         extracted_md += f"\n\n{ocr_text.strip()[:40_000]}"
-                        extraction_method = "mistral_ocr_vision"
+                        extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
                 except Exception:
                     pass
         elif video_mime is None and ext in _AUDIO_EXTENSIONS:

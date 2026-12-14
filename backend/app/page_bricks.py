@@ -424,7 +424,7 @@ async def execute_page_brick(
     target_model = (
         spec["model"]
         if spec.get("model") and spec["model"] != "auto"
-        else (fallback_model or getattr(settings, "default_model", None) or "openai/gpt-4o-mini")
+        else (fallback_model or getattr(settings, "default_model", None) or "google/gemini-2.5-flash")
     )
 
     out_spec = spec["output_spec"]
@@ -1557,7 +1557,7 @@ async def propose_app_diagram(
 ) -> dict[str, Any]:
     """Génère un diagramme d'architecture d'application (UI + Briques IA internes + flux) via LLM ou fallback."""
     clean_prompt = (prompt or "").strip()
-    target_model = model or getattr(settings, "page_model", None) or getattr(settings, "default_model", None) or "openai/gpt-4o-mini"
+    target_model = model or getattr(settings, "page_model", None) or getattr(settings, "default_model", None) or "google/gemini-2.5-flash"
 
     if getattr(settings, "demo_mode", False) or not has_llm_access(settings, target_model) or not clean_prompt:
         return _build_fallback_diagram(clean_prompt, title)
@@ -1703,7 +1703,7 @@ async def interview_app_diagram(
         raise HTTPException(422, "Décrivez d'abord l'application souhaitée.")
 
     user_turns = sum(1 for m in clean_msgs if m["role"] == "user")
-    target_model = model or getattr(settings, "page_model", None) or getattr(settings, "default_model", None) or "openai/gpt-4o-mini"
+    target_model = model or getattr(settings, "page_model", None) or getattr(settings, "default_model", None) or "google/gemini-2.5-flash"
 
     if getattr(settings, "demo_mode", False) or not has_llm_access(settings, target_model):
         return _build_fallback_interview(clean_msgs, force_finalize=force_finalize)
@@ -1966,7 +1966,7 @@ async def interview_app_diagram(
         raise HTTPException(422, "Décrivez d'abord l'application souhaitée.")
 
     user_turns = sum(1 for m in clean_msgs if m["role"] == "user")
-    target_model = model or getattr(settings, "page_model", None) or getattr(settings, "default_model", None) or "openai/gpt-4o-mini"
+    target_model = model or getattr(settings, "page_model", None) or getattr(settings, "default_model", None) or "google/gemini-2.5-flash"
 
     if getattr(settings, "demo_mode", False) or not has_llm_access(settings, target_model):
         return _build_fallback_interview(clean_msgs, force_finalize=force_finalize)

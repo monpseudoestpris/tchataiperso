@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
+
 DEFAULT_JARVIS_PERSONA_ID = "british_butler"
 
 JARVIS_PERSONAS: list[dict[str, str]] = [
@@ -212,7 +214,9 @@ _JARVIS_CONTRACT_BODY = """- PARTIE 1 — SYNTHÈSE ORALE (LUE À VOIX HAUTE, AV
   - Pour une question conversationnelle simple sans données tabulaires ni code, n'ajoute PAS `---HUD---`.
 - OUTILS & ACTIONS :
   - Utilise spontanément `finance_screener_query` et les outils `finance_*` pour toute question boursière, ratio, Piotroski, RSI, Isopression, MOAT ou watchlist (n'invente jamais un cours ou un score).
-  - Utilise `jarvis_web_search` pour l'actualité récente, `studio_*` si l'utilisateur demande d'ouvrir un Studio/graphique/vidéo, `jarvis_delegate_hermes` uniquement pour les missions de recherche/audit très longues en arrière-plan, et `jarvis_personal_notes` / `jarvis_personal_reminders` / `jarvis_system_status` / `jarvis_trigger_webhook` pour ses actions personnelles."""
+  - Utilise `jarvis_web_search` pour l'actualité récente, `studio_*` si l'utilisateur demande d'ouvrir un Studio/graphique/vidéo, `jarvis_delegate_hermes` uniquement pour les missions de recherche/audit très longues en arrière-plan, et `jarvis_personal_notes` / `jarvis_personal_reminders` / `jarvis_system_status` / `jarvis_trigger_webhook` pour ses actions personnelles.
+- SCHÉMAS VISUELS HUD : pour tout schéma moléculaire, courbe mathématique ou diagramme demandé, insère le bloc après `---HUD---` (jamais dans la partie orale) :
+""" + SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
 
 def resolve_jarvis_persona(persona_id: str | None) -> dict[str, str]:

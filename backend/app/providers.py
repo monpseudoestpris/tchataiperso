@@ -28,6 +28,7 @@ from .google_cloud import (
     can_fallback_to_model,
     check_response as _check_response,
     has_llm_access,
+    is_google_model,
     json_body as _json,
     open_chat_stream,
     post_chat_completion,
@@ -614,7 +615,7 @@ async def decide_web_search(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
 
     context = {
@@ -745,7 +746,7 @@ async def rewrite_smart_search_queries(
         getattr(settings, "search_query_model", None)
         or getattr(settings, "web_search_decision_model", None)
         or getattr(settings, "default_model", None)
-        or "google/gemini-3.8-flash"
+        or "google/gemini-3.5-flash-lite"
     )
     if not should_route_to_google_cloud(settings, model):
         _key(settings, "llm_api_key", "du fournisseur IA")
@@ -783,11 +784,19 @@ async def rewrite_smart_search_queries(
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
     try:
+        req_payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "temperature": 0,
+            "max_tokens": 1024 if is_google_model(model) else 256,
+        }
+        if is_google_model(model):
+            req_payload["reasoning_effort"] = "minimal"
         async with httpx.AsyncClient(timeout=_QUERY_REWRITE_TIMEOUT, follow_redirects=False) as client:
             response = await post_chat_completion(
                 settings,
-                {"model": model, "messages": messages, "stream": False,
-                 "temperature": 0, "max_tokens": 256},
+                req_payload,
                 client=client,
             )
         _check_response(response, "Fournisseur IA")
@@ -1115,7 +1124,7 @@ async def classify_conversation(
     current_title: str = "",
 ) -> dict[str, Any]:
     """Generate a concise title, theme, and 2-3 keywords using the auxiliary model (e.g. Mistral Small)."""
-    model = getattr(settings, "search_query_model", None) or getattr(settings, "default_model", "mistralai/mistral-small-3.2-24b-instruct")
+    model = getattr(settings, "search_query_model", None) or getattr(settings, "default_model", "google/gemini-3.5-flash-lite")
     if not should_route_to_google_cloud(settings, model):
         _key(settings, "llm_api_key", "du fournisseur IA")
     context = {
@@ -1152,24 +1161,46 @@ async def classify_conversation(
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
     try:
+        classify_payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "temperature": 0.1,
+            "max_tokens": 1024 if is_google_model(model) else 220,
+        }
+        if is_google_model(model):
+            classify_payload["reasoning_effort"] = "minimal"
         async with httpx.AsyncClient(timeout=_QUERY_REWRITE_TIMEOUT, follow_redirects=False) as client:
             response = await post_chat_completion(
                 settings,
-                {"model": model, "messages": messages, "stream": False,
-                 "temperature": 0.1, "max_tokens": 220},
+                classify_payload,
                 client=client,
             )
             if response.status_code in (400, 404, 422):
                 configured_models = getattr(settings, "models", None) or []
                 alt_model = next(
-                    (m["id"] for m in configured_models if isinstance(m, dict) and "mistral-small" in str(m.get("id", "")).lower() and m["id"] != model),
-                    getattr(settings, "default_model", ""),
+                    (
+                        m["id"]
+                        for m in configured_models
+                        if isinstance(m, dict)
+                        and any(tok in str(m.get("id", "")).lower() for tok in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash"))
+                        and m["id"] != model
+                    ),
+                    getattr(settings, "default_model", "google/gemini-3.5-flash-lite"),
                 )
                 if alt_model and can_fallback_to_model(settings, model, alt_model):
+                    alt_payload = {
+                        **classify_payload,
+                        "model": alt_model,
+                        "max_tokens": 1024 if is_google_model(alt_model) else 220,
+                    }
+                    if is_google_model(alt_model):
+                        alt_payload["reasoning_effort"] = "minimal"
+                    else:
+                        alt_payload.pop("reasoning_effort", None)
                     response = await post_chat_completion(
                         settings,
-                        {"model": alt_model, "messages": messages, "stream": False,
-                         "temperature": 0.1, "max_tokens": 220},
+                        alt_payload,
                         client=client,
                     )
         _check_response(response, "Fournisseur IA")
@@ -1525,7 +1556,7 @@ async def decompose_deep_search_objective(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "summary": (summary or "")[:1500],
@@ -1617,7 +1648,7 @@ async def plan_deep_search_queries(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "summary": summary[:2000],
@@ -1744,7 +1775,7 @@ async def validate_and_followup_deep_search(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "question_and_objective": query[:1500],
@@ -1940,7 +1971,7 @@ async def plan_deep_search_followup(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "question": query[:1500],
@@ -2039,7 +2070,7 @@ async def decompose_learn_objective(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "summary": (summary or "")[:1500],
@@ -2131,7 +2162,7 @@ async def plan_learn_queries(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "summary": summary[:2000],
@@ -2255,7 +2286,7 @@ async def validate_and_followup_learn(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     checklist = [dict(item) for item in (aspect_checklist or default_learn_aspect_checklist(query))]
     context = {
@@ -2447,7 +2478,7 @@ async def plan_learn_followup(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "learning_subject": query[:1500],
@@ -2855,7 +2886,7 @@ async def plan_report_outline(
     fallback_model = (
         getattr(settings, "search_query_model", None)
         or getattr(settings, "default_model", None)
-        or "mistralai/mistral-small-3.2-24b-instruct"
+        or "google/gemini-3.5-flash-lite"
     )
     context = {
         "user_question": query[:1500],
@@ -3141,7 +3172,7 @@ async def review_report_with_auditor(
     audit_model = (
         model
         or getattr(settings, "deep_search_audit_model", None)
-        or "openai/gpt-6-astra"
+        or "google/gemini-4-neon"
     )
     fallback_model = (
         getattr(settings, "deep_search_synthesis_model", None)
@@ -3947,15 +3978,31 @@ def filter_irrelevant_web_sources(
 
     stop_words = {
         "pour", "dans", "avec", "sur", "sous", "vers", "chez", "tout", "tous", "cette", "quel", "quelle",
+        "quels", "quelles", "peux", "peut", "pouvez", "chercher", "cherche", "rechercher", "recherche",
+        "trouver", "trouve", "donne", "donner", "dire", "parle", "parler", "retour", "retours", "internet",
+        "comment", "pourquoi", "quand", "sont", "faire", "avoir", "etre", "être", "plus", "très", "tres",
+        "bien", "aussi", "sans", "leur", "leurs", "notre", "votre", "nous", "vous", "mais", "donc", "alors",
+        "comme", "entre", "depuis", "avant", "apres", "après", "encore", "quelque", "quelques",
         "about", "with", "from", "that", "this", "what", "which", "when", "where", "have", "been", "were",
-        "review", "reviews", "avis", "mod", "mods", "mode", "version", "update", "patch", "reddit",
+        "review", "reviews", "avis", "feedback", "opinion", "opinions", "community", "search", "find",
+        "mod", "mods", "mode", "version", "update", "patch", "reddit",
         "site", "online", "free", "guide", "tuto", "forum",
+    }
+    short_stop_words = {
+        "les", "des", "une", "est", "sur", "par", "qui", "que", "pas", "aux", "ces", "ses", "mes", "tes",
+        "nos", "vos", "ton", "son", "mon", "ont", "été", "ete", "web", "net", "com", "org", "pdf", "oui",
+        "non", "moi", "toi", "lui", "eux", "ici", "peu", "bon", "the", "and", "for", "are", "but", "not",
+        "you", "all", "can", "had", "her", "was", "one", "our", "out", "how", "why", "who",
     }
     anchor_terms: set[str] = set()
     for q in queries:
         words = re.findall(r"[a-zA-ZÀ-ÿ0-9_\-]+", q.lower())
         for w in words:
-            if len(w) >= 4 and w not in stop_words and not w.isdigit():
+            if w.isdigit():
+                continue
+            if len(w) >= 4 and w not in stop_words:
+                anchor_terms.add(w)
+            elif len(w) == 3 and w not in short_stop_words and w.isalnum():
                 anchor_terms.add(w)
 
     generic_action_words = {

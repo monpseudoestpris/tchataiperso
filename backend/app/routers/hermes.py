@@ -48,7 +48,7 @@ async def hermes_status(
         "gateway_reachable": probe["reachable"],
         "gateway_url": probe["gateway_url"],
         "gateway_models": probe["gateway_models"],
-        "default_model": getattr(settings, "hermes_default_model", "nousresearch/hermes-3-llama-3.1-405b"),
+        "default_model": getattr(settings, "hermes_default_model", "google/gemini-4-hydrogen"),
         "tools": HERMES_TOOLS_CATALOG,
         "presets": HERMES_MISSION_PRESETS,
         "default_soul": DEFAULT_HERMES_SOUL,

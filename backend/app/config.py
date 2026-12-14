@@ -469,11 +469,13 @@ class Settings(BaseSettings):
     finance_exchange_catalog_ttl_hours: int = 24
     finance_exchange_auto_sync_enabled: bool = True
     finance_exchange_auto_sync_codes: str = ""
+    finance_auto_sync_hour: int = 4
+    finance_auto_sync_timezone: str = "Europe/Paris"
     database_url: str = ""
     demo_mode: bool = False
     llm_api_key: SecretStr = SecretStr("")
     llm_base_url: str = "https://openrouter.ai/api/v1"
-    llm_models: str = '[{"id":"google/gemini-4-hydrogen","name":"Google: Gemini 4 Hydrogen (Google Cloud)","vision":true},{"id":"openai/gpt-4o-mini","name":"GPT-4o mini","vision":true},{"id":"mistralai/mistral-small-3.2-24b-instruct","name":"Mistral Small 3.2","vision":true}]'
+    llm_models: str = '[{"id":"google/gemini-4-hydrogen","name":"Google: Gemini 4 Hydrogen (Google Cloud)","vision":true},{"id":"google/gemini-4-neon","name":"Google: Gemini 4 Neon (Google Cloud)","vision":true},{"id":"google/gemini-3.8-flash","name":"Google: Gemini 3.8 Flash (Google Cloud)","vision":true},{"id":"google/gemini-3.5-flash-lite","name":"Google: Gemini 3.5 Flash Lite (Google Cloud)","vision":true},{"id":"openai/gpt-4o-mini","name":"GPT-4o mini","vision":true}]'
     default_model: str = "google/gemini-4-hydrogen"
     searxng_url: str = ""
     brave_api_key: SecretStr = SecretStr("")
@@ -520,13 +522,13 @@ class Settings(BaseSettings):
     deep_search_max_tokens: int = 131072
     learn_mode_max_tokens: int = 98304
     code_mode_max_tokens: int = 131072
-    summary_model: str = "openai/gpt-4o-mini"
-    search_query_model: str = "google/gemini-3.8-flash"
+    summary_model: str = "google/gemini-3.5-flash-lite"
+    search_query_model: str = "google/gemini-3.5-flash-lite"
     web_search_decision_model: str = "google/gemini-3.5-flash-lite"
     deep_search_plan_model: str = "google/gemini-4-argon"
     deep_search_synthesis_model: str = "google/gemini-3.8-flash"
-    deep_search_audit_model: str = "openai/gpt-6-astra"
-    deep_search_engine: str = "sonar"
+    deep_search_audit_model: str = "google/gemini-4-neon"
+    deep_search_engine: str = "pipeline"
     deep_search_model: str = "perplexity/sonar-deep-research"
     blog_model: str = "google/gemini-3.5-flash-lite"
     page_model: str = "google/gemini-2.5-flash"
@@ -539,7 +541,7 @@ class Settings(BaseSettings):
     hermes_enabled: bool = True
     hermes_api_url: str = "http://127.0.0.1:8642"
     hermes_api_key: SecretStr = SecretStr("")
-    hermes_default_model: str = "nousresearch/hermes-3-llama-3.1-405b"
+    hermes_default_model: str = "google/gemini-4-hydrogen"
     hermes_max_cost_usd: float = 0.25
 
     @field_validator("llm_api_key", "brave_api_key", "mistral_api_key", "ideogram_api_key", "eod_historical_data_key", "eleven_labs_key", "google_api_key", "vertex_api_key", "hermes_api_key", mode="before")
@@ -811,10 +813,12 @@ class Settings(BaseSettings):
         has_gc = self.google_cloud_enabled
         if not has_openrouter:
             if has_gc:
+                from .google_cloud import is_google_model
+
                 merged = [dict(item) for item in DEFAULT_GOOGLE_CLOUD_MODELS]
                 seen = {m["id"] for m in merged}
                 for item in fallback:
-                    if item["id"] not in seen:
+                    if item["id"] not in seen and (is_google_model(item["id"]) or item["id"] == self.default_model):
                         merged.append(item)
                         seen.add(item["id"])
                 return attach_profiles_to_models(merged, self, category="llm")
@@ -1088,6 +1092,7 @@ class Settings(BaseSettings):
             "web_search_decision_model",
             "deep_search_plan_model",
             "deep_search_synthesis_model",
+            "deep_search_audit_model",
             "deep_search_engine",
             "deep_search_model",
             "blog_model",
@@ -1187,7 +1192,9 @@ class Settings(BaseSettings):
         if mode in {"vertex_oauth", "vertex_api_key", "gemini_api"}:
             return mode
         if mode == "auto":
-            if (self.google_cloud_project or "").strip():
+            from .google_cloud import has_container_or_explicit_adc_project
+
+            if (self.google_cloud_project or "").strip() or has_container_or_explicit_adc_project(self):
                 return "vertex_oauth"
             if _clean_api_key(self.vertex_api_key):
                 return "vertex_api_key"

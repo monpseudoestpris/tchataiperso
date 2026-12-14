@@ -614,10 +614,10 @@ async def interview_component_wizard(
         (model or "").strip()
         or getattr(settings, "page_model", None)
         or getattr(settings, "default_model", None)
-        or "openai/gpt-4o-mini"
+        or "google/gemini-3.8-flash"
     )
     if target_model == "auto":
-        target_model = getattr(settings, "default_model", None) or "openai/gpt-4o-mini"
+        target_model = getattr(settings, "default_model", None) or "google/gemini-3.8-flash"
 
     if getattr(settings, "demo_mode", False) or not has_llm_access(settings, target_model):
         draft = _heuristic_draft_from_text(combined_user_text, current_component)

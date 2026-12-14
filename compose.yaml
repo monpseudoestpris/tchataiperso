@@ -54,19 +54,24 @@ services:
       BLOG_MODEL: ${BLOG_MODEL:-google/gemini-3.5-flash-lite}
       IMAGE_PROMPT_MODEL: ${IMAGE_PROMPT_MODEL:-google/gemini-4-argon}
       SKILL_PROMPT_MODEL: ${SKILL_PROMPT_MODEL:-google/gemini-4-argon}
+      VISION_MODEL: ${VISION_MODEL:-google/gemini-3.8-flash}
+      SUMMARY_MODEL: ${SUMMARY_MODEL:-google/gemini-3.5-flash-lite}
       DEEP_SEARCH_MAX_TOKENS: ${DEEP_SEARCH_MAX_TOKENS:-131072}
       LEARN_MODE_MAX_TOKENS: ${LEARN_MODE_MAX_TOKENS:-98304}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-480}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
       SUMMARY_TEMPERATURE: ${SUMMARY_TEMPERATURE:-0.1}
-      DEEP_SEARCH_PLAN_MODEL: ${DEEP_SEARCH_PLAN_MODEL:-anthropic/claude-fable-5.1}
+      DEEP_SEARCH_ENGINE: ${DEEP_SEARCH_ENGINE:-pipeline}
+      DEEP_SEARCH_PLAN_MODEL: ${DEEP_SEARCH_PLAN_MODEL:-google/gemini-4-argon}
       DEEP_SEARCH_SYNTHESIS_MODEL: ${DEEP_SEARCH_SYNTHESIS_MODEL:-google/gemini-3.8-flash}
+      DEEP_SEARCH_AUDIT_MODEL: ${DEEP_SEARCH_AUDIT_MODEL:-google/gemini-4-neon}
+      SEARCH_QUERY_MODEL: ${SEARCH_QUERY_MODEL:-google/gemini-3.5-flash-lite}
       WEB_SEARCH_DECISION_MODEL: ${WEB_SEARCH_DECISION_MODEL:-google/gemini-3.5-flash-lite}
       AUTO_WEB_SEARCH: ${AUTO_WEB_SEARCH:-true}
       HERMES_ENABLED: ${HERMES_ENABLED:-true}
       HERMES_API_URL: http://clair-hermes:8642
       HERMES_API_KEY: ${HERMES_API_KEY:-}
-      HERMES_DEFAULT_MODEL: ${HERMES_DEFAULT_MODEL:-nousresearch/hermes-3-llama-3.1-405b}
+      HERMES_DEFAULT_MODEL: ${HERMES_DEFAULT_MODEL:-google/gemini-4-hydrogen}
       HERMES_MAX_COST_USD: ${HERMES_MAX_COST_USD:-0.25}
       # scripts/compose.sh --lan y ajoute l'origine http://<IP-LAN>:3001.
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://127.0.0.1:3001}
@@ -87,6 +92,7 @@ services:
       retries: 12
       start_period: 10s
     init: true
+    stop_grace_period: 60s
     restart: unless-stopped
 
   clair-web:
@@ -111,6 +117,7 @@ services:
       retries: 12
       start_period: 10s
     init: true
+    stop_grace_period: 60s
     restart: unless-stopped
 
   clair-hermes:

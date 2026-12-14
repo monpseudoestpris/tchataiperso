@@ -321,7 +321,7 @@ async def generate_study_material(
         else:
             clean_topic = "cette discussion"
 
-    chosen_model = model or getattr(settings, "default_model", "mistralai/mistral-small-3.2-24b-instruct")
+    chosen_model = model or getattr(settings, "default_model", "google/gemini-3.8-flash")
     if getattr(settings, "demo_mode", False) or not has_llm_access(settings, chosen_model):
         return fallback_study_material(transcript, kind, count, difficulty, clean_topic, course_text=course_text)
 

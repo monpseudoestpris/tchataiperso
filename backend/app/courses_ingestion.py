@@ -12,6 +12,7 @@ import zipfile
 from typing import Any
 
 import httpx
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -187,7 +188,10 @@ async def extract_uploaded_document(
         and getattr(settings, "mistral_api_key", None)
         and settings.mistral_api_key.get_secret_value().strip()
     )
-    has_vertex = bool(has_llm_access(settings) and not getattr(settings, "demo_mode", False))
+    from .vertex_ocr import extract_ocr_via_vertex, has_vertex_ocr_access
+
+    has_google_cloud_ocr = has_vertex_ocr_access(settings)
+    has_vertex = bool((has_google_cloud_ocr or has_llm_access(settings)) and not getattr(settings, "demo_mode", False))
 
     # Détection par signature binaire (Magic Bytes) au cas où le navigateur envoie application/octet-stream ou text/plain
     is_magic_pdf = content_bytes[:5] == b"%PDF-" or content_bytes.find(b"%PDF-", 0, 1024) >= 0
@@ -247,8 +251,8 @@ async def extract_uploaded_document(
         mistral_doc_summary = ""
         mistral_engine = ""
 
-        # A) Passe prioritaire : Mistral OCR 4.1 (`mistral-ocr-4-1`) avec annotations de figures et texte manuscrit
-        if mode in {"auto", "mistral"} and has_mistral:
+        # A) En mode auto, si Google Cloud Vertex AI est actif, on passe directement par Vertex Vision (zéro appel Mistral OCR)
+        if (mode == "mistral" and has_mistral) or (mode == "auto" and has_mistral and not has_google_cloud_ocr):
             try:
                 ext = await providers.extract_ocr(settings, content_bytes, mime, page_count=1)
                 mistral_pages = [{"index": p.index, "markdown": _format_mistral_page_markdown(p)} for p in ext.pages]
@@ -316,6 +320,23 @@ async def extract_uploaded_document(
             norm_bytes, page_count, _ = await asyncio.to_thread(normalize_unlocked_pdf, content_bytes, 300)
         except Exception:
             pass
+
+        if mode in {"auto", "google_vertex"} and has_google_cloud_ocr:
+            try:
+                vtx_ext = await extract_ocr_via_vertex(settings, norm_bytes, "application/pdf", page_count=page_count)
+                vtx_pages = [{"index": p.index, "markdown": strip_nul_text(p.markdown).strip()} for p in vtx_ext.pages]
+                vtx_joined = "\n\n".join(
+                    f"### Page {p['index'] + 1}\n\n{p['markdown']}" for p in vtx_pages if p["markdown"]
+                ).strip()
+                if vtx_joined:
+                    return _sanitize_extraction_result({
+                        "ocr_engine": f"google_vertex:{vtx_ext.model}",
+                        "ocr_text": vtx_joined,
+                        "ocr_pages": vtx_pages,
+                        "description_markdown": vtx_joined[:800],
+                    })
+            except (ProviderError, httpx.HTTPError, HTTPException) as exc:
+                _logger.warning("Vertex OCR PDF échoué sur Studio Cours, repli Mistral/local : %s", exc)
 
         if mode in {"auto", "mistral"} and has_mistral:
             try:

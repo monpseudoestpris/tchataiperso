@@ -1,6 +1,6 @@
 # 00 — Architecture Globale & Invariants Techniques
 
-> Source de vérité déclarative de l'existant (`tchataiperso` / **clAIr**). Décisions détaillées dans `docs/adr/0001` à `0017`.
+> Source de vérité déclarative de l'existant (`tchataiperso` / **clAIr**). Décisions détaillées dans `docs/adr/0001` à `0018`.
 
 ## 1. Stack & Topologie des Services
 
@@ -19,26 +19,27 @@ Mode local sans Docker supporté via SQLite (`PRAGMA foreign_keys=ON`, `journal_
 ## 2. Stockage & Flux de Données
 
 L'application utilise un stockage **hybride multi-moteurs** (`ADR-0001`, `ADR-0016`) :
-1. **PostgreSQL (`clair-db`)** : données transactionnelles et multi-utilisateurs (`users`, `auth_sessions`, `conversations`, `messages`, `memories`, `skills`, `attachments`, `arena_*`, `courses*`, `language_*`, `code_*`, `web_pages`, `dynamic_components`, `presentations`, `visual_documents`, `blogs`, `finance_watchlists`, `finance_saved_screeners`, `finance_backtest_strategies`, etc.). Pool SQLAlchemy : `pool_size=12`, `max_overflow=24`, `pool_timeout=30`.
+1. **PostgreSQL (`clair-db`)** : données transactionnelles et multi-utilisateurs (`users`, `auth_sessions`, `conversations`, `messages`, `memories`, `skills`, `attachments`, `arena_*`, `fb_*`, `courses*`, `language_*`, `code_*`, `web_pages`, `dynamic_components`, `presentations`, `visual_documents`, `blogs`, `finance_watchlists`, `finance_saved_screeners`, `finance_backtest_strategies`, etc.). Pool SQLAlchemy : `pool_size=12`, `max_overflow=24`, `pool_timeout=30`.
 2. **Entrepôt Finance SQLite WAL (`finance_warehouse.db` dans `FINANCE_DATA_DIR`)** : 27 tables (séries EOD, fondamentaux, snapshots screener `METRICS_SCHEMA_VERSION = 13`, historique annuel calculé `ANNUAL_COMPUTED_SCHEMA_VERSION = 4`, file fondamentaux, portefeuilles, runs backtest, jeu Finance, miroirs locaux de watchlists/screeners/stratégies PG).
 3. **Coffre Deuxième Cerveau (`BRAIN_DATA_DIR`)** : source de vérité en fichiers Markdown + frontmatter YAML dans `<brain_data_dir>/<safe_user_id>/`, versionnés par dépôt Git local + index SQLite WAL reconstructible (`brain_index.db`, FTS5 + chunks + embeddings).
-4. **Stockage disque applicatif (`APP_DATA_DIR`)** : pièces jointes (`uploads/`), images/sons générés, assets WebP des documents visuels, cache TTS LRU (max 512 MiB).
+4. **Stockage disque applicatif (`APP_DATA_DIR`)** : pièces jointes (`uploads/`), coffre du Studio Cours Flashback (`courses_vault/<safe_user_id>/{raw,derived}/`, `ADR-0018`), images/sons générés, assets WebP des documents visuels, cache TTS LRU (max 512 MiB).
 
 ## 3. Proxy Frontend & Streaming SSE (`ADR-0002`)
 
-- `frontend/next.config.ts` configure `proxyClientMaxBodySize: "45mb"`, `proxyTimeout: 660_000` et redirige `/api/:path*` et `/p/:path*` vers `BACKEND_URL` (`http://clair-api:8001`).
-- Les routes critiques SSE passent par **3 Route Handlers dédiés** (`frontend/app/api/`) pour empêcher le buffering (`X-Accel-Buffering: no`), filtrer les en-têtes hop-by-hop (`host`, `connection`, `content-length`, `x-forwarded-for`, `x-real-ip`) et valider l'identifiant (`^[A-Za-z0-9_-]{1,64}$`) :
+- `frontend/next.config.ts` configure `proxyClientMaxBodySize: "160mb"`, `proxyTimeout: 660_000` et redirige `/api/:path*` et `/p/:path*` vers `BACKEND_URL` (`http://clair-api:8001`).
+- Les routes critiques SSE passent par **4 Route Handlers dédiés** (`frontend/app/api/`) pour empêcher le buffering (`X-Accel-Buffering: no`), filtrer les en-têtes hop-by-hop (`host`, `connection`, `content-length`, `x-forwarded-for`, `x-real-ip`) et valider l'identifiant (`^[A-Za-z0-9_-]{1,64}$`) :
   - `POST /api/conversations/[id]/messages` (JSON ≤ 10 Mo, propage `Set-Cookie`)
   - `POST /api/conversations/[id]/jarvis` (binaire ≤ 16 Mo multipart côté proxy / 15 Mo audio backend, propage `Set-Cookie`)
   - `GET /api/arena/debates/[id]/events` (SSE GET ré-attachable, `X-Content-Type-Options: nosniff` + propagation `Set-Cookie`)
+  - `POST /api/flashback/chats/[sessionId]/messages` (SSE tuteurs IA du Studio Cours, JSON ≤ 512 Ko, `X-Accel-Buffering: no` + propagation `Set-Cookie`)
 - Les studios autonomes s'ouvrent dans des onglets dédiés via `/studio/[tool]` (`ADR-0011`).
 
 ## 4. Routage LLM Hybride (`ADR-0003`)
 
 Centralisé dans `backend/app/providers.py` et `backend/app/google_cloud.py` :
 - **Mode Démo (`DEMO_MODE=true`)** : réponses locales déterministes, aucun appel payant externe.
-- **Google Cloud (modèles `google/*`)** : `should_route_to_google_cloud()` sélectionne selon `GOOGLE_CLOUD_MODE` l'ordre `vertex_oauth` (ADC `/run/secrets/gcp-adc.json`) > `vertex_api_key` > `gemini_api`. Le prompt caching OpenRouter est désactivé sur cette route.
-- **OpenRouter (autres modèles ou repli)** : via `LLM_API_KEY`, avec prompt caching optionnel (`prepare_messages_for_caching`).
+- **Google Cloud (modèles `google/*`)** : `should_route_to_google_cloud()` sélectionne selon `GOOGLE_CLOUD_MODE` l'ordre `vertex_oauth` (auto-découverte du fichier ADC `/run/secrets/gcp-adc.json` et de son `project_id`/`quota_project_id`) > `vertex_api_key` > `gemini_api`. En `vertex_oauth`, un HTTP `404` régional sur `post_chat_completion` ou `open_chat_stream` retente automatiquement `locations/global` (et variante `-preview` pour `gemini-3*`/`gemini-4*`) sur Vertex AI avant tout échec ou repli. Le prompt caching OpenRouter est désactivé sur cette route.
+- **OpenRouter (autres modèles ou repli opt-in `GOOGLE_CLOUD_FALLBACK_OPENROUTER=true`)** : via `LLM_API_KEY`, avec prompt caching optionnel (`prepare_messages_for_caching`). Tous les modèles par défaut LLM/DeepSearch/Hermes/Multi-Agents ciblent Vertex AI (`google/*`) ; `DEFAULT_IMAGE_MODEL` reste `ideogram-4-5` et `visual_documents.py` conserve Mistral OCR, tandis que `vertex_ocr.py` (`google/gemini-3.8-flash`) assure l'OCR prioritaire hors Documents Illustrés dès que Google Cloud est actif.
 - **Normalisation du flux** : `ThinkTagSplitter` sépare les balises `<think>` en événements SSE `thought` vs `delta`. Les coupures fournisseur (`RECITATION`, `content_filter`, `length`) sont journalisées en `WARNING` et signalées par `_truncation_notice` en fin de flux.
 
 ## 5. Sécurité, Authentification & Isolation
@@ -51,7 +52,7 @@ Centralisé dans `backend/app/providers.py` et `backend/app/google_cloud.py` :
 
 ## 6. Cycle de Vie, Concurrence & Invariants
 
-- **Démarrage (`lifespan` dans `main.py`)** : `bootstrap_database()` (DDL idempotent + contrôle d'au moins 1 admin actif), chargement `ApiKeyVault`, configuration `finance_warehouse.db`, lancement des tâches de fond `brain_jobs` et (hors démo) synchro quotidienne Finance.
-- **Arrêt propre (`POST /api/system/prepare-shutdown`)** : active `app.state.shutting_down = True`, ce qui gèle toute écriture HTTP en `503` (hors `prepare-shutdown`, `resume`, `logout`), arrête coopérativement le worker `brain_jobs`, les jobs `arena_jobs` (mis en pause en base) et la synchro Finance, attend la fin des streams de tchat (`app.state.locks`), puis effectue un checkpoint WAL sur `finance_warehouse.db` et `brain_index.db`. `POST /api/system/resume` lève le gel et relance `brain_jobs`.
+- **Démarrage (`lifespan` dans `main.py`)** : `bootstrap_database()` (DDL idempotent + contrôle d'au moins 1 admin actif), chargement `ApiKeyVault`, configuration `finance_warehouse.db`, lancement des tâches de fond `brain_jobs`, `flashback_worker` (`fb_background_jobs`, remise en file sûre des jobs interrompus au boot) et (hors démo) synchro quotidienne Finance.
+- **Arrêt propre (`POST /api/system/prepare-shutdown`)** : active `app.state.shutting_down = True`, ce qui gèle toute écriture HTTP en `503` (hors `prepare-shutdown`, `resume`, `logout`), arrête coopérativement les workers `brain_jobs` et `flashback_worker`, les jobs `arena_jobs` (mis en pause en base), les ingestions `visual_doc_jobs` (basculées en `paused` sur checkpoint disque, sans relance auto au boot) et la synchro Finance, attend la fin des streams de tchat (`app.state.locks`), puis effectue un checkpoint WAL sur `finance_warehouse.db` et `brain_index.db`. `POST /api/system/resume` lève le gel et relance `brain_jobs` ainsi que `flashback_worker`.
 - **Concurrence** : verrous `asyncio.Lock` par `"{user_id}:{conversation_id}"` dans `app.state.locks` (retourne `409` en cas de double requête simultanée ; purge au-delà de 512 verrous inactifs).
 - **Mono-processus** : l'architecture actuelle repose sur un seul processus Uvicorn (singletons RAM : `locks`, `login_failures`, `sudo_failures`, `arena_jobs`, `hermes_leases`, `_WAKE_EVENT` Brain, état sync Finance).

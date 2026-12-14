@@ -14,9 +14,9 @@
 | --- | --- | --- |
 | Notes & Vues | `GET /tree`, `GET/POST /notes`, `GET /inbox`, `GET/PATCH/DELETE /notes/{id}`, `POST /notes/{id}/tasks/toggle`, `GET /notes/{id}/links`, `GET /daily`, `GET /briefing`, `GET /folder-table`, `PATCH /notes/{id}/property` | CRUD Markdown + tâches + propriétés frontmatter + vue tabulaire de dossier. |
 | Git & Graphe | `GET /notes/{id}/history`, `GET /history/{sha}`, `POST /restore`, `GET /graph`, `GET /graph/impact/{id}`, `GET /orphans`, `POST /reindex` | Historique par note, restauration de révision, graphe de liens et réindexation complète depuis le disque. |
-| Recherche & IA | `GET /search`, `POST /query`, `POST /ask`, `GET /notes/{id}/connections`, `POST /inline-ai` | Recherche hybride RRF 3 voies (FTS5 + TF-IDF + embeddings Gemini) et assistant contextuel. |
+| Recherche & IA | `GET /search`, `POST /query`, `POST /ask`, `GET /notes/{id}/connections`, `POST /inline-ai` | Recherche hybride RRF 3 voies (FTS5 + TF-IDF + embeddings `text-embedding-004` via Vertex AI `:predict` en priorité, repli Gemini Developer API) et assistant contextuel. |
 | Capture & Jobs | `POST /capture-express`, `.../confirm`, `.../async` (`202`), `GET /jobs`, `POST /jobs/{id}/retry` | Triage/enrichissement asynchrone par le worker `brain_jobs` (timeout 95 s) avec garde `sha256`. |
-| I/O & Exports | `POST /notes/{id}/attach[-file|-url]`, `POST /import-file`, `POST /import-zip`, `GET /export-zip`, `GET /assets/{asset_name}`, `GET /notes/{id}/html`, `POST /format-html`, `POST /from-saved-videos` | Import/export Markdown/ZIP, pièces jointes locales et rendu HTML. |
+| I/O & Exports | `POST /notes/{id}/attach[-file|-url]`, `POST /import-file`, `POST /import-zip`, `GET /export-zip`, `GET /assets/{asset_name}`, `GET /notes/{id}/html`, `POST /format-html`, `POST /from-saved-videos` | Import/export Markdown/ZIP, OCR PDF/images via `vertex_ocr.py` en priorité (repli Mistral OCR / `pypdf`), pièces jointes locales et rendu HTML. |
 | SRS & Savoir | `GET /srs`, `POST /srs/review`, `POST /notes/{id}/flashcards`, `POST /srs/quiz`, `GET /prerequisites`, `GET /notes/{id}/zoom[-summary]`, `/gardener*`, `/crystallize`, `/synthesize`, `/knowledge*` | Répétition espacée SM-2 (`srs.py`), tri topologique Kahn des prérequis, jardinier, cristallisation et synthèse multi-notes. |
 
 ## 3. Règles Métier & Cas Limites
@@ -28,6 +28,7 @@
   - Import ZIP plafonné à **500 fichiers** et **80 MiB décompressés** (`brain_io.py`).
   - `GET /api/brain/assets/{asset_name}` renvoie `X-Content-Type-Options: nosniff` et force `Content-Disposition: attachment` pour `.html`, `.htm` et `.svg`.
 - **Reconstructibilité** : `POST /api/brain/reindex` reconstruit intégralement l'index SQLite depuis les fichiers `.md` du coffre sans perte de contenu.
+- **Rendu scientifique & blocs dynamiques** : `brain-text-sanitizer` active `katex/contrib/mhchem` (`\ce{...}`) et `BrainLiveBlocks` rend en direct les blocs `query`, `calc` ainsi que les 7 schémas scientifiques inline (`clair-lewis`, `clair-molecule`, `clair-plot`, `clair-circuit`, `clair-geometry`, `mermaid`, `clair-svg`).
 
 ## 4. Critères d'Acceptation Vérifiables
 

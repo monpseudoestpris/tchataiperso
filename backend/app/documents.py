@@ -311,10 +311,15 @@ async def extract_document(settings: Settings, content: bytes, filename: str, mo
                       if text else None)
         return mime, text, extraction.model_dump() if extraction else None
     try:
-        if not settings.enabled(settings.mistral_api_key):
-            raise HTTPException(422, "Configurez MISTRAL_API_KEY pour analyser les PDF et images avec OCR 4.1.")
+        from .vertex_ocr import extract_ocr_via_vertex, has_vertex_ocr_access
+
+        use_vertex = has_vertex_ocr_access(settings)
+        has_mistral = settings.enabled(settings.mistral_api_key)
+        if not use_vertex and not has_mistral:
+            raise HTTPException(422, "Configurez Google Cloud Vertex AI ou MISTRAL_API_KEY pour analyser les PDF et images avec OCR 4.1.")
         page_count = pdf_page_count if mime == "application/pdf" else 1
-        async def _do_ocr():
+
+        async def _do_mistral_ocr():
             ext = await providers.extract_ocr(settings, content, mime, page_count=page_count)
             for page in ext.pages:
                 readable = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", page.markdown)
@@ -333,6 +338,15 @@ async def extract_document(settings: Settings, content: bytes, filename: str, mo
                         page.vision_description = await providers.describe_image(settings, image, "image/jpeg")
                         page.method = "vision"
             return ext
+
+        async def _do_ocr():
+            if use_vertex:
+                try:
+                    return await extract_ocr_via_vertex(settings, content, mime, page_count=page_count)
+                except (providers.ProviderError, HTTPException):
+                    if not has_mistral:
+                        raise
+            return await _do_mistral_ocr()
 
         extraction = await asyncio.wait_for(_do_ocr(), timeout=600)
         if len(extraction.model_dump_json().encode("utf-8")) > 4 * 1024 * 1024:

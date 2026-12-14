@@ -208,7 +208,7 @@ async def analyze_memories_with_agent(
                 client=client,
             )
             if resp.status_code in (400, 404, 422):
-                alt_model = getattr(settings, "default_model", "mistralai/mistral-small-3.2-24b-instruct")
+                alt_model = getattr(settings, "default_model", "google/gemini-3.5-flash-lite")
                 if alt_model and alt_model != model and can_fallback_to_model(settings, model, alt_model):
                     resp = await post_chat_completion(
                         settings,

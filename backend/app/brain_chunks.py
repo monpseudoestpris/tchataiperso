@@ -360,33 +360,138 @@ def _resolve_gemini_api_secret(settings: Any) -> str:
     return ""
 
 
-async def embed_single_query_gemini(settings: Any, query: str) -> np.ndarray | None:
-    """Vectorise une requête courte via l'API Gemini (sans modèle local). Retourne None hors-ligne/démo."""
-    if getattr(settings, "demo_mode", False) or not (query or "").strip():
+def _normalize_l2_vector(vals: Any) -> np.ndarray | None:
+    if not isinstance(vals, list) or not vals:
         return None
-    token = _resolve_gemini_api_secret(settings)
-    if not token:
-        return None
+    vec = np.asarray(vals, dtype=np.float32)
+    norm = float(np.linalg.norm(vec))
+    return vec / norm if norm > 0 else vec
+
+
+async def _fetch_google_embeddings(
+    settings: Any,
+    texts: list[str],
+    *,
+    task_type: str,
+    timeout: httpx.Timeout,
+) -> tuple[list[np.ndarray] | None, str]:
+    """Vectorise un ou plusieurs textes via Vertex AI (`:predict`) en priorité, avec repli Gemini Developer API."""
+    from .google_cloud import (
+        ProviderError,
+        clean_secret,
+        get_google_cloud_access_token,
+        resolve_google_cloud_mode,
+        vertex_api_host,
+    )
+
     raw_model = str(getattr(settings, "brain_embedding_model", "text-embedding-004") or "text-embedding-004").strip()
     model_slug = raw_model.split("/")[-1]
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_slug}:embedContent"
+    if not texts:
+        return [], model_slug
+
+    gc_mode = resolve_google_cloud_mode(settings)
+    instances = [{"content": t, "task_type": task_type} for t in texts]
+
+    if gc_mode == "vertex_oauth":
+        try:
+            oauth_tok, project = await get_google_cloud_access_token(settings)
+            cfg_loc = str(getattr(settings, "google_cloud_location", "global") or "global").strip().lower() or "global"
+            cand_locs = ["us-central1"] if cfg_loc == "global" else list(dict.fromkeys([cfg_loc, "us-central1"]))
+            headers = {"Authorization": f"Bearer {oauth_tok}", "Content-Type": "application/json"}
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                for loc in cand_locs:
+                    url = f"{vertex_api_host(loc)}/v1/projects/{project}/locations/{loc}/publishers/google/models/{model_slug}:predict"
+                    resp = await client.post(url, headers=headers, json={"instances": instances})
+                    if resp.status_code == 200:
+                        preds = resp.json().get("predictions") or []
+                        if len(preds) == len(texts):
+                            vecs = [
+                                _normalize_l2_vector((p.get("embeddings") or {}).get("values") if isinstance(p, dict) else None)
+                                for p in preds
+                            ]
+                            if all(v is not None for v in vecs):
+                                return [v for v in vecs if v is not None], model_slug
+                    if resp.status_code != 404:
+                        break
+        except (ProviderError, httpx.HTTPError, ValueError):
+            pass
+
+    if gc_mode == "vertex_api_key":
+        vkey = clean_secret(getattr(settings, "vertex_api_key", None))
+        if vkey:
+            url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_slug}:predict"
+            try:
+                async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                    resp = await client.post(
+                        url,
+                        headers={"x-goog-api-key": vkey, "Content-Type": "application/json"},
+                        json={"instances": instances},
+                    )
+                if resp.status_code == 200:
+                    preds = resp.json().get("predictions") or []
+                    if len(preds) == len(texts):
+                        vecs = [
+                            _normalize_l2_vector((p.get("embeddings") or {}).get("values") if isinstance(p, dict) else None)
+                            for p in preds
+                        ]
+                        if all(v is not None for v in vecs):
+                            return [v for v in vecs if v is not None], model_slug
+            except (httpx.HTTPError, ValueError):
+                pass
+
+    token = _resolve_gemini_api_secret(settings)
+    if not token:
+        return None, model_slug
+
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0), follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            if len(texts) == 1:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_slug}:embedContent"
+                resp = await client.post(
+                    url,
+                    headers={"x-goog-api-key": token, "Content-Type": "application/json"},
+                    json={"model": f"models/{model_slug}", "content": {"parts": [{"text": texts[0]}]}},
+                )
+                if resp.status_code != 200:
+                    return None, model_slug
+                single_vec = _normalize_l2_vector((resp.json().get("embedding") or {}).get("values"))
+                return ([single_vec] if single_vec is not None else None), model_slug
+
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_slug}:batchEmbedContents"
+            requests_payload = [
+                {"model": f"models/{model_slug}", "content": {"parts": [{"text": t}]}}
+                for t in texts
+            ]
             resp = await client.post(
                 url,
                 headers={"x-goog-api-key": token, "Content-Type": "application/json"},
-                json={"model": f"models/{model_slug}", "content": {"parts": [{"text": query.strip()[:1500]}]}},
+                json={"requests": requests_payload},
             )
-        if resp.status_code != 200:
-            return None
-        vals = (resp.json().get("embedding") or {}).get("values")
-        if not isinstance(vals, list) or not vals:
-            return None
-        vec = np.asarray(vals, dtype=np.float32)
-        norm = float(np.linalg.norm(vec))
-        return vec / norm if norm > 0 else vec
+            if resp.status_code != 200:
+                return None, model_slug
+            embeddings = resp.json().get("embeddings") or []
+            if len(embeddings) != len(texts):
+                return None, model_slug
+            vecs = [
+                _normalize_l2_vector(e.get("values") if isinstance(e, dict) else None)
+                for e in embeddings
+            ]
+            return ([v for v in vecs if v is not None] if all(v is not None for v in vecs) else None), model_slug
     except (httpx.HTTPError, ValueError):
+        return None, model_slug
+
+
+async def embed_single_query_gemini(settings: Any, query: str) -> np.ndarray | None:
+    """Vectorise une requête courte via Vertex AI ou l'API Gemini (sans modèle local). Retourne None hors-ligne/démo."""
+    if getattr(settings, "demo_mode", False) or not (query or "").strip():
         return None
+    vecs, _ = await _fetch_google_embeddings(
+        settings,
+        [query.strip()[:1500]],
+        task_type="RETRIEVAL_QUERY",
+        timeout=httpx.Timeout(5.0, connect=3.0),
+    )
+    return vecs[0] if vecs else None
 
 
 async def maybe_cache_gemini_embeddings(
@@ -396,19 +501,16 @@ async def maybe_cache_gemini_embeddings(
     *,
     max_new_chunks: int = 32,
 ) -> int:
-    """Calcule et met en cache dans `brain_embeddings` les embeddings API Gemini (0 modèle local).
-    S'efface silencieusement (retourne 0) en mode démo, hors-ligne ou sans clé API directe.
+    """Calcule et met en cache dans `brain_embeddings` les embeddings Vertex AI / Gemini (0 modèle local).
+    S'efface silencieusement (retourne 0) en mode démo, hors-ligne ou sans accès Google.
     """
     from .brain_index import connect_brain_db
+    from .google_cloud import resolve_google_cloud_mode
 
     if getattr(settings, "demo_mode", False):
         return 0
-    token = _resolve_gemini_api_secret(settings)
-    if not token:
+    if resolve_google_cloud_mode(settings) is None and not _resolve_gemini_api_secret(settings):
         return 0
-
-    raw_model = str(getattr(settings, "brain_embedding_model", "text-embedding-004") or "text-embedding-004").strip()
-    model_slug = raw_model.split("/")[-1]
 
     with connect_brain_db(brain_data_dir) as conn:
         to_embed = conn.execute(
@@ -426,53 +528,30 @@ async def maybe_cache_gemini_embeddings(
     if not to_embed:
         return 0
 
-    requests_payload = [
-        {
-            "model": f"models/{model_slug}",
-            "content": {"parts": [{"text": f"{r['heading']}\n{r['content']}"[:6000]}]},
-        }
-        for r in to_embed
-    ]
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_slug}:batchEmbedContents"
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0), follow_redirects=False) as client:
-            resp = await client.post(
-                url,
-                headers={"x-goog-api-key": token, "Content-Type": "application/json"},
-                json={"requests": requests_payload},
-            )
-        if resp.status_code != 200:
-            return 0
-        data = resp.json()
-        embeddings = data.get("embeddings") or []
-        if len(embeddings) != len(to_embed):
-            return 0
-    except (httpx.HTTPError, ValueError) as exc:
-        _logger.debug("Gemini embeddings optionnels ignorés : %s", type(exc).__name__)
+    texts = [f"{r['heading']}\n{r['content']}"[:6000] for r in to_embed]
+    vecs, model_slug = await _fetch_google_embeddings(
+        settings,
+        texts,
+        task_type="RETRIEVAL_DOCUMENT",
+        timeout=httpx.Timeout(8.0, connect=4.0),
+    )
+    if not vecs or len(vecs) != len(to_embed):
         return 0
 
     now_iso = utc_now_iso()
-    rows_to_insert: list[tuple[Any, ...]] = []
-    for row, emb_obj in zip(to_embed, embeddings, strict=False):
-        vals = emb_obj.get("values") if isinstance(emb_obj, dict) else None
-        if not isinstance(vals, list) or not vals:
-            continue
-        vec = np.asarray(vals, dtype=np.float32)
-        norm = float(np.linalg.norm(vec))
-        if norm > 0:
-            vec = vec / norm
-        rows_to_insert.append(
-            (
-                user_id,
-                str(row["note_id"]),
-                int(row["chunk_idx"]),
-                model_slug,
-                int(vec.shape[0]),
-                vec.tobytes(),
-                str(row["text_hash"]),
-                now_iso,
-            )
+    rows_to_insert: list[tuple[Any, ...]] = [
+        (
+            user_id,
+            str(row["note_id"]),
+            int(row["chunk_idx"]),
+            model_slug,
+            int(vec.shape[0]),
+            vec.tobytes(),
+            str(row["text_hash"]),
+            now_iso,
         )
+        for row, vec in zip(to_embed, vecs, strict=False)
+    ]
 
     if not rows_to_insert:
         return 0

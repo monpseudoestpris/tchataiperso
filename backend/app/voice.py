@@ -186,21 +186,21 @@ def resolve_stt_provider(settings: Any, requested: str | None = None) -> str | N
     if pref == "mistral":
         if has_mistral_direct:
             return "mistral"
-        if has_voxtral_or:
-            return "voxtral_openrouter"
-        return "google" if has_google else None
+        if has_google:
+            return "google"
+        return "voxtral_openrouter" if has_voxtral_or else None
     if pref == "voxtral_openrouter":
         return "voxtral_openrouter" if has_voxtral_or else ("google" if has_google else None)
     if pref == "google":
         return "google" if has_google else ("mistral" if has_mistral_direct else ("voxtral_openrouter" if has_voxtral_or else None))
 
-    # Mode auto : priorité absolue Voxtral (Mistral Direct si clé valide, sinon Voxtral via OpenRouter), puis Google Vertex
+    # Mode auto : Mistral Direct si clé valide, puis Google Cloud Vertex AI / Gemini, puis repli OpenRouter Voxtral
     if has_mistral_direct:
         return "mistral"
-    if has_voxtral_or:
-        return "voxtral_openrouter"
     if has_google:
         return "google"
+    if has_voxtral_or:
+        return "voxtral_openrouter"
     return None
 
 
@@ -598,9 +598,9 @@ async def transcribe_audio(
                 )
             except ProviderError:
                 if is_auto_provider:
-                    if _has_usable_openrouter_key(settings) and mime in {"audio/wav", "audio/mpeg"}:
+                    if resolve_stt_provider(settings, requested="google") == "google":
                         try:
-                            return await _transcribe_with_openrouter_voxtral(
+                            return await _transcribe_with_google(
                                 settings,
                                 http_client,
                                 audio_bytes=audio_bytes,
@@ -608,9 +608,10 @@ async def transcribe_audio(
                                 language=clean_lang,
                             )
                         except ProviderError:
-                            pass
-                    if resolve_stt_provider(settings, requested="google") == "google":
-                        return await _transcribe_with_google(
+                            if not (_has_usable_openrouter_key(settings) and mime in {"audio/wav", "audio/mpeg"}):
+                                raise
+                    if _has_usable_openrouter_key(settings) and mime in {"audio/wav", "audio/mpeg"}:
+                        return await _transcribe_with_openrouter_voxtral(
                             settings,
                             http_client,
                             audio_bytes=audio_bytes,

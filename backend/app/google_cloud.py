@@ -29,6 +29,7 @@ _ALLOWED_MODES = {"auto", "vertex_oauth", "vertex_api_key", "gemini_api", "disab
 _GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 _GEMINI_NATIVE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
+_DEFAULT_CONTAINER_ADC_PATH = Path("/run/secrets/gcp-adc.json")
 
 _OPENROUTER_ONLY_FIELDS = {
     "reasoning",
@@ -215,6 +216,41 @@ def is_google_model(model: str | None) -> bool:
     )
 
 
+def resolve_effective_adc_file(cred_path: str, *, allow_container_default: bool = True) -> Path | None:
+    clean = (cred_path or "").strip()
+    if any(ch in clean for ch in ("\r", "\n", "\x00")):
+        return None
+    if clean:
+        p = Path(clean).expanduser()
+        return p if p.is_file() else None
+    if allow_container_default and _DEFAULT_CONTAINER_ADC_PATH.is_file():
+        return _DEFAULT_CONTAINER_ADC_PATH
+    return None
+
+
+def read_adc_project_hint(adc_file: Path | None) -> str:
+    if adc_file is None or not adc_file.is_file():
+        return ""
+    try:
+        raw = json.loads(adc_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(raw, dict):
+        return ""
+    for key in ("project_id", "quota_project_id"):
+        cand = str(raw.get(key) or "").strip()
+        if cand and _PROJECT_ID_RE.fullmatch(cand):
+            return cand
+    return ""
+
+
+def has_container_or_explicit_adc_project(settings: Any) -> bool:
+    cred_path = str(getattr(settings, "google_application_credentials", "") or "").strip()
+    allow_container = bool(getattr(settings, "_watch_env", True))
+    adc_file = resolve_effective_adc_file(cred_path, allow_container_default=allow_container)
+    return bool(read_adc_project_hint(adc_file))
+
+
 def resolve_google_cloud_mode(settings: Any) -> str | None:
     if settings is None or getattr(settings, "demo_mode", False):
         return None
@@ -230,7 +266,7 @@ def resolve_google_cloud_mode(settings: Any) -> str | None:
     if mode in {"vertex_oauth", "vertex_api_key", "gemini_api"}:
         return mode
     if mode == "auto":
-        if str(getattr(settings, "google_cloud_project", "") or "").strip():
+        if str(getattr(settings, "google_cloud_project", "") or "").strip() or has_container_or_explicit_adc_project(settings):
             return "vertex_oauth"
         if clean_secret(getattr(settings, "vertex_api_key", None)):
             return "vertex_api_key"
@@ -241,7 +277,12 @@ def _has_google_cloud_credentials(settings: Any, mode: str | None) -> bool:
     if mode == "vertex_oauth":
         project = str(getattr(settings, "google_cloud_project", "") or "").strip()
         cred_path = str(getattr(settings, "google_application_credentials", "") or "").strip()
-        return bool(project or cred_path or str(getattr(settings, "google_cloud_mode", "")).strip().lower() == "vertex_oauth")
+        return bool(
+            project
+            or cred_path
+            or has_container_or_explicit_adc_project(settings)
+            or str(getattr(settings, "google_cloud_mode", "")).strip().lower() == "vertex_oauth"
+        )
     if mode == "vertex_api_key":
         return bool(clean_secret(getattr(settings, "vertex_api_key", None)))
     if mode == "gemini_api":
@@ -372,10 +413,15 @@ def _get_oauth_token_and_project_sync(cred_path: str, project_setting: str) -> t
     if clean_project and not _PROJECT_ID_RE.fullmatch(clean_project):
         raise ProviderError("Identifiant GOOGLE_CLOUD_PROJECT invalide.")
 
-    cache_key = (clean_cred_path, clean_project)
+    auto_container_file = (
+        _DEFAULT_CONTAINER_ADC_PATH if (not clean_cred_path and _DEFAULT_CONTAINER_ADC_PATH.is_file()) else None
+    )
+    effective_cred_key = clean_cred_path or (str(auto_container_file) if auto_container_file else "")
+    cache_key = (effective_cred_key, clean_project)
     with _AUTH_LOCK:
         cached = _AUTH_CACHE.get(cache_key)
         if cached is None:
+            resolved_file: Path | None = None
             try:
                 if clean_cred_path:
                     resolved_file = Path(clean_cred_path).expanduser()
@@ -383,6 +429,11 @@ def _get_oauth_token_and_project_sync(cred_path: str, project_setting: str) -> t
                         raise ProviderError(
                             "Le fichier GOOGLE_APPLICATION_CREDENTIALS est introuvable."
                         )
+                    credentials, detected_project = google.auth.load_credentials_from_file(
+                        str(resolved_file), scopes=[_CLOUD_SCOPE]
+                    )
+                elif auto_container_file is not None:
+                    resolved_file = auto_container_file
                     credentials, detected_project = google.auth.load_credentials_from_file(
                         str(resolved_file), scopes=[_CLOUD_SCOPE]
                     )
@@ -396,7 +447,11 @@ def _get_oauth_token_and_project_sync(cred_path: str, project_setting: str) -> t
                     "ou exécutez `gcloud auth application-default login`."
                 ) from None
 
-            resolved_project = clean_project or str(detected_project or "").strip()
+            resolved_project = (
+                clean_project
+                or str(detected_project or "").strip()
+                or read_adc_project_hint(resolved_file)
+            )
             if not resolved_project or not _PROJECT_ID_RE.fullmatch(resolved_project):
                 raise ProviderError(
                     "Configurez GOOGLE_CLOUD_PROJECT (ID de projet GCP valide) pour utiliser Vertex AI."
@@ -1050,22 +1105,52 @@ def _openrouter_target(
     return url, headers, payload, "Fournisseur IA"
 
 
+def _google_chat_fallback_targets(
+    bare: str,
+    loc: str,
+    mode: str,
+) -> list[tuple[str, str]]:
+    """Build ordered (location, bare_model) pairs so regional/preview 404s stay on Vertex AI."""
+    low = bare.lower()
+    needs_preview = (
+        (low.startswith("gemini-3") or low.startswith("gemini-4"))
+        and not low.endswith("-preview")
+    )
+    if mode == "vertex_oauth":
+        candidates: list[tuple[str, str]] = [(loc, bare)]
+        if loc != "global":
+            candidates.append(("global", bare))
+            if needs_preview:
+                candidates.append(("global", f"{bare}-preview"))
+        elif needs_preview:
+            candidates.append(("global", f"{bare}-preview"))
+        return candidates
+    if needs_preview:
+        return [(loc, bare), (loc, f"{bare}-preview")]
+    return [(loc, bare)]
+
+
 async def _google_cloud_target(
     settings: Any,
     payload: dict[str, Any],
     mode: str,
     *,
     stream: bool,
+    location_override: str | None = None,
+    bare_model_override: str | None = None,
 ) -> tuple[str, dict[str, str], dict[str, Any], str, bool]:
     """Build (url, headers, body, route_label, is_native_gemini)."""
-    adapted = adapt_openai_payload_for_google(payload, mode=mode, settings=settings)
-    bare_model = normalize_google_model_id(
+    effective_payload = payload
+    if bare_model_override:
+        effective_payload = {**payload, "model": f"google/{bare_model_override}"}
+    adapted = adapt_openai_payload_for_google(effective_payload, mode=mode, settings=settings)
+    bare_model = bare_model_override or normalize_google_model_id(
         str(payload.get("model") or ""), settings=settings, for_vertex_openapi=False
     )
 
     if mode == "vertex_oauth":
         token, project = await get_google_cloud_access_token(settings)
-        loc = _validate_location(settings)
+        loc = location_override or _validate_location(settings)
         host = vertex_api_host(loc)
         url = f"{host}/v1/projects/{project}/locations/{loc}/endpoints/openapi/chat/completions"
         headers = {
@@ -1135,10 +1220,36 @@ async def post_chat_completion(
 
         mode = resolve_google_cloud_mode(settings) or ""
         try:
-            url, headers, body, route_label, is_native = await _google_cloud_target(
-                settings, payload, mode, stream=False
-            )
-            resp = await _do_post(active_client, url, headers, body)
+            initial_bare = normalize_google_model_id(model, settings=settings, for_vertex_openapi=False)
+            initial_loc = _validate_location(settings) if mode == "vertex_oauth" else "global"
+            targets = _google_chat_fallback_targets(initial_bare, initial_loc, mode)
+            resp: httpx.Response | None = None
+            route_label = "Google Cloud (Vertex AI)"
+            is_native = False
+            chosen_bare = initial_bare
+            for idx, (cand_loc, cand_bare) in enumerate(targets):
+                url, headers, body, route_label, is_native = await _google_cloud_target(
+                    settings,
+                    payload,
+                    mode,
+                    stream=False,
+                    location_override=cand_loc if mode == "vertex_oauth" else None,
+                    bare_model_override=cand_bare if idx > 0 else None,
+                )
+                chosen_bare = cand_bare
+                resp = await _do_post(active_client, url, headers, body)
+                if resp.status_code == 404 and idx + 1 < len(targets):
+                    _logger.info(
+                        "%s HTTP 404 sur %s (%s) ; nouvel essai sur %s (%s)",
+                        route_label,
+                        cand_bare,
+                        cand_loc,
+                        targets[idx + 1][1],
+                        targets[idx + 1][0],
+                    )
+                    continue
+                break
+            assert resp is not None
             if not resp.is_success:
                 if fallback_or and has_or_key:
                     _logger.warning(
@@ -1152,8 +1263,7 @@ async def post_chat_completion(
                 return resp
             if is_native:
                 native_json = json_body(resp, route_label)
-                bare = normalize_google_model_id(model, settings=settings, for_vertex_openapi=False)
-                converted = gemini_native_to_openai_dict(native_json, bare)
+                converted = gemini_native_to_openai_dict(native_json, chosen_bare)
                 return httpx.Response(200, json=converted, request=resp.request)
             return resp
         except (ProviderError, httpx.HTTPError) as exc:
@@ -1241,54 +1351,77 @@ async def open_chat_stream(
 
         mode = resolve_google_cloud_mode(settings) or ""
         try:
-            url, headers, body, route_label, is_native = await _google_cloud_target(
-                settings, payload, mode, stream=True
-            )
-            headers.setdefault("Accept", "text/event-stream")
-            bare = normalize_google_model_id(model, settings=settings, for_vertex_openapi=False)
-            active_body = body
-            for _attempt in range(3):
-                async with AsyncExitStack() as gc_stack:
-                    resp = await gc_stack.enter_async_context(
-                        active_client.stream("POST", url, headers=headers, json=active_body)
-                    )
-                    if resp.is_success:
-                        sse_iter = (
-                            iter_gemini_sse_as_openai_data(resp, bare)
-                            if is_native
-                            else _iter_openai_sse_data(resp)
+            initial_bare = normalize_google_model_id(model, settings=settings, for_vertex_openapi=False)
+            initial_loc = _validate_location(settings) if mode == "vertex_oauth" else "global"
+            targets = _google_chat_fallback_targets(initial_bare, initial_loc, mode)
+            fallback_reason = "HTTP error"
+            for t_idx, (cand_loc, cand_bare) in enumerate(targets):
+                url, headers, body, route_label, is_native = await _google_cloud_target(
+                    settings,
+                    payload,
+                    mode,
+                    stream=True,
+                    location_override=cand_loc if mode == "vertex_oauth" else None,
+                    bare_model_override=cand_bare if t_idx > 0 else None,
+                )
+                headers.setdefault("Accept", "text/event-stream")
+                active_body = body
+                advance_target = False
+                for _attempt in range(3):
+                    async with AsyncExitStack() as gc_stack:
+                        resp = await gc_stack.enter_async_context(
+                            active_client.stream("POST", url, headers=headers, json=active_body)
                         )
-                        yield resp, sse_iter, route_label
-                        return
-                    err_preview = ""
-                    try:
-                        await resp.aread()
-                        err_preview = resp.text[:400].replace("\n", " ")
-                    except Exception:
-                        pass
-                    if resp.status_code == 400 and _is_output_token_limit_error(err_preview):
-                        stepped_body = _lower_max_tokens_in_body(active_body, is_native)
-                        if stepped_body is not None:
-                            _logger.warning(
-                                "Google Cloud HTTP 400 sur max_tokens pour %s ; nouvelle tentative avec plafond réduit.",
-                                bare,
+                        if resp.is_success:
+                            sse_iter = (
+                                iter_gemini_sse_as_openai_data(resp, cand_bare)
+                                if is_native
+                                else _iter_openai_sse_data(resp)
                             )
-                            active_body = stepped_body
-                            continue
-                    if not (fallback_or and has_or_key):
-                        if raise_on_error:
-                            if err_preview:
+                            yield resp, sse_iter, route_label
+                            return
+                        err_preview = ""
+                        try:
+                            await resp.aread()
+                            err_preview = resp.text[:400].replace("\n", " ")
+                        except Exception:
+                            pass
+                        if resp.status_code == 400 and _is_output_token_limit_error(err_preview):
+                            stepped_body = _lower_max_tokens_in_body(active_body, is_native)
+                            if stepped_body is not None:
                                 _logger.warning(
-                                    "Échec %s HTTP %s pour %s : %s",
-                                    route_label,
-                                    resp.status_code,
-                                    bare,
-                                    err_preview,
+                                    "Google Cloud HTTP 400 sur max_tokens pour %s ; nouvelle tentative avec plafond réduit.",
+                                    cand_bare,
                                 )
-                            check_response(resp, route_label)
-                        yield resp, _empty_sse_data(), route_label
-                        return
-                    fallback_reason = f"HTTP {resp.status_code}"
+                                active_body = stepped_body
+                                continue
+                        if resp.status_code == 404 and t_idx + 1 < len(targets):
+                            _logger.info(
+                                "%s stream HTTP 404 sur %s (%s) ; nouvel essai sur %s (%s)",
+                                route_label,
+                                cand_bare,
+                                cand_loc,
+                                targets[t_idx + 1][1],
+                                targets[t_idx + 1][0],
+                            )
+                            advance_target = True
+                            break
+                        if not (fallback_or and has_or_key):
+                            if raise_on_error:
+                                if err_preview:
+                                    _logger.warning(
+                                        "Échec %s HTTP %s pour %s : %s",
+                                        route_label,
+                                        resp.status_code,
+                                        cand_bare,
+                                        err_preview,
+                                    )
+                                check_response(resp, route_label)
+                            yield resp, _empty_sse_data(), route_label
+                            return
+                        fallback_reason = f"HTTP {resp.status_code}"
+                        break
+                if not advance_target:
                     break
             _logger.warning(
                 "Échec stream Google Cloud (%s) pour %s ; bascule OpenRouter activée",

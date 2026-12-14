@@ -164,7 +164,7 @@ def _resolve_model(settings: Settings, explicit_model: str | None, fallback_mode
     return (
         getattr(settings, "page_model", None)
         or getattr(settings, "default_model", None)
-        or "openai/gpt-4o-mini"
+        or "google/gemini-3.8-flash"
     )
 
 

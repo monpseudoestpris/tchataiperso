@@ -630,6 +630,11 @@ async def stream_jarvis_turn(
         model_entry = next((m for m in (settings.models or []) if m.get("id") == target_model), None)
         vision_ok = bool(model_entry.get("vision")) if isinstance(model_entry, dict) else False
 
+        if snapshot.get("visual_docs"):
+            from .visual_doc_retrieval import route_visual_doc_pages_via_toc
+
+            await route_visual_doc_pages_via_toc(settings, snapshot["visual_docs"], clean_text)
+
         llm_messages = build_context(
             settings=settings,
             summary=snapshot["summary"],

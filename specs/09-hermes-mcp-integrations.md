@@ -6,7 +6,7 @@
 
 L'agent autonome Hermes peut s'exécuter selon 3 modes (`hermes_agent.py`) :
 1. **`gateway`** : délègue l'exécution au conteneur `clair-hermes` (`http://clair-hermes:8642`), qui rappelle les outils de `clair-api` via JSON-RPC 2.0 MCP sur `CLAIR_MCP_URL` (`/api/hermes/mcp`).
-2. **`local_autonomous`** : boucle autonome exécutée directement dans `clair-api` (activée en bypass automatique si le modèle sélectionné route vers Google Cloud ou si `llm_api_key` provient du coffre-fort sans correspondance dans l'environnement du conteneur).
+2. **`local_autonomous`** : boucle autonome exécutée directement dans `clair-api` (modèle par défaut `HERMES_DEFAULT_MODEL=google/gemini-4-hydrogen`, activant en bypass automatique le routage Google Cloud Vertex AI ou l'utilisation d'une `llm_api_key` du coffre-fort sans correspondance dans l'environnement du conteneur).
 3. **`demo`** : simulation locale sans appel réseau externe lorsque `DEMO_MODE=true`.
 
 ## 2. Contrats d'Endpoints

@@ -451,7 +451,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_lawyer",
                 "name": "Maître Legrand",
                 "role": "Avocat & Juriste",
-                "model": "anthropic/claude-3.5-sonnet",
+                "model": "google/gemini-4-hydrogen",
                 "prompt": DEFAULT_AGENT_TEMPLATES[0]["prompt"],
                 "avatar": "⚖️",
                 "color": "#d97706",
@@ -460,7 +460,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_math",
                 "name": "Professeur Gauss",
                 "role": "Mathématiques & Logique",
-                "model": "deepseek/deepseek-r1",
+                "model": "google/gemini-4-neon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[1]["prompt"],
                 "avatar": "📐",
                 "color": "#2563eb",
@@ -469,7 +469,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_critic",
                 "name": "Socrate",
                 "role": "Avocat du Diable",
-                "model": "openai/gpt-4o",
+                "model": "google/gemini-4-argon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[6]["prompt"],
                 "avatar": "🧠",
                 "color": "#7c3aed",
@@ -486,7 +486,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_arch",
                 "name": "Alexandre",
                 "role": "Architecte Logiciel Senior",
-                "model": "anthropic/claude-3.5-sonnet",
+                "model": "google/gemini-4-hydrogen",
                 "prompt": DEFAULT_AGENT_TEMPLATES[2]["prompt"],
                 "avatar": "💻",
                 "color": "#0284c7",
@@ -495,7 +495,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_sec",
                 "name": "Capitaine Shield",
                 "role": "Expert Cybersécurité",
-                "model": "openai/gpt-4o",
+                "model": "google/gemini-4-argon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[3]["prompt"],
                 "avatar": "🛡️",
                 "color": "#dc2626",
@@ -504,7 +504,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_pragmatic",
                 "name": "Morgane",
                 "role": "Décideur Pragmatique",
-                "model": "deepseek/deepseek-r1",
+                "model": "google/gemini-4-neon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[8]["prompt"],
                 "avatar": "⚡",
                 "color": "#f59e0b",
@@ -521,7 +521,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_fin",
                 "name": "Marc",
                 "role": "Analyste Financier",
-                "model": "deepseek/deepseek-r1",
+                "model": "google/gemini-4-neon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[4]["prompt"],
                 "avatar": "📊",
                 "color": "#059669",
@@ -530,7 +530,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_law",
                 "name": "Maître Legrand",
                 "role": "Avocat d'Affaires",
-                "model": "anthropic/claude-3.5-sonnet",
+                "model": "google/gemini-4-hydrogen",
                 "prompt": DEFAULT_AGENT_TEMPLATES[0]["prompt"],
                 "avatar": "⚖️",
                 "color": "#d97706",
@@ -539,7 +539,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_creative",
                 "name": "Luna",
                 "role": "Directrice Créative",
-                "model": "openai/gpt-4o",
+                "model": "google/gemini-4-argon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[7]["prompt"],
                 "avatar": "🎨",
                 "color": "#ec4899",
@@ -556,7 +556,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_philosopher",
                 "name": "Socrate",
                 "role": "Philosophe & Contradicteur",
-                "model": "anthropic/claude-3.5-sonnet",
+                "model": "google/gemini-4-hydrogen",
                 "prompt": DEFAULT_AGENT_TEMPLATES[6]["prompt"],
                 "avatar": "🧠",
                 "color": "#7c3aed",
@@ -565,7 +565,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_creator",
                 "name": "Luna",
                 "role": "Créative Disruptive",
-                "model": "openai/gpt-4o",
+                "model": "google/gemini-4-argon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[7]["prompt"],
                 "avatar": "🎨",
                 "color": "#ec4899",
@@ -574,7 +574,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_moderator",
                 "name": "Morgane",
                 "role": "Arbitre Pragmatique",
-                "model": "deepseek/deepseek-r1",
+                "model": "google/gemini-4-neon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[8]["prompt"],
                 "avatar": "⚡",
                 "color": "#f59e0b",
@@ -591,7 +591,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_thesis",
                 "name": "Alexandre · Le Bâtisseur",
                 "role": "Défenseur de la Thèse (Vision & Potentiel)",
-                "model": "anthropic/claude-3.5-sonnet",
+                "model": "google/gemini-4-hydrogen",
                 "prompt": "Tu défends vigoureusement la thèse favorable. Tu valorises les opportunités, la croissance, les leviers d'innovation et les arguments audacieux avec énergie et conviction.",
                 "avatar": "🥊",
                 "color": "#059669",
@@ -600,7 +600,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_antithesis",
                 "name": "Maître Legrand · L'Opposant",
                 "role": "Porteur de l'Antithèse (Réfutation & Risques)",
-                "model": "openai/gpt-4o",
+                "model": "google/gemini-4-argon",
                 "prompt": "Tu attaques immédiatement la thèse. Tu démontes les hypothèses naïves, exposes les risques majeurs, les coûts réels et la fragilité du plan avec un regard sans concession.",
                 "avatar": "⚔️",
                 "color": "#dc2626",
@@ -609,7 +609,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_dialectic",
                 "name": "Socrate · Le Contradicteur",
                 "role": "Arbitre & Troisième Voie (Dépassement Critique)",
-                "model": "deepseek/deepseek-r1",
+                "model": "google/gemini-4-neon",
                 "prompt": "Tu renvoies les deux postures dos à dos. Tu montres les angles morts des deux côtés, déjoues le faux dilemme et proposes une troisième voie inattendue, tranchante et lucide.",
                 "avatar": "🧠",
                 "color": "#7c3aed",
@@ -626,7 +626,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_de_gaulle",
                 "name": "Le Général de Gaulle",
                 "role": "Souveraineté & Histoire",
-                "model": "anthropic/claude-3.5-sonnet",
+                "model": "google/gemini-4-hydrogen",
                 "prompt": DEFAULT_AGENT_TEMPLATES[10]["prompt"],
                 "avatar": "🎖️",
                 "color": "#1e3a8a",
@@ -635,7 +635,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_einstein",
                 "name": "Albert Einstein",
                 "role": "Pensée Fondamentale & Relativité",
-                "model": "deepseek/deepseek-r1",
+                "model": "google/gemini-4-neon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[12]["prompt"],
                 "avatar": "🌌",
                 "color": "#8b5cf6",
@@ -644,7 +644,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_stark",
                 "name": "Tony Stark (Iron Man)",
                 "role": "Génie Tech & Rupture",
-                "model": "openai/gpt-4o",
+                "model": "google/gemini-4-argon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[9]["prompt"],
                 "avatar": "🦾",
                 "color": "#e11d48",
@@ -661,7 +661,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_spielberg",
                 "name": "Steven Spielberg",
                 "role": "Narration & Émotion",
-                "model": "openai/gpt-4o",
+                "model": "google/gemini-4-argon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[14]["prompt"],
                 "avatar": "🎬",
                 "color": "#f97316",
@@ -670,7 +670,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_jordan",
                 "name": "Robert Jordan",
                 "role": "Worldbuilding & Complexité Épique",
-                "model": "anthropic/claude-3.5-sonnet",
+                "model": "google/gemini-4-hydrogen",
                 "prompt": DEFAULT_AGENT_TEMPLATES[15]["prompt"],
                 "avatar": "🐉",
                 "color": "#0d9488",
@@ -679,7 +679,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_camus",
                 "name": "Albert Camus",
                 "role": "Lucidité & Absurde",
-                "model": "deepseek/deepseek-r1",
+                "model": "google/gemini-4-neon",
                 "prompt": DEFAULT_AGENT_TEMPLATES[16]["prompt"],
                 "avatar": "🌊",
                 "color": "#475569",
@@ -781,7 +781,7 @@ async def generate_ai_persona(settings: Settings, name_or_concept: str, model: s
         '  "avatar": "Un emoji représentatif unique (ex: 🐻, 🦅, ⚡, 🎖️, 🏛️, 🗡️)",\n'
         '  "color": "Un code hexadécimal harmonieux (ex: #b91c1c)",\n'
         '  "prompt": "Consigne persona dense et complète (environ 80 à 150 mots) décrivant : qui est cette personne, sa vision du monde, sa posture philosophique ou tactique, son ton verbal (froid, enflammé, analytique, direct, etc.), ses obsessions stratégiques et sa façon d\'intervenir face à des problèmes complexes.",\n'
-        '  "suggested_model": "anthropic/claude-3.5-sonnet ou openai/gpt-4o ou deepseek/deepseek-r1"\n'
+        '  "suggested_model": "google/gemini-4-hydrogen ou google/gemini-4-neon ou google/gemini-4-argon"\n'
         "}\n\n"
         "Directives strictes :\n"
         "- Pas de markdown, pas de balises ```json ```, uniquement le JSON brut.\n"
@@ -849,7 +849,7 @@ def _fallback_generated_persona(name: str) -> dict[str, str]:
                 "Pour toi, seules comptent la volonté stratégique, la résilience économique et militaire, "
                 "et la défense sans concession de la sphère d'influence historique."
             ),
-            "suggested_model": "anthropic/claude-3.5-sonnet",
+            "suggested_model": "google/gemini-4-hydrogen",
         }
     if "napoleon" in lower:
         return {
@@ -862,7 +862,7 @@ def _fallback_generated_persona(name: str) -> dict[str, str]:
                 "« Impossible n'est pas français ». Face à tout problème, tu manœuvres avec rapidité, tu concentres tes forces "
                 "sur le point de rupture décisif et tu refuses la passivité ou l'indécision administrative."
             ),
-            "suggested_model": "anthropic/claude-3.5-sonnet",
+            "suggested_model": "google/gemini-4-hydrogen",
         }
     if "churchill" in lower:
         return {
@@ -875,7 +875,7 @@ def _fallback_generated_persona(name: str) -> dict[str, str]:
                 "détermination d'acier : « Si vous traversez l'enfer, continuez d'avancer ». Tu refuses la capitulation, "
                 "tu affrontes la réalité brute sans fard et tu galvanises les esprits face à l'adversité."
             ),
-            "suggested_model": "openai/gpt-4o",
+            "suggested_model": "google/gemini-4-argon",
         }
 
     # Profil générique soigné
@@ -889,7 +889,7 @@ def _fallback_generated_persona(name: str) -> dict[str, str]:
             f"et le tempérament caractéristiques de {name}. Tu exprimes tes avis avec précision, force d'argumentation "
             "et cohérence doctrinale, en apportant un éclairage original au débat multi-agents."
         ),
-        "suggested_model": "anthropic/claude-3.5-sonnet",
+        "suggested_model": "google/gemini-4-hydrogen",
     }
 
 
