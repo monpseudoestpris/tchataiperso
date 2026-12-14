@@ -27,8 +27,6 @@ import {
   X,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeKatex from "rehype-katex";
 import {
   deleteDeepSearchReport,
   fetchDeepSearchReport,
@@ -37,6 +35,12 @@ import {
   type DeepSearchReport,
   type Model,
 } from "@/lib/api";
+import {
+  markdownRehypePlugins,
+  markdownRemarkPlugins,
+  normalizeMathMarkdown,
+} from "@/components/chat-attachment-analysis";
+import { ChatDiagramBlock, extractDiagramFromPreChildren } from "@/components/diagrams/ChatDiagramBlock";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
 
 type DeepSearchModalProps = {
@@ -1027,8 +1031,8 @@ export function DeepSearchModal({
                 <article className="deepsearch-reader-prose markdown">
                   <ReactMarkdown
                     urlTransform={url => url}
-                    remarkPlugins={[remarkGfm]}
-                    rehypePlugins={[rehypeKatex]}
+                    remarkPlugins={markdownRemarkPlugins}
+                    rehypePlugins={markdownRehypePlugins}
                     components={{
                       img: ({ src, alt }) =>
                         typeof src === "string" && src.trim() ? (
@@ -1053,14 +1057,20 @@ export function DeepSearchModal({
                             )}
                           </span>
                         ) : null,
-                      pre: ({ children }) => (
-                        <div className="code-block">
-                          <div className="code-label">
-                            <span>Encart technique / Données / Code</span>
+                      pre: ({ children }) => {
+                        const diagram = extractDiagramFromPreChildren(children);
+                        if (diagram) {
+                          return <ChatDiagramBlock kind={diagram.kind} source={diagram.source} />;
+                        }
+                        return (
+                          <div className="code-block">
+                            <div className="code-label">
+                              <span>Encart technique / Données / Code</span>
+                            </div>
+                            <pre>{children}</pre>
                           </div>
-                          <pre>{children}</pre>
-                        </div>
-                      ),
+                        );
+                      },
                       table: ({ children }) => (
                         <div className="table-scroll">
                           <table>{children}</table>
@@ -1068,7 +1078,7 @@ export function DeepSearchModal({
                       ),
                     }}
                   >
-                    {activeReport.markdown_content}
+                    {normalizeMathMarkdown(activeReport.markdown_content)}
                   </ReactMarkdown>
                 </article>
 

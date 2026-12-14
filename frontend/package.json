@@ -50,6 +50,7 @@
     "maplibre-gl": "^6.19.0",
     "markmap-common": "^0.18.9",
     "markmap-view": "^0.18.13",
+    "mermaid": "^11.17.2",
     "motion": "^14.14.0",
     "next": "16.4.6",
     "react": "19.3.1",
@@ -58,6 +59,7 @@
     "rehype-katex": "7.0.1",
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
+    "smiles-drawer": "^2.4.2",
     "tailwind-merge": "^3.7.3",
     "technicalindicators": "^3.1.0"
   },

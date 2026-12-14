@@ -1,4 +1,5 @@
 import { injectArtifactInspectorHtml, parseMessageArtifacts } from "./artifacts";
+import { NON_CANVAS_DIAGRAM_LANGS } from "./diagrams/diagram-registry";
 import { buildBricksClientRuntimeScript, type PageBrick } from "./canvas-bricks";
 
 export type CanvasFile = {
@@ -232,6 +233,8 @@ export function extractCanvasFiles(
     const bodyLines = stripFirstLine ? fenceLines.slice(1) : fenceLines;
     const content = bodyLines.join("\n").replace(/\n+$/, "");
 
+    // Ignore les blocs de schémas scientifiques / exercices interactifs sans path explicite
+    if (!explicitPath && NON_CANVAS_DIAGRAM_LANGS.has(language)) return;
     // Ignore tiny inline-like snippets when unnamed unless explicitly in code mode
     if (!explicitPath && !includeUnnamed) return;
     if (!explicitPath && content.trim().length < 20 && !streamingBlock) return;

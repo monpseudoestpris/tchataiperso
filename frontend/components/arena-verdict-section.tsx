@@ -19,7 +19,9 @@ import {
 import {
   markdownRehypePlugins,
   markdownRemarkPlugins,
+  normalizeMathMarkdown,
 } from "@/components/chat-attachment-analysis";
+import { ChatDiagramBlock, extractDiagramFromPreChildren } from "@/components/diagrams/ChatDiagramBlock";
 import { ModelModal } from "@/components/model-modal";
 import type { Model } from "@/lib/api";
 import {
@@ -292,8 +294,17 @@ export function ArenaVerdictSection({
                 urlTransform={safeChatUrlTransform}
                 remarkPlugins={markdownRemarkPlugins}
                 rehypePlugins={markdownRehypePlugins}
+                components={{
+                  pre: ({ children }) => {
+                    const diagram = extractDiagramFromPreChildren(children);
+                    if (diagram) {
+                      return <ChatDiagramBlock kind={diagram.kind} source={diagram.source} streaming={showingLive} compact />;
+                    }
+                    return <pre>{children}</pre>;
+                  },
+                }}
               >
-                {displayedContent}
+                {normalizeMathMarkdown(displayedContent)}
               </ReactMarkdown>
             ) : (
               <span className={styles.durationTag}>Synthèse d&apos;arbitrage en cours…</span>

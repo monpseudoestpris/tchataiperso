@@ -23,7 +23,9 @@ import { ArenaVerdictSection, type LiveVerdictState } from "@/components/arena-v
 import {
   markdownRehypePlugins,
   markdownRemarkPlugins,
+  normalizeMathMarkdown,
 } from "@/components/chat-attachment-analysis";
+import { ChatDiagramBlock, extractDiagramFromPreChildren } from "@/components/diagrams/ChatDiagramBlock";
 import type { Model } from "@/lib/api";
 import { errorMessage } from "@/lib/api-client";
 import {
@@ -363,8 +365,17 @@ export function ArenaRoundView({
               urlTransform={safeChatUrlTransform}
               remarkPlugins={markdownRemarkPlugins}
               rehypePlugins={markdownRehypePlugins}
+              components={{
+                pre: ({ children }) => {
+                  const diagram = extractDiagramFromPreChildren(children);
+                  if (diagram) {
+                    return <ChatDiagramBlock kind={diagram.kind} source={diagram.source} streaming={Boolean(turn.isLive)} compact />;
+                  }
+                  return <pre>{children}</pre>;
+                },
+              }}
             >
-              {turn.content}
+              {normalizeMathMarkdown(turn.content)}
             </ReactMarkdown>
           ) : (
             <span className={styles.durationTag}>
@@ -830,8 +841,17 @@ export function ArenaRoundView({
                 urlTransform={safeChatUrlTransform}
                 remarkPlugins={markdownRemarkPlugins}
                 rehypePlugins={markdownRehypePlugins}
+                components={{
+                  pre: ({ children }) => {
+                    const diagram = extractDiagramFromPreChildren(children);
+                    if (diagram) {
+                      return <ChatDiagramBlock kind={diagram.kind} source={diagram.source} />;
+                    }
+                    return <pre>{children}</pre>;
+                  },
+                }}
               >
-                {zoomedTurn.content}
+                {normalizeMathMarkdown(zoomedTurn.content)}
               </ReactMarkdown>
             </div>
           </div>

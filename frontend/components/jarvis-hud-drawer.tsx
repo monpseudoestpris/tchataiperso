@@ -18,11 +18,15 @@ import {
   Webhook,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { isValidElement, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import {
+  markdownRehypePlugins,
+  markdownRemarkPlugins,
+  normalizeMathMarkdown,
+} from "@/components/chat-attachment-analysis";
+import { ChatInteractiveBlock, interactiveKindFromClass } from "@/components/chat-interactive-block";
+import { ChatDiagramBlock, extractDiagramFromPreChildren } from "@/components/diagrams/ChatDiagramBlock";
 import {
   ensureVisualDocFromFinanceReport,
   errorMessage,
@@ -211,11 +215,12 @@ export function JarvisHudDrawer({
 
   function renderRichMarkdown(raw: string, streaming: boolean) {
     const prepared = prepareStreamingVisualMarkdown(stripThinkBlock(raw), streaming);
-    const md = activeVisualDocs.length > 0 ? linkifyPageCitations(prepared, activeVisualDocs) : prepared;
+    const normalized = normalizeMathMarkdown(prepared);
+    const md = activeVisualDocs.length > 0 ? linkifyPageCitations(normalized, activeVisualDocs) : normalized;
     return (
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
+        remarkPlugins={markdownRemarkPlugins}
+        rehypePlugins={markdownRehypePlugins}
         components={{
           a: ({ href, children }) => {
             const citation = parsePageCitationHref(href);
@@ -303,6 +308,32 @@ export function JarvisHudDrawer({
                 onClick={() => onOpenLightbox({ src: strSrc, title: alt || "Schéma" })}
               />
             );
+          },
+          pre: ({ children }) => {
+            const child = Array.isArray(children) ? children[0] : children;
+            const props = (isValidElement(child) ? child.props : {}) as { className?: string; children?: ReactNode };
+            const interactive = interactiveKindFromClass(props.className);
+            if (interactive) {
+              return (
+                <ChatInteractiveBlock
+                  kind={interactive}
+                  source={String(props.children ?? "")}
+                  streaming={streaming}
+                />
+              );
+            }
+            const diagram = extractDiagramFromPreChildren(children);
+            if (diagram) {
+              return (
+                <ChatDiagramBlock
+                  kind={diagram.kind}
+                  source={diagram.source}
+                  streaming={streaming}
+                  compact
+                />
+              );
+            }
+            return <pre>{children}</pre>;
           },
         }}
       >

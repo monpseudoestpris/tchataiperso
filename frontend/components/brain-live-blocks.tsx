@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ChatDiagramBlock } from "@/components/diagrams/ChatDiagramBlock";
+import { diagramKindFromLang, type DiagramKind } from "@/lib/diagrams/diagram-registry";
 import {
   runBrainCalc,
   runBrainQuery,
@@ -14,23 +16,36 @@ interface ExtractedBlock {
   code: string;
 }
 
+interface ExtractedDiagramBlock {
+  kind: DiagramKind;
+  code: string;
+}
+
 export interface BrainLiveBlocksProps {
   body: string;
   onOpenNote: (noteId: string) => void;
 }
 
 export function BrainLiveBlocks({ body, onOpenNote }: BrainLiveBlocksProps) {
-  const blocks = useMemo<ExtractedBlock[]>(() => {
+  const { blocks, diagramBlocks } = useMemo(() => {
     const found: ExtractedBlock[] = [];
-    const regex = /```(query|calc)\s*\n([\s\S]*?)```/gi;
+    const diagrams: ExtractedDiagramBlock[] = [];
+    const regex = /```([a-z0-9_-]+)\s*\n([\s\S]*?)```/gi;
     let m: RegExpExecArray | null;
     while ((m = regex.exec(body)) !== null) {
-      const code = m[2].trim();
-      if (code) {
-        found.push({ kind: m[1].toLowerCase() as "query" | "calc", code });
+      const lang = (m[1] ?? "").toLowerCase();
+      const code = (m[2] ?? "").trim();
+      if (!code) continue;
+      if ((lang === "query" || lang === "calc") && found.length < 6) {
+        found.push({ kind: lang, code });
+      } else {
+        const dKind = diagramKindFromLang(lang);
+        if (dKind && diagrams.length < 6) {
+          diagrams.push({ kind: dKind, code });
+        }
       }
     }
-    return found.slice(0, 6);
+    return { blocks: found, diagramBlocks: diagrams };
   }, [body]);
 
   const [results, setResults] = useState<
@@ -67,10 +82,15 @@ export function BrainLiveBlocks({ body, onOpenNote }: BrainLiveBlocksProps) {
     };
   }, [blocks]);
 
-  if (blocks.length === 0) return null;
+  if (blocks.length === 0 && diagramBlocks.length === 0) return null;
 
   return (
-    <div className={styles.liveBlocksBar} aria-label="Blocs dynamiques évalués">
+    <div className={styles.liveBlocksBar} aria-label="Blocs dynamiques et schémas évalués">
+      {diagramBlocks.map((diag, idx) => (
+        <div key={`diag-${diag.kind}-${idx}`} className={styles.liveBlockCard}>
+          <ChatDiagramBlock kind={diag.kind} source={diag.code} compact />
+        </div>
+      ))}
       {results.map((item, idx) => (
         <div key={`${item.kind}-${idx}`} className={styles.liveBlockCard}>
           <div className={styles.liveBlockTitle}>

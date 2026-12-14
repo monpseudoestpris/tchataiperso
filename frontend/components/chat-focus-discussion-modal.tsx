@@ -17,8 +17,10 @@ import {
   useEffect,
   useRef,
   useState,
+  isValidElement,
   type CSSProperties,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import ReactMarkdown from "react-markdown";
 import {
@@ -26,6 +28,8 @@ import {
   markdownRemarkPlugins,
   normalizeMathMarkdown,
 } from "@/components/chat-attachment-analysis";
+import { ChatInteractiveBlock, interactiveKindFromClass } from "@/components/chat-interactive-block";
+import { ChatDiagramBlock, extractDiagramFromPreChildren } from "@/components/diagrams/ChatDiagramBlock";
 import { FocusMicReactor, type FocusMicPhase } from "@/components/focus-mic-reactor";
 import { errorMessage, type Message, type QaCacheHitMeta, type VisualDocQAItem, type VisualDocSummary } from "@/lib/api";
 import { safeChatUrlTransform, safeExternalHref } from "@/lib/url-safety";
@@ -821,6 +825,34 @@ export function ChatFocusDiscussionModal({
                               );
                             }
                             return <img src={srcStr} alt={alt || ""} className={styles.docFigureImg} />;
+                          },
+                          pre: ({ children }) => {
+                            const child = Array.isArray(children) ? children[0] : children;
+                            const props = (isValidElement(child) ? child.props : {}) as { className?: string; children?: ReactNode };
+                            const interactive = interactiveKindFromClass(props.className);
+                            if (interactive) {
+                              return (
+                                <ChatInteractiveBlock
+                                  kind={interactive}
+                                  source={String(props.children ?? "")}
+                                  streaming={isMsgStreaming}
+                                  onRegenerate={working ? undefined : (p) => void onSendText(p)}
+                                />
+                              );
+                            }
+                            const diagram = extractDiagramFromPreChildren(children);
+                            if (diagram) {
+                              return (
+                                <ChatDiagramBlock
+                                  kind={diagram.kind}
+                                  source={diagram.source}
+                                  streaming={isMsgStreaming}
+                                  compact
+                                  onSendPrompt={working ? undefined : (p) => void onSendText(p)}
+                                />
+                              );
+                            }
+                            return <pre>{children}</pre>;
                           },
                         }}
                       >

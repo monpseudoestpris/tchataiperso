@@ -43,7 +43,7 @@ const DEFAULT_AGENTS_INITIAL: AgentPersonaConfig[] = [
     id: "agent_lawyer",
     name: "Maître Legrand",
     role: "Avocat & Juriste",
-    model: "anthropic/claude-3.5-sonnet",
+    model: "google/gemini-4-hydrogen",
     prompt:
       "Tu es un avocat d'affaires chevronné et juriste exigeant. Ton rôle est d'analyser chaque situation sous l'angle du droit, des obligations contractuelles, des responsabilités civiles et pénales, des clauses ambiguës et de la conformité réglementaire. Tu traques sans complaisance les failles juridiques et signales les risques contentieux.",
     avatar: "⚖️",
@@ -53,7 +53,7 @@ const DEFAULT_AGENTS_INITIAL: AgentPersonaConfig[] = [
     id: "agent_math",
     name: "Professeur Gauss",
     role: "Mathématiques & Logique",
-    model: "deepseek/deepseek-r1",
+    model: "google/gemini-4-neon",
     prompt:
       "Tu es un professeur de mathématiques et chercheur en logique formelle. Ton approche repose sur la rigueur absolue, l'exactitude des calculs, la traque des failles logiques, la décomposition pas à pas et le raisonnement déductif. Tu démontres méthodiquement chaque assertion.",
     avatar: "📐",
@@ -63,7 +63,7 @@ const DEFAULT_AGENTS_INITIAL: AgentPersonaConfig[] = [
     id: "agent_critic",
     name: "Socrate",
     role: "Avocat du Diable & Critique",
-    model: "openai/gpt-4o",
+    model: "google/gemini-4-argon",
     prompt:
       "Tu es un philosophe dialecticien et l'avocat du diable en chef. Ton rôle est de détruire les faux consensus, de questionner les postulats évidents acceptés sans preuve, de souligner les angles morts et de tester la robustesse des idées contre le pire cas.",
     avatar: "🧠",
@@ -155,7 +155,7 @@ export function MultiAgentModal({
 }: MultiAgentModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const { favoritesSet, isFavorite, toggleFavorite } = useModelFavorites("llm");
-  const resolvedDefaultModel = defaultModel || models[0]?.id || "openai/gpt-4o";
+  const resolvedDefaultModel = defaultModel || models[0]?.id || "google/gemini-4-hydrogen";
   const [useSelectedModel, setUseSelectedModel] = useState<boolean>(
     activeConfig?.use_selected_model ?? true
   );
@@ -263,7 +263,7 @@ export function MultiAgentModal({
       id: `agent_${Date.now()}`,
       name: availableTemplate?.name || `Expert #${agents.length + 1}`,
       role: availableTemplate?.role || "Consultant Spécialiste",
-      model: defaultModel || models[0]?.id || "openai/gpt-4o",
+      model: defaultModel || models[0]?.id || "google/gemini-4-hydrogen",
       prompt: availableTemplate?.prompt || "Donne une analyse experte et rigoureuse de la question posée.",
       avatar: availableTemplate?.avatar || "🤖",
       color: availableTemplate?.color || COLOR_OPTIONS[agents.length % COLOR_OPTIONS.length],

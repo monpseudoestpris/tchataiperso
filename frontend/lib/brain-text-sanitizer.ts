@@ -8,6 +8,7 @@
  */
 
 import katex from "katex";
+import "katex/contrib/mhchem";
 
 const INVISIBLE_CHARS_RE = /[\u200B-\u200D\uFEFF\u00AD]/g;
 const LINE_SEP_RE = /[\u2028\u2029]/g;
