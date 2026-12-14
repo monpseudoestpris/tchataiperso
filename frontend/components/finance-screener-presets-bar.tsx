@@ -276,7 +276,7 @@ export function FinanceScreenerPresetsBar({
                 type="button"
                 className={styles.helpMiniBtn}
                 onClick={() => onOpenHelp("scores")}
-                title="Ouvrir le Guide 2/4 : Les 31 Scores Uncle Stock (36 chapitres)"
+                title="Ouvrir le Guide 2/4 : Les 31 Scores Fondamentaux (36 chapitres)"
               >
                 <BookOpen size={11} /> 31 Scores
               </button>
@@ -511,8 +511,8 @@ export function FinanceScreenerPresetsBar({
             className={`${styles.hygieneSelect} ${adviceFilter ? styles.selectActive : ""}`}
             value={adviceFilter}
             onChange={e => onChangeAdviceFilter(e.target.value)}
-            aria-label="Filtrer par Verdict Uncle Stock Advice"
-            title="Filtrer sur la recommandation globale Uncle Stock Advice"
+            aria-label="Filtrer par Verdict Global"
+            title="Filtrer sur la recommandation globale"
           >
             <option value="">Advice US : Tous</option>
             <option value="Strong Buy">Strong Buy</option>
@@ -526,8 +526,8 @@ export function FinanceScreenerPresetsBar({
             className={`${styles.hygieneSelect} ${categoryFilter ? styles.selectActive : ""}`}
             value={categoryFilter}
             onChange={e => onChangeCategoryFilter(e.target.value)}
-            aria-label="Filtrer par Catégorie Uncle Stock"
-            title="Filtrer sur les catégories Uncle Stock (Quality, Value, GARP, Dividend, Turnaround…)"
+            aria-label="Filtrer par Catégorie Fondamentale"
+            title="Filtrer sur les catégories fondamentales (Quality, Value, GARP, Dividend, Turnaround…)"
           >
             <option value="">Profil US : Tous</option>
             <option value="Quality">Quality</option>

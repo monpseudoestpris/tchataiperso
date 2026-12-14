@@ -30,7 +30,7 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
   intrinsic_value: {
     title: "Valeur intrinsèque globale (VI)",
     summary:
-      "Estimation de la valeur réelle d'une action indépendamment de son cours de bourse, calculée par moyenne pondérée de 12 méthodes indépendantes (ou 13 en mode fidèle Uncle Stock).",
+      "Estimation de la valeur réelle d'une action indépendamment de son cours de bourse, calculée par moyenne pondérée de 12 méthodes indépendantes (ou 13 en mode standard).",
     formula: "Σ (Poids_i × VI_i) / Σ Poids_i",
     interpretation:
       "À comparer directement au cours actuel via le ratio Cours / VI et la marge de sécurité.",
@@ -131,7 +131,7 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
   graham_formula: {
     title: "Formule de Benjamin Graham (Poids 3)",
     summary:
-      "Valorisation historique reliant le BPA normalisé, la croissance attendue g et le taux obligataire AAA (Y). Le mode corrigé corrige les parenthèses d'Uncle Stock.",
+      "Valorisation historique reliant le BPA normalisé, la croissance attendue g et le taux obligataire AAA (Y). Le mode corrigé ajuste le parenthésage standard.",
     formula: "V = BPA × (8,5 + 2g) × 4,4 / Y",
   },
   epv: {
@@ -170,9 +170,9 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
       "Variante de la formule de Lynch intégrant la solidité bilancielle (trésorerie nette par action ou ajustement du levier financier).",
   },
   price_ref: {
-    title: "Cours actuel (référence Uncle Stock — Poids 1)",
+    title: "Cours actuel (référence marché — Poids 1)",
     summary:
-      "Uncle Stock intègre le cours du marché avec un poids de 1 dans la moyenne pondérée ; le Mode Corrigé l'exclut pour rester 100 % indépendant du marché.",
+      "Le mode standard intègre le cours du marché avec un poids de 1 dans la moyenne pondérée ; le Mode Corrigé l'exclut pour rester 100 % indépendant du marché.",
   },
   hold_5y: {
     title: "Hold 5 Years (Poids 1)",
@@ -743,9 +743,9 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
   },
   // Scores & Indicateurs Uncle Stock (31)
   advice: {
-    title: "Advice (Verdict Uncle Stock)",
+    title: "Advice (Verdict Global)",
     summary:
-      "Synthèse décisionnelle classant le titre (Strong Buy, Buy, Hold, Sell, Strong Sell, Caution) selon l'Uncle Stock Score, la décote intrinsèque, le Trap Score, Quality, Value et Health.",
+      "Synthèse décisionnelle classant le titre (Strong Buy, Buy, Hold, Sell, Strong Sell, Caution) selon le Score Global Fondamental, la décote intrinsèque, le Trap Score, Quality, Value et Health.",
     interpretation: "Strong Buy/Buy exigent une décote (is_undervalued) et aucun signal critique de Value Trap.",
   },
   categories: {
@@ -766,7 +766,7 @@ export const FINANCE_GLOSSARY: Record<string, FinanceTermDefinition> = {
     interpretation: "Plus le Trap Score est bas (proche de 0), plus le risque de piège à valeur est faible.",
   },
   uncle_stock_score: {
-    title: "Uncle Stock Score (Score global)",
+    title: "Score Global Fondamental (/100)",
     summary:
       "Note composite globale de 0 à 100 combinant Qualité, Valeur, Rendement actionnaire, Équilibre financier, Santé financière, Croissance et Prévisibilité.",
     interpretation: "Mode Documenté divise par 1420 ; mode Vérifié aligne le dénominateur sur 1540 avec étirement sigmoïde (k = 4).",

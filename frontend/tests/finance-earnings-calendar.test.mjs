@@ -54,3 +54,16 @@ test("chat-app mounts EarningsTodayAlertModal and alert storage deduplicates per
   assert.match(storageSrc, /getUnseenEarningsSymbols/);
   assert.match(storageSrc, /writeDismissedEarningsSymbols/);
 });
+
+
+test("EarningsTodayAlertModal integrates monthly watchlist dividends via fetchUpcomingDividends", () => {
+  const apiSrc = fs.readFileSync(path.join(FRONTEND_DIR, "lib", "finance-api.ts"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(FRONTEND_DIR, "components", "earnings-today-alert-modal.tsx"), "utf8");
+  const storageSrc = fs.readFileSync(path.join(FRONTEND_DIR, "lib", "earnings-alert-storage.ts"), "utf8");
+  assert.match(apiSrc, /export async function fetchUpcomingDividends/);
+  assert.match(apiSrc, /\/finance\/dividends-upcoming/);
+  assert.match(storageSrc, /export function buildDividendAlertKey/);
+  assert.match(modalSrc, /fetchUpcomingDividends/);
+  assert.match(modalSrc, /Dividendes du mois/);
+  assert.match(modalSrc, /buildDividendAlertKey/);
+});

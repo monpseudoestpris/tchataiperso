@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Cours complet de trading et gestion du risque : styles de trading, ordres, mathématiques de l'espérance, position sizing, stop-loss, stratégies éprouvées, psychologie et plan de trading." />
+<title>Cours Complet de Trading &amp; Gestion du Risque — Académie Finance</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--paper:#ffffff;--surface2:#f8fafd;--text:#1e293b;--muted:#5b6b82;--line:#e1e8f1;--brand:#1d5bd6;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d99026;--danger:#fef2f2;--dangeredge:#dc2626;--shadow:0 12px 36px rgba(15,35,68,.06);--sidebar:#0f1d33;--sidebartext:#dae7fb;--code:#eaf1fa}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0b1320;--paper:#132035;--surface2:#182944;--text:#e5edf8;--muted:#9cb0ca;--line:#283a54;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#172d4e;--soft2:#12332d;--warn:#332716;--warnedge:#d69e49;--danger:#361a1e;--dangeredge:#f87171;--shadow:0 14px 42px rgba(0,0,0,.28);--sidebar:#080f1b;--sidebartext:#d3e2f5;--code:#1e334d}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.page{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh;max-width:1820px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:24px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b6280 transparent;align-self:start}
+.brand{padding:2px 12px 18px;margin-bottom:12px;border-bottom:1px solid rgba(218,231,251,.14)}
+.brand-mark{width:38px;height:38px;background:linear-gradient(135deg,#b4532a,#1d5bd6);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}
+.brand h2{margin:10px 0 3px;color:#fff;font-size:17px;font-weight:750;line-height:1.3}
+.brand p{color:#9bb0cc;font-size:12px;line-height:1.48;margin:0}
+.toc-search{padding:4px 10px 10px}
+.toc-search input{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(218,231,251,.18);background:rgba(255,255,255,.07);color:#fff;font-size:12.5px;font-family:inherit;outline:none}
+.toc-search input::placeholder{color:#8da4c2}
+.nav-label{text-transform:uppercase;color:#829ab9;font-weight:700;letter-spacing:1.1px;font-size:10px;padding:8px 12px 6px}
+#TOC ul{list-style:none;padding:0;margin:0}
+#TOC a{display:block;padding:6.5px 12px;color:#b8cae0;border-radius:8px;font-size:12.4px;line-height:1.36;font-weight:500;transition:background .15s,color .15s;border-left:2px solid transparent}
+#TOC a:hover,#TOC a.active{background:#1d3450;text-decoration:none;color:#fff;border-left-color:#4fd1c5}
+.content{min-width:0;padding:34px clamp(18px,3.8vw,60px) 60px}
+.hero{border-radius:20px;padding:clamp(24px,3.8vw,42px);background:linear-gradient(125deg,#2a1b3d 0%,#1d3557 52%,#0f666e 100%);color:#fff;box-shadow:0 16px 38px rgba(15,43,82,.16);margin:0 auto 28px;max-width:1140px}
+.hero .eyebrow{letter-spacing:1.8px;text-transform:uppercase;font-size:11px;font-weight:750;color:#99e6e2}
+.hero h1{margin:11px 0 14px;max-width:820px;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-1px;font-weight:800}
+.hero p{color:#d8e9fc;max-width:780px;line-height:1.62;font-size:14.8px;margin:0 0 18px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 18px}
+.chip{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);padding:4px 11px;border-radius:100px;color:#f2f8ff;font-size:11.2px;font-weight:650}
+.hero-actions button{border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.13);border-radius:8px;padding:8px 13px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,52px);box-shadow:var(--shadow);max-width:1140px;margin:0 auto}
+.lead{font-size:16.2px;line-height:1.78;color:var(--muted);margin:0 0 24px;max-width:74ch}
+.article h2{font-size:clamp(20px,2.2vw,26px);font-weight:790;letter-spacing:-.4px;line-height:1.25;margin:46px 0 15px;padding-bottom:10px;border-bottom:1px solid var(--line);scroll-margin-top:22px}
+.article h2:first-of-type{margin-top:20px}
+.article p,.article li{max-width:76ch}
+.article p{margin:10px 0 14px}
+.article ul,.article ol{margin:10px 0 18px;padding-left:22px}
+.article li{margin:5px 0}
+.table-wrap{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line);border-radius:11px}
+.article table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.52}
+.article table th{padding:10px 12px;text-align:left;background:var(--soft);color:var(--text);font-weight:740;border-bottom:1px solid var(--line)}
+.article table td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+.article tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 24%,transparent)}
+.formula{margin:16px 0;padding:14px 18px;overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:10px;font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:1.05em;text-align:center}
+.formula .caption{display:block;margin-top:5px;font-family:Inter,sans-serif;font-size:12px;color:var(--muted)}
+.box,.warn,.danger,.pro{padding:15px 18px;border-radius:12px;margin:18px 0 22px;border:1px solid var(--line);border-left:4px solid var(--brand2);background:var(--soft)}
+.box p,.warn p,.danger p,.pro p{margin:0;max-width:none}
+.warn{background:var(--warn);border-left-color:var(--warnedge)}
+.danger{background:var(--danger);border-left-color:var(--dangeredge)}
+.pro{background:var(--soft2);border-left-color:var(--brand2)}
+.article code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(max-width:960px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">TR</div>
+      <h2>Trading &amp; Risque</h2>
+      <p>Cours complet en 12 chapitres : ordres, position sizing, stratégies, psychologie &amp; plan de trading.</p>
+    </div>
+    <div class="toc-search"><input id="toc-filter" type="search" placeholder="Filtrer un chapitre…" /></div>
+    <div class="nav-label">Sommaire</div>
+    <nav id="TOC">
+      <ul>
+        <li><a href="#ch1">1. Styles de Trading &amp; Horizons</a></li>
+        <li><a href="#ch2">2. Mécanique des Ordres &amp; Exécution</a></li>
+        <li><a href="#ch3">3. Mathématiques du Risque &amp; Espérance</a></li>
+        <li><a href="#ch4">4. Position Sizing (Taille de Position)</a></li>
+        <li><a href="#ch5">5. Stop-Loss, Trailing Stop &amp; Prises de Profits</a></li>
+        <li><a href="#ch6">6. Gestion de Portefeuille &amp; Risque de Gap</a></li>
+        <li><a href="#ch7">7. 4 Stratégies Éprouvées pas-à-pas</a></li>
+        <li><a href="#ch8">8. Approche Hybride : Fondamental + Technique</a></li>
+        <li><a href="#ch9">9. Psychologie du Trader &amp; Biais Cognitifs</a></li>
+        <li><a href="#ch10">10. Routine Quotidienne &amp; Hebdomadaire</a></li>
+        <li><a href="#ch11">11. Journal, Métriques &amp; Backtesting</a></li>
+        <li><a href="#ch12">12. Plan de Trading Modèle Prêt à l'Emploi</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Académie Finance · Pilier 3/3</div>
+      <h1>Cours Complet de Trading &amp; Gestion du Risque</h1>
+      <p>Les amateurs cherchent le signal d'entrée parfait ; les professionnels maîtrisent la taille de position, l'espérance mathématique, le contrôle des drawdowns et la discipline d'exécution.</p>
+      <div class="chips">
+        <span class="chip">12 chapitres</span>
+        <span class="chip">Position Sizing · R:R · Espérance</span>
+        <span class="chip">4 Stratégies Complètes</span>
+        <span class="chip">Psychologie · Journal · Plan Modèle</span>
+      </div>
+      <div class="hero-actions">
+        <button id="theme-toggle" type="button">◐ &nbsp; Thème sombre</button>
+      </div>
+    </header>
+
+    <article class="article">
+      <p class="lead">On peut gagner de l'argent sur les marchés avec seulement <strong>40 % de trades gagnants</strong> si les gains moyens sont 3× supérieurs aux pertes moyennes — et tout perdre avec 80 % de trades gagnants si un seul trade non stoppé efface 40 % du capital.</p>
+
+      <h2 id="ch1">1. Styles de Trading &amp; Horizons</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Style</th><th>Durée moyenne</th><th>Timeframes</th><th>Atouts &amp; Contraintes</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Scalping</strong></td><td>Secondes à minutes</td><td>1 min / 5 min</td><td>Très intense, frais et spread critiques, exige une exécution quasi-algorithmique.</td></tr>
+            <tr><td><strong>Day Trading</strong></td><td>Intraday (flat le soir)</td><td>5 min / 15 min / 1 h</td><td>Zéro risque de gap nocturne, mais forte exigence de présence devant les écrans.</td></tr>
+            <tr><td><strong>Swing Trading</strong></td><td>Quelques jours à semaines</td><td>Journalier / Hebdo</td><td>Meilleur équilibre rendement / temps passé ; capture les vagues de 10–30 %.</td></tr>
+            <tr><td><strong>Position Trading</strong></td><td>Mois à trimestres</td><td>Hebdo / Mensuel</td><td>Suit les grandes tendances Phase 2 (Weinstein / Minervini), très peu de frais.</td></tr>
+            <tr><td><strong>Investissement Long Terme</strong></td><td>Années (3–15+ ans)</td><td>Mensuel + Fondamental</td><td>Intérêts composés maximaux, fiscalité optimisée, fondamental prioritaire.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="ch2">2. Mécanique des Ordres &amp; Exécution</h2>
+      <ul>
+        <li><strong>Ordre au Marché (Market)</strong> : exécution immédiate garantie, mais prix non garanti (risque de <em>slippage</em> sur les small caps peu liquides).</li>
+        <li><strong>Ordre Limite (Limit)</strong> : vous fixez le prix maximum d'achat (ou minimum de vente). Prix garanti, exécution non garantie.</li>
+        <li><strong>Ordre Stop (Stop-Loss / Stop d'achat)</strong> : se déclenche en ordre au marché dès que le cours touche un seuil. Utile pour couper une perte ou acheter un breakout.</li>
+        <li><strong>Ordre Stop-Limite</strong> : fixe un seuil de déclenchement ET une limite de prix (attention : peut ne pas être exécuté en cas de gap brutal).</li>
+        <li><strong>Trailing Stop (Stop suiveur)</strong> : remonte automatiquement à mesure que le cours progresse pour sécuriser les gains latents.</li>
+      </ul>
+
+      <h2 id="ch3">3. Mathématiques du Risque &amp; Espérance de Gain</h2>
+      <div class="formula">Espérance (E) = (Win% × Gain moyen) − (Loss% × Perte moyenne)<span class="caption">Exemple : 45 % de réussite avec un ratio R:R de 2,5:1 → E = (0,45 × 2,5R) − (0,55 × 1R) = +0,575R par trade.</span></div>
+      <p><strong>L'asymétrie mathématique des pertes (Drawdown) :</strong> plus une perte est profonde, plus le gain nécessaire pour revenir à l'équilibre explose :</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Perte subie (Drawdown)</th><th>−10 %</th><th>−20 %</th><th>−30 %</th><th>−50 %</th><th>−75 %</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Gain requis pour revenir à 0</strong></td><td>+11,1 %</td><td>+25,0 %</td><td>+42,9 %</td><td><strong>+100,0 %</strong></td><td><strong>+300,0 %</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="danger"><p><strong>Règle de survie absolue :</strong> Protéger le capital contre les pertes profondes (&gt; 20 %) est mathématiquement plus important que de trouver le prochain +100 %.</p></div>
+
+      <h2 id="ch4">4. Position Sizing (Taille de Position)</h2>
+      <p>Ne choisissez jamais un nombre d'actions au hasard. Calculez votre quantité à partir du <strong>risque maximum en euros</strong> que vous acceptez de perdre si votre stop est touché (typiquement <strong>0,5 % à 1 %</strong> du capital total par trade) :</p>
+      <div class="formula">Quantité d'actions = (Capital × Risque %) ÷ (Prix d'entrée − Prix du Stop-Loss)<span class="caption">Exemple : Capital 20 000 €, risque 1 % (200 €), entrée 100 €, stop 92 € (risque 8 €/action) → 200 ÷ 8 = 25 actions (2 500 € engagés).</span></div>
+      <ul>
+        <li><strong>Plafond par ligne</strong> : même avec un stop très serré, limitez une position individuelle à 10–15 % du portefeuille (pour absorber un gap imprévu).</li>
+        <li><strong>Critère de Kelly</strong> : <code>f* = W − (1 − W) / R</code>. En pratique, ne jamais dépasser un <strong>quart de Kelly</strong> (le Kelly plein génère une volatilité insupportable).</li>
+      </ul>
+
+      <h2 id="ch5">5. Stop-Loss, Trailing Stop &amp; Prises de Profits</h2>
+      <ul>
+        <li><strong>Stop structurel</strong> : placé juste sous le dernier creux significatif ou sous la base de consolidation (ex. <code>−0,5 × ATR</code> sous le support pour éviter les chasses aux stops).</li>
+        <li><strong>Passage à Breakeven (BE)</strong> : remonter le stop au prix d'entrée une fois que le trade a atteint <code>+1,5R</code> à <code>+2R</code> (jamais trop tôt, sinon vous vous faites sortir par le bruit normal).</li>
+        <li><strong>Prise de profits partielle (Scale-out)</strong> : vendre 1/3 à 1/2 de la position à <code>+2R</code> ou <code>+3R</code>, puis laisser courir le solde avec un trailing stop sur la <code>EMA 21</code> ou la <code>SMA 50</code> en clôture.</li>
+      </ul>
+
+      <h2 id="ch6">6. Gestion de Portefeuille &amp; Risque de Gap</h2>
+      <ul>
+        <li><strong>Corrélation sectorielle</strong> : détenir 5 semi-conducteurs en même temps ne fait pas 5 risques indépendants de 1 %, mais <strong>un seul pari de 5 %</strong> sur le même facteur !</li>
+        <li><strong>Risque de résultats (Earnings Gap)</strong> : vérifiez toujours le calendrier des résultats avant d'ouvrir un swing trade. Ne gardez une position à travers une publication que si vous disposez déjà d'un coussin de profit (&gt; 10–15 %) ou si vous êtes investisseur long terme.</li>
+        <li><strong>Exposition dynamique (Progressive Exposure de Minervini)</strong> : augmentez votre exposition quand vos trades récents fonctionnent ; réduisez la taille par deux en période de drawdown ou quand les indices passent sous la SMA 50.</li>
+      </ul>
+
+      <h2 id="ch7">7. 4 Stratégies Éprouvées pas-à-pas</h2>
+      <ol>
+        <li><strong>Breakout VCP (Momentum Leaders)</strong> : titre en Phase 2 (`Cours &gt; SMA50 &gt; SMA150 &gt; SMA200`), 2–4 contractions de volatilité, volumes secs dans la dernière contraction → achat sur cassure du pivot avec volume &gt; 1,5× moyenne, stop sous le dernier creux (5–8 %).</li>
+        <li><strong>Pullback sur EMA 21 / SMA 50</strong> : titre leader ayant déjà cassé à la hausse → attendre un repli ordonné à faible volume sur l'EMA 21 ou SMA 50 → entrée sur bougie de rebond haussier, stop sous le plus bas du repli.</li>
+        <li><strong>Episodic Pivot / PEAD (Post-Earnings Announcement Drift)</strong> : surprise bénéficiaire majeure + relèvement de guidance + gap haussier massif (&gt; +8 %) sur volume historique (&gt; 3× moyenne) → entrée sur cassure du plus haut de la première heure/séance, stop au bas de la bougie de gap.</li>
+        <li><strong>Mean Reversion Qualité sur Support</strong> : société fondamentalement excellente (ROCE &gt; 15 %, Score Global élevé) qui corrige vers un support majeur hebdomadaire avec RSI &lt; 35 en divergence haussière → entrée fractionnée en 2–3 paliers.</li>
+      </ol>
+
+      <h2 id="ch8">8. Approche Hybride : Fondamental + Technique</h2>
+      <div class="pro"><p><strong>La combinaison gagnante (CAN SLIM / GARP + Timing) :</strong> (1) Utilisez le <strong>Screener Fondamental</strong> pour ne garder que le top 10 % des entreprises (croissance BPA, ROCE élevé, FCF solide, bilan sain, valorisation raisonnable). (2) Utilisez l'<strong>Analyse Technique</strong> pour n'acheter que lorsque les institutionnels accumulent (Phase 2, Force Relative forte, pullback ou VCP). Vous évitez ainsi les « belles valeurs qui dorment 3 ans » et les « fusées spéculatives sans bénéfices ».</p></div>
+
+      <h2 id="ch9">9. Psychologie du Trader &amp; Biais Cognitifs</h2>
+      <ul>
+        <li><strong>FOMO (Fear Of Missing Out)</strong> : acheter un titre qui vient de prendre +20 % en 3 jours par peur de rater le train → presque toujours le pire point d'entrée.</li>
+        <li><strong>Effet de disposition</strong> : couper ses gagnants trop vite (pour « sécuriser » +5 %) et laisser courir ses perdants (en espérant revenir à zéro) — l'exact inverse de ce qui fait gagner.</li>
+        <li><strong>Revenge Trading</strong> : doubler la mise juste après une perte pour « se refaire ». Remède : pause obligatoire de 24 h dès 2 pertes consécutives ou perte journalière max atteinte.</li>
+        <li><strong>Biais de confirmation</strong> : ne lire que les avis qui confortent sa position. Remède : écrire systématiquement le scénario inverse (<em>bear case</em>) avant d'acheter.</li>
+      </ul>
+
+      <h2 id="ch10">10. Routine Quotidienne &amp; Hebdomadaire</h2>
+      <ul>
+        <li><strong>Week-end (45 min)</strong> : évaluer la santé des grands indices (S&amp;P 500, Nasdaq, CAC 40, Stoxx 600), passer vos screeners fondamentaux &amp; techniques, construire une watchlist courte de 5–10 setups A+ avec prix d'alerte.</li>
+        <li><strong>Quotidien après clôture (15 min)</strong> : vérifier les positions ouvertes, ajuster les trailing stops si nécessaire, préparer les ordres limites/stops pour le lendemain (jamais dans l'émotion en plein milieu de séance).</li>
+      </ul>
+
+      <h2 id="ch11">11. Journal de Trading, Métriques &amp; Backtesting</h2>
+      <p>Un trader sans journal répète les mêmes erreurs pendant des années. Notez pour chaque trade : <em>Date, Ticker, Setup, Risque initial (1R), Résultat en multiples de R, Capture graphique entrée/sortie, Note d'exécution (Ai-je suivi mon plan ?)</em>.</p>
+      <ul>
+        <li><strong>Profit Factor</strong> = <code>Gains bruts ÷ Pertes brutes</code> (&gt; 1,5 bon ; &gt; 2,0 excellent).</li>
+        <li><strong>Ratio de Sharpe / Sortino</strong> : rendement ajusté de la volatilité (Sortino ne pénalise que la volatilité baissière).</li>
+        <li><strong>Pièges du Backtesting</strong> : biais de survie (oublier les sociétés disparues), <em>look-ahead bias</em> (utiliser des chiffres non encore publiés à la date du trade) et sur-optimisation (trop de paramètres ajustés au passé).</li>
+      </ul>
+
+      <h2 id="ch12">12. Plan de Trading Modèle Prêt à l'Emploi</h2>
+      <div class="box"><p><strong>Exemple de règles écrites :</strong><br/>
+      • <strong>Univers</strong> : actions liquides (volume &gt; 1 M€/jour), Score Fondamental ≥ 55 ou croissance BPA &gt; 12 %.<br/>
+      • <strong>Filtre marché</strong> : exposition max 100 % si indice &gt; SMA 50 ; max 40 % si indice entre SMA 50 et SMA 200 ; 0–20 % si indice &lt; SMA 200.<br/>
+      • <strong>Risque</strong> : max 1 % du capital par trade, max 6 % de risque cumulé ouvert, coupe-circuit mensuel à −6 %.<br/>
+      • <strong>Entrée / Sortie</strong> : R:R minimum 2,5:1 ; stop-loss placé dès l'exécution (jamais élargi !) ; prise partielle 1/3 à +2R, solde suivi sur EMA 21 / SMA 50.</p></div>
+    </article>
+  </main>
+</div>
+<script>
+(function(){
+  const btn = document.getElementById('theme-toggle');
+  function apply(mode){
+    document.documentElement.dataset.theme = mode;
+    if(btn) btn.textContent = mode === 'dark' ? '◐ \u00a0 Thème clair' : '◐ \u00a0 Thème sombre';
+  }
+  if(btn) btn.addEventListener('click', () => apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  const filter = document.getElementById('toc-filter');
+  if(filter){
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      document.querySelectorAll('#TOC li').forEach(li => {
+        li.style.display = !q || li.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

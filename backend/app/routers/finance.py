@@ -121,6 +121,10 @@ async def get_finance_details(
     ),
     range: ChartRange = Query(DEFAULT_CHART_RANGE, description="Durée d'affichage de la courbe"),
     refresh: bool = Query(False, description="Forcer le re-téléchargement depuis les APIs financières"),
+    background_sync: bool = Query(
+        False,
+        description="Mode non bloquant (Stale-While-Revalidate) : renvoie le cache local immédiatement et synchronise en tâche de fond",
+    ),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
@@ -134,7 +138,14 @@ async def get_finance_details(
         raise HTTPException(400, "Veuillez fournir un nom d'entreprise ou un ticker financier.")
 
     try:
-        res = await get_financial_dashboard_data(settings, clean_q, limit_bars=30, chart_range=range, refresh=refresh)
+        res = await get_financial_dashboard_data(
+            settings,
+            clean_q,
+            limit_bars=30,
+            chart_range=range,
+            refresh=refresh,
+            background_sync=background_sync,
+        )
         if isinstance(res, dict):
             from ..finance_earnings_calendar import get_next_earnings_map
 
@@ -201,6 +212,7 @@ async def hydrate_dividend_universe_endpoint(
 async def get_finance_statements(
     symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AI.PA', 'AAPL.US', 'FR0013202132.EUFUND')"),
     refresh: bool = Query(False, description="Forcer le re-téléchargement depuis EODHD / Yahoo Finance"),
+    background_sync: bool = Query(False, description="Mode non bloquant (Stale-While-Revalidate)"),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
@@ -208,7 +220,7 @@ async def get_finance_statements(
     clean = symbol.strip()
     if not is_valid_symbol(clean):
         raise HTTPException(400, "Ticker invalide.")
-    return await get_financial_statements(clean, settings=settings, refresh=refresh)
+    return await get_financial_statements(clean, settings=settings, refresh=refresh, background_sync=background_sync)
 
 
 @router.get("/annual-history")
@@ -282,6 +294,7 @@ async def get_finance_annual_history(
 async def get_finance_dossier(
     symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AAPL.US', 'AI.PA', 'FR0013202132.EUFUND')"),
     refresh: bool = Query(False, description="Forcer le rafraîchissement des données et historiques"),
+    background_sync: bool = Query(False, description="Mode non bloquant (Stale-While-Revalidate)"),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
@@ -289,7 +302,24 @@ async def get_finance_dossier(
     clean = symbol.strip()
     if not is_valid_symbol(clean):
         raise HTTPException(400, "Ticker invalide.")
-    return await get_financial_dossier(settings, clean, refresh=refresh)
+    return await get_financial_dossier(settings, clean, refresh=refresh, background_sync=background_sync)
+
+
+@router.get("/ticker-sync/status")
+async def get_finance_ticker_sync_status(
+    symbol: str = Query(..., min_length=1, max_length=32, description="Ticker (ex. 'AI.PA', 'AAPL.US')"),
+    settings: Settings = Depends(get_settings),
+    _user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Retourne l'état courant de la synchronisation en arrière-plan d'un titre (0 crédit API)."""
+    from ..finance_ticker_sync import get_ticker_sync_status
+
+    clean = symbol.strip()
+    if not is_valid_symbol(clean):
+        raise HTTPException(400, "Ticker invalide.")
+    db_path = warehouse_db_path(settings)
+    canonical = resolve_canonical_symbol(db_path, clean) or clean.upper()
+    return get_ticker_sync_status(canonical)
 
 
 @router.get("/peers")
@@ -1130,10 +1160,28 @@ async def update_finance_sync_preferences_endpoint(
 
 @router.get("/sync-preferences/status")
 def get_finance_sync_status_endpoint(
+    settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
-    """Retourne instantanément l'état et l'avancement en direct de la synchro automatique."""
-    return get_daily_sync_status()
+    """Retourne instantanément l'état, le stade en direct, la planification 04h00 et le % de tickers à jour."""
+    from ..finance_funds import compute_auto_sync_schedule
+    from ..finance_ticker_sync import get_warehouse_sync_coverage, list_active_ticker_syncs
+    from ..finance_warehouse import get_sync_preferences
+
+    db_path = warehouse_db_path(settings)
+    status = get_daily_sync_status()
+    status["coverage"] = get_warehouse_sync_coverage(db_path)
+    status["active_ticker_syncs"] = list_active_ticker_syncs()
+    prefs = get_sync_preferences(db_path)
+    sched = compute_auto_sync_schedule(
+        settings,
+        str(prefs.get("last_run_at") or ""),
+        updated_at=str(prefs.get("updated_at") or ""),
+    )
+    status["scheduled_hour"] = sched["scheduled_hour"]
+    status["scheduled_timezone"] = sched["scheduled_timezone"]
+    status["next_auto_sync_at"] = sched["next_auto_sync_at"]
+    return status
 
 
 @router.get("/eodhd-usage")
@@ -2907,6 +2955,33 @@ async def get_earnings_calendar(
         search=search,
         index_code=index_code,
         limit=limit,
+    )
+
+
+@router.get("/dividends-upcoming")
+async def get_upcoming_dividends_route(
+    days_ahead: int = Query(30, ge=1, le=90, description="Horizon en jours (défaut 30)"),
+    include_portfolio: bool = Query(False, description="Inclure aussi les titres du portefeuille hors watchlist"),
+    sessions: sessionmaker = Depends(get_sessions),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Retourne les dividendes (détachement/versement) des listes de suivi sur le mois (0 crédit EODHD)."""
+    from ..finance_dividend_alerts import get_upcoming_watchlist_dividends
+
+    with sessions() as db:
+        has_pg_wl = db.scalar(
+            select(FinanceWatchlist.id).where(FinanceWatchlist.user_id == user.id).limit(1)
+        ) is not None
+        if has_pg_wl:
+            _backup_user_watchlists_to_warehouse(settings, db, user.id)
+
+    return await asyncio.to_thread(
+        get_upcoming_watchlist_dividends,
+        warehouse_db_path(settings),
+        user_id=user.id,
+        days_ahead=days_ahead,
+        include_portfolio=include_portfolio,
     )
 
 

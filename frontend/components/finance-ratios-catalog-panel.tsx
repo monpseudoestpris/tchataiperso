@@ -75,7 +75,7 @@ function buildCatalogCalcDetail(
     result: item.formatted_value,
     steps: steps.length > 0 ? steps : undefined,
     notes: notes.length > 0 ? notes : undefined,
-    source: item.section ? `Référentiel Uncle Stock · ${item.category} / ${item.section}` : `Référentiel Uncle Stock · ${item.category}`,
+    source: item.section ? `Référentiel Fondamental · ${item.category} / ${item.section}` : `Référentiel Fondamental · ${item.category}`,
   };
 }
 
@@ -131,7 +131,7 @@ export function FinanceRatiosCatalogPanel({
           <div className="finance-catalog-drawer-title">
             <Database size={16} />
             <div>
-              <h4>Référentiel complet Uncle Stock — Valeurs &amp; Formules détaillées</h4>
+              <h4>Référentiel complet Fondamental — Valeurs &amp; Formules détaillées</h4>
               <small className="finance-dossier-unit">
                 {catalog.computed_count} valeurs calculées sur ce titre / {catalog.total_count} indicateurs du référentiel
                 (hors onglets principaux)
@@ -155,7 +155,7 @@ export function FinanceRatiosCatalogPanel({
                 type="button"
                 className="finance-tf-btn finance-help-inline-btn"
                 onClick={() => onOpenHelp("scores")}
-                title="Guide 2/3 : Les 31 Scores Uncle Stock (36 chapitres)"
+                title="Guide 2/3 : Les 31 Scores Fondamentaux (36 chapitres)"
               >
                 <BookOpen size={12} />
                 <span>Guide 31 Scores</span>
@@ -242,7 +242,7 @@ export function FinanceRatiosCatalogPanel({
                     <th key={`cat-y-${y}`}>{y}</th>
                   ))}
                   <th>Sous-métriques clés</th>
-                  <th>Formule Uncle Stock</th>
+                  <th>Formule de calcul</th>
                 </tr>
               </thead>
               <tbody>

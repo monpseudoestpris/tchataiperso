@@ -492,6 +492,7 @@ async def get_unified_financial_statements(
     settings: Settings,
     symbol: str,
     refresh: bool = False,
+    background_sync: bool = False,
 ) -> dict[str, Any]:
     """Renvoie l'historique complet des états financiers (EODHD prioritaire, cache BDD, backup Yahoo)."""
     db_path = warehouse_db_path(settings)
@@ -571,11 +572,16 @@ async def get_unified_financial_statements(
             norm_meta = cached_snap.get("normalized") or {}
             prov = cached_snap.get("provider") or ann_src or qtr_src or "eodhd"
             out_cur = cached_snap.get("currency") or norm_meta.get("currency") or ann_curr or qtr_curr or ""
-            return {
+            rep_cur = norm_meta.get("reporting_currency") or ann_curr or qtr_curr or out_cur
+            eh_rows = norm_meta.get("earnings_history") or []
+            hl_meta = norm_meta.get("highlights") or {}
+            from .finance_statements_unclestock import build_unclestock_statements
+
+            res_cached: dict[str, Any] = {
                 "symbol": clean_sym,
                 "canonical_symbol": canonical,
                 "currency": out_cur,
-                "reporting_currency": norm_meta.get("reporting_currency") or ann_curr or qtr_curr or out_cur,
+                "reporting_currency": rep_cur,
                 "source_provider": prov,
                 "source_label": _provider_label(prov),
                 "cached": True,
@@ -583,8 +589,85 @@ async def get_unified_financial_statements(
                 "warehouse_stats": get_warehouse_stats(db_path, canonical),
                 "annual": build_period_from_series(ann_series, annual=True),
                 "quarterly": build_period_from_series(qtr_series, annual=False),
-                "earnings_history": norm_meta.get("earnings_history") or [],
-                "highlights": norm_meta.get("highlights") or {},
+                "earnings_history": eh_rows,
+                "highlights": hl_meta,
+                "unclestock": build_unclestock_statements(
+                    ann_series,
+                    qtr_series,
+                    currency=out_cur,
+                    reporting_currency=rep_cur,
+                    earnings_history=eh_rows,
+                    highlights=hl_meta,
+                    db_path=db_path,
+                    canonical_symbol=canonical,
+                ),
+            }
+            if background_sync:
+                from .finance_ticker_sync import build_sync_status_payload
+
+                res_cached["sync_status"] = build_sync_status_payload(canonical, state="fresh", syncing=False)
+            return res_cached
+
+        # Mode Stale-While-Revalidate (non bloquant) : sert le cache SQLite même périmé (ou un squelette
+        # initial si jamais téléchargé) et délègue la synchro réseau au worker single-flight.
+        if background_sync:
+            from .finance_ticker_sync import schedule_ticker_sync
+
+            stale_snap = (
+                get_snapshot(db_path, canonical, "fundamentals", provider="eodhd", max_age_seconds=None)
+                or cached_fallback_snap
+                or get_snapshot(db_path, canonical, "fundamentals", max_age_seconds=None)
+            )
+            stale_ann = ann_series
+            stale_qtr = qtr_series
+            stale_curr_a, stale_src_a, stale_upd_a = ann_curr, ann_src, ann_upd
+            stale_curr_q, stale_src_q, stale_upd_q = qtr_curr, qtr_src, qtr_upd
+            if not stale_ann and not stale_qtr:
+                stale_ann, stale_curr_a, stale_src_a, stale_upd_a = load_fundamental_series(db_path, canonical, "annual")
+                stale_qtr, stale_curr_q, stale_src_q, stale_upd_q = load_fundamental_series(db_path, canonical, "quarterly")
+            has_local_series = bool(
+                ("TotalRevenue" in stale_ann or "TotalAssets" in stale_ann)
+                or ("TotalRevenue" in stale_qtr or "TotalAssets" in stale_qtr)
+            )
+            sync_st = schedule_ticker_sync(
+                settings,
+                canonical,
+                stale_parts=["fundamentals"],
+                is_initial_sync=not has_local_series,
+            )
+            norm_meta = (stale_snap or {}).get("normalized") or {}
+            prov = (stale_snap or {}).get("provider") or stale_src_a or stale_src_q or ("eodhd" if prefer_eod else "yahoo_finance")
+            out_cur = (stale_snap or {}).get("currency") or norm_meta.get("currency") or stale_curr_a or stale_curr_q or ""
+            rep_cur = norm_meta.get("reporting_currency") or stale_curr_a or stale_curr_q or out_cur
+            eh_rows = norm_meta.get("earnings_history") or []
+            hl_meta = norm_meta.get("highlights") or {}
+            from .finance_statements_unclestock import build_unclestock_statements
+
+            return {
+                "symbol": clean_sym,
+                "canonical_symbol": canonical,
+                "currency": out_cur,
+                "reporting_currency": rep_cur,
+                "source_provider": prov,
+                "source_label": _provider_label(prov),
+                "cached": has_local_series,
+                "updated_at": (stale_snap or {}).get("updated_at") or stale_upd_a or stale_upd_q,
+                "warehouse_stats": get_warehouse_stats(db_path, canonical),
+                "annual": build_period_from_series(stale_ann, annual=True),
+                "quarterly": build_period_from_series(stale_qtr, annual=False),
+                "earnings_history": eh_rows,
+                "highlights": hl_meta,
+                "unclestock": build_unclestock_statements(
+                    stale_ann,
+                    stale_qtr,
+                    currency=out_cur,
+                    reporting_currency=rep_cur,
+                    earnings_history=eh_rows,
+                    highlights=hl_meta,
+                    db_path=db_path,
+                    canonical_symbol=canonical,
+                ),
+                "sync_status": sync_st,
             }
 
     eod_fundamentals: dict[str, Any] | None = None
@@ -628,10 +711,15 @@ async def get_unified_financial_statements(
             fb_qtr, fb_curr_q, _, fb_upd_q = load_fundamental_series(db_path, canonical, "quarterly", prefer_source="yahoo_finance")
             if ("TotalRevenue" in fb_ann or "TotalAssets" in fb_ann) or ("TotalRevenue" in fb_qtr or "TotalAssets" in fb_qtr):
                 norm_meta = cached_fallback_snap.get("normalized") or {}
+                fb_cur = cached_fallback_snap.get("currency") or fb_curr_a or fb_curr_q or norm_meta.get("currency") or ""
+                fb_eh = norm_meta.get("earnings_history") or []
+                fb_hl = norm_meta.get("highlights") or {}
+                from .finance_statements_unclestock import build_unclestock_statements
+
                 return {
                     "symbol": clean_sym,
                     "canonical_symbol": canonical,
-                    "currency": cached_fallback_snap.get("currency") or fb_curr_a or fb_curr_q or norm_meta.get("currency") or "",
+                    "currency": fb_cur,
                     "source_provider": "yahoo_finance",
                     "source_label": _provider_label("yahoo_finance"),
                     "cached": True,
@@ -639,8 +727,18 @@ async def get_unified_financial_statements(
                     "warehouse_stats": get_warehouse_stats(db_path, canonical),
                     "annual": build_period_from_series(fb_ann, annual=True),
                     "quarterly": build_period_from_series(fb_qtr, annual=False),
-                    "earnings_history": norm_meta.get("earnings_history") or [],
-                    "highlights": norm_meta.get("highlights") or {},
+                    "earnings_history": fb_eh,
+                    "highlights": fb_hl,
+                    "unclestock": build_unclestock_statements(
+                        fb_ann,
+                        fb_qtr,
+                        currency=fb_cur,
+                        reporting_currency=fb_cur,
+                        earnings_history=fb_eh,
+                        highlights=fb_hl,
+                        db_path=db_path,
+                        canonical_symbol=canonical,
+                    ),
                 }
         yahoo_lookup = clean_sym[:-3] if clean_sym.upper().endswith(".US") else clean_sym
         y_annual_raw, y_quarterly_raw = await fetch_yahoo_timeseries_bundle(yahoo_lookup)
@@ -686,11 +784,14 @@ async def get_unified_financial_statements(
         prov = stored_src_a or stored_src_q or "yahoo_finance"
 
     out_cur = currency or stored_curr_a or stored_curr_q or ""
+    rep_cur = stored_curr_a or stored_curr_q or extract_eodhd_reporting_currency(eod_fundamentals, fallback=out_cur)
+    from .finance_statements_unclestock import build_unclestock_statements
+
     return {
         "symbol": clean_sym,
         "canonical_symbol": canonical,
         "currency": out_cur,
-        "reporting_currency": stored_curr_a or stored_curr_q or extract_eodhd_reporting_currency(eod_fundamentals, fallback=out_cur),
+        "reporting_currency": rep_cur,
         "source_provider": prov,
         "source_label": _provider_label(prov),
         "cached": False,
@@ -700,6 +801,16 @@ async def get_unified_financial_statements(
         "quarterly": build_period_from_series(final_qtr, annual=False),
         "earnings_history": earnings_history,
         "highlights": highlights,
+        "unclestock": build_unclestock_statements(
+            final_ann,
+            final_qtr,
+            currency=out_cur,
+            reporting_currency=rep_cur,
+            earnings_history=earnings_history,
+            highlights=highlights,
+            db_path=db_path,
+            canonical_symbol=canonical,
+        ),
     }
 
 

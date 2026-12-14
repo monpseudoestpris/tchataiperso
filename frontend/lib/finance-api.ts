@@ -907,6 +907,49 @@ export async function fetchEarningsCalendar(params: {
   });
 }
 
+export type UpcomingDividendEventType = "ex_date" | "payment_date" | "both";
+
+export type UpcomingDividendItem = {
+  symbol: string;
+  eod_ticker: string;
+  company_name: string;
+  watchlist_names: string[];
+  in_portfolio: boolean;
+  portfolio_names: string[];
+  event_type: UpcomingDividendEventType;
+  event_date: string;
+  days_until: number;
+  ex_date: string | null;
+  payment_date: string | null;
+  amount: number | null;
+  currency: string;
+  dividend_yield_pct: number | null;
+  payments_per_year: number | null;
+};
+
+export type UpcomingDividendsResponse = {
+  today: string;
+  from_date: string;
+  to_date: string;
+  days_ahead: number;
+  count: number;
+  items: UpcomingDividendItem[];
+};
+
+export async function fetchUpcomingDividends(params?: {
+  days_ahead?: number;
+  include_portfolio?: boolean;
+  signal?: AbortSignal;
+}): Promise<UpcomingDividendsResponse> {
+  const qs = new URLSearchParams();
+  if (params?.days_ahead) qs.set("days_ahead", String(params.days_ahead));
+  if (params?.include_portfolio) qs.set("include_portfolio", "true");
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return api<UpcomingDividendsResponse>(`/finance/dividends-upcoming${suffix}`, {
+    signal: params?.signal,
+  });
+}
+
 export async function syncEarningsCalendar(payload?: {
   days_back?: number;
   days_ahead?: number;

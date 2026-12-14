@@ -1,9 +1,14 @@
 "use client";
 
 import { RefreshCw, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { FinanceMetricLabel } from "@/components/finance-info-tip";
+import {
+  FinanceUncleStockStatementTable,
+  FinanceUncleStockSummaryCard,
+} from "@/components/finance-statements-unclestock";
+import usStyles from "@/components/finance-statements-unclestock.module.css";
 import { buildStatementRatioCalc } from "@/lib/finance-calc-details";
 import {
   fetchFinanceStatements,
@@ -11,11 +16,20 @@ import {
   type FinancialStatements,
   type StatementPeriod,
   type StatementRow,
+  type TickerSyncStatus,
 } from "@/lib/api";
 
 type Granularity = "annual" | "quarterly";
 type DepthOption = "5" | "10" | "all";
-type SectionFilter = "all" | "ratios" | "income" | "balance" | "cashflow" | "earnings";
+export type StatementSectionFilter =
+  | "all"
+  | "summary"
+  | "income"
+  | "balance"
+  | "cashflow"
+  | "ratios"
+  | "earnings";
+type ViewMode = "unclestock" | "raw";
 
 function formatAmount(v: number | null): string {
   if (v == null || !Number.isFinite(v)) return "—";
@@ -235,28 +249,48 @@ function EarningsHistoryTable({ rows }: { rows: EarningsHistoryRow[] }) {
   );
 }
 
-/** Explorateur historique des états financiers (EODHD prioritaire + cache BDD + backup Yahoo). */
-export function FinanceStatements({ symbol, currency }: { symbol: string; currency: string }) {
+/** Explorateur historique des états financiers (vue classée Uncle Stock + Synthèse + vue brute EODHD/Yahoo). */
+export function FinanceStatements({
+  symbol,
+  currency,
+  defaultSection = "income",
+  syncVersion = 0,
+  onBackgroundSyncDetected,
+}: {
+  symbol: string;
+  currency: string;
+  defaultSection?: StatementSectionFilter;
+  syncVersion?: number;
+  onBackgroundSyncDetected?: (status: TickerSyncStatus) => void;
+}) {
   const [fetchState, setFetchState] = useState<{
     symbol: string;
     data: FinancialStatements | null;
     error: string | null;
   }>({ symbol: "", data: null, error: null });
+  const onBackgroundSyncRef = useRef(onBackgroundSyncDetected);
+  useEffect(() => {
+    onBackgroundSyncRef.current = onBackgroundSyncDetected;
+  }, [onBackgroundSyncDetected]);
   const [refreshing, setRefreshing] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>("unclestock");
   const [granularity, setGranularity] = useState<Granularity>("annual");
-  const [depth, setDepth] = useState<DepthOption>("all");
-  const [section, setSection] = useState<SectionFilter>("all");
+  const [depth, setDepth] = useState<DepthOption>("5");
+  const [section, setSection] = useState<StatementSectionFilter>(defaultSection);
   const [searchTerm, setSearchTerm] = useState("");
   const [newestFirst, setNewestFirst] = useState(true);
-  const [showVarPct, setShowVarPct] = useState(true);
+  const [showVarPct, setShowVarPct] = useState(false);
   const [showEmptyOverride, setShowEmptyOverride] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetchFinanceStatements(symbol, false)
+    fetchFinanceStatements(symbol, false, syncVersion === 0)
       .then(res => {
         if (!cancelled) {
           setFetchState({ symbol, data: res, error: null });
+          if (res.sync_status?.syncing) {
+            onBackgroundSyncRef.current?.(res.sync_status);
+          }
         }
       })
       .catch(err => {
@@ -271,13 +305,14 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
     return () => {
       cancelled = true;
     };
-  }, [symbol]);
+  }, [symbol, syncVersion]);
 
-  async function handleRefresh() {
+  async function handleRefresh(forceRefresh = true) {
     if (refreshing) return;
     setRefreshing(true);
+    setFetchState(prev => ({ ...prev, error: null }));
     try {
-      const res = await fetchFinanceStatements(symbol, true);
+      const res = await fetchFinanceStatements(symbol, forceRefresh);
       setFetchState({ symbol, data: res, error: null });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Impossible d'actualiser les états financiers.";
@@ -329,7 +364,7 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
     return (
       <div className="finance-statements">
         <p className="text-rose">{error}</p>
-        <button type="button" className="finance-tf-btn" onClick={() => void handleRefresh()}>
+        <button type="button" className="finance-tf-btn" onClick={() => void handleRefresh(false)}>
           Réessayer
         </button>
       </div>
@@ -339,9 +374,12 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
     return <p>Chargement de l’historique fondamental…</p>;
   }
 
-  const displayCurrency = statements.currency || currency;
+  const displayCurrency = statements.reporting_currency || statements.currency || currency;
   const earningsHistory = statements.earnings_history || [];
   const amount = (_: StatementRow, v: number | null) => formatAmount(v);
+  const usPayload = statements.unclestock ?? null;
+  const isUncleStockActive = viewMode === "unclestock" && usPayload !== null;
+  const usPeriod = usPayload ? usPayload[granularity] : null;
 
   return (
     <div className="finance-statements">
@@ -362,6 +400,27 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
         </div>
 
         <div className="finance-statements-controls">
+          {usPayload && (
+            <div className="finance-timeframe-selector" role="group" aria-label="Mode d'affichage">
+              <button
+                type="button"
+                className={`finance-tf-btn ${viewMode === "unclestock" ? "active" : ""}`}
+                onClick={() => setViewMode("unclestock")}
+                title="Classement par sections et sous-sections (bilingue EN · FR + TTM/Récent)"
+              >
+                Vue classée
+              </button>
+              <button
+                type="button"
+                className={`finance-tf-btn ${viewMode === "raw" ? "active" : ""}`}
+                onClick={() => setViewMode("raw")}
+                title="Tableau brut EODHD / Yahoo Finance"
+              >
+                Vue brute
+              </button>
+            </div>
+          )}
+
           <div className="finance-timeframe-selector" role="group" aria-label="Périodicité">
             {(["annual", "quarterly"] as const).map(g => (
               <button
@@ -370,7 +429,7 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
                 className={`finance-tf-btn ${granularity === g ? "active" : ""}`}
                 onClick={() => setGranularity(g)}
               >
-                {g === "annual" ? "Annuel" : "Trimestriel"}
+                {g === "annual" ? "Annuel / TTM" : "Trimestriel"}
               </button>
             ))}
           </div>
@@ -380,7 +439,7 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
               [
                 ["5", "5 pér."],
                 ["10", "10 pér."],
-                ["all", "Tout l’historique"],
+                ["all", "Tout"],
               ] as const
             ).map(([val, lbl]) => (
               <button
@@ -419,7 +478,7 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
               onClick={() => setShowEmptyOverride(!showEmptyRows)}
               title="Afficher ou masquer les postes sans valeur retournée par le fournisseur pour ce titre"
             >
-              {showEmptyRows ? `Masquer vides (${emptyRowsCount})` : `+ Lignes vides (${emptyRowsCount})`}
+              {showEmptyRows ? "Masquer vides" : "+ Lignes vides"}
             </button>
           )}
 
@@ -440,12 +499,13 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
         <div className="finance-timeframe-selector">
           {(
             [
-              ["all", "Tout"],
+              ...(usPayload ? [["summary", "Stock & Key"] as const] : []),
+              ["income", "Income · Résultat"],
+              ["balance", "Balance · Bilan"],
+              ["cashflow", "Cash Flow · Trésorerie"],
               ["ratios", "Ratios"],
-              ["income", "Résultat"],
-              ["balance", "Bilan"],
-              ["cashflow", "Flux trésorerie"],
               ...(earningsHistory.length > 0 ? [["earnings", "BPA / Surprises"] as const] : []),
+              ["all", "Tout"],
             ] as const
           ).map(([secKey, secLabel]) => (
             <button
@@ -465,13 +525,87 @@ export function FinanceStatements({ symbol, currency }: { symbol: string; curren
             type="text"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
-            placeholder="Filtrer un poste (ex. marge, dette, FCF)…"
+            placeholder="Filtrer EN / FR (ex. CE, NIBCL, CFO, CapEx, dette)…"
           />
         </label>
       </div>
 
-      {period.dates.length === 0 && section !== "earnings" ? (
+      {section === "summary" && usPayload?.summary ? (
+        <FinanceUncleStockSummaryCard summary={usPayload.summary} wide />
+      ) : period.dates.length === 0 && section !== "earnings" ? (
         <p>Aucune donnée {granularity === "annual" ? "annuelle" : "trimestrielle"} disponible.</p>
+      ) : isUncleStockActive && usPeriod ? (
+        <div className={usStyles.cockpitLayout}>
+          <div className={usStyles.mainColumn}>
+            {(section === "all" || section === "income") && (
+              <FinanceUncleStockStatementTable
+                titleEn="Income Statement"
+                titleFr="Compte de résultat"
+                columns={usPeriod.columns}
+                sections={usPeriod.income}
+                currency={displayCurrency}
+                depth={depth}
+                newestFirst={newestFirst}
+                showVarPct={showVarPct}
+                showEmptyRows={showEmptyRows}
+                searchTerm={searchTerm}
+                granularity={granularity}
+              />
+            )}
+            {(section === "all" || section === "balance") && (
+              <FinanceUncleStockStatementTable
+                titleEn="Balance Sheet"
+                titleFr="Bilan"
+                columns={usPeriod.balance_columns}
+                sections={usPeriod.balance}
+                currency={displayCurrency}
+                depth={depth}
+                newestFirst={newestFirst}
+                showVarPct={showVarPct}
+                showEmptyRows={showEmptyRows}
+                searchTerm={searchTerm}
+                granularity={granularity}
+              />
+            )}
+            {(section === "all" || section === "cashflow") && (
+              <FinanceUncleStockStatementTable
+                titleEn="Cash Flow"
+                titleFr="Flux de trésorerie"
+                columns={usPeriod.columns}
+                sections={usPeriod.cashflow}
+                currency={displayCurrency}
+                depth={depth}
+                newestFirst={newestFirst}
+                showVarPct={showVarPct}
+                showEmptyRows={showEmptyRows}
+                searchTerm={searchTerm}
+                granularity={granularity}
+              />
+            )}
+            {(section === "all" || section === "ratios") && (
+              <StatementTable
+                title="Indicateurs & ratios clés"
+                rows={filterRows(period.ratios)}
+                dates={period.dates}
+                granularity={granularity}
+                newestFirst={newestFirst}
+                showVarPct={false}
+                isRatio
+                period={period}
+                currency={currency}
+                format={(row, v) => {
+                  if (v == null) return "—";
+                  const { key: ratioId } = row;
+                  const fmt = period.ratios.find(({ key: k }) => k === ratioId)?.format;
+                  return fmt === "pct" ? `${v.toFixed(1)} %` : `${v.toFixed(2)}×`;
+                }}
+              />
+            )}
+            {(section === "all" || section === "earnings") && (
+              <EarningsHistoryTable rows={earningsHistory} />
+            )}
+          </div>
+        </div>
       ) : (
         <>
           {(section === "all" || section === "ratios") && (

@@ -133,7 +133,7 @@ export function FinanceScreenerColumnPicker({
         className={styles.secondaryBtn}
         onClick={() => setOpen(prev => !prev)}
         aria-expanded={open}
-        title="Choisir librement tous les paramètres, scores Uncle Stock, valeurs intrinsèques et ratios affichés en colonnes"
+        title="Choisir librement tous les paramètres, scores fondamentaux, valeurs intrinsèques et ratios affichés en colonnes"
       >
         <Columns3 size={13} />
         <span>Colonnes ({selectedColumns.length})</span>
@@ -214,7 +214,7 @@ type SortOption = {
 };
 
 const QUICK_SORT_SHORTCUTS: ReadonlyArray<{ id: string; shortLabel: string }> = [
-  { id: "score:uncle_stock_score", shortLabel: "Uncle Stock" },
+  { id: "score:uncle_stock_score", shortLabel: "Score Global" },
   { id: "score:quality_score", shortLabel: "Qualité US" },
   { id: "mos_intrinsic_pct", shortLabel: "Marge Sécurité" },
   { id: "roic_pct", shortLabel: "ROIC" },

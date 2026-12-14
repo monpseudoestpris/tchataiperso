@@ -335,7 +335,7 @@ export function FinanceScreenerSavedModal({
       const res = await restoreDefaultSavedScreenerFilters();
       onPersonalPresetsUpdated(res.items);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Impossible de restaurer les filtres Uncle Stock.");
+      setError(err instanceof Error ? err.message : "Impossible de restaurer les filtres prédéfinis.");
     } finally {
       setBusy(false);
     }
@@ -831,10 +831,10 @@ export function FinanceScreenerSavedModal({
                 className={styles.secondaryBtn}
                 disabled={busy}
                 onClick={() => void handleRestoreDefaults()}
-                title="Réactive les filtres importés d'Uncle Stock si vous en avez supprimé"
+                title="Réactive les filtres fondamentaux prédéfinis si vous en avez supprimé"
               >
                 <RotateCcw size={13} />
-                <span>Restaurer les 19 filtres Uncle Stock</span>
+                <span>Restaurer les 19 filtres prédéfinis</span>
               </button>
               <div className={styles.footerRight}>
                 <button type="button" className={styles.primaryBtn} onClick={onClose}>

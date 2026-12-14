@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Cours complet d'analyse fondamentale : lecture des 3 états financiers, rentabilité du capital, MOAT, valorisation intrinsèque, value traps et méthodes des grands investisseurs." />
+<title>Cours Complet d'Analyse Fondamentale — Académie Finance</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--paper:#ffffff;--surface2:#f8fafd;--text:#1e293b;--muted:#5b6b82;--line:#e1e8f1;--brand:#1d5bd6;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d99026;--danger:#fef2f2;--dangeredge:#dc2626;--shadow:0 12px 36px rgba(15,35,68,.06);--sidebar:#0f1d33;--sidebartext:#dae7fb;--code:#eaf1fa}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0b1320;--paper:#132035;--surface2:#182944;--text:#e5edf8;--muted:#9cb0ca;--line:#283a54;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#172d4e;--soft2:#12332d;--warn:#332716;--warnedge:#d69e49;--danger:#361a1e;--dangeredge:#f87171;--shadow:0 14px 42px rgba(0,0,0,.28);--sidebar:#080f1b;--sidebartext:#d3e2f5;--code:#1e334d}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.page{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh;max-width:1820px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:24px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b6280 transparent;align-self:start}
+.brand{padding:2px 12px 18px;margin-bottom:12px;border-bottom:1px solid rgba(218,231,251,.14)}
+.brand-mark{width:38px;height:38px;background:linear-gradient(135deg,#2563eb,#0d9488);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}
+.brand h2{margin:10px 0 3px;color:#fff;font-size:17px;font-weight:750;line-height:1.3}
+.brand p{color:#9bb0cc;font-size:12px;line-height:1.48;margin:0}
+.toc-search{padding:4px 10px 10px}
+.toc-search input{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(218,231,251,.18);background:rgba(255,255,255,.07);color:#fff;font-size:12.5px;font-family:inherit;outline:none}
+.toc-search input::placeholder{color:#8da4c2}
+.nav-label{text-transform:uppercase;color:#829ab9;font-weight:700;letter-spacing:1.1px;font-size:10px;padding:8px 12px 6px}
+#TOC ul{list-style:none;padding:0;margin:0}
+#TOC a{display:block;padding:6.5px 12px;color:#b8cae0;border-radius:8px;font-size:12.4px;line-height:1.36;font-weight:500;transition:background .15s,color .15s;border-left:2px solid transparent}
+#TOC a:hover,#TOC a.active{background:#1d3450;text-decoration:none;color:#fff;border-left-color:#4fd1c5}
+.content{min-width:0;padding:34px clamp(18px,3.8vw,60px) 60px}
+.hero{border-radius:20px;padding:clamp(24px,3.8vw,42px);background:linear-gradient(125deg,#132c4e 0%,#163c72 52%,#0f666e 100%);color:#fff;box-shadow:0 16px 38px rgba(15,43,82,.16);margin:0 auto 28px;max-width:1140px}
+.hero .eyebrow{letter-spacing:1.8px;text-transform:uppercase;font-size:11px;font-weight:750;color:#99e6e2}
+.hero h1{margin:11px 0 14px;max-width:820px;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-1px;font-weight:800}
+.hero p{color:#d8e9fc;max-width:780px;line-height:1.62;font-size:14.8px;margin:0 0 18px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 18px}
+.chip{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);padding:4px 11px;border-radius:100px;color:#f2f8ff;font-size:11.2px;font-weight:650}
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap}
+.hero-actions button{border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.13);border-radius:8px;padding:8px 13px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,52px);box-shadow:var(--shadow);max-width:1140px;margin:0 auto}
+.lead{font-size:16.2px;line-height:1.78;color:var(--muted);margin:0 0 24px;max-width:74ch}
+.article h2{font-size:clamp(20px,2.2vw,26px);font-weight:790;letter-spacing:-.4px;line-height:1.25;margin:46px 0 15px;padding-bottom:10px;border-bottom:1px solid var(--line);scroll-margin-top:22px}
+.article h2:first-of-type{margin-top:20px}
+.article h3{font-size:17.2px;line-height:1.35;margin:26px 0 10px;color:var(--text);font-weight:740}
+.article p,.article li{max-width:76ch}
+.article p{margin:10px 0 14px}
+.article ul,.article ol{margin:10px 0 18px;padding-left:22px}
+.article li{margin:5px 0}
+.table-wrap{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line);border-radius:11px}
+.article table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.52}
+.article table th{padding:10px 12px;text-align:left;background:var(--soft);color:var(--text);font-weight:740;border-bottom:1px solid var(--line)}
+.article table td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+.article tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 24%,transparent)}
+.formula{margin:16px 0;padding:14px 18px;overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:10px;font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:1.05em;text-align:center}
+.formula .caption{display:block;margin-top:5px;font-family:Inter,sans-serif;font-size:12px;color:var(--muted)}
+.box,.warn,.danger,.master{padding:15px 18px;border-radius:12px;margin:18px 0 22px;border:1px solid var(--line);border-left:4px solid var(--brand2);background:var(--soft)}
+.box p,.warn p,.danger p,.master p{margin:0;max-width:none}
+.warn{background:var(--warn);border-left-color:var(--warnedge)}
+.danger{background:var(--danger);border-left-color:var(--dangeredge)}
+.master{background:var(--soft2);border-left-color:var(--brand2)}
+.chart-card{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:20px 0 26px}
+.chart-card svg{width:100%;height:auto;display:block}
+.article code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(max-width:960px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">AF</div>
+      <h2>Analyse Fondamentale</h2>
+      <p>Cours complet en 12 chapitres : états financiers, MOAT, valorisation &amp; grands investisseurs.</p>
+    </div>
+    <div class="toc-search"><input id="toc-filter" type="search" placeholder="Filtrer un chapitre…" /></div>
+    <div class="nav-label">Sommaire</div>
+    <nav id="TOC">
+      <ul>
+        <li><a href="#ch1">1. Les 3 états financiers &amp; leur articulation</a></li>
+        <li><a href="#ch2">2. Compte de résultat (Income Statement)</a></li>
+        <li><a href="#ch3">3. Bilan &amp; solidité financière (Balance Sheet)</a></li>
+        <li><a href="#ch4">4. Flux de trésorerie (Cash Flow &amp; Owner Earnings)</a></li>
+        <li><a href="#ch5">5. Rentabilité du capital (ROE, ROCE, ROIC, CROIC)</a></li>
+        <li><a href="#ch6">6. Avantages concurrentiels durables (MOAT)</a></li>
+        <li><a href="#ch7">7. Multiples &amp; Valorisation intrinsèque (DCF, Graham…)</a></li>
+        <li><a href="#ch8">8. Value Traps &amp; détection des biais comptables</a></li>
+        <li><a href="#ch9">9. Allocation du capital (CAPEX, Buybacks, Dividendes)</a></li>
+        <li><a href="#ch10">10. Les Grands Maîtres : Buffett, Lynch, Graham…</a></li>
+        <li><a href="#ch11">11. Méthode d'analyse complète en 10 étapes</a></li>
+        <li><a href="#ch12">12. Check-list finale &amp; erreurs classiques</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Académie Finance · Pilier 1/3</div>
+      <h1>Cours Complet d'Analyse Fondamentale</h1>
+      <p>Comprendre une entreprise comme un propriétaire : lire les états financiers sans se faire piéger, mesurer la vraie création de richesse, évaluer un avantage concurrentiel et payer un prix assorti d'une marge de sécurité.</p>
+      <div class="chips">
+        <span class="chip">12 chapitres</span>
+        <span class="chip">Compte de résultat · Bilan · Cash Flow</span>
+        <span class="chip">ROCE · ROIC · DCF · MOAT</span>
+        <span class="chip">Buffett · Lynch · Graham · Greenblatt</span>
+      </div>
+      <div class="hero-actions">
+        <button id="theme-toggle" type="button">◐ &nbsp; Thème sombre</button>
+      </div>
+    </header>
+
+    <article class="article">
+      <p class="lead">Investir en analyse fondamentale, ce n'est pas parier sur un ticker qui clignote : c'est <strong>acheter une fraction d'une entreprise réelle</strong> à un prix inférieur à sa valeur intrinsèque. Ce cours vous donne la boîte à outils complète utilisée par les meilleurs investisseurs long terme.</p>
+
+      <h2 id="ch1">1. Les 3 états financiers &amp; leur articulation</h2>
+      <p>Toute entreprise cotée publie trois documents comptables indissociables. Les lire isolément mène aux pires erreurs : un bénéfice comptable brillant peut masquer une hémorragie de cash ou un bilan surendetté.</p>
+      <div class="chart-card">
+        <svg viewBox="0 0 820 210" role="img" aria-label="Articulation des trois états financiers">
+          <rect x="14" y="20" width="236" height="165" rx="12" fill="var(--soft)" stroke="var(--brand)" stroke-width="1.5"/>
+          <text x="132" y="48" text-anchor="middle" font-weight="700" font-size="14" fill="var(--text)">1. Compte de résultat</text>
+          <text x="132" y="68" text-anchor="middle" font-size="11.5" fill="var(--muted)">Film de la période (1 an / TTM)</text>
+          <text x="30" y="96" font-size="12" fill="var(--text)">• Chiffre d'affaires (Revenue)</text>
+          <text x="30" y="118" font-size="12" fill="var(--text)">• Marge brute &amp; EBIT / NOPAT</text>
+          <text x="30" y="140" font-size="12" fill="var(--text)">• Résultat net (Net Income)</text>
+          <text x="30" y="162" font-size="12" fill="var(--text)">• BPA dilué (EPS)</text>
+
+          <rect x="292" y="20" width="236" height="165" rx="12" fill="var(--soft2)" stroke="var(--brand2)" stroke-width="1.5"/>
+          <text x="410" y="48" text-anchor="middle" font-weight="700" font-size="14" fill="var(--text)">2. Flux de trésorerie</text>
+          <text x="410" y="68" text-anchor="middle" font-size="11.5" fill="var(--muted)">Réalité du cash encaissé</text>
+          <text x="308" y="96" font-size="12" fill="var(--text)">• Flux d'exploitation (CFO)</text>
+          <text x="308" y="118" font-size="12" fill="var(--text)">• Investissements (CAPEX / CFI)</text>
+          <text x="308" y="140" font-size="12" fill="var(--text)">• Financement (Dette, Div., CFF)</text>
+          <text x="308" y="162" font-size="12" fill="var(--text)">• Free Cash Flow (FCF = CFO − CapEx)</text>
+
+          <rect x="570" y="20" width="236" height="165" rx="12" fill="var(--warn)" stroke="var(--warnedge)" stroke-width="1.5"/>
+          <text x="688" y="48" text-anchor="middle" font-weight="700" font-size="14" fill="var(--text)">3. Bilan (Balance Sheet)</text>
+          <text x="688" y="68" text-anchor="middle" font-size="11.5" fill="var(--muted)">Photo à la clôture (Actif = Passif)</text>
+          <text x="586" y="96" font-size="12" fill="var(--text)">• Trésorerie, Créances, Stocks</text>
+          <text x="586" y="118" font-size="12" fill="var(--text)">• Usines (PP&amp;E), Goodwill</text>
+          <text x="586" y="140" font-size="12" fill="var(--text)">• Dettes CT/LT &amp; NIBCL</text>
+          <text x="586" y="162" font-size="12" fill="var(--text)">• Capitaux propres &amp; CE / IC</text>
+
+          <line x1="250" y1="102" x2="290" y2="102" stroke="var(--brand)" stroke-width="2"/>
+          <polygon points="290,102 282,97 282,107" fill="var(--brand)"/>
+          <line x1="528" y1="102" x2="568" y2="102" stroke="var(--brand2)" stroke-width="2"/>
+          <polygon points="568,102 560,97 560,107" fill="var(--brand2)"/>
+        </svg>
+      </div>
+      <ul>
+        <li><strong>Le Résultat net</strong> alimente le haut du Cash Flow (CFO) et vient grossir les <em>Résultats non distribués</em> (Retained Earnings) au Bilan après dividendes.</li>
+        <li><strong>La variation de trésorerie</strong> du Cash Flow explique exactement le passage de la trésorerie d'ouverture à la trésorerie de clôture au Bilan.</li>
+        <li><strong>Le CAPEX</strong> du Cash Flow augmente les immobilisations (PP&amp;E) au Bilan, qui s'usent ensuite via la dépréciation (D&amp;A) au Compte de résultat.</li>
+      </ul>
+
+      <h2 id="ch2">2. Compte de résultat (Income Statement)</h2>
+      <p>Le compte de résultat descend en cascade du chiffre d'affaires jusqu'au bénéfice par action. Chaque palier révèle un niveau différent de qualité économique :</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Palier</th><th>Définition</th><th>Repères de qualité</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Marge brute</strong> (<code>Gross Profit / CA</code>)</td><td>Pouvoir de prix et coût direct de production.</td><td>&gt; 40 % traduit souvent un moat ; &lt; 20 % = secteur très concurrentiel.</td></tr>
+            <tr><td><strong>Marge opérationnelle</strong> (<code>EBIT / CA</code>)</td><td>Rentabilité du métier après R&amp;D et frais généraux (SG&amp;A).</td><td>&gt; 15 % solide ; doit progresser avec la taille (levier opérationnel).</td></tr>
+            <tr><td><strong>NOPAT</strong> (<code>EBIT × (1 − Taux impôt)</code>)</td><td>Bénéfice opérationnel net théorique sans dette.</td><td>Sert au calcul du ROIC pour comparer des sociétés à levier différent.</td></tr>
+            <tr><td><strong>Marge nette</strong> (<code>Net Income / CA</code>)</td><td>Part du CA conservée pour les actionnaires.</td><td>Stabilité sur 10 ans plus importante qu'un pic isolé.</td></tr>
+            <tr><td><strong>BPA dilué (EPS)</strong></td><td>Résultat net divisé par le nombre d'actions diluées (WASO).</td><td>Croissance régulière &gt; 8–12 %/an sans dilution du nombre d'actions.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="master"><p><strong>Regard de Warren Buffett &amp; Charlie Munger :</strong> Méfiez-vous de l'<strong>EBITDA</strong> dans les industries capitalistiques : il ignore l'usure réelle des machines (dépréciation) et les investissements obligatoires (CAPEX). Préférez toujours l'<strong>EBIT</strong>, le <strong>NOPAT</strong> et surtout le <strong>Free Cash Flow</strong>.</p></div>
+
+      <h2 id="ch3">3. Bilan &amp; solidité financière (Balance Sheet)</h2>
+      <p>Le bilan répond à deux questions vitales : <em>L'entreprise peut-elle survivre à une récession ?</em> et <em>Combien de capital faut-il immobiliser pour générer ses profits ?</em></p>
+      <ul>
+        <li><strong>Liquidité générale (Current Ratio = Actifs courants / Passifs courants)</strong> : &gt; 1,2× est confortable ; sous 1,0×, vérifier si le BFR est structurellement négatif (distribution, SaaS) ou s'il y a tension de trésorerie.</li>
+        <li><strong>NIBCL (Passifs courants sans intérêts)</strong> : dettes fournisseurs, impôts à payer, produits constatés d'avance. C'est un <em>financement gratuit</em> généré par l'exploitation.</li>
+        <li><strong>Dette nette / EBITDA</strong> : mesure le nombre d'années d'EBITDA nécessaires pour rembourser la dette nette. <code>&lt; 2×</code> = sain ; <code>2–3,5×</code> = modéré ; <code>&gt; 3,5×</code> = levier élevé.</li>
+        <li><strong>Couverture des intérêts (EBIT / Charges d'intérêts)</strong> : &gt; 6× est très sûr ; &lt; 3× devient fragile si les taux montent.</li>
+        <li><strong>Capitaux employés (CE = Total Actifs − Passifs courants)</strong> &amp; <strong>Capital investi (IC)</strong> : mesurent la base de capital qui doit être rentabilisée par l'activité.</li>
+        <li><strong>NNWC &amp; NCAV (Benjamin Graham)</strong> : <code>NCAV = Actifs courants − Total Passifs</code>. Si la capitalisation boursière est inférieure à 67 % du NCAV, le marché vend l'entreprise sous sa valeur de liquidation court terme.</li>
+      </ul>
+      <div class="warn"><p><strong>Drapeau rouge de Peter Lynch :</strong> Comparez toujours la croissance des <strong>Stocks</strong> et des <strong>Créances clients</strong> à celle du <strong>Chiffre d'affaires</strong>. Si les stocks ou créances gonflent 2× plus vite que les ventes, un avertissement sur résultats n'est souvent pas loin.</p></div>
+
+      <h2 id="ch4">4. Flux de trésorerie (Cash Flow &amp; Owner Earnings)</h2>
+      <p><em>« Le bénéfice est une opinion, le cash est un fait. »</em> Le tableau de trésorerie sépare trois flux :</p>
+      <ol>
+        <li><strong>CFO (Flux d'exploitation)</strong> : cash réellement encaissé par le métier. Un ratio <code>CFO / Net Income &gt; 1,0</code> confirme une comptabilité saine.</li>
+        <li><strong>CFI (Flux d'investissement)</strong> : CAPEX (usines, équipements, logiciels) et acquisitions. On distingue le <strong>Maintenance CapEx</strong> (garder l'outil à niveau) du <strong>Growth CapEx</strong> (étendre la capacité).</li>
+        <li><strong>CFF (Flux de financement)</strong> : émissions/remboursements de dette, dividendes versés, rachats d'actions.</li>
+      </ol>
+      <div class="formula">FCF = CFO − |CapEx| &nbsp;&nbsp;|&nbsp;&nbsp; Owner Earnings (Buffett) = Net Income + D&amp;A − Maintenance CapEx − ΔBFR<span class="caption">Le Free Cash Flow est l'argent réellement libre pour l'actionnaire ; les Owner Earnings corrigent les cycles ponctuels de CAPEX de croissance.</span></div>
+      <div class="danger"><p><strong>Piège de la Stock-Based Compensation (SBC) :</strong> Les rémunérations en actions sont réintégrées positivement dans le CFO car elles ne sortent pas de cash immédiatement, mais elles diluent l'actionnaire. Dans la tech, retranchez toujours la SBC du FCF pour obtenir le <em>vrai</em> FCF par action.</p></div>
+
+      <h2 id="ch5">5. Rentabilité du capital (ROE, ROCE, ROIC, CROIC)</h2>
+      <p>La rentabilité du capital est le moteur n°1 de la performance boursière à 10–20 ans. Une entreprise qui réinvestit ses profits à 20 % par an compose sa valeur exponentiellement.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ratio</th><th>Formule</th><th>Seuil d'excellence</th><th>Ce qu'il mesure</th></tr></thead>
+          <tbody>
+            <tr><td><strong>ROE</strong></td><td><code>Net Income / Capitaux propres</code></td><td>&gt; 15 %</td><td>Rendement pour l'actionnaire (attention : peut être gonflé artificiellement par la dette !).</td></tr>
+            <tr><td><strong>ROCE</strong></td><td><code>EBIT / (Total Actifs − Passifs courants)</code></td><td>&gt; 15–20 %</td><td>Rendement des capitaux durables, indépendant du levier. Filtre n°1 de Terry Smith.</td></tr>
+            <tr><td><strong>ROIC</strong></td><td><code>NOPAT / Capital investi</code></td><td>&gt; 12–15 % (&gt; WACC)</td><td>Création de valeur nette d'impôt par euro engagé.</td></tr>
+            <tr><td><strong>CROIC</strong></td><td><code>FCFF / Capital investi</code></td><td>&gt; 12 %</td><td>Version cash du ROIC : impossible à maquiller comptablement.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Décomposition DuPont du ROE :</strong> <code>ROE = Marge nette × Rotation des actifs × Levier financier</code>. Un ROE de 25 % obtenu par une forte marge et une forte rotation est de très haute qualité ; obtenu par un levier de 6×, il est dangereux.</p>
+
+      <h2 id="ch6">6. Avantages concurrentiels durables (MOAT)</h2>
+      <p>Un ROIC élevé attire la concurrence comme un aimant. Sans « douve économique » (MOAT), la rentabilité revient vers la moyenne. Les 5 sources canoniques de MOAT :</p>
+      <ul>
+        <li><strong>Coûts de changement (Switching Costs)</strong> : ERP, logiciels critiques, gaz industriels sur site (contrats de 15 ans) — changer de fournisseur coûte trop cher ou est trop risqué.</li>
+        <li><strong>Effets de réseau (Network Effects)</strong> : chaque nouvel utilisateur augmente la valeur du service pour tous les autres (places de marché, réseaux de paiement Visa/Mastercard).</li>
+        <li><strong>Actifs intangibles</strong> : marques à fort pricing power (luxe), brevets pharmaceutiques, licences réglementaires exclusives.</li>
+        <li><strong>Avantage de coût structurel</strong> : densité logistique, échelle d'achat, accès à une ressource rare à bas coût.</li>
+        <li><strong>Échelle efficiente</strong> : marché de niche trop petit pour rentabiliser un deuxième entrant (infrastructures, pipelines, aéroports régionaux).</li>
+      </ul>
+
+      <h2 id="ch7">7. Multiples &amp; Valorisation intrinsèque (DCF, Graham, Lynch, EPV)</h2>
+      <p>Une entreprise magnifique payée 2× trop cher devient un mauvais investissement. On croise toujours <strong>multiples relatifs</strong> et <strong>modèles intrinsèques absolus</strong> :</p>
+      <ul>
+        <li><strong>PER (P/E)</strong> : nombre d'années de bénéfices payées. À comparer à la croissance via le <strong>PEG / PEGY</strong> (<code>PER / (Croissance BPA + Rendement div.)</code>) : &lt; 1 = attractif (GARP de Peter Lynch).</li>
+        <li><strong>EV / EBIT &amp; EV / EBITDA</strong> : intègrent la dette nette, idéaux pour comparer des sociétés d'un même secteur.</li>
+        <li><strong>FCF Yield (<code>FCF / Capitalisation</code>)</strong> : rendement cash réel. Un FCF Yield de 5 % avec 8 % de croissance offre ~13 % de rendement annuel théorique.</li>
+        <li><strong>DCF (Discounted Cash Flows)</strong> : actualise les flux de trésorerie futurs au taux exigé (WACC) + valeur terminale prudente. Très sensible aux hypothèses : toujours tester un scénario conservateur.</li>
+        <li><strong>EPV (Earnings Power Value de Bruce Greenwald)</strong> : <code>NOPAT normalisé / WACC − Dette nette</code>. Valorise l'entreprise à croissance zéro : tout ce que vous payez au-dessus est le prix de la croissance future.</li>
+        <li><strong>Marge de sécurité (Margin of Safety)</strong> : décote exigée entre le cours et la valeur intrinsèque (20 % sur une compounder très prévisible, 35–50 % sur une cyclique ou un retournement).</li>
+      </ul>
+
+      <h2 id="ch8">8. Value Traps &amp; détection des biais comptables</h2>
+      <p>Un titre à PER 6× n'est pas forcément bon marché : c'est souvent une <strong>Value Trap</strong> (piège à valeur) dont les bénéfices vont s'effondrer.</p>
+      <div class="danger"><p><strong>Les 6 signes classiques d'une Value Trap :</strong> (1) CA en déclin structurel sur 3–5 ans ; (2) érosion continue de la marge brute ; (3) FCF inférieur au résultat net (accruals élevés) ; (4) dette en hausse pour payer un dividende non couvert ; (5) dilution régulière du capital ; (6) Piotroski F-Score ≤ 3 ou Beneish M-Score &gt; −1,78 (risque de manipulation comptable).</p></div>
+
+      <h2 id="ch9">9. Allocation du capital</h2>
+      <p>Une fois le FCF généré, le dirigeant a 5 choix : (1) réinvestir en interne (CAPEX/R&amp;D), (2) faire des acquisitions, (3) rembourser la dette, (4) racheter des actions, (5) verser un dividende.</p>
+      <ul>
+        <li>Si le <strong>ROIC marginal &gt; 15 %</strong>, le réinvestissement interne est le meilleur usage.</li>
+        <li>Les <strong>rachats d'actions</strong> créent de la valeur uniquement s'ils sont exécutés <em>sous la valeur intrinsèque</em> (sinon ils détruisent du cash).</li>
+        <li>Un <strong>dividende</strong> sain représente &lt; 65 % du FCF et croît en ligne avec le BPA.</li>
+      </ul>
+
+      <h2 id="ch10">10. Les Grands Maîtres : Buffett, Lynch, Graham, Greenblatt &amp; Terry Smith</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Investisseur</th><th>Philosophie</th><th>Indicateurs clés surveillés</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Benjamin Graham</strong></td><td>Deep Value &amp; Marge de sécurité</td><td>PER &lt; 15, P/BV &lt; 1,5 (PER×P/BV &lt; 22,5), Current Ratio ≥ 2, NCAV/NNWC, 10 ans sans perte.</td></tr>
+            <tr><td><strong>Warren Buffett &amp; C. Munger</strong></td><td>Quality Compounders à prix juste</td><td>MOAT durable, Marge brute &gt; 40 %, ROE &gt; 15 % sans levier, Owner Earnings, test du dollar retenu (RE), dette &lt; 3–4 ans de profits.</td></tr>
+            <tr><td><strong>Peter Lynch</strong></td><td>GARP (« Achetez ce que vous comprenez »)</td><td>PEG / PEGY &lt; 1, croissance BPA régulière, trésorerie nette positive, stocks &lt; croissance ventes, achats d'initiés.</td></tr>
+            <tr><td><strong>Joel Greenblatt</strong></td><td>Formule Magique</td><td>Combinaison de rendement opérationnel élevé (<code>EBIT / EV</code>) et haute rentabilité du capital (<code>EBIT / (BFR + PP&amp;E)</code>).</td></tr>
+            <tr><td><strong>Terry Smith</strong></td><td>Buy good companies, don't overpay, do nothing</td><td>ROCE &gt; 20 %, marge brute &gt; 50 %, conversion FCF &gt; 85 %, couverture intérêts &gt; 10×, FCF Yield attractif.</td></tr>
+            <tr><td><strong>Joseph Piotroski</strong></td><td>Filtre qualité sur titres décotés</td><td>F-Score sur 9 points : CFO &gt; 0, CFO &gt; NI, ROA en hausse, dette en baisse, marge brute &amp; rotation en hausse, zéro dilution.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="ch11">11. Méthode d'analyse complète en 10 étapes</h2>
+      <ol>
+        <li><strong>Comprendre le métier</strong> : comment l'entreprise gagne-t-elle son argent ? Qui sont ses clients et concurrents ?</li>
+        <li><strong>Trajectoire 5–10 ans</strong> : CA, EBIT, BPA et FCF progressent-ils régulièrement ?</li>
+        <li><strong>Qualité des marges</strong> : marge brute et marge opérationnelle stables ou en expansion ?</li>
+        <li><strong>Rentabilité du capital</strong> : ROCE / ROIC durablement supérieurs à 12–15 % ?</li>
+        <li><strong>Conversion en cash</strong> : <code>FCF / Net Income &gt; 80 %</code> sur la moyenne 5 ans ?</li>
+        <li><strong>Santé du bilan</strong> : Dette nette / EBITDA &lt; 2,5× ? Couverture intérêts &gt; 6× ?</li>
+        <li><strong>Vérification des pièges</strong> : Piotroski ≥ 6, Beneish sain, pas de dilution WASO, stocks maîtrisés.</li>
+        <li><strong>Avantage concurrentiel (MOAT)</strong> : pourquoi un concurrent ne peut-il pas copier ses marges ?</li>
+        <li><strong>Valorisation croisée</strong> : multiples (EV/EBIT, P/FCF, PEGY) + valeur intrinsèque (DCF, EPV, Graham/Lynch).</li>
+        <li><strong>Décision &amp; Thèse écrite</strong> : noter en 5 lignes pourquoi on achète et <em>ce qui invaliderait la thèse</em>.</li>
+      </ol>
+
+      <h2 id="ch12">12. Check-list finale &amp; erreurs classiques</h2>
+      <div class="box"><p><strong>Les 5 erreurs à éviter absolument :</strong> (1) Acheter uniquement parce que le PER est bas (Value Trap) ; (2) Confondre une bonne entreprise avec un bon prix ; (3) Extrapoler un pic cyclique comme une croissance éternelle ; (4) Ignorer la dette hors-bilan, les retraites et la dilution SBC ; (5) Vendre sur une baisse de cours sans changement fondamental, ou conserver quand le MOAT s'effondre.</p></div>
+    </article>
+  </main>
+</div>
+<script>
+(function(){
+  const btn = document.getElementById('theme-toggle');
+  function apply(mode){
+    document.documentElement.dataset.theme = mode;
+    if(btn) btn.textContent = mode === 'dark' ? '◐ \u00a0 Thème clair' : '◐ \u00a0 Thème sombre';
+  }
+  if(btn) btn.addEventListener('click', () => apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  const filter = document.getElementById('toc-filter');
+  if(filter){
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      document.querySelectorAll('#TOC li').forEach(li => {
+        li.style.display = !q || li.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

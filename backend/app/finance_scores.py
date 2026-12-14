@@ -1163,7 +1163,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     results["quality_score"] = _score_result(
         score_id="quality_score",
         name="Quality score",
-        category="Scores Uncle Stock",
+        category="Scores Fondamentaux",
         unit="pct",
         available=q_used >= 3,
         raw_score=q_raw,
@@ -1225,7 +1225,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     results["financial_health_score"] = _score_result(
         score_id="financial_health_score",
         name="Financial Health score",
-        category="Scores Uncle Stock",
+        category="Scores Fondamentaux",
         unit="pct",
         available=(h_used + h_log_used) >= 3,
         raw_score=h_raw,
@@ -1253,7 +1253,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     results["balance_value_score"] = _score_result(
         score_id="balance_value_score",
         name="Balance value score",
-        category="Scores Uncle Stock",
+        category="Scores Fondamentaux",
         unit="pct",
         available=bv_used >= 1,
         raw_score=bv_raw,
@@ -1275,7 +1275,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         results["balance_score"] = _score_result(
             score_id="balance_score",
             name="Balance score",
-            category="Scores Uncle Stock",
+            category="Scores Fondamentaux",
             unit="pct",
             available=True,
             raw_score=b_raw,
@@ -1289,7 +1289,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
             ],
         )
     else:
-        results["balance_score"] = _score_result(score_id="balance_score", name="Balance score", category="Scores Uncle Stock", unit="pct", available=False)
+        results["balance_score"] = _score_result(score_id="balance_score", name="Balance score", category="Scores Fondamentaux", unit="pct", available=False)
 
     # 13. Yield Score
     roe_pe = (d["roe"] * 100.0 / d["pe"]) if (d["roe"] is not None and d["pe"] and d["pe"] > 0) else None
@@ -1319,7 +1319,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     results["yield_score"] = _score_result(
         score_id="yield_score",
         name="Yield score",
-        category="Scores Uncle Stock",
+        category="Scores Fondamentaux",
         unit="pct",
         available=y_used >= 3,
         raw_score=y_raw,
@@ -1341,7 +1341,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         results["value_score"] = _score_result(
             score_id="value_score",
             name="Value score",
-            category="Scores Uncle Stock",
+            category="Scores Fondamentaux",
             unit="pct",
             available=True,
             raw_score=v_raw,
@@ -1355,7 +1355,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
             ],
         )
     else:
-        results["value_score"] = _score_result(score_id="value_score", name="Value score", category="Scores Uncle Stock", unit="pct", available=False)
+        results["value_score"] = _score_result(score_id="value_score", name="Value score", category="Scores Fondamentaux", unit="pct", available=False)
 
     # 15. Uncle Stock Score (composite GARP)
     q_dec = _clamp((results["quality_score"]["final_score"] or 0.0) / 100.0, 0.0, 1.0) if results["quality_score"]["available"] else None
@@ -1423,8 +1423,8 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     us_norm = (us_clamped + 890.0) / (1540.0 if verified else 1420.0)
     results["uncle_stock_score"] = _score_result(
         score_id="uncle_stock_score",
-        name="Uncle Stock score (GARP)",
-        category="Scores Uncle Stock",
+        name="Score global (GARP)",
+        category="Scores Fondamentaux",
         unit="pct",
         available=us_avail,
         raw_score=us_raw,

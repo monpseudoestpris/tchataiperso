@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Cours complet d'analyse technique : chandeliers japonais, structure de marché, phases de Weinstein, supports/résistances, figures chartistes, VCP, moyennes mobiles, RSI, MACD, volumes et SMC." />
+<title>Cours Complet d'Analyse Technique — Académie Finance</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--paper:#ffffff;--surface2:#f8fafd;--text:#1e293b;--muted:#5b6b82;--line:#e1e8f1;--brand:#1d5bd6;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d99026;--danger:#fef2f2;--dangeredge:#dc2626;--shadow:0 12px 36px rgba(15,35,68,.06);--sidebar:#0f1d33;--sidebartext:#dae7fb;--code:#eaf1fa;--up:#059669;--down:#dc2626}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0b1320;--paper:#132035;--surface2:#182944;--text:#e5edf8;--muted:#9cb0ca;--line:#283a54;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#172d4e;--soft2:#12332d;--warn:#332716;--warnedge:#d69e49;--danger:#361a1e;--dangeredge:#f87171;--shadow:0 14px 42px rgba(0,0,0,.28);--sidebar:#080f1b;--sidebartext:#d3e2f5;--code:#1e334d;--up:#34d399;--down:#f87171}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.page{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh;max-width:1820px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:24px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b6280 transparent;align-self:start}
+.brand{padding:2px 12px 18px;margin-bottom:12px;border-bottom:1px solid rgba(218,231,251,.14)}
+.brand-mark{width:38px;height:38px;background:linear-gradient(135deg,#0d9488,#2563eb);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}
+.brand h2{margin:10px 0 3px;color:#fff;font-size:17px;font-weight:750;line-height:1.3}
+.brand p{color:#9bb0cc;font-size:12px;line-height:1.48;margin:0}
+.toc-search{padding:4px 10px 10px}
+.toc-search input{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(218,231,251,.18);background:rgba(255,255,255,.07);color:#fff;font-size:12.5px;font-family:inherit;outline:none}
+.toc-search input::placeholder{color:#8da4c2}
+.nav-label{text-transform:uppercase;color:#829ab9;font-weight:700;letter-spacing:1.1px;font-size:10px;padding:8px 12px 6px}
+#TOC ul{list-style:none;padding:0;margin:0}
+#TOC a{display:block;padding:6.5px 12px;color:#b8cae0;border-radius:8px;font-size:12.4px;line-height:1.36;font-weight:500;transition:background .15s,color .15s;border-left:2px solid transparent}
+#TOC a:hover,#TOC a.active{background:#1d3450;text-decoration:none;color:#fff;border-left-color:#4fd1c5}
+.content{min-width:0;padding:34px clamp(18px,3.8vw,60px) 60px}
+.hero{border-radius:20px;padding:clamp(24px,3.8vw,42px);background:linear-gradient(125deg,#0f3b4a 0%,#145369 52%,#1d4ed8 100%);color:#fff;box-shadow:0 16px 38px rgba(15,43,82,.16);margin:0 auto 28px;max-width:1140px}
+.hero .eyebrow{letter-spacing:1.8px;text-transform:uppercase;font-size:11px;font-weight:750;color:#99e6e2}
+.hero h1{margin:11px 0 14px;max-width:820px;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-1px;font-weight:800}
+.hero p{color:#d8e9fc;max-width:780px;line-height:1.62;font-size:14.8px;margin:0 0 18px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 18px}
+.chip{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);padding:4px 11px;border-radius:100px;color:#f2f8ff;font-size:11.2px;font-weight:650}
+.hero-actions button{border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.13);border-radius:8px;padding:8px 13px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,52px);box-shadow:var(--shadow);max-width:1140px;margin:0 auto}
+.lead{font-size:16.2px;line-height:1.78;color:var(--muted);margin:0 0 24px;max-width:74ch}
+.article h2{font-size:clamp(20px,2.2vw,26px);font-weight:790;letter-spacing:-.4px;line-height:1.25;margin:46px 0 15px;padding-bottom:10px;border-bottom:1px solid var(--line);scroll-margin-top:22px}
+.article h2:first-of-type{margin-top:20px}
+.article h3{font-size:17.2px;line-height:1.35;margin:26px 0 10px;color:var(--text);font-weight:740}
+.article p,.article li{max-width:76ch}
+.article p{margin:10px 0 14px}
+.article ul,.article ol{margin:10px 0 18px;padding-left:22px}
+.article li{margin:5px 0}
+.table-wrap{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line);border-radius:11px}
+.article table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.52}
+.article table th{padding:10px 12px;text-align:left;background:var(--soft);color:var(--text);font-weight:740;border-bottom:1px solid var(--line)}
+.article table td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+.article tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 24%,transparent)}
+.box,.warn,.danger,.pro{padding:15px 18px;border-radius:12px;margin:18px 0 22px;border:1px solid var(--line);border-left:4px solid var(--brand2);background:var(--soft)}
+.box p,.warn p,.danger p,.pro p{margin:0;max-width:none}
+.warn{background:var(--warn);border-left-color:var(--warnedge)}
+.danger{background:var(--danger);border-left-color:var(--dangeredge)}
+.pro{background:var(--soft2);border-left-color:var(--brand2)}
+.chart-card{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:20px 0 26px}
+.chart-title{font-size:14.5px;font-weight:750;margin:0 0 8px;color:var(--text)}
+.chart-card svg{width:100%;height:auto;display:block}
+.article code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(max-width:960px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">AT</div>
+      <h2>Analyse Technique</h2>
+      <p>Cours complet en 12 chapitres : Price Action, Weinstein, VCP, indicateurs, volumes &amp; SMC.</p>
+    </div>
+    <div class="toc-search"><input id="toc-filter" type="search" placeholder="Filtrer un chapitre…" /></div>
+    <div class="nav-label">Sommaire</div>
+    <nav id="TOC">
+      <ul>
+        <li><a href="#ch1">1. Fondements &amp; Théorie de Dow</a></li>
+        <li><a href="#ch2">2. Chandeliers Japonais (Price Action)</a></li>
+        <li><a href="#ch3">3. Structure de Marché &amp; 4 Phases de Weinstein</a></li>
+        <li><a href="#ch4">4. Supports, Résistances &amp; Polarité</a></li>
+        <li><a href="#ch5">5. Figures Chartistes &amp; VCP (Minervini)</a></li>
+        <li><a href="#ch6">6. Moyennes Mobiles &amp; VWAP</a></li>
+        <li><a href="#ch7">7. Oscillateurs &amp; Momentum (RSI, MACD, RS)</a></li>
+        <li><a href="#ch8">8. Volatilité : Bollinger, Squeeze, ATR &amp; ADX</a></li>
+        <li><a href="#ch9">9. Volumes, Wyckoff, Pocket Pivot &amp; SMC</a></li>
+        <li><a href="#ch10">10. Confluence Multi-Timeframes</a></li>
+        <li><a href="#ch11">11. Construire un Setup Technique Complet</a></li>
+        <li><a href="#ch12">12. Pièges classiques de l'analyse technique</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Académie Finance · Pilier 2/3</div>
+      <h1>Cours Complet d'Analyse Technique</h1>
+      <p>Lire le comportement réel des acheteurs et vendeurs sur le graphique : identifier la tendance dominante, repérer les zones institutionnelles, filtrer les faux signaux et synchroniser précisément ses entrées et invalidations.</p>
+      <div class="chips">
+        <span class="chip">12 chapitres + schémas SVG</span>
+        <span class="chip">Chandeliers · Supports · VCP</span>
+        <span class="chip">Weinstein · Minervini · Wyckoff</span>
+        <span class="chip">RSI · MACD · ATR · Volumes · SMC</span>
+      </div>
+      <div class="hero-actions">
+        <button id="theme-toggle" type="button">◐ &nbsp; Thème sombre</button>
+      </div>
+    </header>
+
+    <article class="article">
+      <p class="lead">L'analyse technique n'est pas une boule de cristal : c'est l'étude <strong>probabiliste de l'offre, de la demande et de la psychologie de marché</strong> à travers le prix et le volume. Là où l'analyse fondamentale répond à <em>« Quoi acheter ? »</em>, l'analyse technique répond à <em>« Quand entrer et où placer son invalidation ? »</em>.</p>
+
+      <h2 id="ch1">1. Fondements &amp; Théorie de Dow</h2>
+      <p>Charles Dow a posé dès la fin du XIXe siècle les principes toujours valides aujourd'hui :</p>
+      <ul>
+        <li><strong>Le prix intègre toute l'information connue</strong> (et anticipe les fondamentaux futurs avec 3 à 9 mois d'avance).</li>
+        <li><strong>Le marché évolue en tendances</strong> : primaire (mois/années), secondaire (corrections de semaines) et tertiaire (bruit journalier).</li>
+        <li><strong>Le volume confirme la tendance</strong> : un mouvement haussier sain s'accompagne de volumes en expansion ; une consolidation saine voit les volumes s'assécher.</li>
+        <li><strong>Une tendance reste active jusqu'à preuve claire de retournement</strong> (cassure de structure).</li>
+      </ul>
+
+      <h2 id="ch2">2. Chandeliers Japonais (Price Action)</h2>
+      <p>Chaque bougie résume la bataille entre acheteurs et vendeurs sur une période (<code>Open</code>, <code>High</code>, <code>Low</code>, <code>Close</code>). Le <strong>corps</strong> mesure la conviction ; les <strong>mèches</strong> révèlent les rejets de prix.</p>
+      <div class="chart-card">
+        <div class="chart-title">Figures clés de chandeliers japonais</div>
+        <svg viewBox="0 0 800 185" role="img" aria-label="Chandeliers japonais clés">
+          <!-- Marteau -->
+          <line x1="85" y1="30" x2="85" y2="135" stroke="var(--up)" stroke-width="2.5"/>
+          <rect x="68" y="34" width="34" height="28" rx="3" fill="var(--up)"/>
+          <text x="85" y="158" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">Marteau (Hammer)</text>
+          <text x="85" y="174" text-anchor="middle" font-size="10.5" fill="var(--muted)">Rejet baissier sur support</text>
+          <!-- Avalement haussier -->
+          <line x1="230" y1="52" x2="230" y2="112" stroke="var(--down)" stroke-width="2"/>
+          <rect x="218" y="62" width="24" height="38" rx="3" fill="var(--down)"/>
+          <line x1="264" y1="36" x2="264" y2="122" stroke="var(--up)" stroke-width="2.5"/>
+          <rect x="249" y="45" width="30" height="68" rx="3" fill="var(--up)"/>
+          <text x="248" y="158" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">Avalement Haussier</text>
+          <text x="248" y="174" text-anchor="middle" font-size="10.5" fill="var(--muted)">Prise de contrôle acheteuse</text>
+          <!-- Doji -->
+          <line x1="420" y1="32" x2="420" y2="132" stroke="var(--muted)" stroke-width="2"/>
+          <line x1="400" y1="82" x2="440" y2="82" stroke="var(--text)" stroke-width="3.5"/>
+          <text x="420" y="158" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">Doji</text>
+          <text x="420" y="174" text-anchor="middle" font-size="10.5" fill="var(--muted)">Indécision / pause</text>
+          <!-- Étoile filante -->
+          <line x1="575" y1="28" x2="575" y2="132" stroke="var(--down)" stroke-width="2.5"/>
+          <rect x="558" y="102" width="34" height="26" rx="3" fill="var(--down)"/>
+          <text x="575" y="158" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">Étoile Filante</text>
+          <text x="575" y="174" text-anchor="middle" font-size="10.5" fill="var(--muted)">Rejet sous résistance</text>
+          <!-- Marubozu -->
+          <rect x="712" y="34" width="34" height="96" rx="3" fill="var(--up)"/>
+          <text x="729" y="158" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">Marubozu</text>
+          <text x="729" y="174" text-anchor="middle" font-size="10.5" fill="var(--muted)">Impulsion sans mèche</text>
+        </svg>
+      </div>
+      <div class="warn"><p><strong>Règle d'or :</strong> Un chandelier isolé au milieu de nulle part n'a aucune valeur. Un Marteau ou un Avalement haussier ne devient un signal exploitable que s'il apparaît sur un <strong>niveau clé</strong> (support majeur, EMA 21/50, bas de canal) avec un volume supérieur à la moyenne.</p></div>
+
+      <h2 id="ch3">3. Structure de Marché &amp; Les 4 Phases de Stan Weinstein</h2>
+      <p>Avant tout indicateur, lisez la structure pure des sommets et creux :</p>
+      <ul>
+        <li><strong>Tendance haussière</strong> : succession de sommets plus hauts (<code>HH</code>) et creux plus hauts (<code>HL</code>). Chaque franchissement d'un sommet précédent est un <strong>BOS (Break of Structure)</strong>.</li>
+        <li><strong>Tendance baissière</strong> : sommets plus bas (<code>LH</code>) et creux plus bas (<code>LL</code>).</li>
+        <li><strong>CHoCH (Change of Character)</strong> : première cassure du dernier creux significatif en tendance haussière (ou dernier sommet en baissière) — signal précoce d'essoufflement.</li>
+      </ul>
+      <div class="chart-card">
+        <div class="chart-title">Cycle complet de Stan Weinstein (4 Phases par rapport à la SMA 30 semaines / SMA 150 jours)</div>
+        <svg viewBox="0 0 820 200" role="img" aria-label="Les 4 phases de Weinstein">
+          <rect x="10" y="14" width="180" height="168" rx="8" fill="var(--soft)" opacity="0.55"/>
+          <rect x="196" y="14" width="210" height="168" rx="8" fill="var(--soft2)" opacity="0.75"/>
+          <rect x="412" y="14" width="180" height="168" rx="8" fill="var(--warn)" opacity="0.65"/>
+          <rect x="598" y="14" width="212" height="168" rx="8" fill="var(--danger)" opacity="0.6"/>
+          <path d="M22,138 L65,126 L105,142 L150,124 L196,118 L245,92 L275,102 L325,62 L355,74 L405,36 L455,50 L500,34 L550,52 L596,62 L645,96 L680,86 L735,134 L796,160" fill="none" stroke="var(--brand)" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M22,134 C120,132 180,126 230,108 C300,82 365,52 440,46 C510,42 565,50 630,84 C695,118 750,142 796,154" fill="none" stroke="var(--warnedge)" stroke-width="2" stroke-dasharray="6 4"/>
+          <text x="100" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">Phase 1 : Base</text>
+          <text x="100" y="170" text-anchor="middle" font-size="10.5" fill="var(--muted)">Accumulation (Attendre)</text>
+          <text x="301" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="var(--up)">Phase 2 : Hausse ★</text>
+          <text x="301" y="170" text-anchor="middle" font-size="10.5" fill="var(--up)">Zone d'achat prioritaire</text>
+          <text x="502" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="var(--warnedge)">Phase 3 : Plafond</text>
+          <text x="502" y="170" text-anchor="middle" font-size="10.5" fill="var(--muted)">Distribution (Alléger)</text>
+          <text x="704" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="var(--down)">Phase 4 : Baisse</text>
+          <text x="704" y="170" text-anchor="middle" font-size="10.5" fill="var(--down)">Ne jamais acheter !</text>
+        </svg>
+      </div>
+
+      <h2 id="ch4">4. Supports, Résistances &amp; Inversion de Polarité</h2>
+      <ul>
+        <li>Un <strong>Support</strong> est une zone où la demande institutionnelle a historiquement absorbé les ventes. Plus un support est testé sur des unités de temps élevées (Hebdo/Mensuel), plus il est significatif.</li>
+        <li>Une <strong>Résistance</strong> est une zone d'offre où les prises de profits ou vendeurs bloqués freinent la hausse.</li>
+        <li><strong>Inversion de polarité</strong> : une résistance cassée avec volume devient souvent un nouveau support (pullback/retest idéal pour entrer avec un stop serré).</li>
+        <li>Pensez en <strong>zones</strong> plutôt qu'en traits au centime près.</li>
+      </ul>
+
+      <h2 id="ch5">5. Figures Chartistes &amp; VCP (Mark Minervini)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Figure</th><th>Type</th><th>Signal de validation</th></tr></thead>
+          <tbody>
+            <tr><td><strong>VCP (Volatility Contraction Pattern)</strong></td><td>Continuation haussière</td><td>Série de 2 à 4 contractions de plus en plus étroites (ex. −18 %, −9 %, −4 %) avec assèchement des volumes, suivie d'un breakout explosif (+50 % volume).</td></tr>
+            <tr><td><strong>Tasse avec Anse (Cup &amp; Handle)</strong></td><td>Continuation haussière (O'Neil)</td><td>Base arrondie de 7 à 65 semaines + anse courte en baisse légère (&lt; 12 %) à faible volume + cassure du pivot.</td></tr>
+            <tr><td><strong>Drapeau / Fanion (Bull Flag)</strong></td><td>Continuation rapide</td><td>Impulsion forte (« mât ») suivie d'une consolidation serrée sur 1–3 semaines contre-tendance.</td></tr>
+            <tr><td><strong>Double Creux (W) / Double Sommet (M)</strong></td><td>Retournement</td><td>Cassure franche de la ligne de cou (neckline) avec expansion de volume.</td></tr>
+            <tr><td><strong>Épaule-Tête-Épaule (ETE)</strong></td><td>Retournement baissier</td><td>Cassure de la ligne de cou après une épaule droite plus faible en volume.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="ch6">6. Moyennes Mobiles &amp; VWAP</h2>
+      <ul>
+        <li><strong>EMA 9 / EMA 21</strong> : suivi du momentum court terme (pullbacks rapides sur titres leaders).</li>
+        <li><strong>SMA 50</strong> : ligne de support institutionnelle de référence en tendance haussière.</li>
+        <li><strong>SMA 150 &amp; SMA 200</strong> : juge de paix de la tendance long terme. Le <strong>Trend Template de Minervini</strong> exige : <code>Cours &gt; SMA 50 &gt; SMA 150 &gt; SMA 200</code> avec la SMA 200 orientée à la hausse depuis au moins 1 mois.</li>
+        <li><strong>Golden Cross / Death Cross</strong> : croisement SMA 50 au-dessus / en-dessous de la SMA 200 (signal retardé mais utile en filtre macro).</li>
+        <li><strong>VWAP (Volume Weighted Average Price)</strong> : prix moyen pondéré par les volumes — référence absolue des algorithmes institutionnels en intraday et en ancrage (Anchored VWAP depuis un earnings gap ou un plus bas majeur).</li>
+      </ul>
+
+      <h2 id="ch7">7. Oscillateurs &amp; Momentum (RSI, MACD, Force Relative)</h2>
+      <ul>
+        <li><strong>RSI (14)</strong> : mesure la vitesse des hausses vs baisses (0–100). En tendance haussière forte, le RSI rebondit souvent sur <code>40–50</code> et peut rester au-dessus de <code>70</code> longtemps (surachat ≠ signal de vente automatique !). Les <strong>divergences</strong> (cours fait un nouveau bas, RSI fait un bas plus haut) signalent un essoufflement.</li>
+        <li><strong>MACD (12, 26, 9)</strong> : suit l'écart entre deux EMA. L'histogramme montre l'accélération ou la décélération du momentum ; un croisement au-dessus de la ligne zéro confirme la tendance haussière.</li>
+        <li><strong>Force Relative (RS vs Indice)</strong> : ratio <code>Cours Action / Indice (S&amp;P 500 ou CAC 40)</code>. Les futurs leaders font souvent de nouveaux plus hauts de RS <em>avant</em> même de casser leur résistance en prix !</li>
+      </ul>
+
+      <h2 id="ch8">8. Volatilité : Bandes de Bollinger, Squeeze, ATR &amp; ADX</h2>
+      <ul>
+        <li><strong>Bandes de Bollinger (20, 2σ)</strong> : s'élargissent quand la volatilité explose et se resserrent avant les grands mouvements.</li>
+        <li><strong>TTM Squeeze</strong> : les Bandes de Bollinger rentrent à l'intérieur du Canal de Keltner — compression maximale annonçant une sortie directionnelle violente.</li>
+        <li><strong>ATR (Average True Range, 14)</strong> : mesure l'amplitude moyenne journalière en euros/dollars. Outil indispensable pour calibrer un stop-loss hors du bruit normal (ex. <code>1,5 × ATR</code> à <code>2 × ATR</code>).</li>
+        <li><strong>ADX (14)</strong> : mesure la <em>force</em> d'une tendance (sans son sens) : <code>&lt; 20</code> = range sans tendance ; <code>&gt; 25</code> = tendance installée.</li>
+      </ul>
+
+      <h2 id="ch9">9. Volumes, Wyckoff, Pocket Pivot &amp; Smart Money (SMC)</h2>
+      <ul>
+        <li><strong>Pocket Pivot (Gil Morales &amp; Chris Kacher)</strong> : bougie haussière au sein d'une base dont le volume dépasse le plus gros volume <em>baissier</em> des 10 dernières séances — permet d'entrer juste avant le breakout classique.</li>
+        <li><strong>Accumulation de Wyckoff &amp; Spring</strong> : fausse cassure sous le support d'une Phase 1 qui piège les vendeurs et déclenche les stops avant un retournement violent à la hausse.</li>
+        <li><strong>Smart Money Concepts (SMC)</strong> : <em>Order Blocks</em> (dernière bougie baissière avant une impulsion cassant la structure) et <em>Fair Value Gaps (FVG)</em> (déséquilibres de prix laissés par un mouvement rapide que le marché revient souvent combler).</li>
+      </ul>
+
+      <h2 id="ch10">10. Confluence Multi-Timeframes</h2>
+      <div class="pro"><p><strong>Méthode des 3 écrans (Alexander Elder) :</strong> (1) <strong>Hebdomadaire</strong> : définir la marée (Phase 2 haussière ?). (2) <strong>Journalier</strong> : identifier la vague / le setup (pullback sur SMA 50, VCP, support). (3) <strong>Intraday / Clôture journalière</strong> : affiner le point d'entrée et le stop-loss. Ne tradez jamais contre la tendance de l'unité supérieure sans raison exceptionnelle.</p></div>
+
+      <h2 id="ch11">11. Construire un Setup Technique Complet</h2>
+      <p>Un setup valide contient toujours <strong>4 éléments écrits avant de cliquer</strong> :</p>
+      <ol>
+        <li><strong>Contexte</strong> : indice en tendance haussière + titre en Phase 2 / Force Relative forte.</li>
+        <li><strong>Déclencheur d'entrée</strong> : cassure de pivot VCP sur volume &gt; 1,5× moyenne ou rebond confirmé sur support/EMA 21.</li>
+        <li><strong>Invalidation (Stop-Loss)</strong> : sous le dernier creux structurel ou à <code>1,5 × ATR</code> (le point où le scénario est objectivement faux).</li>
+        <li><strong>Objectif &amp; Ratio R:R</strong> : potentiel jusqu'à la prochaine résistance majeure au moins <strong>2× à 3×</strong> supérieur au risque (<code>R:R ≥ 2:1</code>).</li>
+      </ol>
+
+      <h2 id="ch12">12. Pièges classiques de l'analyse technique</h2>
+      <div class="danger"><p><strong>À bannir :</strong> (1) Empiler 10 indicateurs redondants (RSI + Stochastique + CCI mesurent tous la même chose) ; (2) Acheter des couteaux qui tombent en Phase 4 sous prétexte que « le RSI est à 20 » ; (3) Poursuivre un titre déjà étendu à +15 % au-dessus de sa SMA 50 (chasing) ; (4) Ignorer la date de publication des résultats trimestriels (risque de gap de ±15 %).</p></div>
+    </article>
+  </main>
+</div>
+<script>
+(function(){
+  const btn = document.getElementById('theme-toggle');
+  function apply(mode){
+    document.documentElement.dataset.theme = mode;
+    if(btn) btn.textContent = mode === 'dark' ? '◐ \u00a0 Thème clair' : '◐ \u00a0 Thème sombre';
+  }
+  if(btn) btn.addEventListener('click', () => apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  const filter = document.getElementById('toc-filter');
+  if(filter){
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      document.querySelectorAll('#TOC li').forEach(li => {
+        li.style.display = !q || li.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

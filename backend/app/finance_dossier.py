@@ -1435,9 +1435,10 @@ async def _sync_dossier_news(
     eod_key: str,
     ttl_seconds: int,
     refresh: bool,
+    cache_only: bool = False,
 ) -> dict[str, Any]:
     """Récupère les actualités boursières (EODHD prioritaire + Yahoo backup) avec cache BDD 6h."""
-    news_ttl = min(max(300, ttl_seconds), 6 * 3600)
+    news_ttl = None if cache_only else min(max(300, ttl_seconds), 6 * 3600)
     prefer_eod = bool(eod_key and not settings.demo_mode)
     cached = (
         None
@@ -1456,6 +1457,17 @@ async def _sync_dossier_news(
             "updated_at": cached.get("updated_at"),
             "items": norm.get("items") or [],
         }
+    if cache_only:
+        any_cached = get_snapshot(db_path, canonical, "news", max_age_seconds=None, include_raw=False)
+        if any_cached and isinstance(any_cached.get("normalized"), dict):
+            norm = any_cached["normalized"]
+            return {
+                "source": norm.get("source") or "EOD Historical Data",
+                "provider": norm.get("provider") or "eodhd",
+                "updated_at": any_cached.get("updated_at"),
+                "items": norm.get("items") or [],
+            }
+        return {"source": "EOD Historical Data", "provider": "eodhd", "updated_at": None, "items": []}
 
     items: list[dict[str, Any]] = []
     provider = "yahoo_finance"
@@ -1502,6 +1514,7 @@ async def _sync_eodhd_extras(
     eod_key: str,
     ttl_seconds: int,
     refresh: bool,
+    cache_only: bool = False,
 ) -> dict[str, Any]:
     """Synchronise avec cache BDD les flux complémentaires EODHD (sentiments, hist. cap, calendrier, initiés, macro)."""
     if settings.demo_mode or not eod_key:
@@ -1517,11 +1530,25 @@ async def _sync_eodhd_extras(
     country_iso3 = resolve_country_iso3(eod_fund, canonical)
     macro_sym = f"__MACRO_{country_iso3}__"
 
-    def _cached(sym: str, snap_type: str, age_sec: int) -> Any:
+    def _cached(sym: str, snap_type: str, age_sec: int | None) -> Any:
         if refresh:
             return None
         snap = get_snapshot(db_path, sym, snap_type, max_age_seconds=age_sec, include_raw=False)
         return snap.get("normalized") if snap else None
+
+    if cache_only:
+        c_sent = _cached(canonical, "sentiments", None)
+        c_mcap = _cached(canonical, "historical_mcap", None)
+        c_cal = _cached(canonical, "earnings_calendar", None)
+        c_ins = _cached(canonical, "insider_transactions", None)
+        c_macro = _cached(macro_sym, "macro_context", None)
+        return {
+            "sentiments": c_sent if isinstance(c_sent, dict) else None,
+            "historical_mcap": c_mcap if isinstance(c_mcap, dict) else None,
+            "earnings_calendar": c_cal if isinstance(c_cal, list) else [],
+            "insider_transactions": c_ins if isinstance(c_ins, list) else [],
+            "macro_context": c_macro if isinstance(c_macro, dict) else None,
+        }
 
     c_sent = _cached(canonical, "sentiments", min(ttl_seconds, 6 * 3600))
     c_mcap = _cached(canonical, "historical_mcap", max(ttl_seconds, 24 * 3600))
@@ -1622,16 +1649,27 @@ async def get_financial_dossier(
     settings: Settings,
     symbol: str,
     refresh: bool = False,
+    background_sync: bool = False,
 ) -> dict[str, Any]:
     """Construit le dossier complet d'une valeur (EODHD prioritaire + cache BDD + backup Yahoo)."""
     db_path = warehouse_db_path(settings)
     clean_sym = symbol.strip()
     canonical = resolve_canonical_symbol(db_path, clean_sym)
     ttl_seconds = max(60, int(settings.finance_fundamentals_ttl_hours) * 3600)
+    non_blocking = bool(background_sync and not refresh)
+    bg_stale_parts: set[str] = set()
 
     # 1. Récupérer / synchroniser les états financiers (remplit aussi le snapshot EODHD / Yahoo en BDD)
-    statements = await get_unified_financial_statements(settings, canonical, refresh=refresh)
+    statements = await get_unified_financial_statements(
+        settings,
+        canonical,
+        refresh=refresh,
+        background_sync=non_blocking,
+    )
     canonical = statements.get("canonical_symbol") or canonical
+    stmt_sync = statements.get("sync_status") if isinstance(statements, dict) else None
+    if isinstance(stmt_sync, dict) and stmt_sync.get("syncing"):
+        bg_stale_parts.add("fundamentals")
 
     eod_snap = get_snapshot(db_path, canonical, "fundamentals", provider="eodhd", include_raw=True)
     eod_fund = eod_snap.get("raw") if (eod_snap and isinstance(eod_snap.get("raw"), dict)) else None
@@ -1647,18 +1685,24 @@ async def get_financial_dossier(
     is_eufund = canonical.upper().endswith(".EUFUND")
 
     if eod_fund is None and eod_key:
-        for cand in resolve_candidate_eod_tickers(db_path, canonical):
-            fetched = await fetch_eodhd_fundamentals_json(cand, eod_key)
-            if fetched:
-                eod_fund = fetched
-                persist_eodhd_fundamentals_to_warehouse(settings, canonical, fetched, eod_ticker=cand)
-                break
+        if non_blocking:
+            bg_stale_parts.add("fundamentals")
+        else:
+            for cand in resolve_candidate_eod_tickers(db_path, canonical):
+                fetched = await fetch_eodhd_fundamentals_json(cand, eod_key)
+                if fetched:
+                    eod_fund = fetched
+                    persist_eodhd_fundamentals_to_warehouse(settings, canonical, fetched, eod_ticker=cand)
+                    break
 
     yahoo_lookup = canonical[:-3] if canonical.endswith(".US") else canonical
     if not is_eufund and yahoo_sum is None and eod_fund is None:
-        yahoo_sum = await _fetch_yahoo_extended_summary(yahoo_lookup)
-        if yahoo_sum:
-            save_snapshot(db_path, canonical, "yahoo_finance", "quote_summary_ext", yahoo_sum, None)
+        if non_blocking:
+            bg_stale_parts.add("fundamentals")
+        else:
+            yahoo_sum = await _fetch_yahoo_extended_summary(yahoo_lookup)
+            if yahoo_sum:
+                save_snapshot(db_path, canonical, "yahoo_finance", "quote_summary_ext", yahoo_sum, None)
 
     # 2. Synchroniser 10+ ans de barres EOD journalières & l'historique des dividendes (EODHD prioritaire)
     stored_bars = get_stored_eod_bars(db_path, canonical)
@@ -1694,8 +1738,20 @@ async def get_financial_dossier(
         if (prefer_eod_bars and div_snap is None and not refresh)
         else None
     )
-    stored_divs: list[dict[str, Any]] = (div_snap.get("raw") if div_snap else None) or []
+    if non_blocking and div_snap is None:
+        stale_div_snap = get_snapshot(db_path, canonical, "dividends", max_age_seconds=None, include_raw=True)
+        stored_divs = (stale_div_snap.get("raw") if stale_div_snap else None) or []
+    else:
+        stored_divs = (div_snap.get("raw") if div_snap else None) or []
     need_divs_sync = refresh or div_snap is None
+
+    if non_blocking and (need_bars_sync or need_divs_sync):
+        if need_bars_sync:
+            bg_stale_parts.add("bars")
+        if need_divs_sync:
+            bg_stale_parts.add("dividends")
+        need_bars_sync = False
+        need_divs_sync = False
 
     if need_bars_sync or need_divs_sync:
         new_bars: list[dict[str, Any]] = []
@@ -1884,8 +1940,12 @@ async def get_financial_dossier(
         item["updated_at"] = item.get("created_at")
 
     news_payload, eod_extras = await asyncio.gather(
-        _sync_dossier_news(settings, db_path, canonical, yahoo_lookup, eod_key, ttl_seconds, refresh),
-        _sync_eodhd_extras(settings, db_path, canonical, eod_fund, eod_key, ttl_seconds, refresh),
+        _sync_dossier_news(
+            settings, db_path, canonical, yahoo_lookup, eod_key, ttl_seconds, refresh, cache_only=non_blocking
+        ),
+        _sync_eodhd_extras(
+            settings, db_path, canonical, eod_fund, eod_key, ttl_seconds, refresh, cache_only=non_blocking
+        ),
     )
 
     if eod_extras.get("sentiments"):
@@ -2147,6 +2207,22 @@ async def get_financial_dossier(
             compute_and_store_annual_for_symbol(db_path, canonical, dossier=dossier_payload, bars=stored_bars)
     except Exception as exc:
         _logger.debug("Mise à jour historique annuel BDD ignorée (%s): %s", canonical, exc)
+    if non_blocking:
+        from .finance_ticker_sync import build_sync_status_payload, schedule_ticker_sync
+
+        if bg_stale_parts and not settings.demo_mode:
+            dossier_payload["sync_status"] = schedule_ticker_sync(
+                settings,
+                canonical,
+                stale_parts=sorted(bg_stale_parts),
+                is_initial_sync=(eod_fund is None and yahoo_sum is None and len(stored_bars) == 0),
+            )
+        else:
+            dossier_payload["sync_status"] = build_sync_status_payload(
+                canonical,
+                state="fresh",
+                syncing=False,
+            )
     return dossier_payload
 
 

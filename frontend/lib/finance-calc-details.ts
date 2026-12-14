@@ -607,7 +607,7 @@ const FULL_SCORE_FORMULAS: Record<string, { verified: string; documented?: strin
     verified: "Classification croisant Qualité (Quality > 60%), Valeur (Value > 60%), Croissance (rCAGR) et Risque (Trap < 40%)",
   },
   advice: {
-    verified: "Verdict synthétique croisant Uncle Stock Score, Value/Quality/Health Scores, Marge de sécurité VI et Trap Score",
+    verified: "Verdict synthétique croisant Score Global Fondamental, Value/Quality/Health Scores, Marge de sécurité VI et Trap Score",
   },
 };
 
@@ -619,9 +619,9 @@ const FULL_INTRINSIC_FORMULAS: Record<string, string> = {
   residual_income:
     "VI = CBV/act₀ + Σ(t=1..5) (RI₀ × (1 + g_RI)^t / (1 + Ke)^t) + (RI₅ / Ke) / (1 + Ke)^5  avec RI₀ = BPA − Ke × CBV/act",
   graham_formula:
-    "Corrigée : VI = BPA × (7,0 + 100·ln(1 + g_cap)) × (4,4 / Y_corp20A)  |  Uncle Stock littérale : BPA × (7,0 + 100·ln(1 + g_cap) × 4,4 / Y)",
+    "Corrigée : VI = BPA × (7,0 + 100·ln(1 + g_cap)) × (4,4 / Y_corp20A)  |  Standard : BPA × (7,0 + 100·ln(1 + g_cap) × 4,4 / Y)",
   epv:
-    "Corrigée : VI = (NOPAT_norm / WACC − Dette nette) / Actions  |  Uncle Stock : ((CA × Marge_Opé_Aj_10A) / WACC − Dette nette) / Actions",
+    "Corrigée : VI = (NOPAT_norm / WACC − Dette nette) / Actions  |  Standard : ((CA × Marge_Opé_Aj_10A) / WACC − Dette nette) / Actions",
   value_driver:
     "VE = Cash_NOPAT × (1 + g_vd) × (1 − g_vd / CROIC_5A) / (WACC − g_vd) ; VI_corrigée = (VE − Dette nette) / Actions",
   lynch:
@@ -637,7 +637,7 @@ const FULL_INTRINSIC_FORMULAS: Record<string, string> = {
   adjusted_lynch:
     "fairPEG = min(3,0 ; 0,5 × (10·g − 1,5)² + 1,98) ; VI = fairPEG × (BPA × g × 100)",
   current_price:
-    "Référence de marché = Dernier cours de clôture (poids 1 en mode Uncle Stock, exclu du mode indépendant corrigé)",
+    "Référence de marché = Dernier cours de clôture (poids 1 en mode standard, exclu du mode indépendant corrigé)",
   dcf_oe:
     "VI = [ Σ(t=1..5) (OE₀ × (1 + g_OE)^t / (1 + Ke)^t) + (OE₅ / Ke) / (1 + Ke)^5 ] / Actions",
   dcf_oe_linear:
@@ -806,7 +806,7 @@ export function buildIntrinsicSummaryCalc(
   if (kind === "iv") {
     const numTerms = validWeighted.map(m => `${m.weight}×${m[valField]!.toFixed(2)}`);
     return {
-      title: `Valeur intrinsèque globale (${mode === "corrected" ? "Mode Corrigé" : "Mode Uncle Stock"})`,
+      title: `Valeur intrinsèque globale (${mode === "corrected" ? "Mode Corrigé" : "Mode Standard"})`,
       formula: "VI = Σ(Poids_i × Méthode_i) / Σ(Poids_i) sur toutes les méthodes valides",
       substitution:
         numTerms.length > 0
@@ -1475,7 +1475,7 @@ export function buildAnnualRatioCalc(row: DossierMetricRow, dossier: FinancialDo
           f.stepPairM("Actifs totaux", f.assets),
         ]),
         notes: [
-          "Convention tableau IH : Résultat net / Actifs totaux moyens. Le référentiel Uncle Stock calcule également ROA = NOPAT / Actifs totaux moyens (visible dans l'explorateur complet ci-dessous).",
+          "Convention tableau IH : Résultat net / Actifs totaux moyens. Le référentiel complet calcule également ROA = NOPAT / Actifs totaux moyens (visible dans l'explorateur complet ci-dessous).",
         ],
       };
     case "roe":
@@ -1490,7 +1490,7 @@ export function buildAnnualRatioCalc(row: DossierMetricRow, dossier: FinancialDo
           prevYr ? { label: `Actifs totaux (${lastYr})`, value: fmtM(f.assets.latest, ` M ${cur}`) } : null,
         ]),
         notes: [
-          "Le référentiel Uncle Stock précise ROE = (Résultat net − Dividende préférentiel) / Common Book Value moyen (Capitaux propres − Actions préférentielles).",
+          "Le référentiel complet précise ROE = (Résultat net − Dividende préférentiel) / Common Book Value moyen (Capitaux propres − Actions préférentielles).",
         ],
       };
     case "roic": {
@@ -1510,7 +1510,7 @@ export function buildAnnualRatioCalc(row: DossierMetricRow, dossier: FinancialDo
           f.stepM("Dette totale", f.totDebt.latest),
         ]),
         notes: [
-          "Convention IH : Capital investi = FP + Dette. La variante Uncle Stock (Actifs − NIBCL − Excess Cash') est calculée dans le référentiel complet ci-dessous.",
+          "Convention IH : Capital investi = FP + Dette. La variante complète (Actifs − NIBCL − Excess Cash') est calculée dans le référentiel ci-dessous.",
         ],
       };
     }
@@ -1527,7 +1527,7 @@ export function buildAnnualRatioCalc(row: DossierMetricRow, dossier: FinancialDo
           f.stepPairM("Capital investi (FP + Dette)", capInv),
         ]),
         notes: [
-          "Convention IH : FCF / Capital investi moyen. La définition stricte Uncle Stock (Cash-NOPAT / Invested Capital moy.) est disponible dans l'explorateur complet ci-dessous.",
+          "Convention IH : FCF / Capital investi moyen. La définition stricte (Cash-NOPAT / Invested Capital moy.) est disponible dans l'explorateur complet ci-dessous.",
         ],
       };
     case "tax_rate":
@@ -1554,7 +1554,7 @@ export function buildAnnualRatioCalc(row: DossierMetricRow, dossier: FinancialDo
           f.stepM("Trésorerie", f.cash.latest),
         ]),
         notes: [
-          "Convention IH : Capitaux propres + Dette. Le Capital Investi Uncle Stock (Actifs − NIBCL − Excess Cash') figure dans le référentiel complet ci-dessous.",
+          "Convention IH : Capitaux propres + Dette. Le Capital Investi complet (Actifs − NIBCL − Excess Cash') figure dans le référentiel ci-dessous.",
         ],
       };
     case "ebitda_ps":

@@ -1570,37 +1570,117 @@ async def start_single_sync_source_background(
     }
 
 
+def _resolve_sync_timezone(tz_name: str) -> datetime.tzinfo:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    clean = str(tz_name or "Europe/Paris").strip() or "Europe/Paris"
+    try:
+        return ZoneInfo(clean)
+    except ZoneInfoNotFoundError:
+        return datetime.timezone.utc
+
+
+def _parse_iso_utc(raw: str | None) -> datetime.datetime | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt
+    except ValueError:
+        return None
+
+
+def compute_auto_sync_schedule(
+    settings: Settings,
+    last_run_at: str | None,
+    *,
+    updated_at: str | None = None,
+    now: datetime.datetime | None = None,
+) -> dict[str, Any]:
+    """Calcule si la synchro quotidienne (04h00 heure locale par défaut) doit partir maintenant et la prochaine échéance."""
+    target_hour = max(0, min(23, int(getattr(settings, "finance_auto_sync_hour", 4))))
+    tz_name = str(getattr(settings, "finance_auto_sync_timezone", "Europe/Paris") or "Europe/Paris")
+    tz = _resolve_sync_timezone(tz_name)
+
+    now_utc = now or datetime.datetime.now(datetime.timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=datetime.timezone.utc)
+    now_local = now_utc.astimezone(tz)
+
+    today_slot = now_local.replace(hour=target_hour, minute=0, second=0, microsecond=0)
+    last_run_dt = _parse_iso_utc(last_run_at)
+    last_run_local = last_run_dt.astimezone(tz) if last_run_dt is not None else None
+    updated_dt = _parse_iso_utc(updated_at)
+
+    ran_today_after_slot = bool(last_run_local is not None and last_run_local >= today_slot)
+    prefs_changed_after_run = bool(
+        updated_dt is not None and (last_run_dt is None or updated_dt > last_run_dt)
+    )
+
+    if now_local < today_slot:
+        should_run_now = False
+        next_slot = today_slot
+    elif not ran_today_after_slot or prefs_changed_after_run:
+        should_run_now = True
+        next_slot = today_slot
+    else:
+        should_run_now = False
+        next_slot = today_slot + datetime.timedelta(days=1)
+
+    delta_sec = max(5.0, (next_slot - now_local).total_seconds())
+    sleep_seconds = min(delta_sec, 15.0 * 60.0)
+    return {
+        "should_run_now": should_run_now,
+        "scheduled_hour": target_hour,
+        "scheduled_timezone": tz_name,
+        "next_auto_sync_at": next_slot.isoformat(timespec="seconds"),
+        "sleep_seconds": sleep_seconds,
+    }
+
+
 async def run_daily_exchange_catalog_sync_loop(settings: Settings) -> None:
-    """Tâche de fond quotidienne récupérant automatiquement les principaux indices, leur contenu et les sélections."""
+    """Tâche de fond quotidienne planifiée à 04h00 (heure locale configurée, Europe/Paris par défaut)."""
     try:
         await asyncio.sleep(15.0)
         while True:
+            sleep_sec = 15.0 * 60.0
             try:
                 if not settings.demo_mode and getattr(settings, "finance_exchange_auto_sync_enabled", True):
                     db_path = warehouse_db_path(settings)
                     prefs = get_sync_preferences(db_path)
-                    today_prefix = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-                    last_run = str(prefs.get("last_run_at") or "")
-                    updated = str(prefs.get("updated_at") or "")
-                    already_ran_today = last_run.startswith(today_prefix) and (not updated or updated <= last_run)
-                    if prefs.get("enabled", True) and not already_ran_today:
+                    sched = compute_auto_sync_schedule(
+                        settings,
+                        str(prefs.get("last_run_at") or ""),
+                        updated_at=str(prefs.get("updated_at") or ""),
+                    )
+                    sleep_sec = float(sched["sleep_seconds"])
+                    if prefs.get("enabled", True) and sched["should_run_now"]:
+                        try:
+                            from .finance_user_backup import backup_finance_user_tables_json
+
+                            await asyncio.to_thread(backup_finance_user_tables_json, db_path)
+                        except Exception as bkp_exc:
+                            _logger.warning("Échec sauvegarde pré-synchro finance_user_backup.json: %s", bkp_exc)
                         res = await run_daily_sync_now(settings, refresh=False, respect_enabled=True, trigger="auto")
                         s_info = res.get("summary") or {}
                         if not s_info.get("skipped"):
                             sf = s_info.get("screener_fundamentals") or {}
                             _logger.info(
-                                "Synchro quotidienne terminée (indices=%s, compositions=%d, fondamentaux=%d, watchlist=%d, marchés=%d).",
+                                "Synchro quotidienne 04h terminée (indices=%s, compositions=%d, fondamentaux=%d, watchlist=%d, marchés=%d).",
                                 s_info.get("principal_indices_count", 0),
                                 len(s_info.get("indices") or {}),
                                 sf.get("enriched", 0),
                                 s_info.get("watchlist_items_count", 0),
                                 len(s_info.get("exchanges") or {}),
                             )
+                        sleep_sec = 15.0 * 60.0
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 _logger.warning("Erreur boucle synchro quotidienne finance: %s", exc)
-            sleep_sec = min(_exchange_ttl_seconds(settings), 4 * 3600)
             await asyncio.sleep(sleep_sec)
     except asyncio.CancelledError:
         return

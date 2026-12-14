@@ -18,7 +18,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   CashConversionChart,
@@ -56,6 +56,7 @@ import {
   type IntrinsicValuationPayload,
   type StatementPeriod,
   type StatementRow,
+  type TickerSyncStatus,
   type UncleStockScoreItem,
   type UncleStockScoresPayload,
 } from "@/lib/api";
@@ -272,12 +273,16 @@ function AnnualMatrixTable({
 /** Fiche complète de type institutionnel (Synthèse, Capital, Risque, Scores, Parties prenantes, Dividendes, Comptes). */
 export function FinanceDossierPanel({
   symbol,
+  syncVersion = 0,
+  onBackgroundSyncDetected,
   onInsertIntoChat,
   onOpenHelp,
   onOpenInsiders,
   onOpenPeers,
 }: {
   symbol: string;
+  syncVersion?: number;
+  onBackgroundSyncDetected?: (status: TickerSyncStatus) => void;
   onInsertIntoChat?: (text: string) => void;
   onOpenHelp?: (guide?: FinanceHelpGuideId) => void;
   onOpenInsiders?: (symbol: string) => void;
@@ -288,6 +293,10 @@ export function FinanceDossierPanel({
     data: null,
     error: null,
   });
+  const onBackgroundSyncRef = useRef(onBackgroundSyncDetected);
+  useEffect(() => {
+    onBackgroundSyncRef.current = onBackgroundSyncDetected;
+  }, [onBackgroundSyncDetected]);
   const [refreshing, setRefreshing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -300,12 +309,15 @@ export function FinanceDossierPanel({
 
   useEffect(() => {
     let cancelled = false;
-    fetchFinanceDossier(symbol, false)
+    fetchFinanceDossier(symbol, false, syncVersion === 0)
       .then(res => {
         if (!cancelled) {
           setAiError(null);
           setSelectedAiId(null);
           setState({ symbol, data: res, error: null });
+          if (res.sync_status?.syncing) {
+            onBackgroundSyncRef.current?.(res.sync_status);
+          }
         }
       })
       .catch(err => {
@@ -314,7 +326,7 @@ export function FinanceDossierPanel({
     return () => {
       cancelled = true;
     };
-  }, [symbol]);
+  }, [symbol, syncVersion]);
 
   async function handleRefresh() {
     if (refreshing) return;
@@ -593,7 +605,7 @@ export function FinanceDossierPanel({
           </div>
           <div className="finance-dossier-toc-col">
             <strong>Scores qualitatifs</strong>
-            <a href="#dossier-unclestock-scores">Scores Uncle Stock (31)</a>
+            <a href="#dossier-unclestock-scores">Scores Fondamentaux (31)</a>
             <a href="#dossier-ihscore">IH Score</a>
             <a href="#dossier-piotroski">F-Score Piotroski</a>
             <a href="#dossier-altman">Z-Score Altman</a>
@@ -1154,7 +1166,7 @@ export function FinanceDossierPanel({
       ) : (
         <section id="dossier-intrinsic" className="finance-dossier-section">
           <div className="finance-dossier-sec-head">
-            <h4>Valeurs intrinsèques (Uncle Stock &amp; Modèle Corrigé)</h4>
+            <h4>Valeurs intrinsèques (Modèle Standard &amp; Corrigé)</h4>
             <div className="finance-intrinsic-head-actions">
               {onOpenHelp && (
                 <button
@@ -1606,7 +1618,7 @@ export function FinanceDossierPanel({
               type="button"
               className="finance-tf-btn finance-help-inline-btn"
               onClick={() => onOpenHelp("scores")}
-              title="Ouvrir le guide détaillé des 31 scores Uncle Stock (36 chapitres)"
+              title="Ouvrir le guide détaillé des 31 scores fondamentaux (36 chapitres)"
             >
               <BookOpen size={12} />
               <span>Guide scores</span>
@@ -2082,7 +2094,7 @@ function IntrinsicValuationSection({
   return (
     <section id="dossier-intrinsic" className="finance-dossier-section">
       <div className="finance-dossier-sec-head">
-        <h4>Valeurs intrinsèques (Uncle Stock &amp; Modèle Corrigé)</h4>
+        <h4>Valeurs intrinsèques (Modèle Standard &amp; Corrigé)</h4>
         <div className="finance-intrinsic-head-actions">
           {onOpenHelp && (
             <button
@@ -2108,7 +2120,7 @@ function IntrinsicValuationSection({
               className={`finance-tf-btn ${mode === "unclestock" ? "active" : ""}`}
               onClick={() => setMode("unclestock")}
             >
-              Mode Fidèle Uncle Stock
+              Mode Standard
             </button>
           </div>
         </div>
@@ -2331,7 +2343,7 @@ function IntrinsicValuationSection({
 const SCORE_CATEGORY_ORDER = [
   "Tous",
   "Signal",
-  "Scores Uncle Stock",
+  "Scores Fondamentaux",
   "Qualité & Croissance",
   "Scores Factoriels",
   "Santé & Faillite",
@@ -2422,7 +2434,7 @@ function UncleStockScoresSection({
     <section id="dossier-unclestock-scores" className="finance-dossier-section">
       <div className="finance-dossier-sec-head">
         <div>
-          <h4>Scores &amp; Indicateurs Uncle Stock (31)</h4>
+          <h4>Scores &amp; Indicateurs Fondamentaux (31)</h4>
           <small className="finance-dossier-unit">
             Synthèse multifactorielle complète (mode vérifié/interprété vs formule littérale documentée)
           </small>
@@ -2433,7 +2445,7 @@ function UncleStockScoresSection({
               type="button"
               className="finance-tf-btn finance-help-inline-btn"
               onClick={onOpenHelp}
-              title="Ouvrir le guide détaillé des 31 scores Uncle Stock (36 chapitres)"
+              title="Ouvrir le guide détaillé des 31 scores fondamentaux (36 chapitres)"
             >
               <BookOpen size={12} />
               <span>Guide scores</span>
@@ -2476,7 +2488,7 @@ function UncleStockScoresSection({
               <small>{summary.categories || "Profil standard"}</small>
             </div>
             <div className="finance-intrinsic-kpi">
-              <span><FinanceMetricLabel termKey="uncle_stock_score" label="Uncle Stock Score" calcDetail={kpiCalc("uncle_stock_score")} /></span>
+              <span><FinanceMetricLabel termKey="uncle_stock_score" label="Score Global Fondamental" calcDetail={kpiCalc("uncle_stock_score")} /></span>
               <strong className={scoreToneClass("uncle_stock_score", activeUncleScore, activeUncleScore != null)}>
                 {activeUncleScore != null ? `${activeUncleScore.toFixed(1)} / 100` : "—"}
               </strong>

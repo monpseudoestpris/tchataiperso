@@ -664,10 +664,11 @@ def init_warehouse(db_path: Path) -> None:
         try:
             conn.execute("PRAGMA busy_timeout=30000;")
             conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("PRAGMA synchronous=FULL;")
+            conn.execute("PRAGMA wal_autocheckpoint=1000;")
             conn.execute("PRAGMA temp_store=MEMORY;")
             conn.execute("PRAGMA cache_size=-32768;")
-            conn.execute("PRAGMA mmap_size=268435456;")
+            conn.execute("PRAGMA mmap_size=0;")
             conn.executescript(_SCHEMA_SQL)
             inst_cols = {
                 str(r[1])
@@ -802,9 +803,10 @@ def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
     before_changes = conn.total_changes
     try:
         conn.execute("PRAGMA busy_timeout=30000;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA synchronous=FULL;")
+        conn.execute("PRAGMA wal_autocheckpoint=1000;")
         conn.execute("PRAGMA cache_size=-32768;")
-        conn.execute("PRAGMA mmap_size=268435456;")
+        conn.execute("PRAGMA mmap_size=0;")
         yield conn
         conn.commit()
         if conn.total_changes > before_changes:

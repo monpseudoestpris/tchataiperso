@@ -1074,20 +1074,31 @@ async def get_financial_statements(
     symbol: str,
     settings: "Settings | None" = None,
     refresh: bool = False,
+    background_sync: bool = False,
 ) -> dict[str, Any]:
     """Renvoie les états financiers annuels et trimestriels (EODHD prioritaire + cache BDD + backup Yahoo)."""
     if settings is not None:
         from .finance_provider import get_unified_financial_statements
 
-        return await get_unified_financial_statements(settings, symbol, refresh=refresh)
+        return await get_unified_financial_statements(
+            settings,
+            symbol,
+            refresh=refresh,
+            background_sync=background_sync,
+        )
 
     annual, quarterly = await fetch_yahoo_timeseries_bundle(symbol)
+    ann_series = parse_timeseries(annual, "annual")
+    qtr_series = parse_timeseries(quarterly, "quarterly")
+    from .finance_statements_unclestock import build_unclestock_statements
+
     return {
         "symbol": symbol,
         "source_provider": "yahoo_finance",
         "source_label": "Yahoo Finance",
         "cached": False,
-        "annual": build_period(annual, "annual"),
-        "quarterly": build_period(quarterly, "quarterly"),
+        "annual": build_period_from_series(ann_series, annual=True),
+        "quarterly": build_period_from_series(qtr_series, annual=False),
         "earnings_history": [],
+        "unclestock": build_unclestock_statements(ann_series, qtr_series, canonical_symbol=symbol),
     }

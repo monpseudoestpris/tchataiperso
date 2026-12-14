@@ -433,6 +433,21 @@ async def extract_report_content(settings: Settings, content: bytes, filename: s
 
     content, page_count, _local_pages = normalize_unlocked_pdf(content, max_pages=_MAX_REPORT_PAGES)
 
+    from .vertex_ocr import extract_pdf_report_via_vertex, has_vertex_ocr_access
+
+    if not settings.demo_mode and has_vertex_ocr_access(settings):
+        try:
+            vtx_text = await extract_pdf_report_via_vertex(
+                settings, content, page_count, max_chars=MAX_REPORT_EXTRACTED_CHARS
+            )
+            body_without_headers = re.sub(r"^\[Page\s+\d+\]\s*$", "", vtx_text, flags=re.MULTILINE).strip()
+            if body_without_headers:
+                return "pdf-ocr", vtx_text
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _logger.warning("Vertex OCR indisponible pour rapport (%s), repli Mistral/pypdf: %s", filename, exc)
+
     if not settings.demo_mode and settings.enabled(settings.mistral_api_key):
         try:
             ocr_text = await _extract_pdf_with_mistral_ocr(settings, content, page_count)

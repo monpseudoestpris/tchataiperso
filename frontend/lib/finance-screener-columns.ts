@@ -60,15 +60,15 @@ export const SPECIAL_TEXT_COLUMNS: ReadonlyArray<{
     key: "us_advice",
     label: "US · Advice (Verdict)",
     shortLabel: "Advice US",
-    subgroup: "31 Scores Uncle Stock",
-    description: "Recommandation synthétique Uncle Stock (Strong Buy, Buy, Hold, Sell…)",
+    subgroup: "31 Scores Fondamentaux",
+    description: "Recommandation synthétique globale (Strong Buy, Buy, Hold, Sell…)",
   },
   {
     key: "us_categories",
     label: "US · Categories (Profils)",
     shortLabel: "Profils US",
-    subgroup: "31 Scores Uncle Stock",
-    description: "Profils qualitatifs attribués par Uncle Stock (Quality, Value, GARP, Dividend, Turnaround…)",
+    subgroup: "31 Scores Fondamentaux",
+    description: "Profils qualitatifs attribués au titre (Quality, Value, GARP, Dividend, Turnaround…)",
   },
 ];
 

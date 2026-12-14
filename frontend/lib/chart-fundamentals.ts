@@ -197,7 +197,7 @@ export const FUNDAMENTAL_METRIC_CATALOG: readonly FundamentalMetricDef[] = [
   { id: "val_fcf_yield", label: "FCF Yield historique (%)", shortLabel: "FCF Yield", family: "valuation", unit: "pct", kind: "valuation", defaultDisplayMode: "value", supportsYoy: false, keywords: "fcf yield rendement cash flow valorisation" },
 
   // Valorisations intrinsèques (en devise/action, superposées sur le cours par défaut)
-  { id: "iv_summary_unclestock", label: "VI Moyenne Pondérée (Uncle Stock)", shortLabel: "VI Uncle Stock", family: "intrinsic", unit: "price", kind: "intrinsic", defaultDisplayMode: "value", defaultPlacement: "overlay", supportsYoy: true, keywords: "vi valeur intrinseque moyenne ponderee uncle stock synthese fair value valorisation" },
+  { id: "iv_summary_unclestock", label: "VI Moyenne Pondérée (Standard)", shortLabel: "VI Standard", family: "intrinsic", unit: "price", kind: "intrinsic", defaultDisplayMode: "value", defaultPlacement: "overlay", supportsYoy: true, keywords: "vi valeur intrinseque moyenne ponderee standard synthese fair value valorisation" },
   { id: "iv_summary_corrected", label: "VI Moyenne Pondérée (Indépendante)", shortLabel: "VI Moy.", family: "intrinsic", unit: "price", kind: "intrinsic", defaultDisplayMode: "value", defaultPlacement: "overlay", supportsYoy: true, keywords: "vi valeur intrinseque moyenne independante corrigee synthese fair value valorisation" },
   { id: "iv_buffett", label: "Valeur Intrinsèque Buffett", shortLabel: "Buffett", family: "intrinsic", unit: "price", kind: "intrinsic", defaultDisplayMode: "value", defaultPlacement: "overlay", supportsYoy: true, keywords: "buffett warren valeur intrinseque ddm book value valorisation" },
   { id: "iv_lynch", label: "Valeur Intrinsèque Peter Lynch", shortLabel: "Lynch", family: "intrinsic", unit: "price", kind: "intrinsic", defaultDisplayMode: "value", defaultPlacement: "overlay", supportsYoy: true, keywords: "lynch peter valeur intrinseque peg croissance valorisation" },
@@ -224,7 +224,7 @@ export const FUNDAMENTAL_METRIC_CATALOG: readonly FundamentalMetricDef[] = [
   { id: "us_montier_c_score", label: "Montier C-Score (/6)", shortLabel: "Montier C", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, scoreMax: 6, guideThresholds: [{ value: 3, label: "Alerte ≥3", tone: "bad" }], keywords: "montier c-score manipulation comptable" },
   { id: "us_dechow_f_score", label: "Dechow F-Score", shortLabel: "Dechow F", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, guideThresholds: [{ value: 1.0, label: "Seuil 1.0", tone: "bad" }], keywords: "dechow f-score manipulation comptable" },
   { id: "us_trap_score", label: "Value Trap Score", shortLabel: "Value Trap", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, keywords: "trap value piege risque" },
-  { id: "us_uncle_stock_score", label: "Uncle Stock Score (/100)", shortLabel: "Uncle Stock", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, scoreMax: 100, guideThresholds: [{ value: 70, label: "Fort ≥70", tone: "good" }, { value: 40, label: "Faible ≤40", tone: "bad" }], keywords: "uncle stock score global synthese" },
+  { id: "us_uncle_stock_score", label: "Score Global Fondamental (/100)", shortLabel: "Score Global", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, scoreMax: 100, guideThresholds: [{ value: 70, label: "Fort ≥70", tone: "good" }, { value: 40, label: "Faible ≤40", tone: "bad" }], keywords: "score global fondamental synthese" },
   { id: "us_quality_score", label: "Quality Score (/100)", shortLabel: "Quality", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, scoreMax: 100, guideThresholds: [{ value: 70, label: "Fort ≥70", tone: "good" }, { value: 40, label: "Faible ≤40", tone: "bad" }], keywords: "quality score qualite uncle stock" },
   { id: "us_financial_health_score", label: "Financial Health (/100)", shortLabel: "Fin. Health", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, scoreMax: 100, guideThresholds: [{ value: 70, label: "Sain ≥70", tone: "good" }, { value: 40, label: "Fragile ≤40", tone: "bad" }], keywords: "financial health sante financiere uncle stock" },
   { id: "us_value_score", label: "Value Score (/100)", shortLabel: "Value", family: "scores", unit: "score", kind: "score", defaultDisplayMode: "value", supportsYoy: false, scoreMax: 100, guideThresholds: [{ value: 70, label: "Sous-éval. ≥70", tone: "good" }], keywords: "value score valorisation uncle stock" },
@@ -272,8 +272,8 @@ export const FUNDAMENTAL_PRESETS: readonly FundamentalPreset[] = [
   },
   {
     id: "value_legends",
-    label: "Légendes Value (Uncle Stock · Buffett · Lynch · Graham)",
-    description: "VI Moyenne Uncle Stock, Buffett, Lynch et Graham superposées directement sur le cours",
+    label: "Légendes Value (Standard · Buffett · Lynch · Graham)",
+    description: "VI Moyenne Standard, Buffett, Lynch et Graham superposées directement sur le cours",
     configs: [
       { metricId: "iv_summary_unclestock", period: "annual", displayMode: "value", placement: "overlay", color: FUNDAMENTAL_PALETTE[2] },
       { metricId: "iv_buffett", period: "annual", displayMode: "value", placement: "overlay", color: FUNDAMENTAL_PALETTE[0] },
@@ -283,7 +283,7 @@ export const FUNDAMENTAL_PRESETS: readonly FundamentalPreset[] = [
   },
   {
     id: "health_scores",
-    label: "Scores (Piotroski · Altman · Uncle Stock)",
+    label: "Scores (Piotroski · Altman · Score Global)",
     description: "Évolution historique des scores de santé financière et de qualité",
     configs: [
       { metricId: "us_piotroski_f_score", period: "annual", displayMode: "value", placement: "pane", color: FUNDAMENTAL_PALETTE[5] },

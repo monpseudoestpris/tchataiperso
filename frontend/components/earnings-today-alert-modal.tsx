@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ExternalLink, Moon, Sun, X } from "lucide-react";
+import { CalendarDays, Coins, ExternalLink, Moon, Sun, X } from "lucide-react";
 import {
   fetchEarningsCalendar,
+  fetchUpcomingDividends,
+  formatEarningsDateShort,
   formatEarningsTimingShort,
   type EarningsCalendarItem,
+  type UpcomingDividendItem,
 } from "@/lib/finance-api";
 import {
+  buildDividendAlertKey,
   getUnseenEarningsSymbols,
   normalizeAlertSymbol,
   readDismissedEarningsSymbols,
@@ -16,6 +20,7 @@ import {
 import styles from "./earnings-today-alert-modal.module.css";
 
 type AlertFilter = "all" | "portfolio" | "watchlist" | "indices";
+type AlertSection = "earnings" | "dividends";
 
 type EarningsTodayAlertModalProps = {
   userId: string | null;
@@ -44,6 +49,19 @@ function formatTodayFr(isoDate: string): string {
   }).format(dt);
 }
 
+function formatDividendEventLabel(item: UpcomingDividendItem): string {
+  const dtShort = formatEarningsDateShort(item.event_date);
+  if (item.event_type === "payment_date") return `Versement · ${dtShort}`;
+  if (item.event_type === "both") return `Détach. & Vers. · ${dtShort}`;
+  return `Détachement · ${dtShort}`;
+}
+
+function formatDaysUntilFr(days: number): string {
+  if (days <= 0) return "Aujourd'hui";
+  if (days === 1) return "Demain";
+  return `Dans ${days} j`;
+}
+
 export function EarningsTodayAlertModal({
   userId,
   suppressed = false,
@@ -53,8 +71,10 @@ export function EarningsTodayAlertModal({
   const [open, setOpen] = useState(false);
   const [todayIso, setTodayIso] = useState<string>("");
   const [items, setItems] = useState<EarningsCalendarItem[]>([]);
+  const [dividends, setDividends] = useState<UpcomingDividendItem[]>([]);
   const [unseenSet, setUnseenSet] = useState<Set<string>>(() => new Set());
   const [hadPriorDismissal, setHadPriorDismissal] = useState(false);
+  const [section, setSection] = useState<AlertSection>("earnings");
   const [filter, setFilter] = useState<AlertFilter>("all");
 
   useEffect(() => {
@@ -62,31 +82,47 @@ export function EarningsTodayAlertModal({
     const ctrl = new AbortController();
     const localToday = getLocalTodayIso();
 
-    fetchEarningsCalendar({
-      scope: "followed",
-      from_date: localToday,
-      to_date: localToday,
-      status: "all",
-      limit: 100,
-      signal: ctrl.signal,
-    })
-      .then(res => {
+    Promise.allSettled([
+      fetchEarningsCalendar({
+        scope: "followed",
+        from_date: localToday,
+        to_date: localToday,
+        status: "all",
+        limit: 100,
+        signal: ctrl.signal,
+      }),
+      fetchUpcomingDividends({
+        days_ahead: 30,
+        signal: ctrl.signal,
+      }),
+    ])
+      .then(([earnRes, divRes]) => {
         if (ctrl.signal.aborted) return;
-        const todayItems = (res.items || []).filter(item => item.report_date === localToday);
-        if (todayItems.length === 0) return;
+        const todayItems =
+          earnRes.status === "fulfilled"
+            ? (earnRes.value.items || []).filter(item => item.report_date === localToday)
+            : [];
+        const upcomingDivs =
+          divRes.status === "fulfilled" ? divRes.value.items || [] : [];
+
+        if (todayItems.length === 0 && upcomingDivs.length === 0) return;
+
+        const allKeys = [
+          ...todayItems.map(it => normalizeAlertSymbol(it.symbol)),
+          ...upcomingDivs.map(d => buildDividendAlertKey(d.symbol, d.event_type, d.event_date)),
+        ].filter(Boolean);
 
         const storage = typeof window !== "undefined" ? window.localStorage : null;
         const dismissed = readDismissedEarningsSymbols(storage, userId, localToday);
-        const unseen = getUnseenEarningsSymbols(
-          todayItems.map(it => it.symbol),
-          dismissed,
-        );
+        const unseen = getUnseenEarningsSymbols(allKeys, dismissed);
         if (unseen.length === 0) return;
 
         setTodayIso(localToday);
         setItems(todayItems);
+        setDividends(upcomingDivs);
         setUnseenSet(new Set(unseen));
         setHadPriorDismissal(dismissed.size > 0);
+        setSection(todayItems.length > 0 ? "earnings" : "dividends");
         setFilter("all");
         setOpen(true);
       })
@@ -117,13 +153,12 @@ export function EarningsTodayAlertModal({
   }, [filter, items]);
 
   function acknowledgeAndClose() {
-    if (userId && todayIso && items.length > 0 && typeof window !== "undefined") {
-      writeDismissedEarningsSymbols(
-        window.localStorage,
-        userId,
-        todayIso,
-        items.map(it => it.symbol),
-      );
+    if (userId && todayIso && (items.length > 0 || dividends.length > 0) && typeof window !== "undefined") {
+      const keys = [
+        ...items.map(it => it.symbol),
+        ...dividends.map(d => buildDividendAlertKey(d.symbol, d.event_type, d.event_date)),
+      ].filter(Boolean);
+      writeDismissedEarningsSymbols(window.localStorage, userId, todayIso, keys);
     }
     setOpen(false);
   }
@@ -141,8 +176,30 @@ export function EarningsTodayAlertModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  if (!open || suppressed || items.length === 0) {
+  if (!open || suppressed || (items.length === 0 && dividends.length === 0)) {
     return null;
+  }
+
+  const hasBoth = items.length > 0 && dividends.length > 0;
+  const activeSection: AlertSection =
+    section === "dividends" && dividends.length > 0
+      ? "dividends"
+      : items.length > 0
+        ? "earnings"
+        : "dividends";
+
+  const modalTitle = hasBoth
+    ? "Résultats du jour & Dividendes du mois"
+    : items.length > 0
+      ? "Résultats publiés aujourd'hui"
+      : "Dividendes du mois (listes de suivi)";
+
+  const subtitleParts: string[] = [formatTodayFr(todayIso)];
+  if (items.length > 0) {
+    subtitleParts.push(`${items.length} résultat${items.length > 1 ? "s" : ""}`);
+  }
+  if (dividends.length > 0) {
+    subtitleParts.push(`${dividends.length} dividende${dividends.length > 1 ? "s" : ""} sur 30 j`);
   }
 
   const activeFilterTabs = (
@@ -173,29 +230,53 @@ export function EarningsTodayAlertModal({
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <span className={styles.iconBadge} aria-hidden="true">
-              <CalendarDays size={18} />
+              {activeSection === "dividends" ? <Coins size={18} /> : <CalendarDays size={18} />}
             </span>
             <div className={styles.titleBlock}>
               <h2 id="earnings-today-alert-title" className={styles.title}>
-                Résultats publiés aujourd&apos;hui
+                {modalTitle}
               </h2>
-              <p className={styles.subtitle}>
-                {formatTodayFr(todayIso)} · {items.length} action{items.length > 1 ? "s" : ""} suivie
-                {items.length > 1 ? "s" : ""}
-              </p>
+              <p className={styles.subtitle}>{subtitleParts.join(" · ")}</p>
             </div>
           </div>
           <button
             type="button"
             className={styles.closeBtn}
             onClick={acknowledgeAndClose}
-            aria-label="Fermer l'alerte résultats"
+            aria-label="Fermer l'alerte finance"
           >
             <X size={16} aria-hidden="true" />
           </button>
         </header>
 
-        {activeFilterTabs.length > 2 && (
+        {hasBoth && (
+          <div className={styles.sectionTabs} role="tablist" aria-label="Type d'alertes">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === "earnings"}
+              className={`${styles.sectionTab} ${activeSection === "earnings" ? styles.sectionTabActive : ""}`}
+              onClick={() => setSection("earnings")}
+            >
+              <CalendarDays size={14} aria-hidden="true" />
+              <span>Résultats aujourd&apos;hui</span>
+              <span className={styles.filterCount}>{items.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === "dividends"}
+              className={`${styles.sectionTab} ${activeSection === "dividends" ? styles.sectionTabActive : ""}`}
+              onClick={() => setSection("dividends")}
+            >
+              <Coins size={14} aria-hidden="true" />
+              <span>Dividendes du mois</span>
+              <span className={styles.filterCount}>{dividends.length}</span>
+            </button>
+          </div>
+        )}
+
+        {activeSection === "earnings" && activeFilterTabs.length > 2 && (
           <div className={styles.filterBar} role="tablist" aria-label="Filtrer les résultats du jour">
             {activeFilterTabs.map(([tabId, label, cnt]) => (
               <button
@@ -214,112 +295,208 @@ export function EarningsTodayAlertModal({
         )}
 
         <div className={styles.body}>
-          <ul className={styles.list}>
-            {visibleItems.map(item => {
-              const timingShort = formatEarningsTimingShort(item.timing_code);
-              const isNewSinceLastSeen =
-                hadPriorDismissal && unseenSet.has(normalizeAlertSymbol(item.symbol));
-              return (
-                <li
-                  key={`${item.eod_code}-${item.report_date}-${item.fiscal_date}`}
-                  className={styles.row}
-                >
-                  <div className={styles.companyCol}>
-                    <div className={styles.companyLine}>
+          {activeSection === "earnings" ? (
+            <ul className={styles.list}>
+              {visibleItems.map(item => {
+                const timingShort = formatEarningsTimingShort(item.timing_code);
+                const isNewSinceLastSeen =
+                  hadPriorDismissal && unseenSet.has(normalizeAlertSymbol(item.symbol));
+                return (
+                  <li
+                    key={`${item.eod_code}-${item.report_date}-${item.fiscal_date}`}
+                    className={styles.row}
+                  >
+                    <div className={styles.companyCol}>
+                      <div className={styles.companyLine}>
+                        <button
+                          type="button"
+                          className={styles.symbolBtn}
+                          onClick={() => {
+                            acknowledgeAndClose();
+                            onOpenSymbol(item.symbol);
+                          }}
+                        >
+                          {item.symbol}
+                        </button>
+                        <span className={styles.companyName}>{item.company_name}</span>
+                        {isNewSinceLastSeen && <span className={styles.newBadge}>Nouveau</span>}
+                      </div>
+                      <div className={styles.tagsRow}>
+                        {item.in_portfolio && (
+                          <span className={styles.tagPortfolio}>
+                            Portefeuille{item.portfolio_names[0] ? ` · ${item.portfolio_names[0]}` : ""}
+                          </span>
+                        )}
+                        {item.in_watchlist && (
+                          <span
+                            className={styles.tagWatchlist}
+                            title={item.watchlist_names?.join(", ") || "Watchlist"}
+                          >
+                            Watchlist
+                            {item.watchlist_names?.[0] ? ` · ${item.watchlist_names[0]}` : ""}
+                            {(item.watchlist_names?.length || 0) > 1
+                              ? ` +${(item.watchlist_names?.length || 1) - 1}`
+                              : ""}
+                          </span>
+                        )}
+                        {item.indices.slice(0, 2).map(ic => (
+                          <span key={ic} className={styles.tagIndex}>
+                            {ic}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className={styles.metaCol}>
+                      {item.timing_code === "before_market" ? (
+                        <span className={`${styles.timingBadge} ${styles.timingBefore}`}>
+                          <Sun size={11} aria-hidden="true" />
+                          {timingShort}
+                        </span>
+                      ) : item.timing_code === "after_market" ? (
+                        <span className={`${styles.timingBadge} ${styles.timingAfter}`}>
+                          <Moon size={11} aria-hidden="true" />
+                          {timingShort}
+                        </span>
+                      ) : (
+                        <span className={styles.timingMuted}>Horaire N/C</span>
+                      )}
+
+                      <div className={styles.epsLine}>
+                        {item.eps_actual != null ? (
+                          <>
+                            <span className={styles.epsVal}>
+                              BPA {item.eps_actual.toFixed(2)} {item.currency}
+                            </span>
+                            {item.surprise_pct != null && (
+                              <span className={item.surprise_pct >= 0 ? styles.pos : styles.neg}>
+                                {item.surprise_pct >= 0 ? "+" : ""}
+                                {item.surprise_pct.toFixed(1)}%
+                              </span>
+                            )}
+                          </>
+                        ) : item.eps_estimate != null ? (
+                          <span className={styles.epsMuted}>
+                            Est. {item.eps_estimate.toFixed(2)} {item.currency}
+                          </span>
+                        ) : (
+                          <span className={styles.epsMuted}>BPA N/C</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={styles.actionCol}>
                       <button
                         type="button"
-                        className={styles.symbolBtn}
+                        className={styles.openBtn}
                         onClick={() => {
                           acknowledgeAndClose();
                           onOpenSymbol(item.symbol);
                         }}
                       >
-                        {item.symbol}
+                        Fiche
+                        <ExternalLink size={12} aria-hidden="true" />
                       </button>
-                      <span className={styles.companyName}>{item.company_name}</span>
-                      {isNewSinceLastSeen && <span className={styles.newBadge}>Nouveau</span>}
                     </div>
-                    <div className={styles.tagsRow}>
-                      {item.in_portfolio && (
-                        <span className={styles.tagPortfolio}>
-                          Portefeuille{item.portfolio_names[0] ? ` · ${item.portfolio_names[0]}` : ""}
-                        </span>
-                      )}
-                      {item.in_watchlist && (
-                        <span
-                          className={styles.tagWatchlist}
-                          title={item.watchlist_names?.join(", ") || "Watchlist"}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <ul className={styles.list}>
+              {dividends.map(div => {
+                const divKey = buildDividendAlertKey(div.symbol, div.event_type, div.event_date);
+                const isNewSinceLastSeen = hadPriorDismissal && unseenSet.has(divKey);
+                const badgeClass =
+                  div.days_until <= 0
+                    ? styles.divTodayBadge
+                    : div.event_type === "payment_date"
+                      ? styles.divPayBadge
+                      : styles.divExBadge;
+                return (
+                  <li
+                    key={`${div.eod_ticker}-${div.event_type}-${div.event_date}`}
+                    className={styles.row}
+                  >
+                    <div className={styles.companyCol}>
+                      <div className={styles.companyLine}>
+                        <button
+                          type="button"
+                          className={styles.symbolBtn}
+                          onClick={() => {
+                            acknowledgeAndClose();
+                            onOpenSymbol(div.symbol);
+                          }}
                         >
-                          Watchlist
-                          {item.watchlist_names?.[0] ? ` · ${item.watchlist_names[0]}` : ""}
-                          {(item.watchlist_names?.length || 0) > 1
-                            ? ` +${(item.watchlist_names?.length || 1) - 1}`
-                            : ""}
-                        </span>
-                      )}
-                      {item.indices.slice(0, 2).map(ic => (
-                        <span key={ic} className={styles.tagIndex}>
-                          {ic}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className={styles.metaCol}>
-                    {item.timing_code === "before_market" ? (
-                      <span className={`${styles.timingBadge} ${styles.timingBefore}`}>
-                        <Sun size={11} aria-hidden="true" />
-                        {timingShort}
-                      </span>
-                    ) : item.timing_code === "after_market" ? (
-                      <span className={`${styles.timingBadge} ${styles.timingAfter}`}>
-                        <Moon size={11} aria-hidden="true" />
-                        {timingShort}
-                      </span>
-                    ) : (
-                      <span className={styles.timingMuted}>Horaire N/C</span>
-                    )}
-
-                    <div className={styles.epsLine}>
-                      {item.eps_actual != null ? (
-                        <>
-                          <span className={styles.epsVal}>
-                            BPA {item.eps_actual.toFixed(2)} {item.currency}
+                          {div.symbol}
+                        </button>
+                        <span className={styles.companyName}>{div.company_name}</span>
+                        {isNewSinceLastSeen && <span className={styles.newBadge}>Nouveau</span>}
+                      </div>
+                      <div className={styles.tagsRow}>
+                        {div.watchlist_names.length > 0 && (
+                          <span
+                            className={styles.tagWatchlist}
+                            title={div.watchlist_names.join(", ")}
+                          >
+                            Watchlist · {div.watchlist_names[0]}
+                            {div.watchlist_names.length > 1
+                              ? ` +${div.watchlist_names.length - 1}`
+                              : ""}
                           </span>
-                          {item.surprise_pct != null && (
-                            <span className={item.surprise_pct >= 0 ? styles.pos : styles.neg}>
-                              {item.surprise_pct >= 0 ? "+" : ""}
-                              {item.surprise_pct.toFixed(1)}%
-                            </span>
-                          )}
-                        </>
-                      ) : item.eps_estimate != null ? (
-                        <span className={styles.epsMuted}>
-                          Est. {item.eps_estimate.toFixed(2)} {item.currency}
-                        </span>
-                      ) : (
-                        <span className={styles.epsMuted}>BPA N/C</span>
-                      )}
+                        )}
+                        {div.in_portfolio && (
+                          <span className={styles.tagPortfolio}>
+                            Portefeuille{div.portfolio_names[0] ? ` · ${div.portfolio_names[0]}` : ""}
+                          </span>
+                        )}
+                        {div.event_type === "payment_date" && div.ex_date && (
+                          <span className={styles.tagIndex}>
+                            Détaché {formatEarningsDateShort(div.ex_date)}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className={styles.actionCol}>
-                    <button
-                      type="button"
-                      className={styles.openBtn}
-                      onClick={() => {
-                        acknowledgeAndClose();
-                        onOpenSymbol(item.symbol);
-                      }}
-                    >
-                      Fiche
-                      <ExternalLink size={12} aria-hidden="true" />
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                    <div className={styles.metaCol}>
+                      <span className={`${styles.timingBadge} ${badgeClass}`}>
+                        <Coins size={11} aria-hidden="true" />
+                        {formatDaysUntilFr(div.days_until)} · {formatDividendEventLabel(div)}
+                      </span>
+                      <div className={styles.epsLine}>
+                        {div.amount != null ? (
+                          <span className={styles.epsVal}>
+                            {div.amount.toFixed(2)} {div.currency}
+                          </span>
+                        ) : (
+                          <span className={styles.epsMuted}>Montant N/C</span>
+                        )}
+                        {div.dividend_yield_pct != null && (
+                          <span className={styles.divSubMeta}>
+                            ({div.dividend_yield_pct.toFixed(2)}%)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={styles.actionCol}>
+                      <button
+                        type="button"
+                        className={styles.openBtn}
+                        onClick={() => {
+                          acknowledgeAndClose();
+                          onOpenSymbol(div.symbol);
+                        }}
+                      >
+                        Fiche
+                        <ExternalLink size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
 
         <footer className={styles.footer}>

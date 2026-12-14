@@ -10,6 +10,18 @@ export function normalizeAlertSymbol(symbol: string | null | undefined): string 
   return String(symbol || "").trim().toUpperCase();
 }
 
+export function buildDividendAlertKey(
+  symbol: string | null | undefined,
+  eventType: string | null | undefined,
+  eventDate: string | null | undefined,
+): string {
+  const sym = normalizeAlertSymbol(symbol);
+  const typ = String(eventType || "").trim().toUpperCase();
+  const dt = String(eventDate || "").trim().slice(0, 10);
+  if (!sym || !dt) return "";
+  return `DIV:${sym}:${typ || "EX"}:${dt}`;
+}
+
 export function readDismissedEarningsSymbols(
   storage: EarningsStorageLike | null | undefined,
   userId: string,
