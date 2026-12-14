@@ -14,6 +14,7 @@ import {
   Eye,
   FileText,
   Image as ImageIcon,
+  ListTree,
   Maximize2,
   Minimize2,
   Palette,
@@ -23,6 +24,8 @@ import {
   ZoomIn,
 } from "lucide-react";
 import type { VisualDocDetail, VisualDocFigure, VisualDocPage } from "@/lib/api";
+import { buildWindowedPageRibbon } from "@/lib/visual-doc-book-nav";
+import { VisualDocBookTocDrawer } from "./visual-doc-book-toc-drawer";
 import styles from "./visual-doc-book-reader.module.css";
 
 export type BookThemeId = "oldbook" | "report" | "parchment" | "nocturne" | "cyber";
@@ -178,6 +181,8 @@ export function VisualDocBookReader({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [copiedPageNum, setCopiedPageNum] = useState<number | null>(null);
   const [showRawMdCode, setShowRawMdCode] = useState<boolean>(false);
+  const [tocOpen, setTocOpen] = useState<boolean>(false);
+  const [jumpPageInput, setJumpPageInput] = useState<string>("");
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [flipState, setFlipState] = useState<{
     direction: FlipDirection;
@@ -690,6 +695,16 @@ export function VisualDocBookReader({
         </div>
 
         <div className={styles.toolbarGroup}>
+          <button
+            type="button"
+            className={`${styles.iconToggleBtn} ${tocOpen ? styles.iconToggleBtnActive : ""}`}
+            onClick={() => setTocOpen((prev) => !prev)}
+            title="Ouvrir le sommaire et la recherche plein texte"
+          >
+            <ListTree size={14} />
+            <span>Sommaire &amp; Recherche</span>
+          </button>
+
           <div className={styles.modeSegment} role="group" aria-label="Mode de lecture">
             <button
               type="button"
@@ -765,6 +780,18 @@ export function VisualDocBookReader({
 
       {/* Scène 3D du livre ouvert */}
       <div className={styles.bookStage}>
+        <VisualDocBookTocDrawer
+          isOpen={tocOpen}
+          onClose={() => setTocOpen(false)}
+          pages={pages}
+          tocIndex={doc.toc_index}
+          currentPage={leftPage?.page ?? 1}
+          onJumpToPage={(targetPage) => {
+            const idx = pages.findIndex((p) => p.page === targetPage);
+            goToIndex(idx >= 0 ? idx : targetPage - 1);
+            setTocOpen(false);
+          }}
+        />
         <button
           type="button"
           className={`${styles.navSideArrow} ${styles.navSideArrowLeft}`}
@@ -891,22 +918,60 @@ export function VisualDocBookReader({
         </div>
 
         <div className={styles.pageRibbon} role="navigation" aria-label="Accès rapide aux pages">
-          {pages.map((p, idx) => {
+          {buildWindowedPageRibbon(totalPages, normalizedIndex).map((item) => {
+            if (item === "ellipsis-left" || item === "ellipsis-right") {
+              return (
+                <span key={item} className={styles.pageEllipsis} aria-hidden="true">
+                  …
+                </span>
+              );
+            }
+            const idx = item - 1;
+            const pageNum = pages[idx]?.page ?? item;
             const isCurrent =
               idx === normalizedIndex || (twoPageSpread && totalPages > 1 && idx === normalizedIndex + 1);
             return (
               <button
-                key={p.page}
+                key={item}
                 type="button"
                 className={`${styles.pageDotBtn} ${isCurrent ? styles.pageDotBtnActive : ""}`}
                 onClick={() => goToIndex(idx)}
-                title={`Aller à la page ${p.page}`}
+                title={`Aller à la page ${pageNum}`}
               >
-                <span>{p.page}</span>
+                <span>{pageNum}</span>
               </button>
             );
           })}
         </div>
+
+        {totalPages > 1 && (
+          <form
+            className={styles.jumpPageForm}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsed = Number.parseInt(jumpPageInput.trim(), 10);
+              if (!Number.isFinite(parsed) || parsed < 1) return;
+              const clampedPage = Math.max(1, Math.min(totalPages, parsed));
+              const idx = pages.findIndex((p) => p.page === clampedPage);
+              goToIndex(idx >= 0 ? idx : clampedPage - 1);
+              setJumpPageInput("");
+            }}
+          >
+            <label htmlFor="vdoc-jump-page" className={styles.jumpPageLabel}>
+              Aller à p.
+            </label>
+            <input
+              id="vdoc-jump-page"
+              type="number"
+              min={1}
+              max={totalPages}
+              value={jumpPageInput}
+              onChange={(e) => setJumpPageInput(e.target.value)}
+              placeholder={String(leftPage?.page ?? 1)}
+              className={styles.jumpPageInput}
+            />
+          </form>
+        )}
 
         <div className={styles.keyboardHint}>
           <Eye size={13} />

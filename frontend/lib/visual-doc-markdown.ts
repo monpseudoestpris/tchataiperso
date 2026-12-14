@@ -12,6 +12,9 @@ const MARKDOWN_LINK_OR_IMG_RE = /(!?\[[^\]]*\]\([^)]*\))/g;
 const PAGE_OR_ASSET_CITATION_RE =
   /\[(?:((?:supp_[a-f0-9]{8}_)?(?:p(\d{1,4})_fig(\d{1,4})|page_(\d{1,4}))(?:\.webp)?)|(?:pp?\.?|pages?)\s*(\d{1,4}(?:\s*(?:[-–—]|[,;])\s*(?:(?:pp?\.?|pages?)\s*)?\d{1,4})*)|([^\]\n,]{2,60}?)\s*[,·—–-]\s*(?:pp?\.?|pages?)\s*(\d{1,4}))\](?!\()/gi;
 
+const VIDEO_TIMESTAMP_CITATION_RE = /\[(?:▶\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\](?!\()/g;
+const VALID_YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
 export const STREAMING_WEBP_SENTINEL = "__streaming_webp__";
 
 export type VisualDocSuppRef = {
@@ -21,12 +24,85 @@ export type VisualDocSuppRef = {
   page_count?: number;
 };
 
+export type VisualDocYoutubeLinkRef = {
+  id?: string;
+  title?: string;
+  video_id: string;
+  url?: string;
+};
+
 export type VisualDocRef = {
   slug: string;
   title?: string;
   page_count: number;
+  youtube_video_id?: string | null;
+  youtube_links?: VisualDocYoutubeLinkRef[];
   supplementary_docs?: VisualDocSuppRef[];
 };
+
+export function parseTimestampLabelToSeconds(raw?: string | null): number | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^[\[(▶\s]+|[\])\s]+$/g, "");
+  const parts = cleaned.split(":");
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0)) return null;
+  if (nums.length === 2) {
+    const [m, s] = nums;
+    if (s >= 60) return null;
+    return m * 60 + s;
+  }
+  const [h, m, s] = nums;
+  if (m >= 60 || s >= 60) return null;
+  return h * 3600 + m * 60 + s;
+}
+
+export function parseYoutubeTimestampHref(
+  href?: string,
+): { videoId: string; seconds: number } | null {
+  if (!href) return null;
+  try {
+    const parsed = new URL(href.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host !== "www.youtube.com" &&
+      host !== "youtube.com" &&
+      host !== "m.youtube.com" &&
+      host !== "youtu.be"
+    ) {
+      return null;
+    }
+    const videoId =
+      host === "youtu.be"
+        ? parsed.pathname.replace(/^\/+/, "").slice(0, 11)
+        : (parsed.searchParams.get("v") || "").slice(0, 11);
+    if (!VALID_YT_ID_RE.test(videoId)) return null;
+    const rawT = parsed.searchParams.get("t") || parsed.searchParams.get("start") || "";
+    const matchT = rawT.match(/^(\d{1,6})s?$/i);
+    if (!matchT) return null;
+    return { videoId, seconds: Number(matchT[1]) };
+  } catch {
+    return null;
+  }
+}
+
+function resolveDefaultYoutubeVideoId(docs: VisualDocRef[], primaryDoc: VisualDocRef): string | null {
+  if (primaryDoc.youtube_video_id && VALID_YT_ID_RE.test(primaryDoc.youtube_video_id)) {
+    return primaryDoc.youtube_video_id;
+  }
+  const ids = new Set<string>();
+  for (const doc of docs) {
+    if (doc.youtube_video_id && VALID_YT_ID_RE.test(doc.youtube_video_id)) {
+      ids.add(doc.youtube_video_id);
+    }
+    for (const link of doc.youtube_links || []) {
+      if (link.video_id && VALID_YT_ID_RE.test(link.video_id)) {
+        ids.add(link.video_id);
+      }
+    }
+  }
+  return ids.size === 1 ? Array.from(ids)[0] : null;
+}
 
 function normalizeMatchTokens(text: string): string[] {
   return (text || "")
@@ -219,8 +295,10 @@ export function linkifyPageCitations(content: string, docs: VisualDocRef[]): str
     (mentionedSlugMatch && docs.find((d) => d.slug === mentionedSlugMatch[1])) || docs[0];
   if (!primaryDoc?.slug) return content;
 
+  const defaultYoutubeId = resolveDefaultYoutubeVideoId(docs, primaryDoc);
+
   function linkifyPlainSegment(seg: string): string {
-    return seg.replace(
+    const withPages = seg.replace(
       PAGE_OR_ASSET_CITATION_RE,
       (
         fullMatch,
@@ -284,6 +362,13 @@ export function linkifyPageCitations(content: string, docs: VisualDocRef[]): str
         return nums.map((n) => `[p. ${n}](#vdoc-page:${primaryDoc.slug}:${n})`).join(" ");
       },
     );
+
+    if (!defaultYoutubeId) return withPages;
+    return withPages.replace(VIDEO_TIMESTAMP_CITATION_RE, (fullMatch, label: string) => {
+      const secs = parseTimestampLabelToSeconds(label);
+      if (secs === null) return fullMatch;
+      return `[▶ ${label}](https://www.youtube.com/watch?v=${defaultYoutubeId}&t=${secs}s)`;
+    });
   }
 
   return content

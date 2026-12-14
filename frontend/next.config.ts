@@ -26,7 +26,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   experimental: {
     agentUpgrade: "security",
-    proxyClientMaxBodySize: "45mb",
+    proxyClientMaxBodySize: "160mb",
     proxyTimeout: 660_000,
   },
   async headers() {

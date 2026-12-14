@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import inspect
 import io
 import json
 import logging
@@ -22,7 +23,7 @@ import shutil
 import unicodedata
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import HTTPException
@@ -35,12 +36,26 @@ from . import providers
 from .config import Settings
 from .documents import _PDF_RENDER_LOCK, normalize_unlocked_pdf
 from .google_cloud import has_llm_access, post_chat_completion, should_route_to_google_cloud
+from .visual_doc_pdf_batches import (
+    MAX_OCR_BATCH_PAGES,
+    MAX_VISUAL_DOC_PAGES,
+    RENDER_MICRO_BATCH_PAGES,
+    build_pdf_ocr_sub_batches,
+    classify_figure_visual_role,
+    remap_sub_pdf_ocr_pages,
+    resolve_vision_mode,
+    should_enrich_figure_with_vision,
+)
+from .visual_doc_retrieval import (
+    ERRATA_DIRECTIVE_BANNER,
+    extract_visual_doc_toc,
+    select_large_rulebook_context,
+    sort_external_links_with_priority,
+)
 
 _logger = logging.getLogger("uvicorn.error")
 
-MAX_VISUAL_DOC_PAGES = 150
 MAX_VISUAL_DOC_IMAGES = 100
-MAX_OCR_BATCH_PAGES = 4
 MAX_OCR_BATCH_BYTES = 40 * 1024 * 1024
 MIN_FIGURE_DIMENSION_PX = 24
 DEFAULT_WEBP_QUALITY = 85
@@ -60,7 +75,8 @@ class RulebookFigureAnnotation(BaseModel):
     image_type: str = Field(
         description=(
             "Type précis de visuel : anatomie de carte, plateau de jeu, schéma de mise en place, "
-            "tableau de symboles/icônes, exemple de tour, diagramme, photo de composant ou graphique."
+            "tableau de symboles/icônes, exemple de tour, diagramme, photo de composant, graphique, "
+            "ou illustration décorative / artwork d'ambiance."
         )
     )
     short_title: str = Field(
@@ -222,40 +238,50 @@ def render_pdf_pages_to_webp(
     doc_dir: Path,
     *,
     asset_prefix: str = "",
+    skip_existing: bool = False,
 ) -> tuple[int, list[str], list[str], bytes]:
-    """Valide et déverrouille (si permissions éditeur) le PDF, rend chaque page en `page_N.webp` et extrait le texte brut local."""
+    """Valide et déverrouille (si permissions éditeur) le PDF, rend chaque page en `page_N.webp` par micro-lots."""
     pdf_bytes, page_count, local_texts = normalize_unlocked_pdf(pdf_bytes, max_pages=MAX_VISUAL_DOC_PAGES)
 
-    saved_pages: list[str] = []
+    saved_pages: list[str] = [f"{asset_prefix}page_{idx + 1}.webp" for idx in range(page_count)]
     try:
-        with _PDF_RENDER_LOCK:
-            document = pdfium.PdfDocument(pdf_bytes)
-            try:
-                for idx in range(page_count):
-                    page = document[idx]
-                    try:
-                        width, height = page.get_size()
-                        if min(width, height) <= 0 or max(width, height) / min(width, height) > 100:
-                            raise ValueError("Dimensions de page PDF anormales")
-                        scale = min(2.2, MAX_PAGE_RENDER_DIM / max(width, height))
-                        bitmap = page.render(scale=scale)
+        for batch_start in range(0, page_count, RENDER_MICRO_BATCH_PAGES):
+            batch_end = min(batch_start + RENDER_MICRO_BATCH_PAGES, page_count)
+            if skip_existing and all(
+                (doc_dir / saved_pages[idx]).is_file() and (doc_dir / saved_pages[idx]).stat().st_size > 0
+                for idx in range(batch_start, batch_end)
+            ):
+                continue
+            with _PDF_RENDER_LOCK:
+                document = pdfium.PdfDocument(pdf_bytes)
+                try:
+                    for idx in range(batch_start, batch_end):
+                        filename = saved_pages[idx]
+                        target_path = doc_dir / filename
+                        if skip_existing and target_path.is_file() and target_path.stat().st_size > 0:
+                            continue
+                        page = document[idx]
                         try:
-                            pil_img = bitmap.to_pil()
+                            width, height = page.get_size()
+                            if min(width, height) <= 0 or max(width, height) / min(width, height) > 100:
+                                raise ValueError("Dimensions de page PDF anormales")
+                            scale = min(2.2, MAX_PAGE_RENDER_DIM / max(width, height))
+                            bitmap = page.render(scale=scale)
                             try:
-                                filename = f"{asset_prefix}page_{idx + 1}.webp"
-                                _save_pil_webp(pil_img, doc_dir / filename, MAX_PAGE_RENDER_DIM)
-                                saved_pages.append(filename)
+                                pil_img = bitmap.to_pil()
+                                try:
+                                    _save_pil_webp(pil_img, target_path, MAX_PAGE_RENDER_DIM)
+                                finally:
+                                    pil_img.close()
                             finally:
-                                pil_img.close()
+                                if hasattr(bitmap, "close"):
+                                    bitmap.close()
                         finally:
-                            if hasattr(bitmap, "close"):
-                                bitmap.close()
-                    finally:
-                        if hasattr(page, "close"):
-                            page.close()
-            finally:
-                if hasattr(document, "close"):
-                    document.close()
+                            if hasattr(page, "close"):
+                                page.close()
+                finally:
+                    if hasattr(document, "close"):
+                        document.close()
     except HTTPException:
         raise
     except Exception as exc:
@@ -422,61 +448,112 @@ async def _call_mistral_ocr_batch(
         raise providers.ProviderError("Mistral OCR a renvoyé une réponse JSON invalide.") from exc
 
 
+def _is_transient_ocr_error(exc: Exception) -> bool:
+    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+        return True
+    if isinstance(exc, providers.ProviderError):
+        msg = str(exc).lower()
+        return any(tok in msg for tok in ("429", "500", "502", "503", "504", "timeout", "dépas", "temporair"))
+    return False
+
+
 async def extract_visual_ocr_pages(
     settings: Settings,
     *,
     pdf_bytes: bytes | None = None,
     page_count: int = 1,
     image_pages: list[dict[str, Any]] | None = None,
+    cached_pages: dict[int, dict[str, Any]] | None = None,
+    on_batch_done: Callable[[list[dict[str, Any]]], Awaitable[None] | None] | None = None,
+    retry_delays: tuple[float, ...] = (0.6, 1.5),
 ) -> list[dict[str, Any]]:
-    """Appelle Mistral OCR avec `include_image_base64=True` pour un PDF ou une liste d'images."""
+    """Appelle Mistral OCR par sous-PDF autonomes (sans renvoyer le PDF complet à chaque lot)."""
     key = providers._key(settings, "mistral_api_key", "Mistral OCR")
     model = settings.ocr_model or "mistral-ocr-4-1"
-    extracted_pages: list[dict[str, Any]] = []
+    merged_by_index: dict[int, dict[str, Any]] = dict(cached_pages or {})
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=15.0), follow_redirects=False) as client:
             if pdf_bytes is not None:
-                encoded = base64.b64encode(pdf_bytes).decode("ascii")
-                document = {"type": "document_url", "document_url": f"data:application/pdf;base64,{encoded}"}
-                for start in range(0, page_count, MAX_OCR_BATCH_PAGES):
-                    expected = list(range(start, min(start + MAX_OCR_BATCH_PAGES, page_count)))
-                    data = await _call_mistral_ocr_batch(client, key, model, document, expected)
+                sub_batches = build_pdf_ocr_sub_batches(pdf_bytes, page_count)
+                pending_batches = [
+                    (batch_start, batch_count, sub_bytes)
+                    for batch_start, batch_count, sub_bytes in sub_batches
+                    if any((batch_start + offset) not in merged_by_index for offset in range(batch_count))
+                ]
+                ocr_sem = asyncio.Semaphore(3)
+
+                async def _run_pdf_batch(
+                    batch_start: int,
+                    batch_count: int,
+                    sub_bytes: bytes,
+                ) -> list[dict[str, Any]]:
+                    encoded = base64.b64encode(sub_bytes).decode("ascii")
+                    document = {"type": "document_url", "document_url": f"data:application/pdf;base64,{encoded}"}
+                    async with ocr_sem:
+                        last_exc: Exception | None = None
+                        for attempt in range(len(retry_delays) + 1):
+                            try:
+                                data = await _call_mistral_ocr_batch(client, key, model, document, None)
+                                break
+                            except Exception as exc:
+                                last_exc = exc
+                                if attempt >= len(retry_delays) or not _is_transient_ocr_error(exc):
+                                    raise
+                                await asyncio.sleep(retry_delays[attempt])
+                        else:
+                            assert last_exc is not None
+                            raise last_exc
                     pages = data.get("pages")
                     if not isinstance(pages, list):
                         raise providers.ProviderError("Mistral OCR n'a retourné aucune page exploitable.")
-                    for page in sorted(pages, key=lambda p: int(p.get("index", 0))):
-                        extracted_pages.append({
-                            "index": int(page.get("index", 0)),
-                            "markdown": str(page.get("markdown") or ""),
-                            "images": list(page.get("images") or []),
-                            "dimensions": page.get("dimensions") if isinstance(page.get("dimensions"), dict) else None,
-                        })
+                    remapped = remap_sub_pdf_ocr_pages(pages, batch_start, batch_count)
+                    if on_batch_done is not None:
+                        cb_res = on_batch_done(remapped)
+                        if inspect.isawaitable(cb_res):
+                            await cb_res
+                    return remapped
+
+                if pending_batches:
+                    batch_results = await asyncio.gather(
+                        *(_run_pdf_batch(bs, bc, sb) for bs, bc, sb in pending_batches)
+                    )
+                    for batch_pages in batch_results:
+                        for p in batch_pages:
+                            merged_by_index[p["index"]] = p
             elif image_pages:
                 for item in image_pages:
+                    idx = int(item["index"])
+                    if idx in merged_by_index:
+                        continue
                     encoded = base64.b64encode(item["raw_bytes"]).decode("ascii")
                     mime = item["mime_type"]
                     document = {"type": "image_url", "image_url": f"data:{mime};base64,{encoded}"}
                     data = await _call_mistral_ocr_batch(client, key, model, document, None)
                     pages = data.get("pages")
                     if not isinstance(pages, list) or not pages:
-                        extracted_pages.append({
-                            "index": item["index"],
+                        entry = {
+                            "index": idx,
                             "markdown": "",
                             "images": [],
                             "dimensions": {"width": item["width"], "height": item["height"]},
-                        })
-                        continue
-                    first = pages[0]
-                    extracted_pages.append({
-                        "index": item["index"],
-                        "markdown": str(first.get("markdown") or ""),
-                        "images": list(first.get("images") or []),
-                        "dimensions": first.get("dimensions") if isinstance(first.get("dimensions"), dict) else {
-                            "width": item["width"],
-                            "height": item["height"],
-                        },
-                    })
+                        }
+                    else:
+                        first = pages[0]
+                        entry = {
+                            "index": idx,
+                            "markdown": str(first.get("markdown") or ""),
+                            "images": list(first.get("images") or []),
+                            "dimensions": first.get("dimensions") if isinstance(first.get("dimensions"), dict) else {
+                                "width": item["width"],
+                                "height": item["height"],
+                            },
+                        }
+                    merged_by_index[idx] = entry
+                    if on_batch_done is not None:
+                        cb_res = on_batch_done([entry])
+                        if inspect.isawaitable(cb_res):
+                            await cb_res
     except providers.ProviderError:
         raise
     except httpx.TimeoutException:
@@ -484,6 +561,7 @@ async def extract_visual_ocr_pages(
     except httpx.HTTPError:
         raise providers.ProviderError("Impossible de joindre l'API Mistral OCR.") from None
 
+    extracted_pages = list(merged_by_index.values())
     extracted_pages.sort(key=lambda item: item["index"])
     return extracted_pages
 
@@ -678,6 +756,7 @@ async def ingest_visual_document(
     files: list[tuple[str, bytes]],
     *,
     enrich_vision: bool = True,
+    vision_mode: str | None = None,
     asset_prefix: str = "",
     work_language: str = "fr",
 ) -> dict[str, Any]:
@@ -686,6 +765,7 @@ async def ingest_visual_document(
         raise HTTPException(422, "Fournissez un PDF ou une liste d'images (PNG, JPEG, WebP).")
     if asset_prefix and not SUPP_ASSET_PREFIX_RE.fullmatch(asset_prefix):
         raise ValueError("Préfixe d'asset invalide")
+    effective_vision_mode = resolve_vision_mode(vision_mode, enrich_vision)
 
     suffixes = [Path(name).suffix.lower() for name, _ in files]
     is_pdf = len(files) == 1 and suffixes[0] == ".pdf"
@@ -741,18 +821,25 @@ async def ingest_visual_document(
                     "Configurez MISTRAL_API_KEY pour ingérer un document illustré avec Mistral OCR.",
                 )
 
+            ocr_kwargs: dict[str, Any] = {
+                "pdf_bytes": pdf_bytes,
+                "page_count": page_count,
+                "image_pages": image_pages_data,
+            }
             ocr_pages = await asyncio.wait_for(
                 extract_visual_ocr_pages(
                     settings,
-                    pdf_bytes=pdf_bytes,
-                    page_count=page_count,
-                    image_pages=image_pages_data,
+                    **ocr_kwargs,
                 ),
-                timeout=600,
+                timeout=max(600, page_count * 6),
             )
             ocr_by_index = {p["index"]: p for p in ocr_pages}
 
-            vision_model = _resolve_vision_enrichment_model(settings) if enrich_vision else None
+            vision_model = (
+                _resolve_vision_enrichment_model(settings)
+                if effective_vision_mode != "none"
+                else None
+            )
             vision_sem = asyncio.Semaphore(4)
             vision_tasks: list[tuple[dict[str, Any], asyncio.Task[str | None]]] = []
 
@@ -784,6 +871,7 @@ async def ingest_visual_document(
                         continue
                     fig_counter = next_num
                     annotation = _parse_figure_annotation(raw_fig.get("image_annotation"))
+                    visual_role = classify_figure_visual_role(annotation, raw_fig)
                     short_title, rich_alt, visible_text = _build_base_figure_alt(annotation, page_num, fig_counter)
                     fig_entry = {
                         "id": f"{asset_prefix}p{page_num}_fig{fig_counter}",
@@ -793,12 +881,13 @@ async def ingest_visual_document(
                         "short_title": short_title,
                         "alt": rich_alt,
                         "image_type": annotation.image_type if annotation else "Illustration",
+                        "visual_role": visual_role,
                         "visible_text": visible_text,
                         "width": saved_size[0],
                         "height": saved_size[1],
                     }
                     page_figures.append(fig_entry)
-                    if vision_model:
+                    if vision_model and should_enrich_figure_with_vision(effective_vision_mode, visual_role):
                         task = asyncio.create_task(
                             _enrich_figure_with_vision(
                                 settings,
@@ -864,6 +953,7 @@ async def ingest_visual_document(
             "figure_count": figure_count,
             "compiled_markdown": compiled_markdown,
             "pages_meta": clean_pages_meta,
+            "toc_index": extract_visual_doc_toc(clean_pages_meta),
             "warnings": warnings_list,
         }
     except Exception:
@@ -1080,16 +1170,18 @@ def _compact_page_figure_alts(page: dict[str, Any]) -> str:
 
 
 def _format_attached_external_links(external_links: list[dict[str, Any]], max_links_budget: int) -> str:
-    """Formate les liens externes rattachés au document (forums, sites, vidéos YouTube) avec leur résumé et extraits."""
+    """Formate les liens externes rattachés au document (forums, sites, vidéos YouTube) avec priorité Errata/FAQ."""
     if not external_links or max_links_budget <= 300:
         return ""
-    valid = [l for l in external_links if isinstance(l, dict) and l.get("url")]
+    valid, has_errata = sort_external_links_with_priority(external_links)
     if not valid:
         return ""
     per_link_budget = max(600, max_links_budget // len(valid))
     parts: list[str] = [
         "=== RESSOURCES COMPLÉMENTAIRES ATTACHÉES AU DOCUMENT (DOCUMENTS COMPILÉS, EXTENSIONS, FAQ, ERRATA, FORUMS & VIDÉOS) ==="
     ]
+    if has_errata:
+        parts.append(ERRATA_DIRECTIVE_BANNER)
     for idx, link in enumerate(valid, start=1):
         ltype = str(link.get("link_type") or "site")
         if ltype == "document":
@@ -1112,6 +1204,12 @@ def _format_attached_external_links(external_links: list[dict[str, Any]], max_li
         raw_text = str(link.get("compiled_markdown") or link.get("extracted_text") or "").strip()
 
         entry_header = f"--- [Ressource liée R{idx} · {kind_badge}] {ltitle}{fname_info}{author}{duration}{visual_hint}\nSource : {lurl}\n"
+        if ltype == "youtube" and link.get("video_id"):
+            vid_id = str(link["video_id"]).strip()
+            entry_header += (
+                f"ID YouTube : `{vid_id}` · Liens horodatés directs : "
+                f"`[▶ MM:SS](https://www.youtube.com/watch?v={vid_id}&t=<secondes>s)`\n"
+            )
         body = ""
         if summary_md:
             body += f"Résumé synthétique :\n{summary_md}\n"
@@ -1147,7 +1245,11 @@ def build_visual_docs_context(
         page_count = int(doc.get("page_count") or 0)
         figure_count = int(doc.get("figure_count") or 0)
         compiled = str(doc.get("compiled_markdown") or "").strip()
-        pages_meta = doc.get("pages_meta") if isinstance(doc.get("pages_meta"), list) else []
+        pages_meta = (
+            doc.get("pages_meta")
+            if isinstance(doc.get("pages_meta"), list)
+            else (doc.get("pages") if isinstance(doc.get("pages"), list) else [])
+        )
         ext_links = doc.get("external_links") if isinstance(doc.get("external_links"), list) else []
 
         links_budget = min(90_000, per_doc_budget // 3) if ext_links else 0
@@ -1155,16 +1257,33 @@ def build_visual_docs_context(
         doc_pages_budget = max(500, per_doc_budget - (len(links_section) + 4 if links_section else 0))
 
         from .visual_doc_profiles import get_visual_doc_language_spec, normalize_visual_doc_language
+        from .visual_doc_youtube import extract_primary_youtube_meta
 
         lang_id = normalize_visual_doc_language(doc.get("work_language"))
         lang_spec = get_visual_doc_language_spec(lang_id)
         lang_meta = f" · Langue de travail : {lang_spec['label']}" if lang_id != "auto" else ""
+        source_type = str(doc.get("source_type") or "pdf")
+        primary_yt = extract_primary_youtube_meta(pages_meta) if source_type == "youtube" else None
 
-        header = (
-            f"=== DOCUMENT ILLUSTRÉ COMPILÉ : {title} ===\n"
-            f"Slug : `{slug}` · {page_count} page(s) · {figure_count} schéma(s) WebP{lang_meta} · "
-            f"Pages originales : `/api/docs/{slug}/page_<N>.webp`\n"
-        )
+        if primary_yt:
+            vid_id = primary_yt["video_id"]
+            yt_extra = ""
+            if primary_yt.get("author"):
+                yt_extra += f" · Chaîne : {primary_yt['author']}"
+            if primary_yt.get("duration"):
+                yt_extra += f" · Durée : {primary_yt['duration']}"
+            header = (
+                f"=== DOCUMENT ILLUSTRÉ (VIDÉO YOUTUBE PRINCIPALE) : {title} ===\n"
+                f"Slug : `{slug}` · Vidéo YouTube : {primary_yt['url']} · ID YouTube : `{vid_id}`"
+                f"{yt_extra} · {page_count} segment(s) horodaté(s){lang_meta}\n"
+                f"Format de citation horodatée obligatoire : `[▶ MM:SS](https://www.youtube.com/watch?v={vid_id}&t=<secondes>s)`\n"
+            )
+        else:
+            header = (
+                f"=== DOCUMENT ILLUSTRÉ COMPILÉ : {title} ===\n"
+                f"Slug : `{slug}` · {page_count} page(s) · {figure_count} schéma(s) WebP{lang_meta} · "
+                f"Pages originales : `/api/docs/{slug}/page_<N>.webp`\n"
+            )
         suffix = f"\n\n{links_section}" if links_section else ""
 
         if compiled and len(header) + len(compiled) <= doc_pages_budget:
@@ -1221,28 +1340,19 @@ def build_visual_docs_context(
             blocks.append(header + hybrid_note + "\n\n".join(c for c in chosen_chunks if c) + suffix)
             continue
 
-        # Niveau 2 (Repli ultime si le budget max_chars est très étroit) : sélection des meilleures pages
-        chosen_indices: set[int] = set()
-        used_chars = len(header) + 220
-
-        for idx in ordered_candidates:
-            for neighbor in (idx, idx - 1, idx + 1):
-                if 0 <= neighbor < len(pages_meta) and neighbor not in chosen_indices:
-                    chunk = full_chunks[neighbor]
-                    if used_chars + len(chunk) + 4 <= doc_pages_budget:
-                        chosen_indices.add(neighbor)
-                        used_chars += len(chunk) + 4
-            if used_chars >= doc_pages_budget - 600:
-                break
-
-        selected_chunks = [
-            full_chunks[i]
-            for i in sorted(chosen_indices)
-        ]
-        note = (
-            f"[Sélection ciblée : {len(selected_chunks)}/{len(pages_meta)} pages affichées intégralement "
-            "pour respecter la fenêtre de contexte sans couper aucune balise image.]\n"
+        # Niveau 2 (Grands livres 250–400 pages) : Sommaire permanent + BM25 + suivi renvois `[p. X]`
+        blocks.append(
+            select_large_rulebook_context(
+                doc,
+                header=header,
+                suffix=suffix,
+                pages_meta=pages_meta,
+                compact_chunks=compact_chunks,
+                full_chunks=full_chunks,
+                query_text=query_text,
+                explicit_pages=explicit_pages,
+                doc_pages_budget=doc_pages_budget,
+            )
         )
-        blocks.append(header + note + "\n\n".join(selected_chunks) + suffix)
 
     return "\n\n".join(blocks)

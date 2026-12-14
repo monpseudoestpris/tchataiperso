@@ -14,6 +14,7 @@ import {
   CircleAlert,
   Code2,
   Copy,
+  ExternalLink,
   Eye,
   FileImage,
   FileText,
@@ -25,6 +26,7 @@ import {
   LoaderCircle,
   MessageSquare,
   Pencil,
+  Play,
   Plus,
   Save,
   Send,
@@ -43,6 +45,7 @@ import {
   ingestVisualDoc,
   listVisualDocs,
   renameVisualDocLink,
+  resumeVisualDocIngest,
   shareVisualDocWithFamily,
   translateVisualDoc,
   updateVisualDoc,
@@ -54,11 +57,14 @@ import {
   type VisualDocDetail,
   type VisualDocLanguageId,
   type VisualDocSummary,
+  type VisualDocVisionMode,
 } from "@/lib/api";
 import { VisualDocBookReader } from "./visual-doc-book-reader";
 import { VisualDocGallery } from "./visual-doc-gallery";
+import { VisualDocIngestProgress, isVisualDocIngestActive } from "./visual-doc-ingest-progress";
 import { VisualDocQaPanel } from "./visual-doc-qa-panel";
 import { VisualDocLinksPanel } from "./visual-doc-links-panel";
+import { slicePagesForMarkdownView } from "@/lib/visual-doc-book-nav";
 import styles from "./visual-doc-modal.module.css";
 import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
 
@@ -78,6 +84,12 @@ function toCompactVisualDocSummary(doc: VisualDocSummary): VisualDocSummary {
     forum_label: doc.forum_label,
     ocr_model: doc.ocr_model,
     vision_enriched: doc.vision_enriched,
+    vision_mode: doc.vision_mode,
+    ingest_status: doc.ingest_status,
+    ingest_stage: doc.ingest_stage,
+    ingest_done: doc.ingest_done,
+    ingest_total: doc.ingest_total,
+    ingest_error: doc.ingest_error,
     page_count: doc.page_count,
     figure_count: doc.figure_count,
     link_count: doc.link_count,
@@ -169,6 +181,10 @@ export function VisualDocModal({
   const [activeVolumeId, setActiveVolumeId] = useState<string | null>(null);
   const [markdownDraft, setMarkdownDraft] = useState("");
   const [markdownEditMode, setMarkdownEditMode] = useState(false);
+  const [mdSliceIndex, setMdSliceIndex] = useState(0);
+  const [showAllMdPages, setShowAllMdPages] = useState(false);
+  const [visibleFiguresCount, setVisibleFiguresCount] = useState(60);
+  const [visiblePagesCount, setVisiblePagesCount] = useState(60);
   const [savingMd, setSavingMd] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const [error, setError] = useState("");
@@ -191,14 +207,18 @@ export function VisualDocModal({
   const [workLanguageInput, setWorkLanguageInput] = useState<VisualDocLanguageId>("fr");
   const [queuedLinks, setQueuedLinks] = useState<string[]>([]);
   const [linkDraftInput, setLinkDraftInput] = useState("");
-  const [enrichVision, setEnrichVision] = useState(true);
+  const [visionMode, setVisionMode] = useState<VisualDocVisionMode>("smart");
   const [ingesting, setIngesting] = useState(false);
+  const [resumingDocId, setResumingDocId] = useState<string | null>(null);
   const [uploadingDetailCover, setUploadingDetailCover] = useState(false);
   const [renamingDetail, setRenamingDetail] = useState(false);
   const [detailTitleDraft, setDetailTitleDraft] = useState("");
   const [renamingVolumeId, setRenamingVolumeId] = useState<string | null>(null);
   const [volumeTitleDraft, setVolumeTitleDraft] = useState("");
   const [dragActive, setDragActive] = useState(false);
+  const [primarySourceMode, setPrimarySourceMode] = useState<"files" | "youtube">("files");
+  const [primaryYoutubeUrl, setPrimaryYoutubeUrl] = useState("");
+  const [showPrimaryYtEmbed, setShowPrimaryYtEmbed] = useState(false);
   const [zoomedAsset, setZoomedAsset] = useState<{ src: string; caption: string } | null>(null);
 
   const pdfInputRef = useRef<HTMLInputElement>(null);
@@ -274,6 +294,10 @@ export function VisualDocModal({
         setDetail(loaded);
         setActiveVolumeId(null);
         setMarkdownDraft(loaded.compiled_markdown || "");
+        setMdSliceIndex(0);
+        setShowAllMdPages(false);
+        setVisibleFiguresCount(60);
+        setVisiblePagesCount(60);
         setDetailSubTab("book");
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
@@ -299,6 +323,40 @@ export function VisualDocModal({
   }, [isOpen, zoomedAsset, ingesting, onClose]);
 
   const activeDetail = selectedDocId && detail?.id === selectedDocId ? detail : null;
+  const hasActiveIngest = useMemo(
+    () =>
+      docs.some((d) => isVisualDocIngestActive(d.ingest_status)) ||
+      isVisualDocIngestActive(detail?.ingest_status),
+    [docs, detail?.ingest_status],
+  );
+
+  // Polling léger actif uniquement tant qu'au moins un document est en ingestion asynchrone
+  useEffect(() => {
+    if (!isOpen || !hasActiveIngest) return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const [items, refreshedDetail] = await Promise.all([
+          listVisualDocs(),
+          selectedDocId ? getVisualDoc(selectedDocId).catch(() => null) : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+        setDocs(items);
+        if (refreshedDetail && refreshedDetail.id === selectedDocId) {
+          setDetail(refreshedDetail);
+          if (!markdownEditMode) {
+            setMarkdownDraft(refreshedDetail.compiled_markdown || "");
+          }
+        }
+      } catch {
+        // Ignorer une erreur réseau transitoire durant le polling
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isOpen, hasActiveIngest, selectedDocId, markdownEditMode]);
 
   const supplementaryDocs = useMemo(() => {
     if (!activeDetail?.external_links) return [];
@@ -408,7 +466,10 @@ export function VisualDocModal({
 
   async function handleIngestSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!queuedFiles.length || ingesting) return;
+    const isYoutubePrimary = primarySourceMode === "youtube";
+    const trimmedYtUrl = primaryYoutubeUrl.trim();
+    if (ingesting) return;
+    if (isYoutubePrimary ? !trimmedYtUrl : !queuedFiles.length) return;
     setIngesting(true);
     setError("");
     const pendingDraftUrls = linkDraftInput
@@ -418,31 +479,57 @@ export function VisualDocModal({
     const allInitialLinks = Array.from(new Set([...queuedLinks, ...pendingDraftUrls])).slice(0, 25);
     try {
       const created = await ingestVisualDoc({
-        files: queuedFiles,
+        files: isYoutubePrimary ? undefined : queuedFiles,
+        youtubeUrl: isYoutubePrimary ? trimmedYtUrl : undefined,
         supplementaryFiles: queuedSuppFiles.length > 0 ? queuedSuppFiles : undefined,
         coverImage: coverFileInput,
         title: titleInput.trim() || undefined,
         docCategory: categoryInput,
         workLanguage: workLanguageInput,
         links: allInitialLinks.length > 0 ? allInitialLinks : undefined,
-        enrichVision,
+        visionMode,
+        asyncIngest: !isYoutubePrimary,
       });
       setDocs((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
       setSelectedDocId(created.id);
       setDetail(created);
+      setShowPrimaryYtEmbed(false);
       setMarkdownDraft(created.compiled_markdown || "");
       setDetailSubTab("book");
       setQueuedFiles([]);
+      setPrimaryYoutubeUrl("");
       setQueuedSuppFiles([]);
       setCoverFileInput(null);
       setQueuedLinks([]);
       setLinkDraftInput("");
       setTitleInput("");
       setTab("library");
+      if (isVisualDocIngestActive(created.ingest_status)) {
+        setStatusNotice("Ingestion grand format lancée en arrière-plan : progression suivie en direct.");
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setIngesting(false);
+    }
+  }
+
+  async function handleResumeIngest(docId: string) {
+    if (resumingDocId) return;
+    setResumingDocId(docId);
+    setError("");
+    setStatusNotice("");
+    try {
+      const resumed = await resumeVisualDocIngest(docId);
+      setDocs((prev) => prev.map((d) => (d.id === resumed.id ? { ...d, ...resumed } : d)));
+      if (detail?.id === resumed.id) {
+        setDetail(resumed);
+      }
+      setStatusNotice("Reprise de l'ingestion lancée à partir du dernier checkpoint.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setResumingDocId(null);
     }
   }
 
@@ -717,6 +804,30 @@ export function VisualDocModal({
         <div className={styles.body}>
           {tab === "ingest" ? (
             <form className={styles.ingestWrap} onSubmit={(e) => void handleIngestSubmit(e)}>
+              <div style={{ display: "flex", gap: 8, marginBottom: 10 }} role="tablist" aria-label="Source principale">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={primarySourceMode === "files"}
+                  disabled={ingesting}
+                  className={primarySourceMode === "files" ? styles.primaryBtn : styles.secondaryBtn}
+                  onClick={() => setPrimarySourceMode("files")}
+                >
+                  <FileText size={14} />
+                  <span>PDF / Images</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={primarySourceMode === "youtube"}
+                  disabled={ingesting}
+                  className={primarySourceMode === "youtube" ? styles.primaryBtn : styles.secondaryBtn}
+                  onClick={() => setPrimarySourceMode("youtube")}
+                >
+                  <Play size={14} />
+                  <span>Vidéo YouTube</span>
+                </button>
+              </div>
               <input
                 ref={pdfInputRef}
                 type="file"
@@ -739,50 +850,72 @@ export function VisualDocModal({
                 }}
               />
 
-              <div
-                className={`${styles.dropzone} ${dragActive ? styles.dropzoneActive : ""}`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragActive(true);
-                }}
-                onDragLeave={() => setDragActive(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragActive(false);
-                  addFiles(e.dataTransfer.files);
-                }}
-                onClick={() => pdfInputRef.current?.click()}
-              >
-                <div className={styles.dropzoneIcon}>
-                  <Upload size={22} />
+              {primarySourceMode === "youtube" ? (
+                <div className={styles.workLanguageCard} style={{ marginBottom: 12 }}>
+                  <div className={styles.field}>
+                    <label htmlFor="vdoc-primary-youtube-url">
+                      URL de la vidéo YouTube principale (transcript horodaté extrait automatiquement)
+                    </label>
+                    <input
+                      id="vdoc-primary-youtube-url"
+                      type="url"
+                      className={styles.textInput}
+                      value={primaryYoutubeUrl}
+                      onChange={(e) => setPrimaryYoutubeUrl(e.target.value)}
+                      placeholder="https://www.youtube.com/watch?v=... ou https://youtu.be/..."
+                      disabled={ingesting}
+                    />
+                  </div>
+                  <small className={styles.workLanguageHint}>
+                    L&apos;agent IA exploitera le transcript complet ainsi que tous vos documents complémentaires (PDF, FAQ, autres vidéos) en donnant des liens directs vers la minute exacte de la vidéo.
+                  </small>
                 </div>
-                <h3>Glissez un livret PDF ou une série de photos de pages</h3>
-                <p>
-                  Mistral OCR extrait le texte + chaque schéma en <code>.webp</code> avec description anatomique détaillée, et sauvegarde chaque page entière en secours.
-                </p>
-                <div className={styles.dropzoneActions} onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    className={styles.secondaryBtn}
-                    disabled={ingesting}
-                    onClick={() => pdfInputRef.current?.click()}
-                  >
-                    <FileText size={14} />
-                    <span>Choisir un PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.secondaryBtn}
-                    disabled={ingesting}
-                    onClick={() => imgInputRef.current?.click()}
-                  >
-                    <FileImage size={14} />
-                    <span>Choisir une liste d&apos;images</span>
-                  </button>
+              ) : (
+                <div
+                  className={`${styles.dropzone} ${dragActive ? styles.dropzoneActive : ""}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    addFiles(e.dataTransfer.files);
+                  }}
+                  onClick={() => pdfInputRef.current?.click()}
+                >
+                  <div className={styles.dropzoneIcon}>
+                    <Upload size={22} />
+                  </div>
+                  <h3>Glissez un livret PDF ou une série de photos de pages</h3>
+                  <p>
+                    Jusqu&apos;à <strong>400 pages · 150 Mo</strong> : Mistral OCR découpe par lots, extrait les schémas en <code>.webp</code> et sauvegarde chaque page en secours avec reprise sur erreur.
+                  </p>
+                  <div className={styles.dropzoneActions} onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={ingesting}
+                      onClick={() => pdfInputRef.current?.click()}
+                    >
+                      <FileText size={14} />
+                      <span>Choisir un PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={ingesting}
+                      onClick={() => imgInputRef.current?.click()}
+                    >
+                      <FileImage size={14} />
+                      <span>Choisir une liste d&apos;images</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {queuedFiles.length > 0 && (
+              {primarySourceMode === "files" && queuedFiles.length > 0 && (
                 <div className={styles.selectedFiles}>
                   <div className={styles.selectedFilesHeader}>
                     <span>
@@ -951,10 +1084,21 @@ export function VisualDocModal({
                   <button
                     type="submit"
                     className={styles.primaryBtn}
-                    disabled={!queuedFiles.length || ingesting}
+                    disabled={
+                      ingesting ||
+                      (primarySourceMode === "youtube" ? !primaryYoutubeUrl.trim() : !queuedFiles.length)
+                    }
                   >
                     {ingesting ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
-                    <span>{ingesting ? "Compilation Mistral OCR + WebP…" : "Ingérer & Compiler"}</span>
+                    <span>
+                      {ingesting
+                        ? primarySourceMode === "youtube"
+                          ? "Extraction du transcript YouTube…"
+                          : "Compilation Mistral OCR + WebP…"
+                        : primarySourceMode === "youtube"
+                          ? "Importer la vidéo & transcript"
+                          : "Ingérer & Compiler"}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1054,20 +1198,28 @@ export function VisualDocModal({
                 )}
               </div>
 
-              <label className={styles.checkboxCard}>
-                <input
-                  type="checkbox"
-                  checked={enrichVision}
-                  onChange={(e) => setEnrichVision(e.target.checked)}
-                  disabled={ingesting}
-                />
-                <span>
-                  <strong>Enrichir les descriptions de schémas par Vision IA contextuelle (Recommandé)</strong>
-                  <small>
-                    Croise chaque figure découpée avec le texte OCR de sa page pour décrire finement symboles, repères (1)(2)(3), coûts et positions spatiales.
-                  </small>
-                </span>
-              </label>
+              <div className={styles.workLanguageCard}>
+                <div className={styles.workLanguageHeader}>
+                  <label htmlFor="vdoc-vision-mode" className={styles.workLanguageLabel}>
+                    <Sparkles size={14} />
+                    <span>Enrichissement Vision IA des illustrations</span>
+                  </label>
+                  <select
+                    id="vdoc-vision-mode"
+                    className={styles.workLanguageSelect}
+                    value={visionMode}
+                    onChange={(e) => setVisionMode(e.target.value as VisualDocVisionMode)}
+                    disabled={ingesting}
+                  >
+                    <option value="smart">Schémas &amp; tableaux uniquement (Recommandé · rapide)</option>
+                    <option value="all">Toutes les images (inclut artworks décoratifs)</option>
+                    <option value="none">Désactivé (Mistral OCR seul)</option>
+                  </select>
+                </div>
+                <small className={styles.workLanguageHint}>
+                  Toutes les figures restent extraites en WebP ; le mode recommandé ignore uniquement les artworks purement décoratifs pour accélérer les livres de 250–400 pages.
+                </small>
+              </div>
 
               {ingesting && (
                 <div className={styles.ingestingBox} role="status">
@@ -1100,6 +1252,8 @@ export function VisualDocModal({
                   : undefined
               }
               onDeleteDoc={handleDeleteDoc}
+              onResumeIngest={handleResumeIngest}
+              resumingDocId={resumingDocId}
               onDocCoverUpdated={(updated) => {
                 setDocs((prev) => prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d)));
                 if (detail?.id === updated.id) setDetail(updated);
@@ -1273,7 +1427,7 @@ export function VisualDocModal({
                               <button
                                 type="button"
                                 className={styles.translateInlineBtn}
-                                disabled={translatingDoc || busyAction}
+                                disabled={translatingDoc || busyAction || isVisualDocIngestActive(activeDetail.ingest_status)}
                                 onClick={() => void handleTranslateDoc(activeDetail)}
                                 title="Traduire intégralement tout le texte compilé et les légendes de ce document dans la langue choisie (les images WebP restent intactes)"
                               >
@@ -1301,7 +1455,7 @@ export function VisualDocModal({
                           <button
                             type="button"
                             className={styles.secondaryBtn}
-                            disabled={busyAction || translatingDoc}
+                            disabled={busyAction || translatingDoc || isVisualDocIngestActive(activeDetail.ingest_status)}
                             onClick={() => openFamilyShare(activeDetail)}
                             title="Envoyer une copie ou transférer ce document à un membre de la famille"
                           >
@@ -1322,7 +1476,7 @@ export function VisualDocModal({
                         <button
                           type="button"
                           className={styles.primaryBtn}
-                          disabled={busyAction}
+                          disabled={busyAction || isVisualDocIngestActive(activeDetail.ingest_status)}
                           onClick={async () => {
                             setBusyAction(true);
                             try {
@@ -1340,7 +1494,7 @@ export function VisualDocModal({
                           <button
                             type="button"
                             className={styles.secondaryBtn}
-                            disabled={busyAction}
+                            disabled={busyAction || isVisualDocIngestActive(activeDetail.ingest_status)}
                             title="Interagir avec ce document en Mode Vocal Plein Écran (mains-libres + clavier)"
                             onClick={async () => {
                               setBusyAction(true);
@@ -1545,6 +1699,55 @@ export function VisualDocModal({
                     )}
 
                     <div className={`${styles.detailContent} ${detailSubTab === "book" ? styles.detailContentBook : ""}`}>
+                      {activeDetail.ingest_status && activeDetail.ingest_status !== "ready" && (
+                        <VisualDocIngestProgress
+                          doc={activeDetail}
+                          resuming={resumingDocId === activeDetail.id}
+                          onResume={handleResumeIngest}
+                        />
+                      )}
+                      {activeDetail.source_type === "youtube" && activeDetail.youtube_video_id && detailSubTab === "book" && (
+                        <div className={styles.workLanguageCard} style={{ marginBottom: 12 }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <Play size={15} />
+                              <strong>Vidéo YouTube principale</strong>
+                              {activeDetail.youtube_author ? <span>· {activeDetail.youtube_author}</span> : null}
+                              {activeDetail.youtube_duration ? <span>· {activeDetail.youtube_duration}</span> : null}
+                            </div>
+                            <div style={{ display: "flex", gap: 8 }}>
+                              <button
+                                type="button"
+                                className={styles.secondaryBtn}
+                                onClick={() => setShowPrimaryYtEmbed((v) => !v)}
+                              >
+                                <Play size={13} />
+                                <span>{showPrimaryYtEmbed ? "Masquer le lecteur" : "Lire la vidéo ici"}</span>
+                              </button>
+                              <a
+                                href={activeDetail.youtube_url || `https://www.youtube.com/watch?v=${activeDetail.youtube_video_id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.secondaryBtn}
+                              >
+                                <ExternalLink size={13} />
+                                <span>Ouvrir sur YouTube</span>
+                              </a>
+                            </div>
+                          </div>
+                          {showPrimaryYtEmbed && /^[A-Za-z0-9_-]{11}$/.test(activeDetail.youtube_video_id) && (
+                            <div style={{ marginTop: 10, position: "relative", paddingTop: "56.25%", borderRadius: 10, overflow: "hidden", background: "#000" }}>
+                              <iframe
+                                src={`https://www.youtube-nocookie.com/embed/${activeDetail.youtube_video_id}?rel=0`}
+                                title={activeDetail.title}
+                                style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }}
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {detailSubTab === "book" && displayedDoc && (
                         <VisualDocBookReader
                           key={displayedDoc.id}
@@ -1582,71 +1785,108 @@ export function VisualDocModal({
                             </p>
                           </div>
                         ) : (
-                          <div className={styles.figuresGrid}>
-                            {allFigures.map((fig) => (
-                              <article key={fig.id} className={styles.figureCard}>
+                          <>
+                            <div className={styles.figuresGrid}>
+                              {allFigures.slice(0, visibleFiguresCount).map((fig) => (
+                                <article key={fig.id} className={styles.figureCard}>
+                                  <button
+                                    type="button"
+                                    className={styles.figureImgBtn}
+                                    onClick={() => setZoomedAsset({ src: fig.url, caption: fig.alt })}
+                                    title="Cliquer pour agrandir ce schéma"
+                                  >
+                                    <img src={fig.url} alt={fig.short_title} className={styles.figureImg} loading="lazy" />
+                                  </button>
+                                  <div className={styles.figureMeta}>
+                                    <div className={styles.figureMetaTop}>
+                                      <span className={styles.badge}>p. {fig.page}</span>
+                                      <code>{fig.filename}</code>
+                                    </div>
+                                    <p className={styles.figureAlt}>{fig.alt}</p>
+                                  </div>
+                                </article>
+                              ))}
+                            </div>
+                            {allFigures.length > visibleFiguresCount && (
+                              <div style={{ display: "flex", justifyContent: "center", marginTop: 14 }}>
                                 <button
                                   type="button"
-                                  className={styles.figureImgBtn}
-                                  onClick={() => setZoomedAsset({ src: fig.url, caption: fig.alt })}
-                                  title="Cliquer pour agrandir ce schéma"
+                                  className={styles.secondaryBtn}
+                                  onClick={() => setVisibleFiguresCount((c) => c + 60)}
                                 >
-                                  <img src={fig.url} alt={fig.short_title} className={styles.figureImg} loading="lazy" />
+                                  Afficher 60 schémas de plus ({Math.min(visibleFiguresCount, allFigures.length)} / {allFigures.length})
                                 </button>
-                                <div className={styles.figureMeta}>
-                                  <div className={styles.figureMetaTop}>
-                                    <span className={styles.badge}>p. {fig.page}</span>
-                                    <code>{fig.filename}</code>
-                                  </div>
-                                  <p className={styles.figureAlt}>{fig.alt}</p>
-                                </div>
-                              </article>
-                            ))}
-                          </div>
+                              </div>
+                            )}
+                          </>
                         )
                       )}
 
                       {detailSubTab === "pages" && displayedDoc && (
-                        displayedDoc.pages.some((p) => Boolean(p.page_image_url)) ? (
-                          <div className={styles.pagesGrid}>
-                            {displayedDoc.pages
-                              .filter((p) => Boolean(p.page_image_url))
-                              .map((p) => (
-                                <button
-                                  key={p.page}
-                                  type="button"
-                                  className={styles.pageCard}
-                                  onClick={() =>
-                                    setZoomedAsset({
-                                      src: p.page_image_url,
-                                      caption: `${displayedDoc.title} — Page ${p.page} (original de secours)`,
-                                    })
-                                  }
-                                >
-                                  <img
-                                    src={p.page_image_url}
-                                    alt={`Page ${p.page}`}
-                                    className={styles.pageThumb}
-                                    loading="lazy"
-                                  />
-                                  <div className={styles.pageLabel}>
-                                    <span>Page {p.page}</span>
-                                    <span>{p.figures.length} fig.</span>
-                                  </div>
-                                </button>
-                              ))}
-                          </div>
-                        ) : (
-                          <div className={styles.emptyState}>
-                            <FileText size={24} />
-                            <p>
-                              Ce document complémentaire est au format texte/Word (sans planches PDF scannées). Utilisez l&apos;onglet <strong>📖 Liseuse 3D</strong> pour le feuilleter en livre ou <strong>Markdown compilé</strong> pour le lire d&apos;un bloc.
-                            </p>
-                          </div>
-                        )
+                        (() => {
+                          const pagesWithImages = displayedDoc.pages.filter((p) => Boolean(p.page_image_url));
+                          if (pagesWithImages.length === 0) {
+                            return (
+                              <div className={styles.emptyState}>
+                                <FileText size={24} />
+                                <p>
+                                  Ce document complémentaire est au format texte/Word (sans planches PDF scannées). Utilisez l&apos;onglet <strong>📖 Liseuse 3D</strong> pour le feuilleter en livre ou <strong>Markdown compilé</strong> pour le lire d&apos;un bloc.
+                                </p>
+                              </div>
+                            );
+                          }
+                          return (
+                            <>
+                              <div className={styles.pagesGrid}>
+                                {pagesWithImages.slice(0, visiblePagesCount).map((p) => (
+                                  <button
+                                    key={p.page}
+                                    type="button"
+                                    className={styles.pageCard}
+                                    onClick={() =>
+                                      setZoomedAsset({
+                                        src: p.page_image_url,
+                                        caption: `${displayedDoc.title} — Page ${p.page} (original de secours)`,
+                                      })
+                                    }
+                                  >
+                                    <img
+                                      src={p.page_image_url}
+                                      alt={`Page ${p.page}`}
+                                      className={styles.pageThumb}
+                                      loading="lazy"
+                                    />
+                                    <div className={styles.pageLabel}>
+                                      <span>Page {p.page}</span>
+                                      <span>{p.figures.length} fig.</span>
+                                    </div>
+                                  </button>
+                                ))}
+                              </div>
+                              {pagesWithImages.length > visiblePagesCount && (
+                                <div style={{ display: "flex", justifyContent: "center", marginTop: 14 }}>
+                                  <button
+                                    type="button"
+                                    className={styles.secondaryBtn}
+                                    onClick={() => setVisiblePagesCount((c) => c + 60)}
+                                  >
+                                    Afficher 60 pages de plus ({Math.min(visiblePagesCount, pagesWithImages.length)} / {pagesWithImages.length})
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()
                       )}
 
-                      {detailSubTab === "markdown" && displayedDoc && (
+                      {detailSubTab === "markdown" && displayedDoc && (() => {
+                        const rawFullMd = activeSuppDoc ? displayedDoc.compiled_markdown : markdownDraft;
+                        const isLargeMd = !markdownEditMode && !showAllMdPages && (displayedDoc.pages?.length ?? 0) > 40;
+                        const mdSlice = isLargeMd
+                          ? slicePagesForMarkdownView(displayedDoc.pages, rawFullMd, mdSliceIndex, 25)
+                          : null;
+                        const renderedMd = mdSlice ? mdSlice.content : rawFullMd;
+                        return (
                         <div>
                           <div className={styles.markdownToolbar}>
                             <small>
@@ -1656,7 +1896,7 @@ export function VisualDocModal({
                                   ? "Mode édition source : vous pouvez modifier une description puis enregistrer."
                                   : "Rendu stylisé du document compilé (titres, gras, tableaux et descriptions anatomiques des images)."}
                             </small>
-                            <div style={{ display: "flex", gap: 8 }}>
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                               {!activeSuppDoc && (
                                 <button
                                   type="button"
@@ -1694,6 +1934,76 @@ export function VisualDocModal({
                               )}
                             </div>
                           </div>
+                          {!markdownEditMode && (displayedDoc.pages?.length ?? 0) > 40 && (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                padding: "8px 10px",
+                                marginBottom: 10,
+                                borderRadius: 9,
+                                border: "1px solid var(--border, rgba(148, 163, 184, 0.25))",
+                                fontSize: 12,
+                              }}
+                            >
+                              {mdSlice ? (
+                                <>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                    <button
+                                      type="button"
+                                      className={styles.secondaryBtn}
+                                      disabled={mdSlice.sliceIndex <= 0}
+                                      onClick={() => setMdSliceIndex((i) => Math.max(0, i - 1))}
+                                    >
+                                      Précédent
+                                    </button>
+                                    <select
+                                      aria-label="Tranche de pages Markdown"
+                                      className={styles.categorySelectInline}
+                                      value={mdSlice.sliceIndex}
+                                      onChange={(e) => setMdSliceIndex(Number(e.target.value))}
+                                      style={{ fontVariantNumeric: "tabular-nums" }}
+                                    >
+                                      {mdSlice.ranges.map((r) => (
+                                        <option key={r.index} value={r.index}>
+                                          Pages {r.startPage}–{r.endPage}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className={styles.secondaryBtn}
+                                      disabled={mdSlice.sliceIndex >= mdSlice.totalSlices - 1}
+                                      onClick={() => setMdSliceIndex((i) => Math.min(mdSlice.totalSlices - 1, i + 1))}
+                                    >
+                                      Suivant
+                                    </button>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className={styles.secondaryBtn}
+                                    onClick={() => setShowAllMdPages(true)}
+                                  >
+                                    Tout afficher ({displayedDoc.pages.length} p.)
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Affichage intégral des {displayedDoc.pages.length} pages.</span>
+                                  <button
+                                    type="button"
+                                    className={styles.secondaryBtn}
+                                    onClick={() => setShowAllMdPages(false)}
+                                  >
+                                    Repaginer par 25 pages
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
                           {!activeSuppDoc && markdownEditMode ? (
                             <textarea
                               className={styles.markdownEditor}
@@ -1736,12 +2046,13 @@ export function VisualDocModal({
                                   },
                                 }}
                               >
-                                {activeSuppDoc ? displayedDoc.compiled_markdown : markdownDraft}
+                                {renderedMd}
                               </ReactMarkdown>
                             </div>
                           )}
                         </div>
-                      )}
+                        );
+                      })()}
                       <VisualDocQaPanel docId={activeDetail.id} onError={setError} />
                     </div>
                   </>

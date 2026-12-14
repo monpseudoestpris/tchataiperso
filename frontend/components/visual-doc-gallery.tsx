@@ -29,6 +29,7 @@ import {
   type VisualDocSummary,
 } from "@/lib/api";
 import styles from "./visual-doc-gallery.module.css";
+import { VisualDocIngestProgress, isVisualDocIngestActive } from "./visual-doc-ingest-progress";
 
 export interface VisualDocGalleryProps {
   docs: VisualDocSummary[];
@@ -38,6 +39,8 @@ export interface VisualDocGalleryProps {
   onStartChatWithDoc: (doc: VisualDocSummary) => Promise<void> | void;
   onStartVoiceWithDoc?: (doc: VisualDocSummary) => Promise<void> | void;
   onDeleteDoc: (docId: string) => Promise<void> | void;
+  onResumeIngest?: (docId: string) => Promise<void> | void;
+  resumingDocId?: string | null;
   onDocCoverUpdated: (updated: VisualDocDetail) => void;
   hasFamilyMembers?: boolean;
   onShareWithFamily?: (doc: VisualDocSummary) => void;
@@ -67,6 +70,8 @@ export function VisualDocGallery({
   onStartChatWithDoc,
   onStartVoiceWithDoc,
   onDeleteDoc,
+  onResumeIngest,
+  resumingDocId = null,
   onDocCoverUpdated,
   hasFamilyMembers = false,
   onShareWithFamily,
@@ -264,6 +269,9 @@ export function VisualDocGallery({
           const isLinked = attachedDocIds.includes(doc.id);
           const isUploadingCover = uploadingCoverDocId === doc.id;
           const isBusy = busyDocId === doc.id;
+          const ingestStatus = doc.ingest_status || "ready";
+          const ingestBlocked = ingestStatus !== "ready";
+          const ingestActive = isVisualDocIngestActive(ingestStatus);
 
           return (
             <article
@@ -299,8 +307,12 @@ export function VisualDocGallery({
                 {/* Badges flottants en haut */}
                 <div className={styles.cardTopBadges}>
                   <span className={styles.categoryGlassBadge}>
-                    <span>{catMeta.emoji}</span>
-                    <span>{doc.doc_category_label || catMeta.shortLabel}</span>
+                    <span>{doc.source_type === "youtube" ? "🎬" : catMeta.emoji}</span>
+                    <span>
+                      {doc.source_type === "youtube"
+                        ? `Vidéo${doc.youtube_duration ? ` · ${doc.youtube_duration}` : ""}`
+                        : doc.doc_category_label || catMeta.shortLabel}
+                    </span>
                   </span>
                   {isLinked && (
                     <span className={styles.linkedGlassBadge}>
@@ -418,6 +430,15 @@ export function VisualDocGallery({
                   <span>{doc.forum_label || catMeta.forumLabel}</span>
                 </div>
 
+                {ingestBlocked && (
+                  <VisualDocIngestProgress
+                    doc={doc}
+                    compact
+                    resuming={resumingDocId === doc.id}
+                    onResume={onResumeIngest}
+                  />
+                )}
+
                 <div className={styles.cardActionsRow}>
                   <button
                     type="button"
@@ -428,13 +449,13 @@ export function VisualDocGallery({
                     }}
                   >
                     <BookOpen size={14} />
-                    <span>Ouvrir le livre</span>
+                    <span>{ingestActive ? "Suivre" : "Ouvrir le livre"}</span>
                   </button>
                   {hasFamilyMembers && onShareWithFamily && (
                     <button
                       type="button"
                       className={styles.quickActionBtn}
-                      disabled={isBusy}
+                      disabled={isBusy || ingestBlocked}
                       title="Envoyer une copie ou transférer à un membre de la famille"
                       aria-label={`Partager ${doc.title} avec la famille`}
                       onClick={(e) => {
@@ -448,7 +469,7 @@ export function VisualDocGallery({
                   <button
                     type="button"
                     className={styles.quickActionBtn}
-                    disabled={isBusy}
+                    disabled={isBusy || ingestBlocked}
                     title="Poser des questions dans le tchat sur ce document"
                     onClick={async (e) => {
                       e.stopPropagation();
@@ -466,7 +487,7 @@ export function VisualDocGallery({
                     <button
                       type="button"
                       className={styles.quickActionBtn}
-                      disabled={isBusy}
+                      disabled={isBusy || ingestBlocked}
                       title="Ouvrir en Mode Vocal Plein Écran"
                       onClick={async (e) => {
                         e.stopPropagation();

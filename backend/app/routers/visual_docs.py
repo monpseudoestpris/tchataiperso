@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
+import tempfile
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from pypdf import PdfReader
 from sqlalchemy import delete, select
 from sqlalchemy.orm import sessionmaker
 
@@ -51,10 +53,26 @@ from ..visual_doc_profiles import (
     normalize_visual_doc_category,
     normalize_visual_doc_language,
 )
+from ..visual_doc_youtube import ingest_youtube_primary_visual_doc
+from ..visual_doc_jobs import (
+    ACTIVE_INGEST_STATUSES,
+    has_staged_ingest_sources,
+    stage_ingest_sources,
+    visual_doc_jobs,
+)
+from ..visual_doc_pdf_batches import (
+    MAX_VISUAL_DOC_PAGES,
+    MAX_VISUAL_DOC_UPLOAD_MB,
+    resolve_vision_mode,
+    stream_upload_to_file,
+)
+from ..visual_doc_retrieval import extract_visual_doc_toc
 from ..visual_documents import (
     ASSET_NAME_RE,
     MAX_VISUAL_DOC_IMAGES,
     SLUG_RE,
+    _validate_image_bytes,
+    get_visual_doc_dir,
     ingest_visual_document,
     make_visual_doc_slug,
     remove_visual_doc_cover_image,
@@ -116,102 +134,260 @@ def list_visual_docs(
         return [visual_doc_json(doc, detail=False, app_data_dir=settings.app_data_dir) for doc in docs]
 
 
+def _validate_async_ingest_sources(
+    file_paths: list[tuple[str, Path]],
+) -> tuple[bool, int]:
+    """Valide rapidement un PDF ou une liste d'images avant mise en file asynchrone (422 immédiat)."""
+    suffixes = [Path(name).suffix.lower() for name, _ in file_paths]
+    is_pdf = len(file_paths) == 1 and suffixes[0] == ".pdf"
+    if not is_pdf and any(suf not in {".png", ".jpg", ".jpeg", ".webp"} for suf in suffixes):
+        raise HTTPException(
+            415,
+            "Envoyez soit un unique fichier PDF, soit une liste d'images PNG, JPEG ou WebP.",
+        )
+    if not is_pdf:
+        for fname, fpath in file_paths:
+            _validate_image_bytes(fpath.read_bytes(), fname)
+        return False, len(file_paths)
+
+    pdf_path = file_paths[0][1]
+    with pdf_path.open("rb") as fh:
+        head = fh.read(1024)
+    if b"%PDF-" not in head:
+        raise HTTPException(422, "Le fichier fourni n'est pas un PDF valide.")
+    try:
+        reader = PdfReader(str(pdf_path), strict=False)
+        if reader.is_encrypted:
+            if not reader.decrypt(""):
+                raise HTTPException(
+                    422,
+                    "Ce PDF exige un mot de passe d'ouverture. Déverrouillez-le avant de l'importer.",
+                )
+        page_count = len(reader.pages)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(422, "Impossible de lire ce fichier PDF.") from exc
+
+    if page_count < 1:
+        raise HTTPException(422, "Le PDF ne contient aucune page.")
+    if page_count > MAX_VISUAL_DOC_PAGES:
+        raise HTTPException(
+            422,
+            f"Le PDF dépasse la limite de {MAX_VISUAL_DOC_PAGES} pages ({page_count} pages détectées).",
+        )
+    return True, page_count
+
+
 @router.post("/api/visual-docs", status_code=201)
 async def create_visual_doc(
-    files: list[UploadFile] = File(...),
+    response: Response,
+    files: list[UploadFile] | None = File(default=None),
     supplementary_files: list[UploadFile] | None = File(default=None),
     cover_image: UploadFile | None = File(default=None),
+    youtube_url: str = Form(""),
     title: str = Form(""),
     doc_category: str = Form(""),
     work_language: str = Form(DEFAULT_VISUAL_DOC_LANGUAGE),
     links: str = Form(""),
     enrich_vision: bool = Form(True),
+    vision_mode: str = Form(""),
+    async_ingest: bool = Form(False),
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
     sessions: sessionmaker = Depends(get_sessions),
 ):
-    if not files:
-        raise HTTPException(422, "Sélectionnez un fichier PDF ou une liste d'images.")
-    if len(files) > MAX_VISUAL_DOC_IMAGES:
+    clean_youtube_url = (youtube_url or "").strip()
+    valid_files = [f for f in (files or []) if f is not None and (f.filename or "").strip()]
+    if not valid_files and not clean_youtube_url:
+        raise HTTPException(422, "Sélectionnez un fichier PDF/images ou fournissez une URL YouTube principale.")
+    if len(valid_files) > MAX_VISUAL_DOC_IMAGES:
         raise HTTPException(422, f"Maximum {MAX_VISUAL_DOC_IMAGES} images par document.")
+    resolved_vision_mode = resolve_vision_mode(vision_mode, bool(enrich_vision))
 
-    max_total_bytes = max(settings.max_upload_mb, 40) * 1024 * 1024
-    prepared_files: list[tuple[str, bytes]] = []
-    total_bytes = 0
-    for upload in files:
-        try:
-            raw = await upload.read(max_total_bytes - total_bytes + 1)
-        finally:
-            await upload.close()
-        total_bytes += len(raw)
-        if total_bytes > max_total_bytes:
-            raise HTTPException(413, f"La taille totale des fichiers dépasse {max(settings.max_upload_mb, 40)} Mo.")
-        if not raw:
-            raise HTTPException(422, f"Le fichier « {upload.filename or 'sans nom'} » est vide.")
-        clean_name = Path((upload.filename or "document").replace("\\", "/")).name[:255] or "document"
-        prepared_files.append((clean_name, raw))
-
-    prepared_supp_files: list[tuple[str, bytes]] = []
-    if supplementary_files:
-        for supp_up in supplementary_files[:MAX_LINKS_PER_VISUAL_DOC]:
-            try:
-                s_raw = await supp_up.read(max_total_bytes - total_bytes + 1)
-            finally:
-                await supp_up.close()
-            if not s_raw:
-                continue
-            total_bytes += len(s_raw)
-            if total_bytes > max_total_bytes:
-                raise HTTPException(413, f"La taille totale des fichiers dépasse {max(settings.max_upload_mb, 40)} Mo.")
-            s_name = Path((supp_up.filename or "complement.pdf").replace("\\", "/")).name[:200] or "complement.pdf"
-            prepared_supp_files.append((s_name, s_raw))
-
+    max_upload_mb = max(settings.max_upload_mb, MAX_VISUAL_DOC_UPLOAD_MB)
+    max_total_bytes = max_upload_mb * 1024 * 1024
+    prepared_paths: list[tuple[str, Path]] = []
+    prepared_supp_paths: list[tuple[str, Path]] = []
     cover_raw_data: tuple[str, bytes] | None = None
-    if cover_image is not None:
-        try:
-            c_raw = await cover_image.read(15 * 1024 * 1024 + 1)
-        finally:
-            await cover_image.close()
-        if c_raw:
-            c_name = Path((cover_image.filename or "cover.png").replace("\\", "/")).name[:200] or "cover.png"
-            cover_raw_data = (c_name, c_raw)
+    total_bytes = 0
 
-    first_name = prepared_files[0][0]
-    default_title = Path(first_name).stem.replace("_", " ").replace("-", " ").strip()[:180] or "Document illustré"
-    resolved_title = (title or "").strip()[:200] or default_title
-    raw_cat = (doc_category or "").strip().lower()
-    if raw_cat and raw_cat != "auto":
-        valid_ids = {c["id"] for c in VISUAL_DOC_CATEGORIES}
-        if raw_cat not in valid_ids:
-            raise HTTPException(422, f"Type de document inconnu : {raw_cat}")
-        resolved_category = normalize_visual_doc_category(raw_cat)
-    else:
-        resolved_category = infer_visual_doc_category(title=resolved_title, filename=first_name)
-    raw_lang = (work_language or "").strip().lower()
-    if raw_lang:
-        if not is_valid_visual_doc_language(raw_lang):
-            raise HTTPException(422, f"Langue de travail inconnue : {raw_lang}")
-        resolved_language = normalize_visual_doc_language(raw_lang)
-    else:
-        resolved_language = DEFAULT_VISUAL_DOC_LANGUAGE
-    doc_id = str(uuid4())
-    slug = make_visual_doc_slug(resolved_title or first_name)
+    with tempfile.TemporaryDirectory(prefix="clair_vdoc_upload_") as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        for idx, upload in enumerate(valid_files):
+            clean_name = Path((upload.filename or "document").replace("\\", "/")).name[:255] or "document"
+            tmp_path = tmp_root / f"main_{idx}_{clean_name}"
+            written = await stream_upload_to_file(
+                upload,
+                tmp_path,
+                max_bytes=max_total_bytes,
+                remaining_total_bytes=max_total_bytes - total_bytes,
+                limit_label_mb=max_upload_mb,
+            )
+            total_bytes += written
+            if written == 0:
+                raise HTTPException(422, f"Le fichier « {upload.filename or 'sans nom'} » est vide.")
+            prepared_paths.append((clean_name, tmp_path))
+
+        if supplementary_files:
+            for idx, supp_up in enumerate(supplementary_files[:MAX_LINKS_PER_VISUAL_DOC]):
+                s_name = Path((supp_up.filename or "complement.pdf").replace("\\", "/")).name[:200] or "complement.pdf"
+                tmp_path = tmp_root / f"supp_{idx}_{s_name}"
+                written = await stream_upload_to_file(
+                    supp_up,
+                    tmp_path,
+                    max_bytes=max_total_bytes,
+                    remaining_total_bytes=max_total_bytes - total_bytes,
+                    limit_label_mb=max_upload_mb,
+                )
+                if written == 0:
+                    continue
+                total_bytes += written
+                prepared_supp_paths.append((s_name, tmp_path))
+
+        if cover_image is not None:
+            try:
+                c_raw = await cover_image.read(15 * 1024 * 1024 + 1)
+            finally:
+                await cover_image.close()
+            if c_raw:
+                if len(c_raw) > 15 * 1024 * 1024:
+                    raise HTTPException(413, "L'image de couverture ne doit pas dépasser 15 Mo.")
+                c_name = Path((cover_image.filename or "cover.png").replace("\\", "/")).name[:200] or "cover.png"
+                cover_raw_data = (c_name, c_raw)
+
+        is_youtube_primary = bool(clean_youtube_url and not prepared_paths)
+        first_name = prepared_paths[0][0] if prepared_paths else "youtube-video"
+        default_title = (
+            Path(first_name).stem.replace("_", " ").replace("-", " ").strip()[:180] or "Document illustré"
+            if prepared_paths
+            else "Vidéo YouTube"
+        )
+        resolved_title = (title or "").strip()[:200] or default_title
+        raw_cat = (doc_category or "").strip().lower()
+        if raw_cat and raw_cat != "auto":
+            valid_ids = {c["id"] for c in VISUAL_DOC_CATEGORIES}
+            if raw_cat not in valid_ids:
+                raise HTTPException(422, f"Type de document inconnu : {raw_cat}")
+            resolved_category = normalize_visual_doc_category(raw_cat)
+        else:
+            resolved_category = infer_visual_doc_category(title=resolved_title, filename=first_name)
+        raw_lang = (work_language or "").strip().lower()
+        if raw_lang:
+            if not is_valid_visual_doc_language(raw_lang):
+                raise HTTPException(422, f"Langue de travail inconnue : {raw_lang}")
+            resolved_language = normalize_visual_doc_language(raw_lang)
+        else:
+            resolved_language = DEFAULT_VISUAL_DOC_LANGUAGE
+        doc_id = str(uuid4())
+        slug = make_visual_doc_slug(resolved_title or first_name)
+        initial_urls = parse_raw_urls_input(links)
+        if clean_youtube_url and not is_youtube_primary and clean_youtube_url not in initial_urls:
+            initial_urls = [clean_youtube_url, *initial_urls][:MAX_LINKS_PER_VISUAL_DOC]
+
+        if async_ingest and not is_youtube_primary:
+            is_pdf, initial_page_count = await asyncio.to_thread(_validate_async_ingest_sources, prepared_paths)
+            doc_dir = get_visual_doc_dir(settings.app_data_dir, doc_id)
+            warnings_async: list[str] = []
+            if cover_raw_data is not None:
+                try:
+                    await asyncio.to_thread(
+                        save_visual_doc_cover_image,
+                        settings.app_data_dir,
+                        doc_id,
+                        cover_raw_data[1],
+                        cover_raw_data[0],
+                    )
+                except Exception as cover_exc:
+                    warnings_async.append(
+                        f"Image de couverture ignorée : {getattr(cover_exc, 'detail', str(cover_exc))}"
+                    )
+            await asyncio.to_thread(
+                stage_ingest_sources,
+                doc_dir,
+                source_files=prepared_paths,
+                supplementary_files=prepared_supp_paths,
+                initial_urls=initial_urls,
+                slug=slug,
+                title=resolved_title,
+                doc_category=resolved_category,
+                work_language=resolved_language,
+                vision_mode=resolved_vision_mode,
+                is_pdf=is_pdf,
+                page_count=initial_page_count,
+            )
+            try:
+                with sessions() as db:
+                    item = VisualDocument(
+                        id=doc_id,
+                        user_id=user.id,
+                        slug=slug,
+                        title=resolved_title,
+                        filename=first_name if len(prepared_paths) == 1 else f"{len(prepared_paths)} images ({first_name}…)"[:255],
+                        source_type="pdf" if is_pdf else "images",
+                        doc_category=resolved_category,
+                        work_language=resolved_language,
+                        ocr_model="",
+                        vision_enriched=False,
+                        vision_mode=resolved_vision_mode,
+                        ingest_status="queued",
+                        ingest_stage="En file d'attente",
+                        ingest_done=0,
+                        ingest_total=initial_page_count,
+                        ingest_error="",
+                        page_count=initial_page_count,
+                        figure_count=0,
+                        compiled_markdown="",
+                        pages_meta=[],
+                        toc_index=[],
+                        external_links=[],
+                        warnings=warnings_async,
+                    )
+                    db.add(item)
+                    db.commit()
+                    db.refresh(item)
+                    payload = visual_doc_json(item, detail=True, app_data_dir=settings.app_data_dir)
+                visual_doc_jobs.start_job(doc_id, settings=settings, sessions=sessions)
+                response.status_code = 202
+                return payload
+            except Exception:
+                remove_visual_doc_dir(settings.app_data_dir, doc_id)
+                raise
+
+        prepared_files = [(name, path.read_bytes()) for name, path in prepared_paths]
+        prepared_supp_files = [(name, path.read_bytes()) for name, path in prepared_supp_paths]
 
     try:
-        result = await ingest_visual_document(
-            settings=settings,
-            app_data_dir=settings.app_data_dir,
-            doc_id=doc_id,
-            slug=slug,
-            title=resolved_title,
-            files=prepared_files,
-            enrich_vision=bool(enrich_vision),
-            work_language=resolved_language,
-        )
+        if is_youtube_primary:
+            result = await ingest_youtube_primary_visual_doc(
+                settings=settings,
+                app_data_dir=settings.app_data_dir,
+                doc_id=doc_id,
+                slug=slug,
+                raw_url=clean_youtube_url,
+                title=(title or "").strip(),
+                doc_category=resolved_category,
+                work_language=resolved_language,
+                skip_thumbnail_cover=cover_raw_data is not None,
+            )
+            resolved_title = str(result.get("title") or resolved_title)[:200]
+            if not (title or "").strip():
+                slug = make_visual_doc_slug(resolved_title)
+        else:
+            result = await ingest_visual_document(
+                settings=settings,
+                app_data_dir=settings.app_data_dir,
+                doc_id=doc_id,
+                slug=slug,
+                title=resolved_title,
+                files=prepared_files,
+                enrich_vision=bool(enrich_vision),
+                vision_mode=resolved_vision_mode,
+                work_language=resolved_language,
+            )
     except providers.ProviderError as exc:
         raise HTTPException(502, str(exc)) from exc
 
-    initial_urls = parse_raw_urls_input(links)
     extracted_links: list[dict] = []
     warnings_combined = list(result.get("warnings") or [])
     sem = asyncio.Semaphore(3)
@@ -280,16 +456,27 @@ async def create_visual_doc(
                 user_id=user.id,
                 slug=slug,
                 title=resolved_title,
-                filename=first_name if len(prepared_files) == 1 else f"{len(prepared_files)} images ({first_name}…)"[:255],
+                filename=(
+                    str(result.get("filename") or first_name)[:255]
+                    if is_youtube_primary
+                    else (first_name if len(prepared_files) == 1 else f"{len(prepared_files)} images ({first_name}…)"[:255])
+                ),
                 source_type=result["source_type"],
                 doc_category=resolved_category,
                 work_language=resolved_language,
                 ocr_model=result["ocr_model"],
                 vision_enriched=result["vision_enriched"],
+                vision_mode=resolved_vision_mode,
+                ingest_status="ready",
+                ingest_stage="",
+                ingest_done=result["page_count"],
+                ingest_total=result["page_count"],
+                ingest_error="",
                 page_count=result["page_count"],
                 figure_count=result["figure_count"],
                 compiled_markdown=result["compiled_markdown"],
                 pages_meta=result["pages_meta"],
+                toc_index=result.get("toc_index") or extract_visual_doc_toc(result.get("pages_meta") or []),
                 external_links=extracted_links,
                 warnings=warnings_combined,
             )
@@ -347,11 +534,45 @@ def update_visual_doc(
         if body.work_language is not None:
             item.work_language = body.work_language
         if body.compiled_markdown is not None:
+            if getattr(item, "ingest_status", "ready") in ACTIVE_INGEST_STATUSES:
+                raise HTTPException(409, "Attendez la fin de l'ingestion avant de modifier le Markdown.")
             item.compiled_markdown = body.compiled_markdown
         item.updated_at = now()
         db.commit()
         db.refresh(item)
         return visual_doc_json(item, detail=True, app_data_dir=settings.app_data_dir)
+
+
+@router.post("/api/visual-docs/{doc_id}/resume", status_code=202)
+async def resume_visual_doc_ingest(
+    doc_id: str,
+    user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+    sessions: sessionmaker = Depends(get_sessions),
+):
+    with sessions() as db:
+        item = db.scalar(
+            select(VisualDocument).where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+        )
+        if not item:
+            raise HTTPException(404, "Document illustré introuvable")
+        status_now = getattr(item, "ingest_status", "ready") or "ready"
+        if status_now in ACTIVE_INGEST_STATUSES or visual_doc_jobs.is_running(doc_id):
+            raise HTTPException(409, "L'ingestion de ce document est déjà en cours.")
+        if status_now == "ready":
+            raise HTTPException(409, "Ce document est déjà prêt.")
+        doc_dir = get_visual_doc_dir(settings.app_data_dir, doc_id)
+        if not has_staged_ingest_sources(doc_dir):
+            raise HTTPException(422, "Les fichiers sources stagés ne sont plus disponibles pour reprendre l'ingestion.")
+        item.ingest_status = "queued"
+        item.ingest_stage = "Reprise en file d'attente"
+        item.ingest_error = ""
+        item.updated_at = now()
+        db.commit()
+        db.refresh(item)
+        payload = visual_doc_json(item, detail=True, app_data_dir=settings.app_data_dir)
+    visual_doc_jobs.start_job(doc_id, settings=settings, sessions=sessions)
+    return payload
 
 
 @router.post("/api/visual-docs/{doc_id}/translate")
@@ -368,6 +589,8 @@ async def translate_visual_doc(
         )
         if not item:
             raise HTTPException(404, "Document illustré introuvable")
+        if getattr(item, "ingest_status", "ready") in ACTIVE_INGEST_STATUSES:
+            raise HTTPException(409, "Attendez la fin de l'ingestion avant de traduire ce document.")
         target_lang = body.work_language or normalize_visual_doc_language(getattr(item, "work_language", None))
         if target_lang == "auto":
             raise HTTPException(422, "Sélectionnez une langue cible explicite avant de traduire le document.")
@@ -399,6 +622,7 @@ async def translate_visual_doc(
         item.work_language = target_lang
         item.compiled_markdown = new_compiled_md
         item.pages_meta = new_pages_meta
+        item.toc_index = extract_visual_doc_toc(new_pages_meta)
         item.updated_at = now()
         db.commit()
         db.refresh(item)
@@ -423,6 +647,8 @@ async def share_visual_doc_with_family(
         )
         if not source:
             raise HTTPException(404, "Document illustré introuvable")
+        if getattr(source, "ingest_status", "ready") in ACTIVE_INGEST_STATUSES:
+            raise HTTPException(409, "Attendez la fin de l'ingestion avant de partager ce document.")
 
         if any(tid == user.id for tid in body.target_user_ids):
             raise HTTPException(422, "Vous ne pouvez pas vous transférer un document à vous-même.")
@@ -480,10 +706,12 @@ async def share_visual_doc_with_family(
             "work_language": getattr(source, "work_language", DEFAULT_VISUAL_DOC_LANGUAGE) or DEFAULT_VISUAL_DOC_LANGUAGE,
             "ocr_model": source.ocr_model or "",
             "vision_enriched": bool(source.vision_enriched),
+            "vision_mode": getattr(source, "vision_mode", "smart") or "smart",
             "page_count": int(source.page_count or 0),
             "figure_count": int(source.figure_count or 0),
             "compiled_markdown": source.compiled_markdown or "",
             "pages_meta": list(source.pages_meta) if isinstance(source.pages_meta, list) else [],
+            "toc_index": list(source.toc_index) if isinstance(getattr(source, "toc_index", None), list) else [],
             "external_links": list(source.external_links) if isinstance(source.external_links, list) else [],
             "warnings": list(source.warnings) if isinstance(source.warnings, list) else [],
         }
@@ -539,10 +767,13 @@ async def share_visual_doc_with_family(
                     work_language=source_snapshot["work_language"],
                     ocr_model=source_snapshot["ocr_model"],
                     vision_enriched=source_snapshot["vision_enriched"],
+                    vision_mode=source_snapshot["vision_mode"],
+                    ingest_status="ready",
                     page_count=source_snapshot["page_count"],
                     figure_count=source_snapshot["figure_count"],
                     compiled_markdown=clone_data["compiled_markdown"],
                     pages_meta=clone_data["pages_meta"],
+                    toc_index=source_snapshot["toc_index"],
                     external_links=clone_data["external_links"],
                     warnings=source_snapshot["warnings"],
                 )
@@ -632,12 +863,21 @@ def reset_visual_doc_cover(
 
 
 @router.delete("/api/visual-docs/{doc_id}", status_code=204)
-def delete_visual_doc(
+async def delete_visual_doc(
     doc_id: str,
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
     sessions: sessionmaker = Depends(get_sessions),
 ):
+    with sessions() as db:
+        exists = db.scalar(
+            select(VisualDocument.id).where(VisualDocument.id == doc_id, VisualDocument.user_id == user.id)
+        )
+        if not exists:
+            raise HTTPException(404, "Document illustré introuvable")
+
+    await visual_doc_jobs.cancel_for_delete(doc_id, timeout_seconds=5.0)
+
     with sessions() as db:
         item = db.scalar(
             select(VisualDocument)
