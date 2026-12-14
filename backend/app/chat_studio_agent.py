@@ -13,12 +13,18 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
 import httpx
 
 from . import finance_chat_agent, providers
+from .user_modules import (
+    disabled_chat_studio_domains,
+    disabled_workspace_targets,
+    is_module_disabled,
+    module_for_slash_command,
+)
 from .chat_studio_tools import (
     STUDIO_TOOLS_BY_NAME,
     StudioToolContext,
@@ -86,6 +92,9 @@ _SLASH_COMMAND_MAP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "sons": ("sound", "studio_sound", {"operation": "list", "tab": "library"}),
     "audio": ("sound", "studio_sound", {"operation": "open_studio", "tab": "music"}),
     "image": ("images", "studio_images", {"operation": "open_studio", "mode": "generate"}),
+    "illustration": ("images", "studio_images", {"operation": "generate", "mode": "illustration_nb3", "auto_open": False}),
+    "nb3": ("images", "studio_images", {"operation": "generate", "mode": "illustration_nb3", "auto_open": False}),
+    "planche": ("images", "studio_images", {"operation": "generate", "mode": "illustration_nb3", "auto_open": False}),
     "svg": ("images", "studio_images", {"operation": "open_studio", "mode": "svg"}),
     "upscale": ("images", "studio_images", {"operation": "open_studio", "mode": "upscale"}),
     "livret": ("visual_docs", "studio_visual_docs", {"operation": "open_reader"}),
@@ -170,8 +179,8 @@ _SOUND_RE = re.compile(
 )
 
 _IMAGES_RE = re.compile(
-    rf"(?:studio\s+image|galerie\s+d['']images|mes\s+images\s+generees|"
-    rf"{_ACTION_VERB}\b[^\n.!?]{{0,65}}\b(?:une?\s+image|une?\s+illustration|une?\s+affiche|un\s+poster|"
+    rf"(?:studio\s+image|galerie\s+d['']images|mes\s+images\s+generees|nano\s+banana(?:\s*3)?|"
+    rf"{_ACTION_VERB}\b[^\n.!?]{{0,65}}\b(?:une?\s+image|une?\s+illustration|une?\s+planche\s+illustree|une?\s+affiche|un\s+poster|"
     rf"un\s+(?:logo|icone|vecteur|fichier)\s+svg|en\s+svg|un\s+upscale)|"
     rf"\b(?:vectorise|vectoriser|upscale|agrandir\s+l['']image)\b)",
     re.IGNORECASE,
@@ -279,7 +288,10 @@ _WORKSPACE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def parse_explicit_slash_command(content: str) -> tuple[str, str, dict[str, Any]] | None:
+def parse_explicit_slash_command(
+    content: str,
+    disabled_modules: Iterable[str] | None = None,
+) -> tuple[str, str, dict[str, Any]] | None:
     """Si le message commence par `/outil [reste]`, retourne `(domain, tool_name, prepared_args)`."""
     m = _SLASH_RE.match(content or "")
     if not m:
@@ -290,6 +302,10 @@ def parse_explicit_slash_command(content: str) -> tuple[str, str, dict[str, Any]
     if not spec:
         return None
     domain, tool_name, base_args = spec
+    if disabled_modules:
+        mod = module_for_slash_command(domain, base_args)
+        if mod and is_module_disabled(disabled_modules, mod):
+            return None
     args = dict(base_args)
     if rest:
         if tool_name == "studio_presentations":
@@ -330,40 +346,52 @@ def parse_explicit_slash_command(content: str) -> tuple[str, str, dict[str, Any]
         args["operation"] = "open_studio"
     elif tool_name == "studio_pages" and cmd in ("page", "pages") and not rest:
         args["operation"] = "open_studio"
+    elif tool_name == "studio_images" and cmd in ("illustration", "nb3", "planche") and not rest:
+        args["operation"] = "open_studio"
+        args["mode"] = "generate"
+        args["auto_open"] = True
     return domain, tool_name, args
 
 
-def detect_studio_tool_domains(content: str) -> set[str]:
+def detect_studio_tool_domains(
+    content: str,
+    disabled_modules: Iterable[str] | None = None,
+) -> set[str]:
     """Détecte sans appel réseau les familles d'outils Studio sollicitées par le message."""
     raw = str(content or "").strip()
     if not raw:
         return set()
 
-    slash = parse_explicit_slash_command(raw)
+    slash = parse_explicit_slash_command(raw, disabled_modules=disabled_modules)
     if slash is not None:
         return {slash[0]}
 
+    excluded_domains = disabled_chat_studio_domains(disabled_modules)
+    excluded_ws_targets = disabled_workspace_targets(disabled_modules)
+
     folded = _fold(raw)
     domains: set[str] = set()
-    if _PRESENTATIONS_RE.search(folded):
+    if "presentations" not in excluded_domains and _PRESENTATIONS_RE.search(folded):
         domains.add("presentations")
-    if _PAGES_RE.search(folded):
+    if "pages" not in excluded_domains and _PAGES_RE.search(folded):
         domains.add("pages")
-    if _COMPONENTS_RE.search(folded):
+    if "components" not in excluded_domains and _COMPONENTS_RE.search(folded):
         domains.add("components")
-    if _FINANCE_UI_RE.search(folded):
+    if "finance" not in excluded_domains and _FINANCE_UI_RE.search(folded):
         domains.add("finance")
-    if _VIDEOS_RE.search(folded):
+    if "videos" not in excluded_domains and _VIDEOS_RE.search(folded):
         domains.add("videos")
-    if _SOUND_RE.search(folded):
+    if "sound" not in excluded_domains and _SOUND_RE.search(folded):
         domains.add("sound")
-    if _IMAGES_RE.search(folded):
+    if "images" not in excluded_domains and _IMAGES_RE.search(folded):
         domains.add("images")
-    if _VISUAL_DOCS_RE.search(folded):
+    if "visual_docs" not in excluded_domains and _VISUAL_DOCS_RE.search(folded):
         domains.add("visual_docs")
-    if _NOTES_RE.search(folded):
+    if "notes" not in excluded_domains and _NOTES_RE.search(folded):
         domains.add("notes")
-    for _sub, pat in _WORKSPACE_PATTERNS:
+    for sub, pat in _WORKSPACE_PATTERNS:
+        if sub in excluded_ws_targets:
+            continue
         if pat.search(folded):
             domains.add("workspace")
             break

@@ -24,6 +24,7 @@ from ..models import User
 from ..providers import ProviderError
 from ..sampling import PARAMETER_CATALOG
 from ..schemas import CONVERSATION_THEMES
+from ..visual_doc_jobs import visual_doc_jobs
 from ..voice import GOOGLE_TTS_TONES, GOOGLE_TTS_VOICES, has_stt_access, has_tts_access, resolve_stt_provider, resolve_voice_name
 
 
@@ -248,6 +249,10 @@ async def prepare_shutdown(
         request.app.state.sync_task = None
 
     finance_sync_stopped = await stop_active_sync_task(timeout_seconds=12.0)
+    from ..finance_ticker_sync import stop_active_ticker_syncs
+
+    finance_ticker_sync_stopped = await stop_active_ticker_syncs(timeout_seconds=6.0)
+    finance_sync_stopped = bool(finance_sync_stopped and finance_ticker_sync_stopped)
 
     # 2. Arrêt coopératif du worker Deuxième Cerveau et mise en pause des débats Arène actifs
     brain_worker_stopped = True
@@ -261,6 +266,17 @@ async def prepare_shutdown(
             request.app.state.brain_worker_task = None
 
     arena_jobs_cancelled = await arena_jobs.cancel_all(timeout_seconds=5.0)
+    visual_doc_jobs_paused = await visual_doc_jobs.pause_all(request.app.state.sessions, timeout_seconds=5.0)
+    from ..flashback.worker_loop import pause_all_fb_jobs_sync
+
+    fb_task = getattr(request.app.state, "fb_worker_task", None)
+    if fb_task is not None and not fb_task.done():
+        fb_task.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await asyncio.wait_for(asyncio.shield(fb_task), timeout=4.0)
+        if fb_task.done():
+            request.app.state.fb_worker_task = None
+    fb_jobs_paused = await asyncio.to_thread(pause_all_fb_jobs_sync, request.app.state.sessions)
 
     # 3. Attendre la fin des streams de tchat actifs (borné à 12 s)
     deadline = asyncio.get_running_loop().time() + 12.0
@@ -300,6 +316,8 @@ async def prepare_shutdown(
         "finance_sync_stopped": finance_sync_stopped,
         "brain_worker_stopped": brain_worker_stopped,
         "arena_jobs_cancelled": arena_jobs_cancelled,
+        "visual_doc_jobs_paused": visual_doc_jobs_paused,
+        "flashback_jobs_paused": fb_jobs_paused,
         "active_chat_streams_remaining": remaining_streams,
         "warehouse_checkpoint": warehouse_ckpt,
         "brain_checkpoint": brain_ckpt,
@@ -316,8 +334,19 @@ async def resume_after_shutdown(
 ):
     """Lève le gel des écritures et relance le worker Brain si l'administrateur poursuit la session."""
     request.app.state.shutting_down = False
+    from ..finance_ticker_sync import resume_ticker_syncs
+
+    resume_ticker_syncs()
     brain_task = getattr(request.app.state, "brain_worker_task", None)
     if brain_task is None or brain_task.done():
         request.app.state.brain_worker_task = asyncio.create_task(run_brain_jobs_worker_loop(settings))
+    from ..flashback.worker_loop import resume_paused_fb_jobs_sync, run_flashback_worker_loop
+
+    await asyncio.to_thread(resume_paused_fb_jobs_sync, request.app.state.sessions)
+    fb_task = getattr(request.app.state, "fb_worker_task", None)
+    if fb_task is None or fb_task.done():
+        request.app.state.fb_worker_task = asyncio.create_task(
+            run_flashback_worker_loop(request.app.state.engine, request.app.state.sessions, settings)
+        )
     return {"status": "running", "shutting_down": False}
 

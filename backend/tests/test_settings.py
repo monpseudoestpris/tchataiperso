@@ -119,6 +119,14 @@ def test_user_json_serialization_includes_settings():
     assert serialized["system_prompt"] == "Mon prompt custom"
     assert serialized["prompt_cache_enabled"] is True
     assert serialized["default_voice"] == "Kore"
+    assert serialized["disabled_modules"] == []
+
+    user_with_disabled = User(
+        username="bob",
+        password_hash="hash",
+        disabled_modules=["hermes", "finance", "finance", "inconnu"],
+    )
+    assert user_json(user_with_disabled)["disabled_modules"] == ["finance", "hermes"]
 
 
 def test_settings_api_get_and_patch(tmp_path):
@@ -200,3 +208,77 @@ def test_settings_llm_timeout_seconds_default_and_bounds():
 
     with pytest.raises(ValueError, match="LLM_TIMEOUT_SECONDS"):
         Settings(_env_file=None, llm_timeout_seconds=1801)
+
+
+def test_settings_disabled_modules_per_user_and_validation(tmp_path):
+    database_url = f"sqlite:///{tmp_path / 'modules_test.db'}"
+    settings = Settings(_env_file=None, app_data_dir=tmp_path, database_url=database_url, demo_mode=True)
+    app = create_app(settings)
+    origin = settings.origins[0]
+
+    from app.auth import hash_password
+    from app.models import Base
+
+    Base.metadata.create_all(app.state.engine)
+    with app.state.sessions() as db:
+        db.add(User(username="ado", password_hash=hash_password("adopassword123"), is_admin=False, active=True))
+        db.add(User(username="parent", password_hash=hash_password("parentpass123"), is_admin=True, active=True))
+        db.commit()
+
+    with TestClient(app, base_url=origin, headers={"Origin": origin}) as ado_client:
+        assert ado_client.post("/api/auth/login", json={"username": "ado", "password": "adopassword123"}).status_code == 200
+        assert ado_client.get("/api/settings").json()["disabled_modules"] == []
+
+        # Rejet 400 sur module inconnu
+        bad = ado_client.patch("/api/settings", json={"disabled_modules": ["finance", "module_inconnu"]})
+        assert bad.status_code == 400
+
+        # Mise à jour valide avec doublons et ordre quelconque -> dédupliqué & ordonné canoniquement
+        upd = ado_client.patch("/api/settings", json={"disabled_modules": ["hermes", "finance", "finance"]})
+        assert upd.status_code == 200
+        assert upd.json()["disabled_modules"] == ["finance", "hermes"]
+
+        # Reflété dans GET /api/auth/session et conservé si omis dans un autre PATCH
+        assert ado_client.get("/api/auth/session").json()["disabled_modules"] == ["finance", "hermes"]
+        other_patch = ado_client.patch("/api/settings", json={"prompt_cache_enabled": False})
+        assert other_patch.status_code == 200
+        assert other_patch.json()["disabled_modules"] == ["finance", "hermes"]
+
+    # Isolation stricte : le compte parent garde tous les modules actifs
+    with TestClient(app, base_url=origin, headers={"Origin": origin}) as parent_client:
+        login_p = parent_client.post("/api/auth/login", json={"username": "parent", "password": "parentpass123"})
+        assert login_p.status_code == 200
+        assert login_p.json()["disabled_modules"] == []
+        assert parent_client.get("/api/settings").json()["disabled_modules"] == []
+
+
+def test_alembic_0051_disabled_modules_roundtrip(tmp_path):
+    import importlib
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import create_engine, inspect
+
+    mig_0051 = importlib.import_module("migrations.versions.0051_add_user_disabled_modules")
+    assert mig_0051.revision == "0051_add_user_disabled_modules"
+    assert mig_0051.down_revision == "0050_add_flashback_learning_studio"
+
+    db_path = tmp_path / "mig_0051.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE users (id VARCHAR(36) PRIMARY KEY, username VARCHAR(48) UNIQUE NOT NULL)")
+
+    with engine.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)):
+            mig_0051.upgrade()
+    assert "disabled_modules" in {c["name"] for c in inspect(engine).get_columns("users")}
+
+    with engine.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)):
+            mig_0051.downgrade()
+    assert "disabled_modules" not in {c["name"] for c in inspect(engine).get_columns("users")}
+
+    with engine.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)):
+            mig_0051.upgrade()
+    assert "disabled_modules" in {c["name"] for c in inspect(engine).get_columns("users")}
+    engine.dispose()

@@ -1341,6 +1341,7 @@ class UserSettingsResponse(BaseModel):
     prompt_cache_enabled: bool
     auto_memory_enabled: bool = True
     default_voice: str = "Aoede"
+    disabled_modules: list[str] = Field(default_factory=list)
     default_system_prompt: str
     prompt_presets: list[dict[str, str]]
 
@@ -1350,6 +1351,7 @@ class UpdateUserSettingsRequest(BaseModel):
     prompt_cache_enabled: bool | None = None
     auto_memory_enabled: bool | None = None
     default_voice: str | None = Field(default=None, max_length=40)
+    disabled_modules: list[str] | None = Field(default=None, max_length=64)
 
 
 class CreateTopicSpace(BaseModel):
@@ -1829,7 +1831,7 @@ class UpdateVisualDocumentRequest(BaseModel):
     filename: str | None = Field(default=None, min_length=1, max_length=255)
     doc_category: str | None = Field(default=None, max_length=40)
     work_language: str | None = Field(default=None, max_length=16)
-    compiled_markdown: str | None = Field(default=None, max_length=2_000_000)
+    compiled_markdown: str | None = Field(default=None, max_length=5_000_000)
 
     @field_validator("title")
     @classmethod

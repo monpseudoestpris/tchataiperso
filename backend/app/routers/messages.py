@@ -33,6 +33,7 @@ from ..chat_studio_agent import (
     stream_studio_chat_turn,
 )
 from ..chat_studio_tools import StudioToolContext
+from ..user_modules import is_module_disabled, normalize_disabled_modules
 from ..finance_chat_agent import (
     should_enable_finance_tools,
     should_suppress_auto_web_search,
@@ -156,7 +157,7 @@ async def send_message(
             stage_audit_model = (
                 (st_cfg.audit_model if st_cfg and st_cfg.audit_model else None)
                 or getattr(settings, "deep_search_audit_model", None)
-                or "openai/gpt-6-astra"
+                or "google/gemini-4-neon"
             )
 
             if body.deep_search:
@@ -286,12 +287,17 @@ async def send_message(
                     "sources": past.sources if isinstance(past.sources, list) else [],
                     "has_finance_attachment": has_fin_att,
                 })
+            user_disabled_modules = normalize_disabled_modules(getattr(user, "disabled_modules", None))
+            finance_module_disabled = is_module_disabled(user_disabled_modules, "finance")
             raw_studio_domains = (
-                detect_studio_tool_domains(body.content)
+                detect_studio_tool_domains(body.content, disabled_modules=user_disabled_modules)
                 if not body.deep_search and not body.learn_mode and not body.multi_agent
                 else set()
             )
-            has_explicit_slash = parse_explicit_slash_command(body.content) is not None
+            has_explicit_slash = (
+                parse_explicit_slash_command(body.content, disabled_modules=user_disabled_modules)
+                is not None
+            )
             use_studio_tools = bool(
                 raw_studio_domains
                 and (
@@ -301,7 +307,8 @@ async def send_message(
                 )
             )
             use_finance_tools = (
-                not settings.demo_mode
+                not finance_module_disabled
+                and not settings.demo_mode
                 and not body.deep_search
                 and not body.learn_mode
                 and not body.multi_agent
@@ -314,12 +321,23 @@ async def send_message(
                 )
             )
             entity_resolver = None
-            if not use_finance_tools and not settings.demo_mode and has_llm_access(settings) and not body.deep_search and not body.learn_mode:
+            if (
+                not finance_module_disabled
+                and not use_finance_tools
+                and not settings.demo_mode
+                and has_llm_access(settings)
+                and not body.deep_search
+                and not body.learn_mode
+            ):
                 async def entity_resolver(text: str, previous: list[str]) -> list[str]:
                     return await providers.extract_finance_targets(settings, text, previous, recent_turns[-4:])
             finance_failures: list[str] = []
             try:
-                if not use_finance_tools and ((not body.deep_search and not body.learn_mode) or body.finance_mode):
+                if (
+                    not finance_module_disabled
+                    and not use_finance_tools
+                    and ((not body.deep_search and not body.learn_mode) or body.finance_mode)
+                ):
                     finance_atts = await process_message_finance_inquiries(
                         settings,
                         body.content,
@@ -1054,6 +1072,7 @@ async def send_message(
                         "figure_count": vdoc.figure_count,
                         "compiled_markdown": vdoc.compiled_markdown,
                         "pages_meta": vdoc.pages_meta if isinstance(vdoc.pages_meta, list) else [],
+                        "toc_index": vdoc.toc_index if isinstance(getattr(vdoc, "toc_index", None), list) else [],
                         "external_links": vdoc.external_links if isinstance(getattr(vdoc, "external_links", None), list) else [],
                     }
                     for vdoc in conversation.visual_docs
@@ -1225,6 +1244,10 @@ async def send_message(
                         )
                     sources = registry.export_sources()
                     _logger.info("Research provenance stage=writing sources=%d evidence=%d", len(registry.documents), registry.ledger.count())
+                if visual_docs_payload:
+                    from ..visual_doc_retrieval import route_visual_doc_pages_via_toc
+
+                    await route_visual_doc_pages_via_toc(settings, visual_docs_payload, body.content or "")
                 context = build_context(
                     settings,
                     summary,

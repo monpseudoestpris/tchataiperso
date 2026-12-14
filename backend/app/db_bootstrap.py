@@ -18,6 +18,8 @@ from .models import Base, DynamicComponent, User, WebPage
 from . import language_models  # noqa: F401  (enregistre les tables Langues dans Base.metadata — ADR-0014)
 from . import code_models  # noqa: F401  (enregistre les tables Studio Code dans Base.metadata — ADR-0015)
 from . import arena_models  # noqa: F401  (enregistre les tables Arène de Réflexion dans Base.metadata)
+from .flashback import models as flashback_models  # noqa: F401  (tables Studio Cours Flashback — ADR-0018)
+from .flashback import models_learning as flashback_models_learning  # noqa: F401
 
 
 def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Settings) -> None:
@@ -66,6 +68,8 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
             conn.execute(text("ALTER TABLE users ADD COLUMN auto_memory_enabled BOOLEAN NOT NULL DEFAULT TRUE"))
         if "default_voice" not in user_columns:
             conn.execute(text("ALTER TABLE users ADD COLUMN default_voice VARCHAR(40)"))
+        if "disabled_modules" not in user_columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN disabled_modules JSON"))
         conn.execute(
             text("UPDATE users SET system_prompt = :prompt WHERE system_prompt = '' OR system_prompt IS NULL"),
             {"prompt": BASE_USER_PROMPT},
@@ -184,6 +188,34 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
             if "work_language" not in vdoc_columns:
                 conn.execute(
                     text("ALTER TABLE visual_documents ADD COLUMN work_language VARCHAR(16) NOT NULL DEFAULT 'fr'")
+                )
+            if "ingest_status" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN ingest_status VARCHAR(24) NOT NULL DEFAULT 'ready'")
+                )
+            if "ingest_stage" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN ingest_stage VARCHAR(32) NOT NULL DEFAULT ''")
+                )
+            if "ingest_done" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN ingest_done INTEGER NOT NULL DEFAULT 0")
+                )
+            if "ingest_total" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN ingest_total INTEGER NOT NULL DEFAULT 0")
+                )
+            if "ingest_error" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN ingest_error TEXT NOT NULL DEFAULT ''")
+                )
+            if "vision_mode" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN vision_mode VARCHAR(16) NOT NULL DEFAULT 'smart'")
+                )
+            if "toc_index" not in vdoc_columns:
+                conn.execute(
+                    text("ALTER TABLE visual_documents ADD COLUMN toc_index JSON NOT NULL DEFAULT '[]'")
                 )
 
     if "presentations" in table_names:

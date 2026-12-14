@@ -42,6 +42,7 @@ import {
   type CommandMenuItemData,
 } from "@/components/ui/command-menu";
 import { KeyCaps } from "@/lib/key-cap";
+import { isModuleEnabled } from "@/lib/user-modules";
 import {
   INTERFACE_THEMES,
   saveInterfaceTheme,
@@ -76,6 +77,7 @@ export interface SpatialCommandPaletteProps {
   onOpenHermes: () => void;
   onToggleCodeMode: () => void;
   onToggleFinanceMode: () => void;
+  disabledModules?: readonly string[];
 }
 
 export function SpatialCommandTrigger({
@@ -109,7 +111,8 @@ const DEFAULT_SUGGESTIONS = [
 ] as const;
 
 export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
-  const { open, onOpenChange, currentModelName } = props;
+  const { open, onOpenChange, currentModelName, disabledModules } = props;
+  const disabledKey = Array.isArray(disabledModules) ? disabledModules.join(",") : "";
 
   // Keep latest callbacks in a ref so the items array stays referentially stable
   // while the user navigates with arrow keys inside CommandMenu.
@@ -119,6 +122,8 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
   });
 
   const items = useMemo<readonly CommandMenuItemData[]>(() => {
+    const disabledList = disabledKey ? disabledKey.split(",") : [];
+    const financeEnabled = isModuleEnabled(disabledList, "finance");
     const coreActions: CommandMenuItemData[] = [
       {
         value: "chat:new",
@@ -141,7 +146,7 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
       {
         value: "chat:tools",
         label: "Ouvrir la Boîte à Outils IA",
-        description: "Vue d'ensemble des 16 studios",
+        description: "Vue d'ensemble de vos studios actifs",
         group: "Actions Tchat",
         icon: LayoutGrid,
         keywords: ["outils", "studios", "apps"],
@@ -165,153 +170,213 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
         keywords: ["canvas", "code", "artifact", "app"],
         onSelect: () => actionsRef.current.onToggleCodeMode(),
       },
-      {
-        value: "chat:toggle-finance",
-        label: "Basculer le mode Finance",
-        description: "Connecter l'entrepôt boursier directement au tchat",
-        group: "Actions Tchat",
-        icon: TrendingUp,
-        keywords: ["bourse", "screener", "portefeuille", "actions"],
-        onSelect: () => actionsRef.current.onToggleFinanceMode(),
-      },
+      ...(financeEnabled
+        ? [
+            {
+              value: "chat:toggle-finance",
+              label: "Basculer le mode Finance",
+              description: "Connecter l'entrepôt boursier directement au tchat",
+              group: "Actions Tchat",
+              icon: TrendingUp,
+              keywords: ["bourse", "screener", "portefeuille", "actions"],
+              onSelect: () => actionsRef.current.onToggleFinanceMode(),
+            },
+          ]
+        : []),
       {
         value: "chat:settings",
         label: "Paramètres & Clés API",
-        description: "Fournisseurs, voix, profil et sécurité",
+        description: "Modules actifs, fournisseurs, voix, profil et sécurité",
         group: "Actions Tchat",
         icon: Settings,
-        keywords: ["config", "reglages", "cles", "compte"],
+        keywords: ["config", "reglages", "cles", "compte", "modules"],
         onSelect: () => actionsRef.current.onOpenSettings(),
       },
     ];
 
     const studios: CommandMenuItemData[] = [
-      {
-        value: "studio:finance",
-        label: "Studio Finances & Marchés",
-        description: "Screener, graphiques, portefeuille, résultats & IA",
-        group: "Studios IA",
-        icon: TrendingUp,
-        keywords: ["bourse", "actions", "dividendes", "portfolio", "eodhd"],
-        onSelect: () => actionsRef.current.onOpenFinance(),
-      },
-      {
-        value: "studio:brain",
-        label: "Deuxième Cerveau",
-        description: "Coffre de notes, graphes, base de connaissances & SRS",
-        group: "Studios IA",
-        icon: Brain,
-        keywords: ["notes", "second cerveau", "connaissances", "vault"],
-        onSelect: () => actionsRef.current.onOpenBrain(),
-      },
-      {
-        value: "studio:code",
-        label: "Studio Code",
-        description: "Exercices CodeMirror 6, coach socratique & flashcards",
-        group: "Studios IA",
-        icon: Terminal,
-        keywords: ["programmation", "python", "typescript", "dev"],
-        onSelect: () => actionsRef.current.onOpenCode(),
-      },
-      {
-        value: "studio:language",
-        label: "Studio Langues",
-        description: "Immersion orale, CECRL & exercices illustrés",
-        group: "Studios IA",
-        icon: Languages,
-        keywords: ["anglais", "espagnol", "oral", "langue"],
-        onSelect: () => actionsRef.current.onOpenLanguage(),
-      },
-      {
-        value: "studio:deepsearch",
-        label: "DeepSearch",
-        description: "Recherche web multi-requêtes & rapport sourcé",
-        group: "Studios IA",
-        icon: Compass,
-        keywords: ["recherche", "web", "rapport", "searxng"],
-        onSelect: () => actionsRef.current.onOpenDeepSearch(),
-      },
-      {
-        value: "studio:learn",
-        label: "Cours & Formations",
-        description: "Parcours guidés, quiz et fiches de révision",
-        group: "Studios IA",
-        icon: GraduationCap,
-        keywords: ["cours", "apprendre", "formation", "quiz"],
-        onSelect: () => actionsRef.current.onOpenLearn(),
-      },
-      {
-        value: "studio:blogs",
-        label: "Blogs Personnels",
-        description: "Éditions de veille éditoriale personnalisées",
-        group: "Studios IA",
-        icon: Newspaper,
-        keywords: ["blog", "veille", "journal", "actualites"],
-        onSelect: () => actionsRef.current.onOpenBlog(),
-      },
-      {
-        value: "studio:images",
-        label: "Studio Image",
-        description: "Création, édition et upscale haute fidélité",
-        group: "Studios IA",
-        icon: ImageIcon,
-        keywords: ["image", "illustration", "ideogram", "photo"],
-        onSelect: () => actionsRef.current.onOpenImageStudio(),
-      },
-      {
-        value: "studio:sounds",
-        label: "Studio Sons & Musique",
-        description: "Synthèse vocale, ambiances et pistes audio",
-        group: "Studios IA",
-        icon: Music,
-        keywords: ["son", "musique", "audio", "elevenlabs"],
-        onSelect: () => actionsRef.current.onOpenSoundStudio(),
-      },
-      {
-        value: "studio:videos",
-        label: "Mes Vidéos",
-        description: "Bibliothèque YouTube, transcripts et résumés",
-        group: "Studios IA",
-        icon: Video,
-        keywords: ["youtube", "video", "transcript"],
-        onSelect: () => actionsRef.current.onOpenVideos(),
-      },
-      {
-        value: "studio:presentations",
-        label: "Studio Présentations",
-        description: "Diaporamas structurés et exports",
-        group: "Studios IA",
-        icon: Presentation,
-        keywords: ["slides", "diaporama", "deck"],
-        onSelect: () => actionsRef.current.onOpenPresentations(),
-      },
-      {
-        value: "studio:visual-docs",
-        label: "Documents Illustrés",
-        description: "Livres, fiches illustrées et lecture visuelle",
-        group: "Studios IA",
-        icon: FileImage,
-        keywords: ["doc", "livre", "illustration", "pdf"],
-        onSelect: () => actionsRef.current.onOpenVisualDocs(),
-      },
-      {
-        value: "studio:pages",
-        label: "cLAIr Pages",
-        description: "Pages web interactives autonomes",
-        group: "Studios IA",
-        icon: Globe,
-        keywords: ["html", "page", "site", "web"],
-        onSelect: () => actionsRef.current.onOpenWebPages(),
-      },
-      {
-        value: "studio:components",
-        label: "Mes Composants",
-        description: "Micro-applications dynamiques sur mesure",
-        group: "Studios IA",
-        icon: Wrench,
-        keywords: ["widget", "composant", "app", "briques"],
-        onSelect: () => actionsRef.current.onOpenComponents(),
-      },
+      ...(isModuleEnabled(disabledList, "finance")
+        ? [
+            {
+              value: "studio:finance",
+              label: "Studio Finances & Marchés",
+              description: "Screener, graphiques, portefeuille, résultats & IA",
+              group: "Studios IA",
+              icon: TrendingUp,
+              keywords: ["bourse", "actions", "dividendes", "portfolio", "eodhd"],
+              onSelect: () => actionsRef.current.onOpenFinance(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "notes")
+        ? [
+            {
+              value: "studio:brain",
+              label: "Deuxième Cerveau",
+              description: "Coffre de notes, graphes, base de connaissances & SRS",
+              group: "Studios IA",
+              icon: Brain,
+              keywords: ["notes", "second cerveau", "connaissances", "vault"],
+              onSelect: () => actionsRef.current.onOpenBrain(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "code")
+        ? [
+            {
+              value: "studio:code",
+              label: "Studio Code",
+              description: "Exercices CodeMirror 6, coach socratique & flashcards",
+              group: "Studios IA",
+              icon: Terminal,
+              keywords: ["programmation", "python", "typescript", "dev"],
+              onSelect: () => actionsRef.current.onOpenCode(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "language")
+        ? [
+            {
+              value: "studio:language",
+              label: "Studio Langues",
+              description: "Immersion orale, CECRL & exercices illustrés",
+              group: "Studios IA",
+              icon: Languages,
+              keywords: ["anglais", "espagnol", "oral", "langue"],
+              onSelect: () => actionsRef.current.onOpenLanguage(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "deepsearch")
+        ? [
+            {
+              value: "studio:deepsearch",
+              label: "DeepSearch",
+              description: "Recherche web multi-requêtes & rapport sourcé",
+              group: "Studios IA",
+              icon: Compass,
+              keywords: ["recherche", "web", "rapport", "searxng"],
+              onSelect: () => actionsRef.current.onOpenDeepSearch(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "learn")
+        ? [
+            {
+              value: "studio:learn",
+              label: "Cours & Formations",
+              description: "Parcours guidés, quiz et fiches de révision",
+              group: "Studios IA",
+              icon: GraduationCap,
+              keywords: ["cours", "apprendre", "formation", "quiz"],
+              onSelect: () => actionsRef.current.onOpenLearn(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "blogs")
+        ? [
+            {
+              value: "studio:blogs",
+              label: "Blogs Personnels",
+              description: "Éditions de veille éditoriale personnalisées",
+              group: "Studios IA",
+              icon: Newspaper,
+              keywords: ["blog", "veille", "journal", "actualites"],
+              onSelect: () => actionsRef.current.onOpenBlog(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "images")
+        ? [
+            {
+              value: "studio:images",
+              label: "Studio Image",
+              description: "Création, édition et upscale haute fidélité",
+              group: "Studios IA",
+              icon: ImageIcon,
+              keywords: ["image", "illustration", "ideogram", "photo"],
+              onSelect: () => actionsRef.current.onOpenImageStudio(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "sounds")
+        ? [
+            {
+              value: "studio:sounds",
+              label: "Studio Sons & Musique",
+              description: "Synthèse vocale, ambiances et pistes audio",
+              group: "Studios IA",
+              icon: Music,
+              keywords: ["son", "musique", "audio", "elevenlabs"],
+              onSelect: () => actionsRef.current.onOpenSoundStudio(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "videos")
+        ? [
+            {
+              value: "studio:videos",
+              label: "Mes Vidéos",
+              description: "Bibliothèque YouTube, transcripts et résumés",
+              group: "Studios IA",
+              icon: Video,
+              keywords: ["youtube", "video", "transcript"],
+              onSelect: () => actionsRef.current.onOpenVideos(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "presentations")
+        ? [
+            {
+              value: "studio:presentations",
+              label: "Studio Présentations",
+              description: "Diaporamas structurés et exports",
+              group: "Studios IA",
+              icon: Presentation,
+              keywords: ["slides", "diaporama", "deck"],
+              onSelect: () => actionsRef.current.onOpenPresentations(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "visual-docs")
+        ? [
+            {
+              value: "studio:visual-docs",
+              label: "Documents Illustrés",
+              description: "Livres, fiches illustrées et lecture visuelle",
+              group: "Studios IA",
+              icon: FileImage,
+              keywords: ["doc", "livre", "illustration", "pdf"],
+              onSelect: () => actionsRef.current.onOpenVisualDocs(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "pages")
+        ? [
+            {
+              value: "studio:pages",
+              label: "cLAIr Pages",
+              description: "Pages web interactives autonomes",
+              group: "Studios IA",
+              icon: Globe,
+              keywords: ["html", "page", "site", "web"],
+              onSelect: () => actionsRef.current.onOpenWebPages(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "components")
+        ? [
+            {
+              value: "studio:components",
+              label: "Mes Composants",
+              description: "Micro-applications dynamiques sur mesure",
+              group: "Studios IA",
+              icon: Wrench,
+              keywords: ["widget", "composant", "app", "briques"],
+              onSelect: () => actionsRef.current.onOpenComponents(),
+            },
+          ]
+        : []),
       {
         value: "studio:multi-agent",
         label: "Conseil IA (Multi-Agents)",
@@ -321,24 +386,32 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
         keywords: ["conseil", "agents", "debat", "multi"],
         onSelect: () => actionsRef.current.onOpenMultiAgent(),
       },
-      {
-        value: "studio:arena",
-        label: "Arène de Réflexion",
-        description: "Confrontation 2 à 6 modèles de réflexion (critiques croisées & Verdict)",
-        group: "Studios IA",
-        icon: Scale,
-        keywords: ["arene", "reflexion", "debat", "algo", "confrontation", "thinking"],
-        onSelect: () => actionsRef.current.onOpenArena?.(),
-      },
-      {
-        value: "studio:hermes",
-        label: "Agent Hermes",
-        description: "Missions autonomes multi-outils",
-        group: "Studios IA",
-        icon: Bot,
-        keywords: ["hermes", "agent", "autonome", "mcp"],
-        onSelect: () => actionsRef.current.onOpenHermes(),
-      },
+      ...(isModuleEnabled(disabledList, "arena")
+        ? [
+            {
+              value: "studio:arena",
+              label: "Arène de Réflexion",
+              description: "Confrontation 2 à 6 modèles de réflexion (critiques croisées & Verdict)",
+              group: "Studios IA",
+              icon: Scale,
+              keywords: ["arene", "reflexion", "debat", "algo", "confrontation", "thinking"],
+              onSelect: () => actionsRef.current.onOpenArena?.(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "hermes")
+        ? [
+            {
+              value: "studio:hermes",
+              label: "Agent Hermes",
+              description: "Missions autonomes multi-outils",
+              group: "Studios IA",
+              icon: Bot,
+              keywords: ["hermes", "agent", "autonome", "mcp"],
+              onSelect: () => actionsRef.current.onOpenHermes(),
+            },
+          ]
+        : []),
     ];
 
     const themes: CommandMenuItemData[] = INTERFACE_THEMES.map((theme) => ({
@@ -354,7 +427,7 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
     }));
 
     return [...coreActions, ...studios, ...themes];
-  }, [currentModelName]);
+  }, [currentModelName, disabledKey]);
 
   return (
     <CommandMenuDialog

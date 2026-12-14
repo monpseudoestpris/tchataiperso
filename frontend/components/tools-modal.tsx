@@ -32,6 +32,7 @@ import {
   type StandaloneStudioParams,
   type StandaloneStudioSlug,
 } from "@/lib/studio-standalone-registry";
+import { isModuleEnabled, standaloneSlugToUserModuleId } from "@/lib/user-modules";
 import { ComponentIcon } from "./dynamic-component-renderer";
 import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "./studio-modal-controls";
 import styles from "./tools-modal.module.css";
@@ -67,6 +68,7 @@ export interface ToolsModalProps {
   isMultiAgentActive: boolean;
   autoMemoryEnabled: boolean;
   onToggleAutoMemory: () => void;
+  disabledModules?: readonly string[];
 }
 
 type ThemeId = "all" | "knowledge" | "creation" | "analysis" | "dev";
@@ -124,6 +126,7 @@ export function ToolsModal({
   isMultiAgentActive,
   autoMemoryEnabled,
   onToggleAutoMemory,
+  disabledModules = [],
 }: ToolsModalProps) {
   const [activeTheme, setActiveTheme] = useState<ThemeId>("all");
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
@@ -413,15 +416,30 @@ export function ToolsModal({
       : []),
   ];
 
-  const themeGroups: StudioThemeGroup[] = [
-    { id: "knowledge", label: "Savoir & Apprentissage", toneVar: "var(--chroma-indigo, #4f46e5)", cards: knowledgeCards },
-    { id: "creation", label: "Création & Médias", toneVar: "var(--chroma-rose, #e11d48)", cards: creationCards },
-    { id: "analysis", label: "Analyse, Veille & Marchés", toneVar: "var(--chroma-emerald, #059669)", cards: analysisCards },
-    { id: "dev", label: "Développement & Agents", toneVar: "var(--chroma-amber, #d97706)", cards: devCards },
+  const isCardVisible = (card: StudioCardDef): boolean => {
+    const modId = standaloneSlugToUserModuleId(card.newTabSlug ?? card.id);
+    return modId ? isModuleEnabled(disabledModules, modId) : true;
+  };
+
+  const allThemeGroups: StudioThemeGroup[] = [
+    { id: "knowledge", label: "Savoir & Apprentissage", toneVar: "var(--chroma-indigo, #4f46e5)", cards: knowledgeCards.filter(isCardVisible) },
+    { id: "creation", label: "Création & Médias", toneVar: "var(--chroma-rose, #e11d48)", cards: creationCards.filter(isCardVisible) },
+    { id: "analysis", label: "Analyse, Veille & Marchés", toneVar: "var(--chroma-emerald, #059669)", cards: analysisCards.filter(isCardVisible) },
+    { id: "dev", label: "Développement & Agents", toneVar: "var(--chroma-amber, #d97706)", cards: devCards.filter(isCardVisible) },
   ];
+  const themeGroups: StudioThemeGroup[] = allThemeGroups.filter((grp) => grp.cards.length > 0);
+
+  const effectiveTheme: ThemeId =
+    activeTheme === "all" || themeGroups.some((g) => g.id === activeTheme)
+      ? activeTheme
+      : "all";
 
   const visibleGroups =
-    activeTheme === "all" ? themeGroups : themeGroups.filter((g) => g.id === activeTheme);
+    effectiveTheme === "all" ? themeGroups : themeGroups.filter((g) => g.id === effectiveTheme);
+  const showPinnedComponents =
+    isModuleEnabled(disabledModules, "components") &&
+    pinnedComponents.length > 0 &&
+    Boolean(onOpenComponentById);
 
   return (
     <div
@@ -517,7 +535,7 @@ export function ToolsModal({
             </button>
           </div>
 
-          {pinnedComponents.length > 0 && onOpenComponentById && (
+          {showPinnedComponents && onOpenComponentById && (
             <div>
               <h3 className={styles.sectionTitle}>Mes Composants Épinglés</h3>
               <div className={styles.grid}>
@@ -562,14 +580,14 @@ export function ToolsModal({
             <button
               type="button"
               role="tab"
-              aria-selected={activeTheme === "all"}
-              className={`${styles.themeTabBtn} ${activeTheme === "all" ? styles.themeTabBtnActive : ""}`}
+              aria-selected={effectiveTheme === "all"}
+              className={`${styles.themeTabBtn} ${effectiveTheme === "all" ? styles.themeTabBtnActive : ""}`}
               onClick={() => setActiveTheme("all")}
             >
               Tous les thèmes
             </button>
             {themeGroups.map((grp) => {
-              const active = activeTheme === grp.id;
+              const active = effectiveTheme === grp.id;
               return (
                 <button
                   key={grp.id}

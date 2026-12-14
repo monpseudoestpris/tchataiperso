@@ -26,6 +26,8 @@ import { api, errorMessage, type AgentTeamsResponse, type AuthUser, type PromptP
 import { synthesizeSpeech, type VoiceOption } from "@/lib/voice-api";
 import { InterfaceThemePicker } from "@/components/interface-theme";
 import { SettingsApiKeysSection } from "@/components/settings-api-keys-section";
+import { SettingsModulesSection } from "@/components/settings-modules-section";
+import { normalizeDisabledModules, type UserModuleId } from "@/lib/user-modules";
 
 type SettingsModalProps = {
   currentUser: AuthUser;
@@ -40,6 +42,7 @@ type SettingsModalProps = {
     prompt_cache_enabled: boolean;
     auto_memory_enabled: boolean;
     default_voice?: string;
+    disabled_modules: UserModuleId[];
   }) => void;
 };
 
@@ -62,6 +65,12 @@ export function SettingsModal({
   const [promptCacheEnabled, setPromptCacheEnabled] = useState(true);
   const [autoMemoryEnabled, setAutoMemoryEnabled] = useState(true);
   const [defaultVoice, setDefaultVoice] = useState(currentUser.default_voice || serverDefaultVoice);
+  const [disabledModules, setDisabledModules] = useState<UserModuleId[]>(
+    () => normalizeDisabledModules(currentUser.disabled_modules),
+  );
+  const initialDisabledRef = useRef<string>(
+    normalizeDisabledModules(currentUser.disabled_modules).join(","),
+  );
   const [voiceFilter, setVoiceFilter] = useState("");
   const [previewingVoice, setPreviewingVoice] = useState(false);
   const [previewPlaying, setPreviewPlaying] = useState(false);
@@ -116,6 +125,11 @@ export function SettingsModal({
         setPromptCacheEnabled(data.prompt_cache_enabled ?? true);
         setAutoMemoryEnabled(data.auto_memory_enabled ?? true);
         setDefaultVoice(data.default_voice || currentUser.default_voice || serverDefaultVoice);
+        const loadedDisabled = normalizeDisabledModules(
+          data.disabled_modules ?? currentUser.disabled_modules,
+        );
+        initialDisabledRef.current = loadedDisabled.join(",");
+        setDisabledModules(loadedDisabled);
         setDefaultSystemPrompt(data.default_system_prompt || "");
         setPresets(data.prompt_presets || []);
         if (teamsRes?.templates) {
@@ -223,15 +237,19 @@ export function SettingsModal({
           prompt_cache_enabled: promptCacheEnabled,
           auto_memory_enabled: autoMemoryEnabled,
           default_voice: defaultVoice,
+          disabled_modules: disabledModules,
         }),
       });
 
       const savedPrompt = res.system_prompt || "";
+      const savedDisabled = normalizeDisabledModules(res.disabled_modules ?? disabledModules);
       initialPromptRef.current = savedPrompt;
+      initialDisabledRef.current = savedDisabled.join(",");
       setSystemPrompt(savedPrompt);
       setPromptCacheEnabled(res.prompt_cache_enabled ?? true);
       setAutoMemoryEnabled(res.auto_memory_enabled ?? true);
       setDefaultVoice(res.default_voice || serverDefaultVoice);
+      setDisabledModules(savedDisabled);
       setSuccessMessage("Paramètres enregistrés avec succès !");
 
       if (onSettingsUpdated) {
@@ -240,6 +258,7 @@ export function SettingsModal({
           prompt_cache_enabled: res.prompt_cache_enabled ?? true,
           auto_memory_enabled: res.auto_memory_enabled ?? true,
           default_voice: res.default_voice || serverDefaultVoice,
+          disabled_modules: savedDisabled,
         });
       }
 
@@ -288,7 +307,8 @@ export function SettingsModal({
           e.target === e.currentTarget &&
           !saving &&
           !hasPendingApiKeys &&
-          systemPrompt === initialPromptRef.current
+          systemPrompt === initialPromptRef.current &&
+          disabledModules.join(",") === initialDisabledRef.current
         ) {
           onClose();
         }
@@ -352,6 +372,13 @@ export function SettingsModal({
                   <span>{successMessage}</span>
                 </div>
               )}
+
+              {/* SECTION 0 : Modules & Studios actifs */}
+              <SettingsModulesSection
+                disabledModules={disabledModules}
+                onChange={setDisabledModules}
+                disabled={saving}
+              />
 
               {/* SECTION 1 : Prompt Général Modifiable */}
               <section className="settings-section">

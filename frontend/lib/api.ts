@@ -816,6 +816,7 @@ export type UserSettings = {
   prompt_cache_enabled: boolean;
   auto_memory_enabled: boolean;
   default_voice?: string;
+  disabled_modules?: string[];
   default_system_prompt: string;
   prompt_presets: PromptPreset[];
 };
@@ -825,6 +826,7 @@ export type UpdateUserSettings = {
   prompt_cache_enabled?: boolean;
   auto_memory_enabled?: boolean;
   default_voice?: string;
+  disabled_modules?: string[];
 };
 
 export type AdminApiKeyOriginStatus = "active_vault" | "active_env" | "missing";
@@ -891,6 +893,7 @@ export type AuthUser = {
   prompt_cache_enabled?: boolean;
   auto_memory_enabled?: boolean;
   default_voice?: string | null;
+  disabled_modules?: string[];
 };
 export type FamilyMember = {
   id: string;
@@ -1924,6 +1927,21 @@ export type NextEarningsInfo = {
   days_until: number;
 };
 
+export type TickerSyncStatus = {
+  canonical_symbol: string;
+  state: "fresh" | "idle" | "syncing" | "done" | "error" | string;
+  status: "idle" | "syncing" | "done" | "error" | string;
+  syncing: boolean;
+  stage?: string;
+  stage_label?: string;
+  progress_pct?: number;
+  generation: number;
+  stale_parts?: string[];
+  is_initial_sync?: boolean;
+  updated_at?: string | null;
+  error?: string | null;
+};
+
 export type FinancialDashboardData = {
   symbol: string;
   eod_ticker: string;
@@ -1951,6 +1969,7 @@ export type FinancialDashboardData = {
   url_eod: string;
   url_yahoo: string;
   next_earnings?: NextEarningsInfo | null;
+  sync_status?: TickerSyncStatus;
 };
 
 export type StatementRow = { key: string; label: string; values: (number | null)[] };
@@ -1971,10 +1990,78 @@ export type EarningsHistoryRow = {
   eps_difference: number | null;
   surprise_pct: number | null;
 };
+export type UncleStockStatementColumn = {
+  key: string;
+  label: string;
+  kind: "fy" | "ttm" | "recent" | "q";
+  date: string;
+};
+export type UncleStockFormulaTerm = {
+  label_en: string;
+  label_fr: string;
+  op: string;
+  unit: "currency" | "pct" | "per_share" | "int" | "ratio";
+  values: (number | null)[];
+};
+export type UncleStockStatementRow = {
+  key: string;
+  code: string;
+  label_en: string;
+  label_fr: string;
+  submetric: string;
+  unit: "currency" | "pct" | "per_share" | "int" | "ratio";
+  is_total: boolean;
+  subsection_en?: string | null;
+  subsection_fr?: string | null;
+  tone: "neutral" | "flow" | "pct_pos";
+  formula?: string | null;
+  description?: string | null;
+  formula_terms?: UncleStockFormulaTerm[] | null;
+  values: (number | null)[];
+};
+export type UncleStockStatementSection = {
+  key: string;
+  title_en: string;
+  title_fr: string;
+  rows: UncleStockStatementRow[];
+};
+export type UncleStockStatementPeriod = {
+  columns: UncleStockStatementColumn[];
+  balance_columns: UncleStockStatementColumn[];
+  income: UncleStockStatementSection[];
+  balance: UncleStockStatementSection[];
+  cashflow: UncleStockStatementSection[];
+};
+export type UncleStockSummaryCell = {
+  display: string;
+  tone: "neutral" | "pos" | "neg";
+  arrow?: "up" | "down" | null;
+  raw?: number | null;
+};
+export type UncleStockSummaryRow = {
+  key: string;
+  label_en: string;
+  label_fr: string;
+  left: UncleStockSummaryCell | null;
+  right: UncleStockSummaryCell | null;
+};
+export type UncleStockSummaryPayload = {
+  currency: string;
+  reporting_currency: string;
+  stock: UncleStockSummaryRow[];
+  key_fundamentals: UncleStockSummaryRow[];
+};
+export type UncleStockStatementsPayload = {
+  currency: string;
+  annual: UncleStockStatementPeriod;
+  quarterly: UncleStockStatementPeriod;
+  summary: UncleStockSummaryPayload;
+};
 export type FinancialStatements = {
   symbol: string;
   canonical_symbol?: string;
   currency?: string;
+  reporting_currency?: string;
   source_provider?: string;
   source_label?: string;
   cached?: boolean;
@@ -1984,14 +2071,18 @@ export type FinancialStatements = {
   quarterly: StatementPeriod;
   earnings_history?: EarningsHistoryRow[];
   highlights?: Record<string, string | number | null>;
+  unclestock?: UncleStockStatementsPayload;
+  sync_status?: TickerSyncStatus;
 };
 
 export async function fetchFinanceStatements(
   symbol: string,
   refresh = false,
+  backgroundSync = false,
 ): Promise<FinancialStatements> {
   const qs = new URLSearchParams({ symbol });
   if (refresh) qs.set("refresh", "true");
+  if (backgroundSync && !refresh) qs.set("background_sync", "true");
   return api<FinancialStatements>(`/finance/statements?${qs.toString()}`);
 }
 
@@ -2024,10 +2115,18 @@ export async function fetchFinanceDetails(
   query: string,
   range: FinanceRange = "1m",
   refresh = false,
+  backgroundSync = false,
+  signal?: AbortSignal,
 ): Promise<FinancialDashboardData> {
   const qs = new URLSearchParams({ query, range });
   if (refresh) qs.set("refresh", "true");
-  return api<FinancialDashboardData>(`/finance/details?${qs.toString()}`);
+  if (backgroundSync && !refresh) qs.set("background_sync", "true");
+  return api<FinancialDashboardData>(`/finance/details?${qs.toString()}`, signal ? { signal } : undefined);
+}
+
+export async function fetchTickerSyncStatus(symbol: string): Promise<TickerSyncStatus> {
+  const qs = new URLSearchParams({ symbol });
+  return api<TickerSyncStatus>(`/finance/ticker-sync/status?${qs.toString()}`);
 }
 
 export type DossierMetricRow = {
@@ -2053,6 +2152,7 @@ export type FinancialDossier = {
   source_label: string;
   warehouse_stats?: WarehouseStats;
   fundamentals_schedule?: FundamentalsSchedule | null;
+  sync_status?: TickerSyncStatus;
   header: {
     name: string;
     logo_url?: string | null;
@@ -2435,9 +2535,14 @@ export interface DossierNewsItem {
   } | null;
 }
 
-export async function fetchFinanceDossier(symbol: string, refresh = false): Promise<FinancialDossier> {
+export async function fetchFinanceDossier(
+  symbol: string,
+  refresh = false,
+  backgroundSync = false,
+): Promise<FinancialDossier> {
   const qs = new URLSearchParams({ symbol });
   if (refresh) qs.set("refresh", "true");
+  if (backgroundSync && !refresh) qs.set("background_sync", "true");
   return api<FinancialDossier>(`/finance/dossier?${qs.toString()}`);
 }
 
@@ -2860,6 +2965,17 @@ export type FinanceSyncRunSummary = {
   errors?: string[];
 };
 
+export type FinanceSyncCoverage = {
+  tracked_tickers: number;
+  eod_up_to_date: number;
+  eod_up_to_date_pct: number;
+  eod_synced_today?: number;
+  reference_market_date?: string;
+  fundamentals_tracked: number;
+  fundamentals_up_to_date: number;
+  fundamentals_up_to_date_pct: number;
+};
+
 export type FinanceSyncProgress = {
   is_running: boolean;
   trigger: "auto" | "manual" | null;
@@ -2876,6 +2992,11 @@ export type FinanceSyncProgress = {
   updated_at: string | null;
   last_message?: string | null;
   last_completed_at?: string | null;
+  coverage?: FinanceSyncCoverage;
+  active_ticker_syncs?: TickerSyncStatus[];
+  scheduled_hour?: number;
+  scheduled_timezone?: string;
+  next_auto_sync_at?: string;
 };
 
 export type FinanceSyncPreferences = {
@@ -3971,12 +4092,43 @@ export type VisualDocExternalLink = {
   created_at?: string;
 };
 
+export type VisualDocIngestStatus =
+  | "queued"
+  | "rendering"
+  | "ocr"
+  | "vision"
+  | "translating"
+  | "ready"
+  | "paused"
+  | "failed";
+
+export type VisualDocVisionMode = "smart" | "all" | "none";
+
+export type VisualDocTocEntry = {
+  page: number;
+  headings?: string[];
+  tables?: string[];
+  figures?: string[];
+  xrefs?: number[];
+};
+
 export type VisualDocSummary = {
   id: string;
   slug: string;
   title: string;
   filename: string;
-  source_type: "pdf" | "images" | string;
+  source_type: "pdf" | "images" | "youtube" | string;
+  youtube_video_id?: string | null;
+  youtube_url?: string | null;
+  youtube_author?: string | null;
+  youtube_duration?: string | null;
+  youtube_links?: Array<{
+    id: string;
+    title: string;
+    video_id: string;
+    url: string;
+    duration?: string | null;
+  }>;
   doc_category?: VisualDocCategoryId | string;
   doc_category_label?: string;
   work_language?: VisualDocLanguageId | string;
@@ -3984,6 +4136,12 @@ export type VisualDocSummary = {
   forum_label?: string;
   ocr_model?: string;
   vision_enriched?: boolean;
+  vision_mode?: VisualDocVisionMode | string;
+  ingest_status?: VisualDocIngestStatus | string;
+  ingest_stage?: string;
+  ingest_done?: number;
+  ingest_total?: number;
+  ingest_error?: string;
   page_count: number;
   figure_count: number;
   link_count?: number;
@@ -4004,6 +4162,7 @@ export type VisualDocSummary = {
 export type VisualDocDetail = VisualDocSummary & {
   compiled_markdown: string;
   pages: VisualDocPage[];
+  toc_index?: VisualDocTocEntry[];
   external_links?: VisualDocExternalLink[];
 };
 
@@ -4016,7 +4175,8 @@ export async function getVisualDoc(docId: string): Promise<VisualDocDetail> {
 }
 
 export async function ingestVisualDoc(params: {
-  files: File[];
+  files?: File[];
+  youtubeUrl?: string;
   supplementaryFiles?: File[];
   coverImage?: File | null;
   title?: string;
@@ -4024,10 +4184,15 @@ export async function ingestVisualDoc(params: {
   workLanguage?: string;
   links?: string[];
   enrichVision?: boolean;
+  visionMode?: VisualDocVisionMode;
+  asyncIngest?: boolean;
 }): Promise<VisualDocDetail> {
   const form = new FormData();
-  for (const file of params.files) {
+  for (const file of params.files || []) {
     form.append("files", file);
+  }
+  if (params.youtubeUrl?.trim()) {
+    form.append("youtube_url", params.youtubeUrl.trim());
   }
   if (params.supplementaryFiles && params.supplementaryFiles.length > 0) {
     for (const sFile of params.supplementaryFiles) {
@@ -4049,10 +4214,21 @@ export async function ingestVisualDoc(params: {
   if (params.links && params.links.length > 0) {
     form.append("links", JSON.stringify(params.links));
   }
-  form.append("enrich_vision", params.enrichVision === false ? "false" : "true");
+  const resolvedVision = params.visionMode ?? (params.enrichVision === false ? "none" : "smart");
+  form.append("vision_mode", resolvedVision);
+  form.append("enrich_vision", resolvedVision === "none" ? "false" : "true");
+  if (params.asyncIngest) {
+    form.append("async_ingest", "true");
+  }
   return api<VisualDocDetail>("/visual-docs", {
     method: "POST",
     body: form,
+  });
+}
+
+export async function resumeVisualDocIngest(docId: string): Promise<VisualDocDetail> {
+  return api<VisualDocDetail>(`/visual-docs/${docId}/resume`, {
+    method: "POST",
   });
 }
 

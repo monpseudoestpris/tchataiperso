@@ -25,8 +25,9 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import HTTPException
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload, sessionmaker
 
 from . import providers
@@ -59,6 +60,7 @@ from .models import (
     now,
 )
 from .page_service import create_draft_web_page
+from .serializers import MAX_GENERATED_IMAGES
 from .presentation_studio import (
     MAX_SLIDES_COUNT,
     STYLE_PRESETS_BY_ID,
@@ -288,7 +290,7 @@ class StudioImagesInput(BaseModel):
         default="open_studio",
         description="`open_studio` ouvre le Studio Image pré-rempli ; `generate` génère directement l'image si le fournisseur est configuré ; `list` liste les images créées.",
     )
-    mode: Literal["generate", "svg", "upscale", "edit"] = "generate"
+    mode: Literal["generate", "svg", "upscale", "edit", "illustration_nb3"] = "generate"
     prompt: str = Field(default="", max_length=3000, description="Description visuelle détaillée de l'image ou du SVG.")
     aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"] = "1:1"
     auto_open: bool = True
@@ -1001,10 +1003,15 @@ async def _exec_images(args: StudioImagesInput, ctx: StudioToolContext) -> dict[
         return {"images": items, "count": len(items)}
 
     clean_prompt = args.prompt.strip()
-    img_model = resolve_preferred_image_model(ctx.settings, None)
+    is_nb3_illustration = args.mode == "illustration_nb3"
+    img_model = (
+        "google/gemini-nano-banana-3"
+        if is_nb3_illustration
+        else resolve_preferred_image_model(ctx.settings, None)
+    )
     can_gen = (
         args.operation == "generate"
-        and args.mode == "generate"
+        and args.mode in {"generate", "illustration_nb3"}
         and bool(clean_prompt)
         and not ctx.settings.demo_mode
         and ctx.upload_dir is not None
@@ -1014,14 +1021,50 @@ async def _exec_images(args: StudioImagesInput, ctx: StudioToolContext) -> dict[
         )
     )
     if can_gen and ctx.upload_dir is not None:
-        try:
-            content, mime = await providers.generate_image(
-                ctx.settings,
-                clean_prompt,
-                args.aspect_ratio,
-                "",
-                model=img_model,
+        with ctx.sessions() as db:
+            img_count = db.scalar(
+                select(func.count()).select_from(GeneratedImage).where(GeneratedImage.user_id == ctx.user_id)
             )
+        if int(img_count or 0) >= MAX_GENERATED_IMAGES:
+            return {
+                "generated": False,
+                "error": f"Limite de {MAX_GENERATED_IMAGES} images sauvegardées atteinte.",
+            }
+        try:
+            used_model = img_model
+            if is_nb3_illustration:
+                didactic_prompt = (
+                    "Planche pédagogique et scientifique haute définition, claire et structurée, "
+                    "fond propre à contraste élevé, marges de sécurité 8 %, étiquettes lisibles "
+                    f"sans texte tronqué ni filigrane :\n{clean_prompt}"
+                )
+                try:
+                    content, mime = await providers.generate_image(
+                        ctx.settings,
+                        didactic_prompt,
+                        args.aspect_ratio,
+                        "",
+                        model="google/gemini-nano-banana-3",
+                        image_size="2K",
+                        thinking_level="HIGH",
+                    )
+                except (ProviderError, httpx.HTTPError, OSError):
+                    used_model = "google/gemini-3-pro-image"
+                    content, mime = await providers.generate_image(
+                        ctx.settings,
+                        didactic_prompt,
+                        args.aspect_ratio,
+                        "",
+                        model=used_model,
+                    )
+            else:
+                content, mime = await providers.generate_image(
+                    ctx.settings,
+                    clean_prompt,
+                    args.aspect_ratio,
+                    "",
+                    model=img_model,
+                )
             storage_name = str(uuid4())
             (ctx.upload_dir / storage_name).write_bytes(content)
             ext = {"image/png": "png", "image/webp": "webp"}.get(mime, "jpg")
@@ -1044,8 +1087,16 @@ async def _exec_images(args: StudioImagesInput, ctx: StudioToolContext) -> dict[
                 ChatToolAction(
                     studio="images",
                     action="generated",
-                    title=f"Image générée · {clean_prompt[:70]}",
-                    subtitle=f"Format {args.aspect_ratio} · Enregistrée dans votre Studio Image",
+                    title=(
+                        f"Planche Nano Banana 3 · {clean_prompt[:64]}"
+                        if is_nb3_illustration
+                        else f"Image générée · {clean_prompt[:70]}"
+                    ),
+                    subtitle=(
+                        f"Format {args.aspect_ratio} · 2K HD ({used_model.split('/')[-1]}) · Enregistrée dans Studio Image"
+                        if is_nb3_illustration
+                        else f"Format {args.aspect_ratio} · Enregistrée dans votre Studio Image"
+                    ),
                     cta_label="Ouvrir dans Studio Image",
                     resource_id=image_id,
                     prompt=clean_prompt,
@@ -1055,8 +1106,8 @@ async def _exec_images(args: StudioImagesInput, ctx: StudioToolContext) -> dict[
                     auto_open=False,
                 )
             )
-            return {"generated": True, "image_id": image_id, "url": img_url, "ui_action": act}
-        except Exception as exc:
+            return {"generated": True, "engine": used_model, "image_id": image_id, "url": img_url, "ui_action": act}
+        except (ProviderError, httpx.HTTPError, OSError) as exc:
             _logger.warning("Génération d'image directe échouée, ouverture du Studio Image: %s", exc)
 
     mode_labels = {
@@ -1064,6 +1115,7 @@ async def _exec_images(args: StudioImagesInput, ctx: StudioToolContext) -> dict[
         "svg": "Vectoriel SVG (Ideogram Vector)",
         "upscale": "Agrandissement & Upscale HD",
         "edit": "Retouche & Inpainting",
+        "illustration_nb3": "Planche Illustrée (Nano Banana 3 HD)",
     }
     act = ctx.record_action(
         ChatToolAction(
@@ -1072,7 +1124,7 @@ async def _exec_images(args: StudioImagesInput, ctx: StudioToolContext) -> dict[
             title=f"Studio Image · {mode_labels.get(args.mode, 'Création')}",
             subtitle=clean_prompt[:140] if clean_prompt else "Génération, retouche, vectorisation SVG et upscale",
             cta_label="Ouvrir Studio Image",
-            tab=args.mode,
+            tab="generate" if is_nb3_illustration else args.mode,
             prompt=clean_prompt or None,
             aspect_ratio=args.aspect_ratio,
             auto_open=args.auto_open,
@@ -1270,31 +1322,57 @@ async def _exec_workspace(args: StudioWorkspaceInput, ctx: StudioToolContext) ->
         return {"reports": items, "ui_action": act}
 
     if target == "learn":
+        from .flashback.models import FbCourse, FbTheme
+
         with ctx.sessions() as db:
-            courses = list(
+            fb_courses = list(
                 db.scalars(
-                    select(LearnReport)
-                    .where(LearnReport.user_id == ctx.user_id)
-                    .order_by(LearnReport.created_at.desc())
+                    select(FbCourse)
+                    .where(FbCourse.user_id == ctx.user_id, FbCourse.deleted_at.is_(None))
+                    .order_by(FbCourse.updated_at.desc())
                     .limit(10)
                 )
             )
-            items = [{"id": c.id, "title": c.title, "topic": c.topic} for c in courses]
+            fb_themes = list(
+                db.scalars(
+                    select(FbTheme)
+                    .where(FbTheme.user_id == ctx.user_id, FbTheme.deleted_at.is_(None))
+                    .order_by(FbTheme.updated_at.desc())
+                    .limit(10)
+                )
+            )
+            if fb_courses:
+                items = [{"id": c.id, "title": c.title, "topic": c.title, "theme_id": c.theme_id} for c in fb_courses]
+            else:
+                legacy_reports = list(
+                    db.scalars(
+                        select(LearnReport)
+                        .where(LearnReport.user_id == ctx.user_id)
+                        .order_by(LearnReport.created_at.desc())
+                        .limit(10)
+                    )
+                )
+                items = [{"id": c.id, "title": c.title, "topic": c.topic} for c in legacy_reports]
+            themes_payload = [{"id": t.id, "title": t.title} for t in fb_themes]
         tab = "reports" if (args.operation == "list" or args.sub_mode == "reports" or args.resource_id) and not clean_prompt else "plan"
         act = ctx.record_action(
             ChatToolAction(
                 studio="learn",
                 action="open",
-                title=f"Cours & Formations{f' · {clean_prompt[:70]}' if clean_prompt else ''}",
-                subtitle="Conception de cours magistraux avec 20 Flashcards & 20 QCM" if tab == "plan" else f"{len(items)} cours sauvegardé(s)",
-                cta_label="Ouvrir Cours & Formations",
+                title=f"Cours & Révision{f' · {clean_prompt[:70]}' if clean_prompt else ''}",
+                subtitle=(
+                    "Studio Cours Flashback : Triple Vue « Cahier fun », Flashcards FSRS v5, Commentaire /20 & Récitation 10 niveaux"
+                    if tab == "plan"
+                    else f"{len(items)} cours · {len(themes_payload)} thème(s) actif(s)"
+                ),
+                cta_label="Ouvrir le Studio Cours",
                 resource_id=args.resource_id,
                 tab=tab,
                 prompt=clean_prompt or None,
                 auto_open=args.auto_open,
             )
         )
-        return {"courses": items, "ui_action": act}
+        return {"courses": items, "themes": themes_payload, "ui_action": act}
 
     if target == "language":
         tab = args.sub_mode if args.sub_mode in {"home", "lessons", "courses", "review", "conversation", "mistakes"} else "home"

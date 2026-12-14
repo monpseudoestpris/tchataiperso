@@ -177,6 +177,15 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     defaultTab: "svg",
   },
   {
+    command: "illustration",
+    studio: "images",
+    label: "Planche Illustrée (Nano Banana 3 HD)",
+    description: "Générer une planche pédagogique 2K dans le tchat via Google Nano Banana 3",
+    placeholderHint: "Sujet de la planche illustrée (ex. coupe d'une cellule animale)",
+    keywords: ["nb3", "planche", "nano", "banana", "schema", "infographie"],
+    directOpenWhenEmpty: false,
+  },
+  {
     command: "livret",
     studio: "visual_docs",
     label: "Documents Illustrés",

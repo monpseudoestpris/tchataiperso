@@ -14,6 +14,7 @@ import { MagicCard } from "@/components/ui/magic-card";
 import { FluidHoverHighlight } from "@/components/fluid-hover-highlight";
 import { useFluidHover } from "@/hooks/use-fluid-hover";
 import { KeyCaps } from "@/lib/key-cap";
+import { ALL_USER_MODULE_IDS, isModuleEnabled } from "@/lib/user-modules";
 import styles from "./spatial-welcome-stage.module.css";
 
 export interface WelcomeSuggestionItem {
@@ -35,6 +36,7 @@ export interface SpatialWelcomeStageProps {
   onOpenBrain: () => void;
   onOpenCode: () => void;
   onOpenTools: () => void;
+  disabledModules?: readonly string[];
 }
 
 const CARD_OPTICAL_ACCENTS = [
@@ -56,36 +58,53 @@ export function SpatialWelcomeStage({
   onOpenBrain,
   onOpenCode,
   onOpenTools,
+  disabledModules = [],
 }: SpatialWelcomeStageProps) {
   const dockRef = useRef<HTMLDivElement>(null);
   const studioDockHover = useFluidHover(dockRef, { axis: "x", gapClick: false });
 
+  const activeModulesCount = Math.max(
+    0,
+    ALL_USER_MODULE_IDS.filter((id) => isModuleEnabled(disabledModules, id)).length,
+  );
   const studioShortcuts = [
-    {
-      id: "finance",
-      label: "Finances & Marchés",
-      icon: TrendingUp,
-      onClick: onOpenFinance,
-    },
-    {
-      id: "brain",
-      label: "Deuxième Cerveau",
-      icon: Brain,
-      onClick: onOpenBrain,
-    },
-    {
-      id: "code",
-      label: "Studio Code",
-      icon: Terminal,
-      onClick: onOpenCode,
-    },
+    ...(isModuleEnabled(disabledModules, "finance")
+      ? [
+          {
+            id: "finance",
+            label: "Finances & Marchés",
+            icon: TrendingUp,
+            onClick: onOpenFinance,
+          },
+        ]
+      : []),
+    ...(isModuleEnabled(disabledModules, "notes")
+      ? [
+          {
+            id: "brain",
+            label: "Deuxième Cerveau",
+            icon: Brain,
+            onClick: onOpenBrain,
+          },
+        ]
+      : []),
+    ...(isModuleEnabled(disabledModules, "code")
+      ? [
+          {
+            id: "code",
+            label: "Studio Code",
+            icon: Terminal,
+            onClick: onOpenCode,
+          },
+        ]
+      : []),
     {
       id: "tools",
-      label: "16 Studios IA",
+      label: `${activeModulesCount} Studio${activeModulesCount > 1 ? "s" : ""} IA`,
       icon: LayoutGrid,
       onClick: onOpenTools,
     },
-  ] as const;
+  ];
 
   return (
     <section className={styles.stage} aria-label="Accueil cLAIr">

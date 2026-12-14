@@ -4,7 +4,7 @@
 
 ## 1. Modèles de Données (PostgreSQL)
 
-- `users` (`User`) : `id`, `username` (unique), `password_hash` (`scrypt`), `is_admin`, `active`, `family_group_id` (FK `family_groups`), `family_role`, préférences (`system_prompt`, `prompt_cache_enabled`, `auto_memory_enabled`, `default_voice`).
+- `users` (`User`) : `id`, `username` (unique), `password_hash` (`scrypt`), `is_admin`, `active`, `family_group_id` (FK `family_groups`), `family_role`, préférences (`system_prompt`, `prompt_cache_enabled`, `auto_memory_enabled`, `default_voice`, `disabled_modules` JSON opt-out `[]`).
 - `auth_sessions` (`AuthSession`) : `id`, `user_id`, `token_hash` (SHA-256), `expires_at`, `revoked_at`.
 - `invitations` (`Invitation`) : jeton à usage unique, `expires_at`, `used_at`, `created_by`.
 - `family_groups` (`FamilyGroup`) : foyer regroupant jusqu'à 12 comptes (`MAX_FAMILY_MEMBERS = 12`).
@@ -26,7 +26,7 @@
 | Famille | `POST /api/family/link` | Manager | Rattache un compte existant après vérification de son mot de passe. |
 | Famille | `DELETE /api/family/members/{member_id}` | Manager | Détache un membre du foyer. |
 | Famille | `POST /api/family/switch/{target_user_id}` | Auth (même foyer) | Bascule de session vers un autre membre du foyer. |
-| Settings | `GET/PATCH /api/settings` | Auth | Lit/modifie les préférences IA personnelles (`system_prompt`, cache, mémoire auto, voix). |
+| Settings | `GET/PATCH /api/settings` | Auth | Lit/modifie les préférences personnelles (`system_prompt`, cache, mémoire auto, voix, `disabled_modules`). |
 | Vault | `GET/PATCH /api/settings/api-keys` | Admin (+ Sudo sur PATCH) | Statut configuré/source des 8 clés ; mise à jour write-only chiffrée. |
 | Vault | `POST /api/settings/api-keys/test` | Admin | Sonde réseau légère (timeout 5 s) d'une clé configurée. |
 | Système | `GET /api/health` | Public | Sonde DB (`SELECT 1`). |
@@ -52,6 +52,7 @@
   - Liste blanche stricte de 8 clés ; toute autre clé est rejetée.
   - Clé maîtresse 32 o chargée via variable `CLAIR_VAULT_KEY` ou fichier maître en mode `0600` (priorité : `CLAIR_VAULT_KEY_FILE` > répertoire secrets utilisateur > dossier `app_data_dir`). Cache mémoire TTL 5 s.
   - Les valeurs ne sont **jamais** renvoyées par l'API (seuls le statut et la source `vault`/`env`/`none` sont exposés).
+- **Modules activables par utilisateur (`user_modules.py`, migration `0051`)** : liste blanche stricte de 16 modules (`notes`, `learn`, `visual-docs`, `images`, `presentations`, `pages`, `sounds`, `blogs`, `finance`, `deepsearch`, `videos`, `code`, `language`, `components`, `hermes`, `arena`) gérés individuellement par chaque compte via `GET/PATCH /api/settings` (rejet `400` sur slug inconnu, zéro suppression de données) et exposés dans `user_json`. Un module désactivé est masqué dans `ToolsModal`, `ChatApp`, `SpatialWelcomeStage`, `SpatialCommandPalette` et `/studio/[tool]` (avec écran garde-fou et réactivation en 1 clic), et ses alertes auto (`EarningsTodayAlertModal` si `finance` désactivé) ne sont pas déclenchées.
 - **Thèmes d'interface** : 12 thèmes gérés côté navigateur (`localStorage`, synchronisés entre onglets, repli mémoire si stockage bloqué).
 
 ## 4. Critères d'Acceptation Vérifiables

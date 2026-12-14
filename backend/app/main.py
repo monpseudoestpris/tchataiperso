@@ -118,12 +118,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sync_task = asyncio.create_task(run_daily_exchange_catalog_sync_loop(settings))
             _app.state.sync_task = sync_task
         from .brain_jobs import run_brain_jobs_worker_loop
+        from .flashback.worker_loop import (
+            pause_all_fb_jobs_sync,
+            recover_interrupted_fb_jobs_on_startup,
+            run_flashback_worker_loop,
+        )
+        from .visual_doc_jobs import recover_interrupted_jobs_on_startup, visual_doc_jobs
 
+        recover_interrupted_jobs_on_startup(sessions)
+        recover_interrupted_fb_jobs_on_startup(sessions)
         brain_worker_task: asyncio.Task[None] = asyncio.create_task(run_brain_jobs_worker_loop(settings))
         _app.state.brain_worker_task = brain_worker_task
+        fb_worker_task: asyncio.Task[None] = asyncio.create_task(
+            run_flashback_worker_loop(engine, sessions, settings)
+        )
+        _app.state.fb_worker_task = fb_worker_task
         try:
             yield
         finally:
+            with suppress(Exception):
+                await visual_doc_jobs.pause_all(sessions, timeout_seconds=5.0)
+            fb_worker_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await fb_worker_task
+            with suppress(Exception):
+                pause_all_fb_jobs_sync(sessions)
             brain_worker_task.cancel()
             with suppress(asyncio.CancelledError):
                 await brain_worker_task
@@ -133,6 +152,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await sync_task
             with suppress(Exception):
                 await stop_active_sync_task(timeout_seconds=8.0)
+            with suppress(Exception):
+                from .finance_ticker_sync import stop_active_ticker_syncs
+
+                await stop_active_ticker_syncs(timeout_seconds=6.0)
             with suppress(Exception):
                 from .finance_worker import shutdown_finance_worker
 
@@ -216,6 +239,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(finance_router.router, prefix="/api/finance", tags=["finance"])
     app.include_router(finance_game_router.router, prefix="/api/finance/game", tags=["finance-game"])
     app.include_router(finance_portfolio_router.router, prefix="/api/finance/portfolios", tags=["finance-portfolio"])
+    from .flashback.routers import include_flashback_routers
+
+    include_flashback_routers(app)
 
     return app
 

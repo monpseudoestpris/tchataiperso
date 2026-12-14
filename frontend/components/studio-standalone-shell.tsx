@@ -61,6 +61,12 @@ import {
   resolveStandaloneStudio,
   type StandaloneStudioSlug,
 } from "@/lib/studio-standalone-registry";
+import {
+  isModuleEnabled,
+  normalizeDisabledModules,
+  standaloneSlugToUserModuleId,
+  toggleDisabledModule,
+} from "@/lib/user-modules";
 import styles from "./studio-standalone-shell.module.css";
 
 export interface StudioStandaloneShellProps {
@@ -86,6 +92,7 @@ const VALID_FINANCE_TABS: readonly FinanceMainTab[] = [
   "insiders",
   "thematic_reports",
   "portfolio",
+  "portfolio_generator",
   "data_sync",
   "trading_game",
   "backtest",
@@ -141,6 +148,8 @@ export function StudioStandaloneShell({
   const [loadError, setLoadError] = useState<string>("");
   const [bridgeToast, setBridgeToast] = useState<string | null>(null);
   const [ribbonHidden, setRibbonHidden] = useState<boolean>(false);
+  const [reactivatingModule, setReactivatingModule] = useState<boolean>(false);
+  const [reactivateError, setReactivateError] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const showBridgeToast = useCallback((text: string) => {
@@ -364,6 +373,67 @@ export function StudioStandaloneShell({
     );
   }
 
+  const userDisabledModules = normalizeDisabledModules(user.disabled_modules);
+  const currentModuleId = standaloneSlugToUserModuleId(spec.slug);
+  if (currentModuleId && !isModuleEnabled(userDisabledModules, currentModuleId)) {
+    const handleReactivateModule = async () => {
+      setReactivatingModule(true);
+      setReactivateError(null);
+      try {
+        const nextDisabled = toggleDisabledModule(userDisabledModules, currentModuleId, true);
+        const res = await api<{ disabled_modules?: string[] }>("/settings", {
+          method: "PATCH",
+          body: JSON.stringify({ disabled_modules: nextDisabled }),
+        });
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                disabled_modules: normalizeDisabledModules(res.disabled_modules ?? nextDisabled),
+              }
+            : prev,
+        );
+      } catch (err) {
+        setReactivateError(`Impossible de réactiver ce module : ${errorMessage(err)}`);
+      } finally {
+        setReactivatingModule(false);
+      }
+    };
+
+    return (
+      <main className={styles.stateScreen}>
+        <section className={styles.stateCard}>
+          <AlertTriangle size={22} />
+          <h1 className={styles.stateTitle}>Module désactivé : {spec.title}</h1>
+          <p className={styles.stateDesc}>
+            Vous avez masqué ce module dans vos paramètres. Vos données sont conservées et vous pouvez le réactiver à
+            tout moment.
+          </p>
+          {reactivateError && (
+            <p className={styles.stateDesc} role="alert">
+              {reactivateError}
+            </p>
+          )}
+          <div className={styles.stateActions}>
+            <button
+              type="button"
+              className={styles.primaryAction}
+              disabled={reactivatingModule}
+              onClick={() => void handleReactivateModule()}
+            >
+              {reactivatingModule ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
+              <span>{reactivatingModule ? "Réactivation…" : "Réactiver ce module"}</span>
+            </button>
+            <Link href="/" className={styles.quickStudioLink}>
+              <ArrowLeft size={14} />
+              <span>Retourner au Tchat cLAIr</span>
+            </Link>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   const models = config.models ?? [];
   const defaultModel = config.default_model || models[0]?.id || "";
   const normalizedInitialTab = initialTab === "dividends" ? "portfolio" : initialTab;
@@ -420,7 +490,11 @@ export function StudioStandaloneShell({
               {STUDIO_CATEGORIES.map((cat) => {
                 const items = cat.slugs
                   .map((s) => STANDALONE_STUDIO_SPECS.find((it) => it.slug === s))
-                  .filter((it): it is NonNullable<typeof it> => Boolean(it));
+                  .filter((it): it is NonNullable<typeof it> => {
+                    if (!it) return false;
+                    const modId = standaloneSlugToUserModuleId(it.slug);
+                    return modId ? isModuleEnabled(userDisabledModules, modId) : true;
+                  });
                 if (items.length === 0) return null;
                 return (
                   <optgroup key={cat.label} label={cat.label}>
@@ -432,9 +506,11 @@ export function StudioStandaloneShell({
                   </optgroup>
                 );
               })}
-              {STANDALONE_STUDIO_SPECS.filter(
-                (it) => !STUDIO_CATEGORIES.some((c) => c.slugs.includes(it.slug)),
-              ).map((item) => (
+              {STANDALONE_STUDIO_SPECS.filter((it) => {
+                if (STUDIO_CATEGORIES.some((c) => c.slugs.includes(it.slug))) return false;
+                const modId = standaloneSlugToUserModuleId(it.slug);
+                return modId ? isModuleEnabled(userDisabledModules, modId) : true;
+              }).map((item) => (
                 <option key={item.slug} value={item.slug}>
                   {item.title}
                 </option>
@@ -736,7 +812,20 @@ export function StudioStandaloneShell({
             standalone
             initialTopic={initialPrompt ?? ""}
             initialCourseText={initialPrompt ?? ""}
+            initialEntityId={initialId}
+            sttEnabled={Boolean(config?.features?.stt)}
             onClose={exitStandaloneStudio}
+            onOpenPresentation={(presentationId) => {
+              router.push(`/studio/presentations?id=${encodeURIComponent(presentationId)}`);
+            }}
+            onSendToChat={(text) => {
+              void sendToChat({
+                kind: "insert_draft",
+                text,
+                append: true,
+                sourceLabel: "Studio Cours & Révision",
+              });
+            }}
           />
         )}
 

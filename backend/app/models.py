@@ -43,6 +43,7 @@ class User(Base):
     prompt_cache_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     auto_memory_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     default_voice: Mapped[str | None] = mapped_column(String(40), nullable=True, default=None)
+    disabled_modules: Mapped[list[str] | None] = mapped_column(JSON, nullable=True, default=list)
 
 
 class AuthSession(Base):
@@ -559,10 +560,17 @@ class VisualDocument(Base):
     work_language: Mapped[str] = mapped_column(String(16), default="fr")
     ocr_model: Mapped[str] = mapped_column(String(120), default="")
     vision_enriched: Mapped[bool] = mapped_column(Boolean, default=False)
+    vision_mode: Mapped[str] = mapped_column(String(16), default="smart")
+    ingest_status: Mapped[str] = mapped_column(String(24), default="ready")
+    ingest_stage: Mapped[str] = mapped_column(String(32), default="")
+    ingest_done: Mapped[int] = mapped_column(Integer, default=0)
+    ingest_total: Mapped[int] = mapped_column(Integer, default=0)
+    ingest_error: Mapped[str] = mapped_column(Text, default="")
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     figure_count: Mapped[int] = mapped_column(Integer, default=0)
     compiled_markdown: Mapped[str] = mapped_column(Text, default="")
     pages_meta: Mapped[list] = mapped_column(JSON, default=list)
+    toc_index: Mapped[list] = mapped_column(JSON, default=list)
     external_links: Mapped[list] = mapped_column(JSON, default=list)
     warnings: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

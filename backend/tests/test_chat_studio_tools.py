@@ -442,3 +442,131 @@ def test_studio_videos_channel_intent_and_execution(tmp_path: Path):
     assert back_call[1]["operation"] == "backfill_channel"
     assert back_call[1]["count"] == 3
     assert "Julien Flot" in back_call[1]["channel_query"]
+
+
+def test_scientific_diagrams_routing_and_nano_banana_3_illustration(tmp_path: Path):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from app import providers
+    from app.google_cloud import ProviderError
+    from app.models import GeneratedImage
+    from tests.test_api import authenticated_client
+
+    # 1. Commandes /illustration, /nb3, /planche & zéro faux positif sur Lewis/maths
+    slash_illu = parse_explicit_slash_command("/illustration Coupe d'une cellule animale")
+    assert slash_illu is not None
+    assert slash_illu[0] == "images"
+    assert slash_illu[1] == "studio_images"
+    assert slash_illu[2]["mode"] == "illustration_nb3"
+    assert slash_illu[2]["operation"] == "generate"
+    assert slash_illu[2]["auto_open"] is False
+    assert slash_illu[2]["prompt"] == "Coupe d'une cellule animale"
+
+    slash_empty = parse_explicit_slash_command("/illustration")
+    assert slash_empty is not None
+    assert slash_empty[2]["operation"] == "open_studio"
+    assert slash_empty[2]["auto_open"] is True
+
+    assert "images" in detect_studio_tool_domains("Illustre via Nano Banana 3 la mitose cellulaire")
+    assert detect_studio_tool_domains("Dessine le schéma de Lewis de H2O avec ses liaisons de valence") == set()
+    assert detect_studio_tool_domains("Trace la courbe de f(x) = ln(x) et sa tangente en 1") == set()
+
+    # 2. Exécution studio_images mode="illustration_nb3" (Nano Banana 3 2K + repli 3-pro-image)
+    settings = Settings(
+        _env_file=None,
+        app_data_dir=tmp_path / "app_data",
+        finance_data_dir=tmp_path / "finance_data",
+        database_url=f"sqlite:///{tmp_path}/studio_nb3.db",
+        demo_mode=False,
+        google_cloud_mode="vertex_api_key",
+        google_cloud_api_key="fake-vertex-key",
+        google_cloud_project="proj-test",
+    )
+
+    with authenticated_client(settings) as client:
+        sessions = client.app.state.sessions
+        with sessions() as db:
+            user_a = db.query(User).first()
+            assert user_a is not None
+            user_a_id = user_a.id
+        upload_dir = tmp_path / "uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        ctx = StudioToolContext(
+            settings=settings,
+            sessions=sessions,
+            user_id=user_a_id,
+            upload_dir=upload_dir,
+        )
+
+        mock_gen = AsyncMock(return_value=(b"\x89PNG\r\n\x1a\nfake", "image/png"))
+        with patch.object(providers, "generate_image", mock_gen):
+            res = asyncio.run(
+                execute_chat_studio_tool(
+                    "studio_images",
+                    {
+                        "operation": "generate",
+                        "mode": "illustration_nb3",
+                        "prompt": "Schéma d'une pile Daniell",
+                        "aspect_ratio": "16:9",
+                        "auto_open": False,
+                    },
+                    ctx,
+                )
+            )
+        assert res["generated"] is True
+        assert res["engine"] == "google/gemini-nano-banana-3"
+        assert mock_gen.await_count == 1
+        assert mock_gen.call_args.kwargs["model"] == "google/gemini-nano-banana-3"
+        assert mock_gen.call_args.kwargs["image_size"] == "2K"
+        assert mock_gen.call_args.kwargs["thinking_level"] == "HIGH"
+        assert ctx.emitted_actions[-1].auto_open is False
+        assert ctx.emitted_actions[-1].media_type == "image"
+
+        # Vérifie l'enregistrement isolé par user_id
+        with sessions() as db:
+            saved = db.query(GeneratedImage).filter(GeneratedImage.id == res["image_id"]).first()
+            assert saved is not None
+            assert saved.user_id == user_a_id
+
+        # Repli exclusif vers google/gemini-3-pro-image si NB3 échoue
+        mock_fallback = AsyncMock(
+            side_effect=[ProviderError("429"), (b"\x89PNG\r\n\x1a\nfb", "image/png")]
+        )
+        with patch.object(providers, "generate_image", mock_fallback):
+            res_fb = asyncio.run(
+                execute_chat_studio_tool(
+                    "studio_images",
+                    {
+                        "operation": "generate",
+                        "mode": "illustration_nb3",
+                        "prompt": "Cycle de Krebs",
+                        "aspect_ratio": "4:3",
+                    },
+                    ctx,
+                )
+            )
+        assert res_fb["generated"] is True
+        assert res_fb["engine"] == "google/gemini-3-pro-image"
+        assert mock_fallback.await_count == 2
+
+
+def test_disabled_modules_filter_chat_tools_and_slash_commands():
+    from app.chat_studio_agent import detect_studio_tool_domains, parse_explicit_slash_command
+
+    # Sans désactivation : finance & hermes détectés
+    assert "finance" in detect_studio_tool_domains("Ouvre le screener boursier")
+    assert parse_explicit_slash_command("/finance AAPL") is not None
+    assert parse_explicit_slash_command("/hermes vérifie les tâches") is not None
+
+    # Avec finance et hermes désactivés : ignorés (slash et langage naturel)
+    disabled = ["finance", "hermes"]
+    assert "finance" not in detect_studio_tool_domains("Ouvre le screener boursier", disabled_modules=disabled)
+    assert parse_explicit_slash_command("/finance AAPL", disabled_modules=disabled) is None
+    assert parse_explicit_slash_command("/bourse LVMH", disabled_modules=disabled) is None
+    assert parse_explicit_slash_command("/hermes vérifie", disabled_modules=disabled) is None
+    assert "workspace" not in detect_studio_tool_domains("Demande à Hermes de regarder", disabled_modules=disabled)
+
+    # Les modules actifs et les outils cœur (mémoire, compétences, espaces) restent actifs
+    assert "images" in detect_studio_tool_domains("Génère une image de montagne", disabled_modules=disabled)
+    assert parse_explicit_slash_command("/memoire", disabled_modules=disabled) is not None
+    assert parse_explicit_slash_command("/image un chat", disabled_modules=disabled) is not None

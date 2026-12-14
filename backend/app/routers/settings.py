@@ -27,6 +27,7 @@ from ..schemas import (
     UserSettingsResponse,
 )
 from ..serializers import stamp
+from ..user_modules import normalize_disabled_modules, validate_disabled_modules
 from ..voice import is_valid_voice_id, resolve_voice_name
 
 router = APIRouter(tags=["settings"])
@@ -121,11 +122,13 @@ def get_user_settings(
     """Retrieve the current user's general prompt, caching preference, voice and presets."""
     effective_prompt = (getattr(user, "system_prompt", "") or "").strip() or BASE_USER_PROMPT
     effective_voice = resolve_voice_name(settings, getattr(user, "default_voice", None))
+    disabled_modules = normalize_disabled_modules(getattr(user, "disabled_modules", None))
     return UserSettingsResponse(
         system_prompt=effective_prompt,
         prompt_cache_enabled=getattr(user, "prompt_cache_enabled", True),
         auto_memory_enabled=getattr(user, "auto_memory_enabled", True),
         default_voice=effective_voice,
+        disabled_modules=disabled_modules,
         default_system_prompt=BASE_USER_PROMPT,
         prompt_presets=DEFAULT_PROMPT_PRESETS,
     )
@@ -158,6 +161,11 @@ def update_user_settings(
                 db_user.default_voice = cleaned_voice
             else:
                 raise HTTPException(400, f"Voix par défaut inconnue : {cleaned_voice}")
+        if body.disabled_modules is not None:
+            try:
+                db_user.disabled_modules = validate_disabled_modules(body.disabled_modules)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
 
         db.commit()
         db.refresh(db_user)
@@ -166,6 +174,7 @@ def update_user_settings(
         user.prompt_cache_enabled = db_user.prompt_cache_enabled
         user.auto_memory_enabled = db_user.auto_memory_enabled
         user.default_voice = db_user.default_voice
+        user.disabled_modules = normalize_disabled_modules(db_user.disabled_modules)
 
         effective_prompt = (db_user.system_prompt or "").strip() or BASE_USER_PROMPT
         effective_voice = resolve_voice_name(settings, db_user.default_voice)
@@ -174,6 +183,7 @@ def update_user_settings(
             prompt_cache_enabled=db_user.prompt_cache_enabled,
             auto_memory_enabled=db_user.auto_memory_enabled,
             default_voice=effective_voice,
+            disabled_modules=user.disabled_modules,
             default_system_prompt=BASE_USER_PROMPT,
             prompt_presets=DEFAULT_PROMPT_PRESETS,
         )

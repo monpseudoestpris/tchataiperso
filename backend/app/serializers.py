@@ -5,6 +5,7 @@ from datetime import timezone
 
 from .blog import parse_cards_from_content, parse_trends_from_content
 from .finance_reports import count_report_pages, extract_markdown_tables
+from .user_modules import normalize_disabled_modules
 from .models import (
     AgentPersona,
     AgentTeam,
@@ -70,6 +71,7 @@ def user_json(user: User) -> dict:
         "prompt_cache_enabled": getattr(user, "prompt_cache_enabled", True),
         "auto_memory_enabled": getattr(user, "auto_memory_enabled", True),
         "default_voice": getattr(user, "default_voice", None),
+        "disabled_modules": normalize_disabled_modules(getattr(user, "disabled_modules", None)),
     }
 
 
@@ -294,17 +296,41 @@ def visual_doc_json(item: VisualDocument, detail: bool = False, app_data_dir=Non
     )
     from .visual_documents import resolve_visual_doc_asset
 
+    from .visual_doc_youtube import extract_primary_youtube_meta
+
     cat_id = normalize_visual_doc_category(getattr(item, "doc_category", None))
     cat_spec = get_visual_doc_category_spec(cat_id)
     lang_id = normalize_visual_doc_language(getattr(item, "work_language", None))
     lang_spec = get_visual_doc_language_spec(lang_id)
     raw_links = item.external_links if isinstance(getattr(item, "external_links", None), list) else []
+    source_type_val = item.source_type or "pdf"
+    primary_yt = (
+        extract_primary_youtube_meta(item.pages_meta if isinstance(item.pages_meta, list) else None)
+        if source_type_val == "youtube"
+        else None
+    )
     has_custom_cover = False
-    cover_url: str | None = f"/api/docs/{item.slug}/page_1.webp" if (item.page_count or 0) > 0 else None
+    cover_url: str | None = (
+        f"/api/docs/{item.slug}/page_1.webp"
+        if source_type_val != "youtube" and (item.page_count or 0) > 0
+        else None
+    )
     if app_data_dir is not None and resolve_visual_doc_asset(app_data_dir, item.id, "cover.webp") is not None:
         has_custom_cover = True
         ts = int(item.updated_at.timestamp()) if getattr(item, "updated_at", None) else 1
         cover_url = f"/api/docs/{item.slug}/cover.webp?v={ts}"
+
+    youtube_links = [
+        {
+            "id": str(l.get("id") or ""),
+            "title": str(l.get("title") or l.get("domain") or "Vidéo YouTube"),
+            "video_id": str(l.get("video_id") or ""),
+            "url": str(l.get("url") or f"https://www.youtube.com/watch?v={l.get('video_id')}"),
+            "duration": l.get("duration"),
+        }
+        for l in raw_links
+        if isinstance(l, dict) and l.get("link_type") == "youtube" and l.get("video_id")
+    ]
 
     supplementary_docs = [
         {
@@ -322,7 +348,12 @@ def visual_doc_json(item: VisualDocument, detail: bool = False, app_data_dir=Non
         "slug": item.slug,
         "title": item.title,
         "filename": item.filename,
-        "source_type": item.source_type or "pdf",
+        "source_type": source_type_val,
+        "youtube_video_id": primary_yt["video_id"] if primary_yt else None,
+        "youtube_url": primary_yt["url"] if primary_yt else None,
+        "youtube_author": primary_yt["author"] if primary_yt else None,
+        "youtube_duration": primary_yt["duration"] if primary_yt else None,
+        "youtube_links": youtube_links,
         "doc_category": cat_id,
         "doc_category_label": cat_spec["short_label"],
         "work_language": lang_id,
@@ -330,6 +361,12 @@ def visual_doc_json(item: VisualDocument, detail: bool = False, app_data_dir=Non
         "forum_label": cat_spec["forum_label"],
         "ocr_model": item.ocr_model or "",
         "vision_enriched": bool(item.vision_enriched),
+        "vision_mode": getattr(item, "vision_mode", "smart") or "smart",
+        "ingest_status": getattr(item, "ingest_status", "ready") or "ready",
+        "ingest_stage": getattr(item, "ingest_stage", "") or "",
+        "ingest_done": int(getattr(item, "ingest_done", 0) or 0),
+        "ingest_total": int(getattr(item, "ingest_total", 0) or 0),
+        "ingest_error": getattr(item, "ingest_error", "") or "",
         "page_count": int(item.page_count or 0),
         "figure_count": int(item.figure_count or 0),
         "link_count": len(raw_links),
@@ -344,6 +381,7 @@ def visual_doc_json(item: VisualDocument, detail: bool = False, app_data_dir=Non
     if detail:
         data["compiled_markdown"] = item.compiled_markdown or ""
         data["pages"] = item.pages_meta if isinstance(item.pages_meta, list) else []
+        data["toc_index"] = item.toc_index if isinstance(getattr(item, "toc_index", None), list) else []
         data["external_links"] = raw_links
     return data
 
