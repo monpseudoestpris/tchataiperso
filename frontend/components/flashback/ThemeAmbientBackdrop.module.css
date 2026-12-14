@@ -1,0 +1,73 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-backdrop-ambient);
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.gridOverlay {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line-color) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 75% 65% at 50% 25%, #000 10%, transparent 85%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 25%, #000 10%, transparent 85%);
+}
+
+.orb {
+  position: absolute;
+  border-radius: 999px;
+  opacity: 0.72;
+}
+
+.orbPrimary {
+  width: 480px;
+  height: 480px;
+  top: -140px;
+  right: -90px;
+  background: radial-gradient(circle, var(--ambient-orb-1) 0%, transparent 70%);
+  animation: flashyOrbA 15s ease-in-out infinite;
+}
+
+.orbSecondary {
+  width: 440px;
+  height: 440px;
+  bottom: -140px;
+  left: -100px;
+  background: radial-gradient(circle, var(--ambient-orb-2) 0%, transparent 70%);
+  animation: flashyOrbB 18s ease-in-out infinite;
+}
+
+.orbTertiary {
+  width: 340px;
+  height: 340px;
+  top: 42%;
+  left: 48%;
+  background: radial-gradient(circle, var(--ambient-orb-3) 0%, transparent 72%);
+  animation: flashyOrbA 22s ease-in-out infinite reverse;
+}
+
+.goldMote {
+  position: absolute;
+  border-radius: 999px;
+  background: radial-gradient(circle, #fff3c4 0%, #f5c451 55%, transparent 100%);
+  box-shadow: 0 0 10px rgba(245, 196, 81, 0.55);
+  animation: goldMoteFloat var(--mote-dur, 9s) ease-in-out var(--mote-delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbPrimary,
+  .orbSecondary,
+  .orbTertiary,
+  .goldMote {
+    animation: none;
+  }
+
+  .goldMote {
+    opacity: 0.28;
+  }
+}

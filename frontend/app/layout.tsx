@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import localFont from "next/font/local";
 import "katex/dist/katex.min.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
@@ -8,10 +9,32 @@ import "./editorial-shell.css";
 import "./editorial-modals.css";
 import "./editorial-finance.css";
 import "./editorial-prism.css";
+import "./flashback-themes.css";
 import "./spatial-23c.css";
 import { InterfaceThemeSync } from "@/components/interface-theme-sync";
 import { MotionProvider } from "@/components/motion-provider";
 import { interfaceThemeBootstrap } from "@/lib/interface-themes";
+
+const fontFunDisplay = localFont({
+  src: "./fonts/Fredoka-Variable-latin.woff2",
+  weight: "400 700",
+  variable: "--font-fun-display",
+  display: "swap",
+});
+
+const fontFunScript = localFont({
+  src: "./fonts/Caveat-Variable-latin.woff2",
+  weight: "500 700",
+  variable: "--font-fun-script",
+  display: "swap",
+});
+
+const fontFunHand = localFont({
+  src: "./fonts/PatrickHand-Regular-latin.woff2",
+  weight: "400",
+  variable: "--font-fun-hand",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "clAIr — votre espace IA",
@@ -20,7 +43,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="fr" suppressHydrationWarning>
+    <html
+      lang="fr"
+      className={`${fontFunDisplay.variable} ${fontFunScript.variable} ${fontFunHand.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />

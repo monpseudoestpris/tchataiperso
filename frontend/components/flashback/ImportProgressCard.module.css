@@ -1,0 +1,153 @@
+.card {
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-lg);
+  background-color: var(--subj-iris-bg);
+  border: 1px solid var(--subj-iris-border);
+  color: var(--subj-iris-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.cardFailed {
+  background-color: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-ink);
+}
+
+.headerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.headlineGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  font-weight: 700;
+}
+
+@keyframes importSpinnerRotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  flex-shrink: 0;
+  animation: importSpinnerRotate 0.9s linear infinite;
+}
+
+.percentBadge {
+  font-size: 0.82rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.92;
+}
+
+.progressTrack {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-gradient);
+  transition: width 280ms var(--ease-out-expo);
+}
+
+@keyframes indeterminateSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.progressIndeterminate {
+  width: 32%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-gradient);
+  animation: indeterminateSlide 1.3s ease-in-out infinite;
+}
+
+.stepMessage {
+  margin: 0;
+  font-size: 0.87rem;
+  font-weight: 600;
+}
+
+.stagesRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.stageChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  padding: 0.25rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, 0.12);
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.58;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stageChipActive {
+  opacity: 1;
+  border-color: currentColor;
+  font-weight: 800;
+}
+
+.stageChipDone {
+  opacity: 0.92;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.8rem;
+  opacity: 0.88;
+}
+
+.warmupList {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 560px) {
+  .stagesRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .progressIndeterminate {
+    animation: none;
+  }
+}

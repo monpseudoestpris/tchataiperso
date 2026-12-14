@@ -1,0 +1,154 @@
+/* Modale flottante de notification du Studio Cours — scopée dans .flashbackStudioRoot */
+
+.toastRegion {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: var(--z-toast, 110);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  width: min(420px, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.toastCard {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.78rem;
+  padding: 0.92rem 1rem;
+  border-radius: var(--radius-lg, 14px);
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-elevated-glass, var(--bg-elevated));
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.28);
+  color: var(--ink-primary);
+  cursor: pointer;
+  animation: toastSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.toastCardNotice {
+  border-color: color-mix(in srgb, #16a34a 45%, var(--border-strong));
+}
+
+.toastCardError {
+  border-color: color-mix(in srgb, #dc2626 52%, var(--border-strong));
+}
+
+.iconWrap {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 0.06rem;
+}
+
+.iconNotice {
+  background: color-mix(in srgb, #16a34a 16%, var(--bg-panel));
+  color: color-mix(in srgb, #16a34a 82%, var(--ink-primary));
+}
+
+.iconError {
+  background: color-mix(in srgb, #dc2626 16%, var(--bg-panel));
+  color: color-mix(in srgb, #dc2626 84%, var(--ink-primary));
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.heading {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--ink-primary);
+}
+
+.message {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.42;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.okBtn {
+  min-height: 36px;
+  min-width: 58px;
+  padding: 0.42rem 0.95rem;
+  border-radius: 10px;
+  border: none;
+  background: var(--accent-gradient);
+  color: var(--ink-on-accent);
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+  transition: transform 140ms ease-out, opacity 140ms ease-out;
+}
+
+.okBtn:hover {
+  transform: translateY(-1px);
+  opacity: 0.96;
+}
+
+.okBtn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.okBtnError {
+  background: linear-gradient(135deg, #dc2626 0%, #e11d48 100%);
+  color: #ffffff;
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .toastRegion {
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toastCard {
+    animation: none;
+  }
+
+  .okBtn {
+    transition: none;
+  }
+
+  .okBtn:hover {
+    transform: none;
+  }
+}

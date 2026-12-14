@@ -1,6 +1,6 @@
 # ADR-0013 — Studio Unifié « Cours & Révision », Stockage Binaire en BDD et Routage Automatique Google Vertex
 
-- **Statut** : Accepté (2026-11-29)
+- **Statut** : Partiellement remplacé par ADR-0018 (2026-12-12 — moteur Flashback `fb_*`, FSRS v5 et coffre disque `courses_vault`) ; accepté initialement le 2026-11-29
 - **Contexte** : L'application séparait jusqu'ici la génération de cours (`LearnModal`, `learn_reports`) et la révision interactive (`StudyModal`, `providers_study.py`), sans persistance des documents uploadés, sans édition modulaire, ni suivi de révision. De plus, la perte d'un document de cours uploadé est critique pour l'utilisateur, et chaque discipline (STEM vs Sciences Humaines) bénéficie d'un modèle Google Vertex différent.
 - **Décision** :
   1. Remplacer `Cours & Formations` et `Mode Réviser` par un unique **Studio « Cours & Révision »** (`CourseStudioModal`, `/studio/learn` + redirection `/studio/study`) adossé aux tables `courses`, `course_document_blobs`, `course_documents`, `course_artifacts`, `course_tutor_threads` et `course_srs_cards` (migration Alembic `0040_add_courses_studio`). Les `learn_reports` existants sont migrés automatiquement sans perte (`legacy_learn_report_id`) tout en préservant les endpoints/tests historiques de `learn_mode.py`.

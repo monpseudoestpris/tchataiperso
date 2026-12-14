@@ -27,3 +27,4 @@ mypy-extensions==1.2.0
 humanize==4.17.0
 attrs==26.1.0
 websocket-client==1.9.2
+reportlab==4.4.4

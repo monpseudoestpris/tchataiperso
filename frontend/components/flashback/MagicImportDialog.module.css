@@ -1,0 +1,207 @@
+.dialogPanel {
+  max-width: 620px;
+}
+
+.headerRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.badgeIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: var(--accent-soft-bg);
+  border: 1px solid var(--border-strong);
+  color: var(--accent-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.closeBtn {
+  padding: 0.4rem;
+  flex-shrink: 0;
+}
+
+.modeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: flex-end;
+}
+
+.modeField {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.channelTabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  padding: 0.28rem;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.channelTab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  padding: 0.48rem 0.7rem;
+  border-radius: calc(var(--radius-md) - 4px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  min-width: 0;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.channelTab:hover {
+  color: var(--ink-primary);
+}
+
+.channelTabActive {
+  background-color: var(--accent-soft-bg);
+  border-color: var(--border-strong);
+  color: var(--accent-primary);
+}
+
+.dropZone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.65rem;
+  padding: 1.45rem 1rem;
+  border-radius: var(--radius-lg);
+  border: 1.5px dashed var(--border-strong);
+  background-color: var(--bg-panel);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dropZoneActive {
+  border-color: var(--border-glow);
+  background-color: var(--accent-soft-bg);
+  box-shadow: 0 0 0 3px var(--accent-soft-bg);
+}
+
+.dropHint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.urlForm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.inlineError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-md);
+  background-color: var(--status-err-bg);
+  border: 1px solid var(--status-err-border);
+  color: var(--status-err-ink);
+  font-size: 0.84rem;
+}
+
+.statusCard {
+  padding: 0.95rem 1.05rem;
+  border-radius: var(--radius-lg);
+  background-color: var(--subj-iris-bg);
+  border: 1px solid var(--subj-iris-border);
+  color: var(--subj-iris-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.statusCardFailed {
+  background-color: var(--status-err-bg);
+  border-color: var(--status-err-border);
+  color: var(--status-err-ink);
+}
+
+.statusHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.statusTitle {
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+.statusMeta {
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.statusNote {
+  margin: 0;
+  font-size: 0.82rem;
+  opacity: 0.92;
+}
+
+.warmupList {
+  margin: 0;
+  padding-left: 1.15rem;
+  font-size: 0.83rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+@media (max-width: 520px) {
+  .channelTabs {
+    grid-template-columns: 1fr;
+  }
+
+  .statusHeader {
+    flex-direction: column;
+  }
+}

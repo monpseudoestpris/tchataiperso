@@ -1,0 +1,936 @@
+/* ==========================================================================
+   Flashback Studio — Thèmes Scopés (.flashbackStudioRoot) & Mode Auto (clAIr)
+   Zéro règle globale sur :root, html ou body.
+   ========================================================================== */
+
+.flashbackStudioRoot,
+.flashbackStudioRoot[data-fb-theme="auto"] {
+  --bg-panel: var(--bg-sidebar, #f3f1eb);
+  --bg-panel-glass: color-mix(in srgb, var(--bg-sidebar, #f3f1eb) 88%, transparent);
+  --bg-elevated-glass: color-mix(in srgb, var(--bg-elevated, #ffffff) 92%, transparent);
+  --bg-interactive-hover: var(--bg-hover, #e6e2d8);
+  --border-glow: var(--accent-primary, #4f46e5);
+  --ink-on-accent: #ffffff;
+  --accent-primary-hover: var(--accent-hover, #3730a3);
+  --accent-secondary: var(--chroma-violet, #7c3aed);
+  --accent-gradient: linear-gradient(135deg, var(--accent-primary, #4f46e5) 0%, var(--chroma-violet, #7c3aed) 100%);
+  --accent-gradient-hover: linear-gradient(135deg, var(--accent-hover, #3730a3) 0%, var(--accent-primary, #4f46e5) 100%);
+  --accent-soft-bg: var(--accent-soft, rgba(79, 70, 229, 0.1));
+  --shimmer-sheen: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.34) 48%, rgba(255, 255, 255, 0.5) 52%, transparent 80%);
+  --surface-sheen: linear-gradient(135deg, color-mix(in srgb, var(--accent-primary, #4f46e5) 10%, transparent) 0%, transparent 55%);
+  --ambient-orb-1: color-mix(in srgb, var(--accent-primary, #4f46e5) 14%, transparent);
+  --ambient-orb-2: color-mix(in srgb, var(--chroma-violet, #7c3aed) 12%, transparent);
+  --ambient-orb-3: color-mix(in srgb, var(--chroma-amber, #d97706) 10%, transparent);
+  --grid-line-color: color-mix(in srgb, var(--ink-primary, #1c1917) 4%, transparent);
+  --focus-ring: var(--accent-primary, #4f46e5);
+  --selection-bg: color-mix(in srgb, var(--accent-primary, #4f46e5) 26%, transparent);
+  --selection-ink: var(--ink-primary, #1c1917);
+
+  --status-ok-bg: var(--status-success-bg, rgba(16, 185, 129, 0.14));
+  --status-ok-border: var(--status-success-border, rgba(52, 211, 153, 0.42));
+  --status-ok-ink: var(--status-success-ink, #15803d);
+
+  --status-warn-bg: var(--status-warning-bg, rgba(245, 196, 81, 0.16));
+  --status-warn-border: var(--status-warning-border, rgba(245, 196, 81, 0.48));
+  --status-warn-ink: var(--status-warning-ink, #92400e);
+
+  --status-err-bg: var(--status-danger-bg, rgba(244, 63, 94, 0.16));
+  --status-err-border: var(--status-danger-border, rgba(251, 113, 133, 0.45));
+  --status-err-ink: var(--status-danger-ink, #b91c1c);
+
+  --subj-cobalt-bg: rgba(59, 130, 246, 0.14);
+  --subj-cobalt-border: rgba(59, 130, 246, 0.38);
+  --subj-cobalt-ink: var(--ink-primary);
+  --subj-cobalt-solid: #3b82f6;
+
+  --subj-coral-bg: rgba(249, 115, 22, 0.14);
+  --subj-coral-border: rgba(249, 115, 22, 0.38);
+  --subj-coral-ink: var(--ink-primary);
+  --subj-coral-solid: #f97316;
+
+  --subj-emerald-bg: rgba(16, 185, 129, 0.14);
+  --subj-emerald-border: rgba(16, 185, 129, 0.38);
+  --subj-emerald-ink: var(--ink-primary);
+  --subj-emerald-solid: #10b981;
+
+  --subj-amber-bg: rgba(245, 158, 11, 0.16);
+  --subj-amber-border: rgba(245, 158, 11, 0.42);
+  --subj-amber-ink: var(--ink-primary);
+  --subj-amber-solid: #d97706;
+
+  --subj-iris-bg: rgba(139, 92, 246, 0.14);
+  --subj-iris-border: rgba(139, 92, 246, 0.38);
+  --subj-iris-ink: var(--ink-primary);
+  --subj-iris-solid: #8b5cf6;
+
+  --subj-rose-bg: rgba(244, 63, 94, 0.14);
+  --subj-rose-border: rgba(244, 63, 94, 0.38);
+  --subj-rose-ink: var(--ink-primary);
+  --subj-rose-solid: #f43f5e;
+
+  --shadow-soft: 0 4px 16px -2px rgba(0, 0, 0, 0.12), 0 12px 28px -10px rgba(0, 0, 0, 0.16);
+  --shadow-glow: 0 6px 22px -4px color-mix(in srgb, var(--accent-primary, #4f46e5) 28%, transparent);
+  --shadow-dialog: 0 24px 60px -14px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--border-subtle);
+
+  --radius-sm: 10px;
+  --radius-md: 15px;
+  --radius-lg: 22px;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --z-backdrop-ambient: 0;
+  --z-content: 1;
+  --z-dropdown: 20;
+  --z-sticky: 30;
+  --z-backdrop: 50;
+  --z-dialog: 60;
+  --z-toast: 70;
+
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+}
+
+.flashbackStudioRoot .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   flash2 — Système Multi-Thèmes Flashy & Cinétique
+   Thème par défaut : Noir & Doré (obsidian-gold)
+   ========================================================================== */
+
+.flashbackStudioRoot[data-fb-theme="obsidian-gold"] {
+  color-scheme: dark;
+
+  --bg-canvas: #07070a;
+  --bg-panel: #101016;
+  --bg-panel-glass: rgba(16, 16, 22, 0.78);
+  --bg-elevated: #15151e;
+  --bg-elevated-glass: rgba(22, 22, 31, 0.86);
+  --bg-interactive-hover: #211f2b;
+
+  --border-subtle: rgba(245, 196, 81, 0.18);
+  --border-strong: rgba(245, 196, 81, 0.42);
+  --border-glow: rgba(255, 217, 125, 0.62);
+
+  --ink-primary: #fbf7ec;
+  --ink-secondary: #d7c9a6;
+  --ink-muted: #9e9172;
+  --ink-on-accent: #100c04;
+
+  --accent-primary: #f5c451;
+  --accent-primary-hover: #ffd670;
+  --accent-secondary: #d49b27;
+  --accent-gradient: linear-gradient(135deg, #ffe28a 0%, #f5c451 45%, #c98a18 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #ffecb0 0%, #ffd25e 50%, #df9d22 100%);
+  --accent-soft-bg: rgba(245, 196, 81, 0.12);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 236, 173, 0.36) 48%,
+    rgba(255, 255, 255, 0.52) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(245, 196, 81, 0.12) 0%,
+    rgba(245, 196, 81, 0.02) 48%,
+    rgba(255, 217, 125, 0.09) 100%
+  );
+
+  --ambient-orb-1: rgba(245, 196, 81, 0.22);
+  --ambient-orb-2: rgba(196, 132, 24, 0.18);
+  --ambient-orb-3: rgba(255, 224, 130, 0.12);
+  --grid-line-color: rgba(245, 196, 81, 0.045);
+
+  --focus-ring: #ffd670;
+  --selection-bg: rgba(245, 196, 81, 0.32);
+  --selection-ink: #fff8e6;
+
+  --status-ok-bg: rgba(16, 185, 129, 0.14);
+  --status-ok-border: rgba(52, 211, 153, 0.42);
+  --status-ok-ink: #a7f3d0;
+
+  --status-warn-bg: rgba(245, 196, 81, 0.16);
+  --status-warn-border: rgba(245, 196, 81, 0.48);
+  --status-warn-ink: #fde68a;
+
+  --status-err-bg: rgba(244, 63, 94, 0.16);
+  --status-err-border: rgba(251, 113, 133, 0.45);
+  --status-err-ink: #fecdd3;
+
+  /* 6 Identités Chromatiques de Matières adaptées Noir & Doré */
+  --subj-cobalt-bg: rgba(59, 130, 246, 0.16);
+  --subj-cobalt-border: rgba(96, 165, 250, 0.42);
+  --subj-cobalt-ink: #dbeafe;
+  --subj-cobalt-solid: #3b82f6;
+
+  --subj-coral-bg: rgba(249, 115, 22, 0.16);
+  --subj-coral-border: rgba(251, 146, 60, 0.44);
+  --subj-coral-ink: #ffedd5;
+  --subj-coral-solid: #f97316;
+
+  --subj-emerald-bg: rgba(16, 185, 129, 0.16);
+  --subj-emerald-border: rgba(52, 211, 153, 0.42);
+  --subj-emerald-ink: #d1fae5;
+  --subj-emerald-solid: #10b981;
+
+  --subj-amber-bg: rgba(245, 196, 81, 0.18);
+  --subj-amber-border: rgba(255, 217, 125, 0.5);
+  --subj-amber-ink: #fef3c7;
+  --subj-amber-solid: #f5c451;
+
+  --subj-iris-bg: rgba(168, 85, 247, 0.17);
+  --subj-iris-border: rgba(192, 132, 252, 0.44);
+  --subj-iris-ink: #f3e8ff;
+  --subj-iris-solid: #a855f7;
+
+  --subj-rose-bg: rgba(244, 63, 94, 0.17);
+  --subj-rose-border: rgba(251, 113, 133, 0.44);
+  --subj-rose-ink: #ffe4e6;
+  --subj-rose-solid: #f43f5e;
+
+  --shadow-soft: 0 4px 16px -2px rgba(0, 0, 0, 0.55), 0 14px 36px -10px rgba(0, 0, 0, 0.7);
+  --shadow-glow: 0 6px 24px -4px rgba(245, 196, 81, 0.34), 0 12px 36px -8px rgba(0, 0, 0, 0.65);
+  --shadow-dialog: 0 26px 68px -14px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(245, 196, 81, 0.25);
+
+  --radius-sm: 10px;
+  --radius-md: 15px;
+  --radius-lg: 22px;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --z-backdrop-ambient: 0;
+  --z-content: 1;
+  --z-dropdown: 20;
+  --z-sticky: 30;
+  --z-backdrop: 50;
+  --z-dialog: 60;
+  --z-toast: 70;
+}
+
+/* ==========================================================================
+   Thème 0 : Pop Vivant (défaut — ludique, crème chaud, violet & corail)
+   Bloc autonome complet : ne dépend pas des valeurs héritées de :root.
+   ========================================================================== */
+.flashbackStudioRoot[data-fb-theme="playful"] {
+  color-scheme: light;
+
+  --bg-canvas: #fff8f1;
+  --bg-panel: #fff1e4;
+  --bg-panel-glass: rgba(255, 244, 233, 0.86);
+  --bg-elevated: #ffffff;
+  --bg-elevated-glass: rgba(255, 255, 255, 0.92);
+  --bg-interactive-hover: #ffe6d3;
+
+  --border-subtle: rgba(109, 40, 217, 0.14);
+  --border-strong: rgba(109, 40, 217, 0.32);
+  --border-glow: rgba(236, 72, 153, 0.5);
+
+  --ink-primary: #1f1534;
+  --ink-secondary: #45395e;
+  --ink-muted: #5e5275;
+  --ink-on-accent: #ffffff;
+
+  --accent-primary: #6d28d9;
+  --accent-primary-hover: #5b21b6;
+  --accent-secondary: #c2410c;
+  --accent-gradient: linear-gradient(135deg, #6d28d9 0%, #a21caf 52%, #be185d 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #5b21b6 0%, #86198f 52%, #9d174d 100%);
+  --accent-soft-bg: rgba(109, 40, 217, 0.09);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.45) 48%,
+    rgba(255, 255, 255, 0.7) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(109, 40, 217, 0.06) 0%,
+    rgba(251, 146, 60, 0.04) 50%,
+    rgba(236, 72, 153, 0.06) 100%
+  );
+
+  --ambient-orb-1: rgba(167, 139, 250, 0.26);
+  --ambient-orb-2: rgba(251, 146, 60, 0.2);
+  --ambient-orb-3: rgba(52, 211, 153, 0.16);
+  --grid-line-color: rgba(109, 40, 217, 0.035);
+
+  --focus-ring: #7c3aed;
+  --selection-bg: #ede4ff;
+  --selection-ink: #3b0f80;
+
+  --status-ok-bg: #e9fbf2;
+  --status-ok-border: #86efac;
+  --status-ok-ink: #065f46;
+
+  --status-warn-bg: #fff6dc;
+  --status-warn-border: #fcd34d;
+  --status-warn-ink: #78350f;
+
+  --status-err-bg: #fff0f3;
+  --status-err-border: #fda4af;
+  --status-err-ink: #9f1239;
+
+  --subj-cobalt-bg: #e8efff;
+  --subj-cobalt-border: #a5b8fc;
+  --subj-cobalt-ink: #1e3a8a;
+  --subj-cobalt-solid: #3b5bff;
+
+  --subj-coral-bg: #ffede3;
+  --subj-coral-border: #fdba8c;
+  --subj-coral-ink: #9a3412;
+  --subj-coral-solid: #f97316;
+
+  --subj-emerald-bg: #e3faf0;
+  --subj-emerald-border: #86efac;
+  --subj-emerald-ink: #065f46;
+  --subj-emerald-solid: #10b981;
+
+  --subj-amber-bg: #fff4d6;
+  --subj-amber-border: #fcd34d;
+  --subj-amber-ink: #78350f;
+  --subj-amber-solid: #f59e0b;
+
+  --subj-iris-bg: #f2e9ff;
+  --subj-iris-border: #c4a5fd;
+  --subj-iris-ink: #4c1d95;
+  --subj-iris-solid: #8b5cf6;
+
+  --subj-rose-bg: #ffe9ef;
+  --subj-rose-border: #fda4af;
+  --subj-rose-ink: #9f1239;
+  --subj-rose-solid: #f43f5e;
+
+  --shadow-soft: 0 2px 6px -1px rgba(76, 29, 149, 0.08), 0 12px 28px -12px rgba(76, 29, 149, 0.22);
+  --shadow-glow: 0 6px 18px -4px rgba(162, 28, 175, 0.32), 0 14px 32px -12px rgba(109, 40, 217, 0.3);
+  --shadow-dialog: 0 28px 64px -18px rgba(59, 15, 128, 0.35), 0 0 0 1px rgba(109, 40, 217, 0.12);
+
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 28px;
+}
+
+/* ==========================================================================
+   Thème 2 : Cyber Néon (Magenta électrique & Cyan synthwave)
+   ========================================================================== */
+.flashbackStudioRoot[data-fb-theme="cyber-neon"] {
+  color-scheme: dark;
+
+  --bg-canvas: #080716;
+  --bg-panel: #100d26;
+  --bg-panel-glass: rgba(16, 13, 38, 0.78);
+  --bg-elevated: #171333;
+  --bg-elevated-glass: rgba(23, 19, 51, 0.86);
+  --bg-interactive-hover: #241d4d;
+
+  --border-subtle: rgba(0, 240, 255, 0.2);
+  --border-strong: rgba(255, 46, 147, 0.45);
+  --border-glow: rgba(0, 240, 255, 0.68);
+
+  --ink-primary: #f7f3ff;
+  --ink-secondary: #cbbef0;
+  --ink-muted: #9b8cc7;
+  --ink-on-accent: #ffffff;
+
+  --accent-primary: #ff5ca8;
+  --accent-primary-hover: #ff7ab8;
+  --accent-secondary: #00f0ff;
+  --accent-gradient: linear-gradient(135deg, #c2185b 0%, #7b1fa2 55%, #0e7490 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #d81b60 0%, #8e24aa 55%, #0891b2 100%);
+  --accent-soft-bg: rgba(255, 46, 147, 0.14);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(0, 240, 255, 0.34) 48%,
+    rgba(255, 255, 255, 0.48) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(255, 46, 147, 0.14) 0%,
+    rgba(155, 48, 255, 0.04) 50%,
+    rgba(0, 240, 255, 0.12) 100%
+  );
+
+  --ambient-orb-1: rgba(255, 46, 147, 0.26);
+  --ambient-orb-2: rgba(0, 240, 255, 0.2);
+  --ambient-orb-3: rgba(139, 47, 201, 0.22);
+  --grid-line-color: rgba(0, 240, 255, 0.055);
+
+  --focus-ring: #00f0ff;
+  --selection-bg: rgba(255, 46, 147, 0.35);
+  --selection-ink: #ffffff;
+
+  --shadow-soft: 0 4px 18px -2px rgba(4, 2, 16, 0.6), 0 14px 36px -10px rgba(4, 2, 16, 0.75);
+  --shadow-glow: 0 6px 26px -4px rgba(255, 46, 147, 0.42), 0 10px 32px -8px rgba(0, 240, 255, 0.24);
+  --shadow-dialog: 0 26px 68px -14px rgba(4, 2, 16, 0.9), 0 0 0 1px rgba(0, 240, 255, 0.28);
+}
+
+/* ==========================================================================
+   Thème 3 : Aurore Émeraude (Émeraude boréale & Turquoise vif)
+   ========================================================================== */
+.flashbackStudioRoot[data-fb-theme="aurora-emerald"] {
+  color-scheme: dark;
+
+  --bg-canvas: #051210;
+  --bg-panel: #0a1e1a;
+  --bg-panel-glass: rgba(10, 30, 26, 0.8);
+  --bg-elevated: #0f2923;
+  --bg-elevated-glass: rgba(15, 41, 35, 0.86);
+  --bg-interactive-hover: #173b33;
+
+  --border-subtle: rgba(16, 245, 160, 0.2);
+  --border-strong: rgba(16, 245, 160, 0.42);
+  --border-glow: rgba(0, 212, 255, 0.62);
+
+  --ink-primary: #eefff8;
+  --ink-secondary: #a8dec8;
+  --ink-muted: #6ea993;
+  --ink-on-accent: #041711;
+
+  --accent-primary: #10f5a0;
+  --accent-primary-hover: #3cffb7;
+  --accent-secondary: #00d4ff;
+  --accent-gradient: linear-gradient(135deg, #10f5a0 0%, #00d4b5 52%, #00b8ff 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #42ffba 0%, #24e5c7 52%, #29c6ff 100%);
+  --accent-soft-bg: rgba(16, 245, 160, 0.13);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(16, 245, 160, 0.35) 48%,
+    rgba(255, 255, 255, 0.45) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(16, 245, 160, 0.13) 0%,
+    rgba(0, 212, 255, 0.03) 50%,
+    rgba(0, 184, 255, 0.1) 100%
+  );
+
+  --ambient-orb-1: rgba(16, 245, 160, 0.22);
+  --ambient-orb-2: rgba(0, 212, 255, 0.18);
+  --ambient-orb-3: rgba(16, 185, 129, 0.16);
+  --grid-line-color: rgba(16, 245, 160, 0.05);
+
+  --focus-ring: #10f5a0;
+  --selection-bg: rgba(16, 245, 160, 0.3);
+  --selection-ink: #ecfff7;
+
+  --shadow-soft: 0 4px 18px -2px rgba(2, 12, 9, 0.6), 0 14px 36px -10px rgba(2, 12, 9, 0.74);
+  --shadow-glow: 0 6px 26px -4px rgba(16, 245, 160, 0.34), 0 10px 32px -8px rgba(0, 212, 255, 0.22);
+  --shadow-dialog: 0 26px 68px -14px rgba(2, 12, 9, 0.9), 0 0 0 1px rgba(16, 245, 160, 0.28);
+}
+
+/* ==========================================================================
+   Thème 4 : Solaire Rubis (Rouge incandescent & Ambre)
+   ========================================================================== */
+.flashbackStudioRoot[data-fb-theme="solar-crimson"] {
+  color-scheme: dark;
+
+  --bg-canvas: #12070a;
+  --bg-panel: #1d0c11;
+  --bg-panel-glass: rgba(29, 12, 17, 0.8);
+  --bg-elevated: #271118;
+  --bg-elevated-glass: rgba(39, 17, 24, 0.86);
+  --bg-interactive-hover: #381822;
+
+  --border-subtle: rgba(255, 61, 90, 0.24);
+  --border-strong: rgba(255, 159, 28, 0.45);
+  --border-glow: rgba(255, 159, 28, 0.65);
+
+  --ink-primary: #fff4f5;
+  --ink-secondary: #e7bcc4;
+  --ink-muted: #c28e98;
+  --ink-on-accent: #ffffff;
+
+  --accent-primary: #ff6b81;
+  --accent-primary-hover: #ff8598;
+  --accent-secondary: #ff9f1c;
+  --accent-gradient: linear-gradient(135deg, #c81e3a 0%, #b83b14 55%, #9a4a00 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #dc2646 0%, #cc461b 55%, #b35600 100%);
+  --accent-soft-bg: rgba(255, 61, 90, 0.15);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 159, 28, 0.36) 48%,
+    rgba(255, 255, 255, 0.46) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(255, 61, 90, 0.14) 0%,
+    rgba(255, 107, 53, 0.04) 50%,
+    rgba(255, 159, 28, 0.11) 100%
+  );
+
+  --ambient-orb-1: rgba(255, 61, 90, 0.25);
+  --ambient-orb-2: rgba(255, 159, 28, 0.2);
+  --ambient-orb-3: rgba(220, 38, 38, 0.18);
+  --grid-line-color: rgba(255, 159, 28, 0.05);
+
+  --focus-ring: #ff9f1c;
+  --selection-bg: rgba(255, 61, 90, 0.36);
+  --selection-ink: #ffffff;
+
+  --shadow-soft: 0 4px 18px -2px rgba(12, 2, 5, 0.62), 0 14px 36px -10px rgba(12, 2, 5, 0.78);
+  --shadow-glow: 0 6px 26px -4px rgba(255, 61, 90, 0.4), 0 10px 32px -8px rgba(255, 159, 28, 0.26);
+  --shadow-dialog: 0 26px 68px -14px rgba(12, 2, 5, 0.9), 0 0 0 1px rgba(255, 159, 28, 0.28);
+}
+
+/* ==========================================================================
+   Thème 5 : Prisme Clair (Blanc nacré, Cobalt électrique & Iris)
+   ========================================================================== */
+.flashbackStudioRoot[data-fb-theme="prism-light"] {
+  color-scheme: light;
+
+  --bg-canvas: #f5f7fd;
+  --bg-panel: #eceff9;
+  --bg-panel-glass: rgba(244, 246, 253, 0.82);
+  --bg-elevated: #ffffff;
+  --bg-elevated-glass: rgba(255, 255, 255, 0.9);
+  --bg-interactive-hover: #e4e8f7;
+
+  --border-subtle: rgba(59, 91, 255, 0.15);
+  --border-strong: rgba(59, 91, 255, 0.32);
+  --border-glow: rgba(147, 51, 234, 0.48);
+
+  --ink-primary: #14162b;
+  --ink-secondary: #3f4366;
+  --ink-muted: #52577a;
+  --ink-on-accent: #ffffff;
+
+  --accent-primary: #2b47d6;
+  --accent-primary-hover: #1f38ba;
+  --accent-secondary: #7e22ce;
+  --accent-gradient: linear-gradient(135deg, #2b47d6 0%, #6d28d9 55%, #be185d 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #1f38ba 0%, #5b21b6 55%, #9d174d 100%);
+  --accent-soft-bg: rgba(43, 71, 214, 0.1);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.52) 48%,
+    rgba(255, 255, 255, 0.72) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(59, 91, 255, 0.08) 0%,
+    rgba(124, 58, 237, 0.03) 50%,
+    rgba(236, 72, 153, 0.07) 100%
+  );
+
+  --ambient-orb-1: rgba(59, 91, 255, 0.16);
+  --ambient-orb-2: rgba(168, 85, 247, 0.14);
+  --ambient-orb-3: rgba(236, 72, 153, 0.11);
+  --grid-line-color: rgba(59, 91, 255, 0.045);
+
+  --focus-ring: #3b5bff;
+  --selection-bg: #dbeafe;
+  --selection-ink: #1e3a8a;
+
+  --status-ok-bg: #ecfdf5;
+  --status-ok-border: #a7f3d0;
+  --status-ok-ink: #065f46;
+
+  --status-warn-bg: #fef9e7;
+  --status-warn-border: #fde68a;
+  --status-warn-ink: #78350f;
+
+  --status-err-bg: #fff1f2;
+  --status-err-border: #fecdd3;
+  --status-err-ink: #9f1239;
+
+  --subj-cobalt-bg: #eef3ff;
+  --subj-cobalt-border: #c7d7fe;
+  --subj-cobalt-ink: #1e3a8a;
+  --subj-cobalt-solid: #2563eb;
+
+  --subj-coral-bg: #fff1ec;
+  --subj-coral-border: #fecbba;
+  --subj-coral-ink: #8a2c13;
+  --subj-coral-solid: #ea580c;
+
+  --subj-emerald-bg: #ecfdf5;
+  --subj-emerald-border: #a7f3d0;
+  --subj-emerald-ink: #065f46;
+  --subj-emerald-solid: #059669;
+
+  --subj-amber-bg: #fef9e7;
+  --subj-amber-border: #fde68a;
+  --subj-amber-ink: #78350f;
+  --subj-amber-solid: #d97706;
+
+  --subj-iris-bg: #f3eeff;
+  --subj-iris-border: #ddd6fe;
+  --subj-iris-ink: #4c1d95;
+  --subj-iris-solid: #7c3aed;
+
+  --subj-rose-bg: #fff0f5;
+  --subj-rose-border: #fbcfe8;
+  --subj-rose-ink: #831843;
+  --subj-rose-solid: #db2777;
+
+  --shadow-soft: 0 4px 14px -2px rgba(20, 22, 43, 0.06), 0 14px 32px -10px rgba(59, 91, 255, 0.1);
+  --shadow-glow: 0 8px 24px -6px rgba(59, 91, 255, 0.34), 0 10px 28px -8px rgba(147, 51, 234, 0.22);
+  --shadow-dialog: 0 24px 60px -14px rgba(20, 22, 43, 0.26);
+}
+
+/* ==========================================================================
+   Keyframes Cinétiques (GPU-composited : transform & opacity uniquement)
+   ========================================================================== */
+
+@keyframes flashyOrbA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(42px, 28px, 0) scale(1.08);
+  }
+}
+
+@keyframes flashyOrbB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-38px, -24px, 0) scale(1.1);
+  }
+}
+
+@keyframes flashyShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes goldMoteFloat {
+  0% {
+    transform: translate3d(0, 18px, 0) scale(0.6);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  82% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(14px, -110px, 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dialogEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdropEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.65;
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+
+.flashbackStudioRoot[data-fb-theme="ocean"] {
+  color-scheme: dark;
+  --bg-canvas: #04131f;
+  --bg-panel: #071f30;
+  --bg-panel-glass: rgba(7, 31, 48, 0.82);
+  --bg-elevated: #0d3247;
+  --bg-elevated-glass: rgba(13, 50, 71, 0.88);
+  --bg-interactive-hover: #14445c;
+  --border-subtle: rgba(56, 189, 248, 0.22);
+  --border-strong: rgba(56, 189, 248, 0.45);
+  --border-glow: rgba(103, 232, 249, 0.68);
+  --ink-primary: #e0f2fe;
+  --ink-secondary: #7dd3fc;
+  --ink-muted: #5cc8fa;
+  --ink-on-accent: #04131f;
+  --accent-primary: #38bdf8;
+  --accent-primary-hover: #7dd3fc;
+  --accent-secondary: #0284c7;
+  --accent-gradient: linear-gradient(135deg, #67e8f9 0%, #38bdf8 55%, #22d3ee 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #a5f3fc 0%, #7dd3fc 55%, #67e8f9 100%);
+  --accent-soft-bg: rgba(56, 189, 248, 0.16);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(103, 232, 249, 0.34) 48%,
+    rgba(255, 255, 255, 0.46) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(56, 189, 248, 0.13) 0%,
+    rgba(2, 132, 199, 0.04) 50%,
+    rgba(103, 232, 249, 0.1) 100%
+  );
+  --ambient-orb-1: rgba(6, 182, 212, 0.22);
+  --ambient-orb-2: rgba(2, 132, 199, 0.18);
+  --ambient-orb-3: rgba(103, 232, 249, 0.14);
+  --grid-line-color: rgba(56, 189, 248, 0.055);
+  --focus-ring: #38bdf8;
+  --selection-bg: rgba(6, 182, 212, 0.34);
+  --selection-ink: #f0f9ff;
+  --shadow-soft: 0 4px 18px -2px rgba(2, 10, 18, 0.6), 0 14px 36px -10px rgba(2, 10, 18, 0.74);
+  --shadow-glow: 0 6px 26px -4px rgba(56, 189, 248, 0.34), 0 10px 32px -8px rgba(2, 132, 199, 0.22);
+  --shadow-dialog: 0 26px 68px -14px rgba(2, 10, 18, 0.9), 0 0 0 1px rgba(56, 189, 248, 0.28);
+}
+
+.flashbackStudioRoot[data-fb-theme="forest"] {
+  color-scheme: dark;
+  --bg-canvas: #01140e;
+  --bg-panel: #022c22;
+  --bg-panel-glass: rgba(2, 44, 34, 0.82);
+  --bg-elevated: #064e3b;
+  --bg-elevated-glass: rgba(6, 78, 59, 0.88);
+  --bg-interactive-hover: #065f46;
+  --border-subtle: rgba(52, 211, 153, 0.22);
+  --border-strong: rgba(52, 211, 153, 0.45);
+  --border-glow: rgba(134, 239, 172, 0.68);
+  --ink-primary: #d1fae5;
+  --ink-secondary: #86efac;
+  --ink-muted: #5eead4;
+  --ink-on-accent: #01140e;
+  --accent-primary: #4ade80;
+  --accent-primary-hover: #86efac;
+  --accent-secondary: #15803d;
+  --accent-gradient: linear-gradient(135deg, #86efac 0%, #4ade80 55%, #22c55e 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #bbf7d0 0%, #86efac 55%, #4ade80 100%);
+  --accent-soft-bg: rgba(74, 222, 128, 0.14);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(74, 222, 128, 0.34) 48%,
+    rgba(255, 255, 255, 0.44) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(74, 222, 128, 0.12) 0%,
+    rgba(16, 185, 129, 0.04) 50%,
+    rgba(134, 239, 172, 0.1) 100%
+  );
+  --ambient-orb-1: rgba(34, 197, 94, 0.22);
+  --ambient-orb-2: rgba(16, 185, 129, 0.18);
+  --ambient-orb-3: rgba(134, 239, 172, 0.14);
+  --grid-line-color: rgba(74, 222, 128, 0.05);
+  --focus-ring: #4ade80;
+  --selection-bg: rgba(34, 197, 94, 0.34);
+  --selection-ink: #ecfdf5;
+  --shadow-soft: 0 4px 18px -2px rgba(1, 14, 10, 0.62), 0 14px 36px -10px rgba(1, 14, 10, 0.76);
+  --shadow-glow: 0 6px 26px -4px rgba(74, 222, 128, 0.32), 0 10px 32px -8px rgba(16, 185, 129, 0.22);
+  --shadow-dialog: 0 26px 68px -14px rgba(1, 14, 10, 0.9), 0 0 0 1px rgba(74, 222, 128, 0.28);
+}
+
+.flashbackStudioRoot[data-fb-theme="sunset"] {
+  color-scheme: dark;
+  --bg-canvas: #13002b;
+  --bg-panel: #2e1065;
+  --bg-panel-glass: rgba(46, 16, 101, 0.82);
+  --bg-elevated: #4c1d95;
+  --bg-elevated-glass: rgba(76, 29, 149, 0.88);
+  --bg-interactive-hover: #5b21b6;
+  --border-subtle: rgba(251, 113, 133, 0.24);
+  --border-strong: rgba(251, 113, 133, 0.48);
+  --border-glow: rgba(253, 164, 175, 0.72);
+  --ink-primary: #f5f3ff;
+  --ink-secondary: #e2dbff;
+  --ink-muted: #d1c4fd;
+  --ink-on-accent: #ffffff;
+  --accent-primary: #fda4af;
+  --accent-primary-hover: #fecdd3;
+  --accent-secondary: #be123c;
+  --accent-gradient: linear-gradient(135deg, #be123c 0%, #9f1239 55%, #881337 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #e11d48 0%, #be123c 55%, #9f1239 100%);
+  --accent-soft-bg: rgba(244, 63, 94, 0.18);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(253, 164, 175, 0.34) 48%,
+    rgba(255, 255, 255, 0.44) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(251, 113, 133, 0.14) 0%,
+    rgba(139, 92, 246, 0.06) 50%,
+    rgba(253, 164, 175, 0.1) 100%
+  );
+  --ambient-orb-1: rgba(244, 63, 94, 0.24);
+  --ambient-orb-2: rgba(139, 92, 246, 0.2);
+  --ambient-orb-3: rgba(253, 164, 175, 0.14);
+  --grid-line-color: rgba(253, 164, 175, 0.055);
+  --focus-ring: #fda4af;
+  --selection-bg: rgba(244, 63, 94, 0.34);
+  --selection-ink: #ffffff;
+  --shadow-soft: 0 4px 18px -2px rgba(13, 0, 32, 0.62), 0 14px 36px -10px rgba(13, 0, 32, 0.78);
+  --shadow-glow: 0 6px 26px -4px rgba(244, 63, 94, 0.38), 0 10px 32px -8px rgba(139, 92, 246, 0.26);
+  --shadow-dialog: 0 26px 68px -14px rgba(13, 0, 32, 0.9), 0 0 0 1px rgba(253, 164, 175, 0.28);
+}
+
+.flashbackStudioRoot[data-fb-theme="monochrome"] {
+  color-scheme: dark;
+  --bg-canvas: #000000;
+  --bg-panel: #0c0c0c;
+  --bg-panel-glass: rgba(12, 12, 12, 0.86);
+  --bg-elevated: #171717;
+  --bg-elevated-glass: rgba(23, 23, 23, 0.9);
+  --bg-interactive-hover: #262626;
+  --border-subtle: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.34);
+  --border-glow: rgba(255, 255, 255, 0.65);
+  --ink-primary: #f5f5f5;
+  --ink-secondary: #d4d4d4;
+  --ink-muted: #a3a3a3;
+  --ink-on-accent: #000000;
+  --accent-primary: #ffffff;
+  --accent-primary-hover: #e5e5e5;
+  --accent-secondary: #a3a3a3;
+  --accent-gradient: linear-gradient(135deg, #ffffff 0%, #e5e5e5 55%, #bdbdbd 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #ffffff 0%, #f5f5f5 100%);
+  --accent-soft-bg: rgba(255, 255, 255, 0.12);
+  --shimmer-sheen: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.28) 48%,
+    rgba(255, 255, 255, 0.45) 52%,
+    transparent 80%
+  );
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(163, 163, 163, 0.03) 50%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  --ambient-orb-1: rgba(255, 255, 255, 0.08);
+  --ambient-orb-2: rgba(163, 163, 163, 0.08);
+  --ambient-orb-3: rgba(255, 255, 255, 0.05);
+  --grid-line-color: rgba(255, 255, 255, 0.045);
+  --focus-ring: #ffffff;
+  --selection-bg: rgba(255, 255, 255, 0.28);
+  --selection-ink: #ffffff;
+  --shadow-soft: 0 4px 18px -2px rgba(0, 0, 0, 0.72), 0 14px 36px -10px rgba(0, 0, 0, 0.85);
+  --shadow-glow: 0 6px 26px -4px rgba(255, 255, 255, 0.18), 0 10px 32px -8px rgba(255, 255, 255, 0.1);
+  --shadow-dialog: 0 26px 68px -14px rgba(0, 0, 0, 0.94), 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+/* ==========================================================================
+   Mise en page éditoriale riche de la Vue HTML Générée (styled_html sanitisé)
+   ========================================================================== */
+.flashbackStudioRoot .course-rich {
+  max-width: 100%;
+  width: 100%;
+  line-height: 1.72;
+  color: var(--ink-primary);
+}
+
+.flashbackStudioRoot .course-rich h1,
+.flashbackStudioRoot .course-rich h2,
+.flashbackStudioRoot .course-rich h3 {
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  margin-top: 1.8em;
+  margin-bottom: 0.55em;
+}
+
+.flashbackStudioRoot .course-rich h1:first-child,
+.flashbackStudioRoot .course-rich h2:first-child {
+  margin-top: 0;
+}
+
+.flashbackStudioRoot .course-rich blockquote,
+.flashbackStudioRoot .course-rich aside {
+  margin: 1.25rem 0;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-soft-bg);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.flashbackStudioRoot .course-rich mark {
+  background-color: var(--subj-amber-bg);
+  color: var(--subj-amber-ink);
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+}
+
+.flashbackStudioRoot .course-rich table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.25rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.flashbackStudioRoot .course-rich th,
+.flashbackStudioRoot .course-rich td {
+  border: 1px solid var(--border-subtle);
+  padding: 0.6rem 0.85rem;
+  text-align: left;
+}
+
+.flashbackStudioRoot .course-rich th {
+  background-color: var(--bg-panel);
+}
