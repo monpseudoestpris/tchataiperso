@@ -279,6 +279,7 @@ export function FinanceDossierPanel({
   onOpenHelp,
   onOpenInsiders,
   onOpenPeers,
+  onOpenSlides,
 }: {
   symbol: string;
   syncVersion?: number;
@@ -287,6 +288,7 @@ export function FinanceDossierPanel({
   onOpenHelp?: (guide?: FinanceHelpGuideId) => void;
   onOpenInsiders?: (symbol: string) => void;
   onOpenPeers?: () => void;
+  onOpenSlides?: () => void;
 }) {
   const [state, setState] = useState<{ symbol: string; data: FinancialDossier | null; error: string | null }>({
     symbol: "",
@@ -532,6 +534,17 @@ export function FinanceDossierPanel({
             >
               <GitCompareArrows size={12} />
               <span>Concurrents</span>
+            </button>
+          )}
+          {onOpenSlides && (
+            <button
+              type="button"
+              className="finance-tf-btn finance-help-inline-btn"
+              onClick={onOpenSlides}
+              title="Générer 1 à 2 slides condensées au style fait à la main fun (Gemini 4 Neon + Nano Banana 3)"
+            >
+              <Sparkles size={12} />
+              <span>Fiche Slides</span>
             </button>
           )}
           {dossier.uncle_stock_catalog && (

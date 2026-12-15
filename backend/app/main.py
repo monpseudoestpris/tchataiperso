@@ -30,6 +30,7 @@ from .routers import (
     finance as finance_router,
     finance_game as finance_game_router,
     finance_portfolio as finance_portfolio_router,
+    finance_slides as finance_slides_router,
     hermes,
     hermes_mcp,
     images,
@@ -239,6 +240,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(finance_router.router, prefix="/api/finance", tags=["finance"])
     app.include_router(finance_game_router.router, prefix="/api/finance/game", tags=["finance-game"])
     app.include_router(finance_portfolio_router.router, prefix="/api/finance/portfolios", tags=["finance-portfolio"])
+    app.include_router(finance_slides_router.router, prefix="/api/finance/slides", tags=["finance-slides"])
     from .flashback.routers import include_flashback_routers
 
     include_flashback_routers(app)

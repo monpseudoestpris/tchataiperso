@@ -2,7 +2,7 @@ import secrets
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, true
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .base_prompt import BASE_USER_PROMPT
@@ -544,6 +544,30 @@ class FinanceStockMoat(Base):
     quantitative_signals: Mapped[list] = mapped_column(JSON, default=list)
     summary_markdown: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class FinanceStockSlideDeck(Base):
+    """Fiche de synthèse visuelle (1 à 2 slides Nano Banana 3) générée pour une action."""
+
+    __tablename__ = "finance_stock_slide_decks"
+    __table_args__ = (
+        Index("ix_finance_stock_slide_decks_user_symbol_created", "user_id", "symbol", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    company_name: Mapped[str] = mapped_column(String(200), default="")
+    slide_count: Mapped[int] = mapped_column(Integer, default=2)  # 1 | 2
+    style_preset: Mapped[str] = mapped_column(String(40), default="sketchnote_fun")
+    include_web_search: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(24), default="ready")  # ready | partial | error
+    text_model: Mapped[str] = mapped_column(String(120), default="")
+    image_model: Mapped[str] = mapped_column(String(120), default="")
+    data_snapshot_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    slides_json: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
 class VisualDocument(Base):

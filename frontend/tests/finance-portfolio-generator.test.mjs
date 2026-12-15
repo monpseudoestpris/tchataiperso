@@ -21,6 +21,55 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
+test("adjustWeightAndRebalance keeps total at exactly 100% when moving any slider", () => {
+  const { adjustWeightAndRebalance, sumPositiveWeights } = loadTsModule(
+    "lib/finance-portfolio-generator-helpers.ts",
+  );
+  const keys = ["europe", "north_america", "asia_pacific", "emerging_other"];
+
+  // 1. Cas nominal : 50/35/15/0 → monter Europe à 70 % réduit proportionnellement US et Asie
+  const r1 = adjustWeightAndRebalance(
+    { europe: 50, north_america: 35, asia_pacific: 15, emerging_other: 0 },
+    keys,
+    "europe",
+    70,
+  );
+  assert.equal(r1.europe, 70);
+  assert.equal(r1.north_america, 21);
+  assert.equal(r1.asia_pacific, 9);
+  assert.equal(r1.emerging_other, 0);
+  assert.equal(sumPositiveWeights(r1), 100);
+
+  // 2. Cas extrême : baisser depuis 100/0/0/0 à 40 % répartit les 60 % restants sur les autres zones
+  const r2 = adjustWeightAndRebalance(
+    { europe: 100, north_america: 0, asia_pacific: 0, emerging_other: 0 },
+    keys,
+    "europe",
+    40,
+  );
+  assert.equal(r2.europe, 40);
+  assert.equal(r2.north_america, 20);
+  assert.equal(r2.asia_pacific, 20);
+  assert.equal(r2.emerging_other, 20);
+  assert.equal(sumPositiveWeights(r2), 100);
+
+  // 3. Cas 100 % sur une réglette : toutes les autres passent à 0 %
+  const r3 = adjustWeightAndRebalance(
+    { europe: 50, north_america: 35, asia_pacific: 15, emerging_other: 0 },
+    keys,
+    "north_america",
+    100,
+  );
+  assert.equal(r3.north_america, 100);
+  assert.equal(r3.europe, 0);
+  assert.equal(r3.asia_pacific, 0);
+  assert.equal(sumPositiveWeights(r3), 100);
+
+  // 4. Cas secteur unique sélectionné : reste toujours à 100 %
+  const r4 = adjustWeightAndRebalance({ Technology: 100 }, ["Technology"], "Technology", 40);
+  assert.equal(r4.Technology, 100);
+});
+
 test("equalizeActiveKeys distributes exactly 100% across selected sectors", () => {
   const { equalizeActiveKeys, sumPositiveWeights } = loadTsModule("lib/finance-portfolio-generator-helpers.ts");
   const all = ["Technology", "Healthcare", "Industrials", "Energy"];

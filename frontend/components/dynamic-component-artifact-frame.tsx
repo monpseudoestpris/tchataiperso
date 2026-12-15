@@ -1,7 +1,7 @@
 "use client";
 
 import { LoaderCircle, Send, Sparkles, Square } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   errorMessage,
   streamComponentArtifactUi,
@@ -34,6 +34,7 @@ export function DynamicComponentArtifactFrame({
 }) {
   const [streamedHtml, setStreamedHtml] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
+  const [streamLines, setStreamLines] = useState(0);
   const [promptText, setPromptText] = useState("");
   const [streamError, setStreamError] = useState<string | null>(null);
   const [viewport, setViewport] = useState<ArtifactViewport>("desktop");
@@ -79,6 +80,7 @@ export function DynamicComponentArtifactFrame({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setStreaming(true);
+    setStreamLines(0);
 
     try {
       await streamComponentArtifactUi(
@@ -91,12 +93,10 @@ export function DynamicComponentArtifactFrame({
         },
         {
           onChunk: (_delta, accumulated) => {
-            const stripped = accumulated
-              .replace(/^\s*```(?:html)?\s*\n?/i, "")
-              .replace(/\n?```\s*$/, "");
-            if (stripped.includes("<body") || stripped.length > 180) {
-              setStreamedHtml(stripped);
-            }
+            // Ne jamais réinjecter srcDoc à chaque chunk : on met seulement à jour le compteur
+            // de lignes pour éviter le clignotement continu de l'iframe pendant la génération.
+            const nextLines = accumulated ? accumulated.split("\n").length : 0;
+            setStreamLines(prev => (prev === nextLines ? prev : nextLines));
           },
           onDone: (detail) => {
             setStreamedHtml(detail.custom_html || "");
@@ -114,6 +114,7 @@ export function DynamicComponentArtifactFrame({
       }
     } finally {
       setStreaming(false);
+      setStreamLines(0);
     }
   }
 
@@ -125,9 +126,10 @@ export function DynamicComponentArtifactFrame({
     setPickedElement(null);
   }
 
-  const renderedSrcDoc = effectiveHtml
-    ? injectArtifactInspectorHtml(injectSandboxStorageShim(effectiveHtml))
-    : "";
+  const renderedSrcDoc = useMemo(
+    () => (effectiveHtml ? injectArtifactInspectorHtml(injectSandboxStorageShim(effectiveHtml)) : ""),
+    [effectiveHtml],
+  );
 
   return (
     <div className={styles.panelCard} style={{ padding: 0, overflow: "hidden" }}>
@@ -201,6 +203,29 @@ export function DynamicComponentArtifactFrame({
             }}
             iframeRef={iframeRef}
           />
+          {streaming && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "8px 14px",
+                fontSize: 12.5,
+                color: "var(--ink-secondary)",
+                background: "var(--bg-subtle)",
+                borderBottom: "1px solid var(--border-subtle)",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              <LoaderCircle size={14} className={styles.spin} />
+              <span>
+                Mise à jour de l&apos;Artifact UI en cours
+                {streamLines > 0 ? ` (${streamLines} lignes)` : ""}… L&apos;aperçu s&apos;actualisera dès la fin sans clignotement.
+              </span>
+            </div>
+          )}
           <div
             style={{
               display: "flex",
@@ -227,11 +252,12 @@ export function DynamicComponentArtifactFrame({
           </div>
         </>
       ) : (
-        <div style={{ padding: 28, textAlign: "center", color: "var(--ink-muted)", fontSize: 13 }}>
+        <div style={{ padding: 28, textAlign: "center", color: "var(--ink-muted)", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
           {streaming ? (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <LoaderCircle size={16} className={styles.spin} />
-              Construction de votre Artifact UI sur-mesure en direct…
+              Construction de votre Artifact UI sur-mesure en direct
+              {streamLines > 0 ? ` (${streamLines} lignes)` : ""}…
             </span>
           ) : (
             "Cliquez sur « Générer l'Artifact UI » ci-dessus pour voir la page dédiée du composant se construire en temps réel."

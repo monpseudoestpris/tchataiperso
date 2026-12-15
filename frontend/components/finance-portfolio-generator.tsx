@@ -29,6 +29,7 @@ import {
   type PortfolioBuilderPreviewCountResponse,
 } from "@/lib/api";
 import {
+  adjustWeightAndRebalance,
   buildRecipeSummaryChips,
   buildZoneWeightsPayload,
   equalizeActiveKeys,
@@ -49,6 +50,7 @@ type FinancePortfolioGeneratorProps = {
   onOpenStock: (target: string, displayName: string, openTab: "fundamentals" | "chart_tech") => void | Promise<void>;
 };
 
+const SIMPLE_ZONE_IDS: readonly SimpleZoneId[] = ["europe", "north_america", "asia_pacific", "emerging_other"];
 const QUICK_LINE_COUNTS = [5, 8, 10, 12, 15, 20] as const;
 type TopRecipeId = "balanced" | "quality" | "dividend" | "value" | "pea" | "blank" | "custom";
 
@@ -702,7 +704,7 @@ export function FinancePortfolioGenerator({ onCreatedPocket, onOpenStock }: Fina
                                 setEurozonePct(Math.round(q * 0.7));
                                 setEuropeExEuroPct(q - Math.round(q * 0.7));
                               } else {
-                                setSimpleZones(prev => ({ ...prev, [z.id]: q }));
+                                setSimpleZones(prev => adjustWeightAndRebalance(prev, SIMPLE_ZONE_IDS, z.id, q));
                               }
                               setActiveRecipe("custom");
                             }}
@@ -729,13 +731,14 @@ export function FinancePortfolioGenerator({ onCreatedPocket, onOpenStock }: Fina
                         type="range"
                         min={0}
                         max={100}
-                        step={5}
+                        step={1}
                         className={styles.slider}
                         aria-label={`Pourcentage ${z.label}`}
                         disabled={z.id === "europe" && detailedEurope}
                         value={Math.min(100, val)}
                         onChange={e => {
-                          setSimpleZones(prev => ({ ...prev, [z.id]: Number(e.target.value) }));
+                          const nextVal = Number(e.target.value);
+                          setSimpleZones(prev => adjustWeightAndRebalance(prev, SIMPLE_ZONE_IDS, z.id, nextVal));
                           setActiveRecipe("custom");
                         }}
                       />
@@ -750,10 +753,8 @@ export function FinancePortfolioGenerator({ onCreatedPocket, onOpenStock }: Fina
                           value={val}
                           onChange={e => {
                             const parsed = parseFrenchNumber(e.target.value);
-                            setSimpleZones(prev => ({
-                              ...prev,
-                              [z.id]: parsed != null && parsed >= 0 ? Math.min(100, parsed) : 0,
-                            }));
+                            const nextVal = parsed != null && parsed >= 0 ? Math.min(100, parsed) : 0;
+                            setSimpleZones(prev => adjustWeightAndRebalance(prev, SIMPLE_ZONE_IDS, z.id, nextVal));
                             setActiveRecipe("custom");
                           }}
                         />
@@ -796,7 +797,36 @@ export function FinancePortfolioGenerator({ onCreatedPocket, onOpenStock }: Fina
                     max={100}
                     className={styles.input}
                     value={eurozonePct}
-                    onChange={e => setEurozonePct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                    onChange={e => {
+                      const nextEz = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                      if (peaOnly) {
+                        setEurozonePct(nextEz);
+                        setEuropeExEuroPct(Math.round((100 - nextEz) * 10) / 10);
+                      } else {
+                        const reb = adjustWeightAndRebalance(
+                          {
+                            eurozone: eurozonePct,
+                            europe_ex_euro: europeExEuroPct,
+                            north_america: simpleZones.north_america,
+                            asia_pacific: simpleZones.asia_pacific,
+                            emerging_other: simpleZones.emerging_other,
+                          },
+                          ["eurozone", "europe_ex_euro", "north_america", "asia_pacific", "emerging_other"],
+                          "eurozone",
+                          nextEz,
+                        );
+                        setEurozonePct(reb.eurozone);
+                        setEuropeExEuroPct(reb.europe_ex_euro);
+                        setSimpleZones(prev => ({
+                          ...prev,
+                          europe: Math.round((reb.eurozone + reb.europe_ex_euro) * 10) / 10,
+                          north_america: reb.north_america,
+                          asia_pacific: reb.asia_pacific,
+                          emerging_other: reb.emerging_other,
+                        }));
+                      }
+                      setActiveRecipe("custom");
+                    }}
                   />
                 </label>
                 <label className={styles.field}>
@@ -810,7 +840,36 @@ export function FinancePortfolioGenerator({ onCreatedPocket, onOpenStock }: Fina
                     max={100}
                     className={styles.input}
                     value={europeExEuroPct}
-                    onChange={e => setEuropeExEuroPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                    onChange={e => {
+                      const nextEx = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                      if (peaOnly) {
+                        setEuropeExEuroPct(nextEx);
+                        setEurozonePct(Math.round((100 - nextEx) * 10) / 10);
+                      } else {
+                        const reb = adjustWeightAndRebalance(
+                          {
+                            eurozone: eurozonePct,
+                            europe_ex_euro: europeExEuroPct,
+                            north_america: simpleZones.north_america,
+                            asia_pacific: simpleZones.asia_pacific,
+                            emerging_other: simpleZones.emerging_other,
+                          },
+                          ["eurozone", "europe_ex_euro", "north_america", "asia_pacific", "emerging_other"],
+                          "europe_ex_euro",
+                          nextEx,
+                        );
+                        setEurozonePct(reb.eurozone);
+                        setEuropeExEuroPct(reb.europe_ex_euro);
+                        setSimpleZones(prev => ({
+                          ...prev,
+                          europe: Math.round((reb.eurozone + reb.europe_ex_euro) * 10) / 10,
+                          north_america: reb.north_america,
+                          asia_pacific: reb.asia_pacific,
+                          emerging_other: reb.emerging_other,
+                        }));
+                      }
+                      setActiveRecipe("custom");
+                    }}
                   />
                 </label>
               </div>
@@ -895,14 +954,15 @@ export function FinancePortfolioGenerator({ onCreatedPocket, onOpenStock }: Fina
                       <span className={styles.countBadge}>Cible</span>
                       <input
                         type="range"
-                        min={5}
-                        max={80}
+                        min={0}
+                        max={100}
                         step={1}
                         className={styles.slider}
                         aria-label={`Poids secteur ${meta?.label || secId}`}
-                        value={Math.min(80, val)}
+                        value={Math.min(100, val)}
                         onChange={e => {
-                          setSectorWeights(prev => ({ ...prev, [secId]: Number(e.target.value) }));
+                          const nextVal = Number(e.target.value);
+                          setSectorWeights(prev => adjustWeightAndRebalance(prev, activeSectors, secId, nextVal));
                           setActiveRecipe("custom");
                         }}
                       />
@@ -915,10 +975,8 @@ export function FinancePortfolioGenerator({ onCreatedPocket, onOpenStock }: Fina
                           value={val}
                           onChange={e => {
                             const parsed = parseFrenchNumber(e.target.value);
-                            setSectorWeights(prev => ({
-                              ...prev,
-                              [secId]: parsed != null && parsed >= 0 ? Math.min(100, parsed) : 0,
-                            }));
+                            const nextVal = parsed != null && parsed >= 0 ? Math.min(100, parsed) : 0;
+                            setSectorWeights(prev => adjustWeightAndRebalance(prev, activeSectors, secId, nextVal));
                             setActiveRecipe("custom");
                           }}
                         />

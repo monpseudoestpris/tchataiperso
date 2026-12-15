@@ -53,6 +53,7 @@ import {
   type IndicatorParamsMap,
 } from "@/lib/indicator-params";
 import { FinanceMoatPanel } from "@/components/finance-moat-panel";
+import { FinanceSlidesPanel } from "@/components/finance-slides-panel";
 import { FinancePeersPanel } from "@/components/finance-peers-panel";
 import { FinanceNewsPanel } from "@/components/finance-news-panel";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
@@ -225,6 +226,7 @@ type ActiveTab =
   | "ai_history"
   | "news"
   | "reports"
+  | "slides"
   | "debug";
 
 const WATCHLIST_SEED_STORAGE_KEY = "clair_watchlist_seeded_v1";
@@ -3429,6 +3431,15 @@ export function FinanceModal({
                     </button>
                     <button
                       type="button"
+                      className={`finance-tab-btn ${activeTab === "slides" ? "active" : ""}`}
+                      onClick={() => setActiveTab("slides")}
+                      title="Générer 1 à 2 slides fun condensées (Gemini 4 Neon + Nano Banana 3)"
+                    >
+                      <Sparkles size={15} />
+                      <span>Fiche Slides</span>
+                    </button>
+                    <button
+                      type="button"
                       className={`finance-tab-btn ${activeTab === "debug" ? "active" : ""}`}
                       onClick={() => setActiveTab("debug")}
                       title="Audit complet : toutes les métriques fondamentales, formules et détails de calcul"
@@ -3452,6 +3463,7 @@ export function FinanceModal({
                         switchMainTab("insiders");
                       }}
                       onOpenPeers={() => setActiveTab("peers")}
+                      onOpenSlides={() => setActiveTab("slides")}
                     />
                   </div>
                 )}
@@ -3864,6 +3876,16 @@ export function FinanceModal({
                       companyName={data.long_name || data.short_name || data.symbol}
                       onInsertIntoChat={onInsertIntoChat}
                       onOpenReportAsDoc={onOpenReportAsDoc}
+                    />
+                  </div>
+                )}
+
+                {/* Tab 8b: Fiche Slides (Gemini 4 Neon + Nano Banana 3) */}
+                {(activeTab === "slides" || mountedSubTabs.slides) && (
+                  <div className="finance-tab-content" hidden={activeTab !== "slides"}>
+                    <FinanceSlidesPanel
+                      symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
+                      companyName={data.long_name || data.short_name || data.symbol}
                     />
                   </div>
                 )}

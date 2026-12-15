@@ -96,4 +96,16 @@ test("Unified Artifact Pattern (<clair-artifact>, v1..vN versioning, Click-to-Ed
   assert.doesNotMatch(cardCss, /#[0-9a-fA-F]{3,8}\b/);
   assert.match(cardCss, /prefers-reduced-motion:\s*reduce/);
   assert.match(cardCss, /tabular-nums/);
+
+  // 5. Anti-flicker during streaming: never mutate iframe srcDoc on every token chunk
+  const codeCanvasSrc = fs.readFileSync(
+    path.join(rootDir, "components", "code-canvas.tsx"),
+    "utf8",
+  );
+  assert.match(codeCanvasSrc, /isStreamingFiles\s*\?\s*null\s*:\s*buildCanvasPreviewHtml/);
+  assert.match(codeCanvasSrc, /isStreamingFiles\s*\?\s*"code"/);
+  assert.match(codeCanvasSrc, /committedPreviewHtml/);
+  const onChunkBlock = compFrameSrc.match(/onChunk:[\s\S]*?(?=onDone:)/)?.[0] ?? "";
+  assert.ok(onChunkBlock.length > 0);
+  assert.doesNotMatch(onChunkBlock, /setStreamedHtml\(/);
 });

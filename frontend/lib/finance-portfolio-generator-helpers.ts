@@ -213,6 +213,66 @@ export function equalizeActiveKeys(allKeys: readonly string[], activeKeys: reado
 }
 
 /**
+ * Met à jour `changedId` à `newValue` (borné à [0, 100]) et réajuste automatiquement
+ * les autres éléments de `ids` pour que la somme reste exactement égale à 100 %.
+ */
+export function adjustWeightAndRebalance<T extends string>(
+  weights: Record<T, number>,
+  ids: readonly T[],
+  changedId: T,
+  newValue: number,
+): Record<T, number> {
+  const out = { ...weights };
+  const activeIds = ids.filter((id, idx) => ids.indexOf(id) === idx);
+  if (activeIds.length === 0) return out;
+  if (activeIds.length === 1 && activeIds[0] === changedId) {
+    out[changedId] = 100;
+    return out;
+  }
+
+  const clamped = Math.max(0, Math.min(100, Math.round((Number.isFinite(newValue) ? newValue : 0) * 10) / 10));
+  out[changedId] = clamped;
+
+  const others = activeIds.filter(id => id !== changedId);
+  const remaining = Math.max(0, Math.round((100 - clamped) * 10) / 10);
+
+  if (remaining <= 0) {
+    for (const id of others) out[id] = 0;
+    return out;
+  }
+
+  let othersSum = 0;
+  for (const id of others) {
+    const v = weights[id];
+    if (Number.isFinite(v) && v > 0) othersSum += v;
+  }
+
+  // Répartition en dixièmes de % (entiers sur 1000) par méthode des plus forts restes pour garantir somme === 100.0 %
+  const remTenths = Math.round(remaining * 10);
+  const rawTenths = others.map(id => {
+    const base =
+      othersSum > 0 ? Math.max(0, Number.isFinite(weights[id]) ? weights[id] : 0) / othersSum : 1 / others.length;
+    const exact = base * remTenths;
+    const floored = Math.floor(exact);
+    return { id, floored, frac: exact - floored };
+  });
+
+  const assignedTenths = rawTenths.reduce((acc, item) => acc + item.floored, 0);
+  const deficit = remTenths - assignedTenths;
+  if (deficit > 0) {
+    const byFrac = [...rawTenths].sort((a, b) => b.frac - a.frac);
+    for (let i = 0; i < deficit; i += 1) {
+      byFrac[i % byFrac.length].floored += 1;
+    }
+  }
+
+  for (const item of rawTenths) {
+    out[item.id] = item.floored / 10;
+  }
+  return out;
+}
+
+/**
  * Complète automatiquement `targetKey` avec le reste manquant pour atteindre 100 %.
  */
 export function fillRemainderForKey<T extends string>(

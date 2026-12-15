@@ -264,6 +264,7 @@ export function CodeCanvas({
   }, [aiFiles, overrides, customFiles]);
 
   const streamingFile = useMemo(() => files.find(file => file.streaming), [files]);
+  const isStreamingFiles = Boolean(streaming && streamingFile);
 
   useEffect(() => {
     onFilesChange?.(files);
@@ -280,10 +281,30 @@ export function CodeCanvas({
     return files[0];
   }, [files, selectedPath, streaming, streamingFile]);
 
-  const previewHtml = useMemo(() => buildCanvasPreviewHtml(files, bricks), [files, bricks]);
-  const canPreview = previewHtml !== null;
+  const hasHtmlFile = useMemo(() => files.some(f => /\.html?$/i.test(f.path)), [files]);
+  // Ne jamais recalculer ni injecter srcDoc à chaque token de streaming : évite le clignotement
+  // continu de l'iframe (destructions/rechargements 30-60x/s sur du HTML incomplet).
+  const livePreviewHtml = useMemo(
+    () => (isStreamingFiles ? null : buildCanvasPreviewHtml(files, bricks)),
+    [files, bricks, isStreamingFiles],
+  );
+  const [committedPreviewHtml, setCommittedPreviewHtml] = useState<string | null>(() =>
+    isStreamingFiles ? null : livePreviewHtml,
+  );
+  if (!isStreamingFiles && livePreviewHtml !== committedPreviewHtml) {
+    setCommittedPreviewHtml(livePreviewHtml);
+  }
+  const previewHtml = isStreamingFiles ? committedPreviewHtml : livePreviewHtml;
+  const canPreview = previewHtml !== null || hasHtmlFile;
   const viewMode: "diagram" | "code" | "preview" =
-    userViewMode ?? (files.length === 0 ? "diagram" : canPreview ? "preview" : "code");
+    userViewMode ??
+    (files.length === 0
+      ? "diagram"
+      : isStreamingFiles
+        ? "code"
+        : canPreview
+          ? "preview"
+          : "code");
   const canIntegrateApp =
     canPreview || files.some(f => /\.(?:html?|css|mjs|js)$/i.test(f.path));
 
@@ -801,6 +822,50 @@ export function CodeCanvas({
             savingToPages={savingToPages}
             iframeRef={previewIframeRef}
           />
+          {isStreamingFiles && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "8px 14px",
+                fontSize: 12.5,
+                color: "var(--ink-secondary)",
+                background: "var(--bg-subtle)",
+                borderBottom: "1px solid var(--border-subtle)",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <LoaderCircle size={14} className="spin" />
+                <span>
+                  {previewHtml
+                    ? `Mise à jour de l'Artifact en cours (${lineCount} lignes)… L'aperçu s'actualisera à la fin sans clignotement.`
+                    : `Génération de l'Artifact en direct (${lineCount} lignes)… L'aperçu s'affichera dès la fin.`}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewMode("code")}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border-subtle)",
+                  background: "var(--bg-surface)",
+                  color: "var(--ink-primary)",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                Voir le code en direct
+              </button>
+            </div>
+          )}
           <div
             style={{
               flex: 1,
@@ -812,26 +877,49 @@ export function CodeCanvas({
               overflow: "auto",
             }}
           >
-            <iframe
-              ref={previewIframeRef}
-              key={previewNonce}
-              className="code-canvas-iframe"
-              style={
-                viewport === "desktop"
-                  ? { width: "100%", height: "100%" }
-                  : {
-                      width: viewport === "tablet" ? 768 : 390,
-                      maxWidth: "100%",
-                      height: "100%",
-                      borderRadius: 12,
-                      border: "1px solid var(--border-subtle)",
-                      boxShadow: "var(--shadow-md)",
-                    }
-              }
-              title="Aperçu de l'application Canvas"
-              sandbox="allow-scripts allow-forms allow-modals allow-downloads"
-              srcDoc={previewHtml ?? ""}
-            />
+            {previewHtml ? (
+              <iframe
+                ref={previewIframeRef}
+                key={previewNonce}
+                className="code-canvas-iframe"
+                style={
+                  viewport === "desktop"
+                    ? { width: "100%", height: "100%" }
+                    : {
+                        width: viewport === "tablet" ? 768 : 390,
+                        maxWidth: "100%",
+                        height: "100%",
+                        borderRadius: 12,
+                        border: "1px solid var(--border-subtle)",
+                        boxShadow: "var(--shadow-md)",
+                      }
+                }
+                title="Aperçu de l'application Canvas"
+                sandbox="allow-scripts allow-forms allow-modals allow-downloads"
+                srcDoc={previewHtml}
+              />
+            ) : (
+              <div
+                style={{
+                  margin: "auto",
+                  padding: "24px 20px",
+                  textAlign: "center",
+                  color: "var(--ink-muted)",
+                  fontSize: 13.5,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 10,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                <LoaderCircle size={22} className="spin" />
+                <span>Construction de l&apos;Artifact en cours ({lineCount} lignes)…</span>
+                <span style={{ fontSize: 12 }}>
+                  L&apos;aperçu interactif s&apos;affichera automatiquement dès la fin de la génération.
+                </span>
+              </div>
+            )}
           </div>
         </div>
       ) : (
