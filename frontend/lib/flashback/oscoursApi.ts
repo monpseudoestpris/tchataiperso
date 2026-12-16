@@ -35,6 +35,8 @@ export interface OscoursStep {
   title: string;
   core_idea: string;
   analogy_markdown: string;
+  image_prompt?: string;
+  image_url?: string | null;
   diagram_markdown: string;
   jargon_items: OscoursJargonItem[];
   course_link_markdown: string;
@@ -193,6 +195,25 @@ export async function askOscoursStepQuestion(
   return (await resp.json()) as OscoursSessionDto;
 }
 
+export async function generateOscoursStepIllustration(
+  sessionId: string,
+  stepIndex: number,
+  force = false,
+): Promise<OscoursSessionDto> {
+  const resp = await fetch(
+    `/api/flashback/oscours/sessions/${encodeURIComponent(sessionId)}/steps/${stepIndex}/illustration`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force }),
+    },
+  );
+  if (!resp.ok) {
+    throw new Error(await readOscoursError(resp, "Impossible d'illustrer cette étape"));
+  }
+  return (await resp.json()) as OscoursSessionDto;
+}
+
 export async function exportOscoursToFsrs(
   sessionId: string,
 ): Promise<{ created_count: number; skipped_count: number }> {
@@ -216,21 +237,68 @@ export async function deleteOscoursSession(sessionId: string): Promise<void> {
   }
 }
 
+/** Convertit le Markdown et les commandes LaTeX en français parlé naturel pour le TTS. */
+export function cleanTextForFrenchSpeech(raw: string): string {
+  if (!raw) {
+    return "";
+  }
+  let s = raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\$\$([\s\S]*?)\$\$/g, " $1 ")
+    .replace(/\$([^$\n]+)\$/g, " $1 ")
+    .replace(/\{,\}/g, ",")
+    .replace(/\\(?:d|t)?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, " $1 sur $2 ")
+    .replace(/\\sqrt\s*\{([^{}]+)\}/g, " racine de $1 ")
+    .replace(/\\(?:overrightarrow|vec)\s*\{([^{}]+)\}/g, " vecteur $1 ")
+    .replace(/\\(?:text|textbf|textit|mathrm|mathbf|mathcal|mathbb|overline|widehat|hat|bar)\s*\{([^{}]+)\}/g, " $1 ")
+    .replace(/\\(?:left|right)\s*\\?[{}\[\]()|.]/g, " ")
+    .replace(/\\(?:left|right)\b/g, " ")
+    .replace(/\\(?:Leftrightarrow|iff)\b|⇔/g, " équivaut à ")
+    .replace(/\\(?:Rightarrow|implies)\b|⇒/g, " implique ")
+    .replace(/\\(?:rightarrow|to|mapsto)\b|→|->/g, " : ")
+    .replace(/\\leftarrow\b|←/g, " vient de ")
+    .replace(/\\(?:leq|le)\b|≤/g, " inférieur ou égal à ")
+    .replace(/\\(?:geq|ge)\b|≥/g, " supérieur ou égal à ")
+    .replace(/\\(?:neq|ne)\b|≠/g, " différent de ")
+    .replace(/\\approx\b|≈/g, " environ égal à ")
+    .replace(/\\(?:times|cdot)\b|[×·]/g, " fois ")
+    .replace(/\\div\b|÷/g, " divisé par ")
+    .replace(/\\pm\b|±/g, " plus ou moins ")
+    .replace(/\\notin\b|∉/g, " n'appartient pas à ")
+    .replace(/\\in\b|∈/g, " appartient à ")
+    .replace(/\\cup\b|∪/g, " union ")
+    .replace(/\\cap\b|∩/g, " intersection ")
+    .replace(/\\infty\b|∞/g, " l'infini ")
+    .replace(/\\(?:emptyset|varnothing)\b|∅/g, " l'ensemble vide ")
+    .replace(/\\pi\b|π/g, " pi ")
+    .replace(/\\Delta\b|Δ/g, " delta ")
+    .replace(/\\alpha\b/g, " alpha ")
+    .replace(/\\beta\b/g, " bêta ")
+    .replace(/\\theta\b/g, " thêta ")
+    .replace(/\^2\b/g, " au carré ")
+    .replace(/\^3\b/g, " au cube ")
+    .replace(/\\[{}\[\]]/g, " ")
+    // Purge toute autre commande LaTeX résiduelle (\sin -> sin, \foo -> espace)
+    .replace(/\\(sin|cos|tan|ln|log|exp)\b/g, " $1 ")
+    .replace(/\\[A-Za-z]+\b/g, " ")
+    .replace(/[*_`#>{}]/g, " ")
+    .replace(/\s*:\s*:\s*/g, " : ")
+    .replace(/\s+([,.;:?!])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Évite les doubles ponctuations
+  s = s.replace(/([.!?:])\1+/g, "$1");
+  return s;
+}
+
 /** Prépare un texte oral naturel pour le TTS à partir d'une étape Oscours. */
 export function buildOscoursSpeechText(step: OscoursStep): string {
-  const stripMd = (raw: string) =>
-    raw
-      .replace(/```[\s\S]*?```/g, " ")
-      .replace(/\$\$?([^$\n]+)\$\$?/g, "$1")
-      .replace(/[*_`#>]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
   const parts = [
-    `Étape ${step.step_index + 1} : ${stripMd(step.title)}.`,
-    stripMd(step.core_idea),
-    step.analogy_markdown ? `Pour bien te le représenter : ${stripMd(step.analogy_markdown)}` : "",
-    step.course_link_markdown ? `Et dans ton cours : ${stripMd(step.course_link_markdown)}` : "",
+    `Étape ${step.step_index + 1} : ${cleanTextForFrenchSpeech(step.title)}.`,
+    cleanTextForFrenchSpeech(step.core_idea),
+    step.analogy_markdown ? `Pour bien te le représenter : ${cleanTextForFrenchSpeech(step.analogy_markdown)}` : "",
+    step.course_link_markdown ? `Et dans ton cours : ${cleanTextForFrenchSpeech(step.course_link_markdown)}` : "",
   ].filter(Boolean);
   return parts.join(" ").slice(0, 2400);
 }

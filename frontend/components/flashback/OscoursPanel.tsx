@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Compass,
   HelpCircle,
+  Image as ImageIcon,
   Layers,
   LifeBuoy,
   Lightbulb,
@@ -27,6 +28,7 @@ import {
   createOscoursSession,
   deleteOscoursSession,
   exportOscoursToFsrs,
+  generateOscoursStepIllustration,
   listThemeOscoursSessions,
   requestSimplerOscoursStep,
   updateOscoursProgress,
@@ -34,6 +36,7 @@ import {
   type OscoursEntryMode,
   type OscoursSessionDto,
   type OscoursSourceOrigin,
+  type OscoursStep,
 } from "@/lib/flashback/oscoursApi";
 import { synthesizeSpeech } from "@/lib/voice-api";
 import { SmartMathContent } from "./RichMarkdownMath";
@@ -82,6 +85,10 @@ function OscoursPanelScoped({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [ttsState, setTtsState] = useState<"idle" | "loading" | "playing">("idle");
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [imgLoadingKey, setImgLoadingKey] = useState<string | null>(null);
+  const [imgFailedKeys, setImgFailedKeys] = useState<Record<string, boolean>>({});
+  const inFlightImgKeysRef = useRef<Set<string>>(new Set());
   const ttsAbortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
@@ -132,6 +139,69 @@ function OscoursPanelScoped({
     };
   }, [onError, stopSpeech, themeId]);
 
+  const speakStep = useCallback(
+    async (step: OscoursStep | null, silentAutoplay = false) => {
+      if (!step) {
+        return;
+      }
+      stopSpeech();
+      const speechText = buildOscoursSpeechText(step);
+      if (!speechText) {
+        return;
+      }
+      setTtsState("loading");
+      const controller = new AbortController();
+      ttsAbortRef.current = controller;
+      try {
+        const blob = await synthesizeSpeech(speechText, undefined, undefined, controller.signal);
+        if (controller.signal.aborted) {
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => stopSpeech();
+        audio.onerror = () => stopSpeech();
+        setTtsState("playing");
+        await audio.play();
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          stopSpeech();
+          if (!silentAutoplay) {
+            onError("Lecture audio indisponible pour le moment.");
+          }
+        }
+      }
+    },
+    [onError, stopSpeech],
+  );
+
+  const ensureStepIllustration = useCallback(
+    (sessionId: string, targetIdx: number, force = false) => {
+      const key = `${sessionId}:${targetIdx}`;
+      if (!force && inFlightImgKeysRef.current.has(key)) {
+        return;
+      }
+      inFlightImgKeysRef.current.add(key);
+      setImgLoadingKey(key);
+      setImgFailedKeys((prev) => ({ ...prev, [key]: false }));
+      generateOscoursStepIllustration(sessionId, targetIdx, force)
+        .then((updated) => {
+          setActiveSession((prev) => (prev?.id === updated.id ? updated : prev));
+          setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+        })
+        .catch(() => {
+          setImgFailedKeys((prev) => ({ ...prev, [key]: true }));
+        })
+        .finally(() => {
+          inFlightImgKeysRef.current.delete(key);
+          setImgLoadingKey((prev) => (prev === key ? null : prev));
+        });
+    },
+    [],
+  );
+
   const handleStartSession = useCallback(
     async (
       entryMode: OscoursEntryMode,
@@ -160,13 +230,20 @@ function OscoursPanelScoped({
         setShowSummary(false);
         setAskOpen(false);
         setAskDraft("");
+        const firstStep = created.steps[0] ?? null;
+        if (firstStep && !firstStep.image_url) {
+          ensureStepIllustration(created.id, 0, false);
+        }
+        if (autoSpeak && firstStep) {
+          void speakStep(firstStep, true);
+        }
       } catch (err) {
         onError(err instanceof Error ? err.message : "Impossible de générer le parcours Oscours.");
       } finally {
         setGenerating(false);
       }
     },
-    [generating, onError, stopSpeech, themeId],
+    [autoSpeak, ensureStepIllustration, generating, onError, speakStep, stopSpeech, themeId],
   );
 
   useEffect(() => {
@@ -185,13 +262,21 @@ function OscoursPanelScoped({
   const selectExistingSession = useCallback(
     (sess: OscoursSessionDto) => {
       stopSpeech();
+      const targetIdx = Math.max(0, Math.min(sess.current_step_index, Math.max(0, sess.steps.length - 1)));
       setActiveSession(sess);
-      setStepIdx(Math.max(0, Math.min(sess.current_step_index, Math.max(0, sess.steps.length - 1))));
+      setStepIdx(targetIdx);
       setShowSummary(sess.status === "completed");
       setAskOpen(false);
       setNotice(null);
+      const step = sess.steps[targetIdx] ?? null;
+      if (sess.status !== "completed" && step && !step.image_url) {
+        ensureStepIllustration(sess.id, targetIdx, false);
+      }
+      if (sess.status !== "completed" && autoSpeak && step) {
+        void speakStep(step, true);
+      }
     },
-    [stopSpeech],
+    [autoSpeak, ensureStepIllustration, speakStep, stopSpeech],
   );
 
   const handleDeleteSession = useCallback(
@@ -215,6 +300,9 @@ function OscoursPanelScoped({
   );
 
   const currentStep = activeSession?.steps[stepIdx] ?? null;
+  const currentImgKey = activeSession ? `${activeSession.id}:${stepIdx}` : "";
+  const isCurrentImgLoading = Boolean(currentImgKey && imgLoadingKey === currentImgKey);
+  const isCurrentImgFailed = Boolean(currentImgKey && imgFailedKeys[currentImgKey]);
 
   const handleToggleSpeech = useCallback(async () => {
     if (!currentStep) {
@@ -224,33 +312,8 @@ function OscoursPanelScoped({
       stopSpeech();
       return;
     }
-    const speechText = buildOscoursSpeechText(currentStep);
-    if (!speechText) {
-      return;
-    }
-    setTtsState("loading");
-    const controller = new AbortController();
-    ttsAbortRef.current = controller;
-    try {
-      const blob = await synthesizeSpeech(speechText, undefined, undefined, controller.signal);
-      if (controller.signal.aborted) {
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      audioUrlRef.current = url;
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      audio.onended = () => stopSpeech();
-      audio.onerror = () => stopSpeech();
-      setTtsState("playing");
-      await audio.play();
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") {
-        stopSpeech();
-        onError("Lecture audio indisponible pour le moment.");
-      }
-    }
-  }, [currentStep, onError, stopSpeech, ttsState]);
+    await speakStep(currentStep, false);
+  }, [currentStep, speakStep, stopSpeech, ttsState]);
 
   const handleAdvanceStep = useCallback(async () => {
     if (!activeSession) {
@@ -267,6 +330,14 @@ function OscoursPanelScoped({
     setAskOpen(false);
     if (isLast) {
       setShowSummary(true);
+    } else {
+      const nextStep = activeSession.steps[nextIdx] ?? null;
+      if (nextStep && !nextStep.image_url) {
+        ensureStepIllustration(activeSession.id, nextIdx, false);
+      }
+      if (autoSpeak && nextStep) {
+        void speakStep(nextStep, true);
+      }
     }
 
     try {
@@ -280,7 +351,7 @@ function OscoursPanelScoped({
     } catch (err) {
       onError(err instanceof Error ? err.message : "Progression non sauvegardée.");
     }
-  }, [activeSession, onError, stepIdx, stopSpeech]);
+  }, [activeSession, autoSpeak, ensureStepIllustration, onError, speakStep, stepIdx, stopSpeech]);
 
   const handleRequestSimpler = useCallback(async () => {
     if (!activeSession || simplerBusy) {
@@ -347,22 +418,27 @@ function OscoursPanelScoped({
     : 0;
 
   return (
-    <div className={oStyles.root}>
-      {/* En-tête & sélecteur de session */}
-      <div className={oStyles.heroCard}>
-        <div className={oStyles.heroHeader}>
-          <div className={oStyles.heroTitleRow}>
-            <span className={oStyles.heroIconBadge} aria-hidden="true">
-              <LifeBuoy size={19} strokeWidth={2} />
-            </span>
-            <div>
-              <h2 className={oStyles.heroTitle}>Oscours, j&apos;ai rien compris !</h2>
-              <p className={oStyles.heroSub}>
-                Zéro pression, zéro mur de texte : on reprend <strong>{themeTitle}</strong> une petite
-                idée à la fois, avec des images simples et sans jargon.
-              </p>
+    <div className={oStyles.scrollViewport}>
+      <div className={oStyles.root}>
+        {/* En-tête & sélecteur de session */}
+        <div
+          className={`${oStyles.heroCard} ${activeSession ? oStyles.heroCardCompact : ""}`}
+        >
+          <div className={oStyles.heroHeader}>
+            <div className={oStyles.heroTitleRow}>
+              <span className={oStyles.heroIconBadge} aria-hidden="true">
+                <LifeBuoy size={19} strokeWidth={2} />
+              </span>
+              <div>
+                <h2 className={oStyles.heroTitle}>Oscours, j&apos;ai rien compris !</h2>
+                {!activeSession && (
+                  <p className={oStyles.heroSub}>
+                    Zéro pression, zéro mur de texte : on reprend <strong>{themeTitle}</strong> une
+                    petite idée à la fois, avec des images simples et sans jargon.
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
           {activeSession && (
             <button
               type="button"
@@ -522,24 +598,44 @@ function OscoursPanelScoped({
       {activeSession && !generating && !showSummary && currentStep && (
         <div className={oStyles.stepCard}>
           <div className={oStyles.stepTopBar}>
-            <span className="tabular-nums" style={{ fontSize: "0.84rem", fontWeight: 700 }}>
-              Brique {stepIdx + 1} / {activeSession.steps.length} · {currentStep.title}
-            </span>
+            <div>
+              <span className={`${oStyles.stepCounter} tabular-nums`}>
+                Brique {stepIdx + 1} / {activeSession.steps.length}
+              </span>
+              <h3 className={oStyles.stepHeading}>{currentStep.title}</h3>
+            </div>
             <div className={oStyles.actionGroup}>
               <button
                 type="button"
-                className={styles.btnGhost}
-                style={{ padding: "0.28rem 0.6rem", fontSize: "0.78rem" }}
+                className={`${styles.btnSecondary} ${ttsState === "playing" ? oStyles.voiceActiveBtn : ""}`}
+                style={{ padding: "0.4rem 0.85rem", fontSize: "0.88rem" }}
                 onClick={() => void handleToggleSpeech()}
               >
                 {ttsState === "loading" ? (
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
                 ) : ttsState === "playing" ? (
-                  <VolumeX size={14} aria-hidden="true" />
+                  <VolumeX size={15} aria-hidden="true" />
                 ) : (
-                  <Volume2 size={14} aria-hidden="true" />
+                  <Volume2 size={15} aria-hidden="true" />
                 )}
-                {ttsState === "playing" ? "Arrêter l'audio" : "Écouter l'étape"}
+                {ttsState === "playing" ? "Arrêter la voix" : "Écouter"}
+              </button>
+              <button
+                type="button"
+                className={`${styles.btnGhost} ${autoSpeak ? oStyles.voiceActiveBtn : ""}`}
+                style={{ padding: "0.38rem 0.72rem", fontSize: "0.8rem" }}
+                aria-pressed={autoSpeak}
+                onClick={() => {
+                  const next = !autoSpeak;
+                  setAutoSpeak(next);
+                  if (!next) {
+                    stopSpeech();
+                  } else if (currentStep) {
+                    void speakStep(currentStep, false);
+                  }
+                }}
+              >
+                {autoSpeak ? "Voix auto : ON" : "Voix auto : OFF"}
               </button>
             </div>
           </div>
@@ -548,7 +644,55 @@ function OscoursPanelScoped({
             <div className={oStyles.progressFill} style={{ width: `${progressPct}%` }} />
           </div>
 
-          {/* 1. Idée en 1 phrase */}
+          {/* 0. Illustration Nano Banana 3 en vedette (16:9) */}
+          <div className={oStyles.visualStage}>
+            {currentStep.image_url ? (
+              <>
+                <img
+                  src={currentStep.image_url}
+                  alt={currentStep.title}
+                  className={oStyles.visualImg}
+                />
+                <button
+                  type="button"
+                  className={oStyles.visualOverlayBtn}
+                  disabled={isCurrentImgLoading}
+                  onClick={() => ensureStepIllustration(activeSession.id, stepIdx, true)}
+                >
+                  {isCurrentImgLoading ? (
+                    <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw size={13} aria-hidden="true" />
+                  )}
+                  Régénérer l&apos;image
+                </button>
+              </>
+            ) : isCurrentImgLoading ? (
+              <div className={oStyles.visualSkeleton}>
+                <Loader2 size={24} className="animate-spin" aria-hidden="true" />
+                <span>Nano Banana 3 dessine ton analogie…</span>
+              </div>
+            ) : (
+              <div className={oStyles.visualSkeleton}>
+                <ImageIcon size={26} aria-hidden="true" />
+                <span>
+                  {isCurrentImgFailed
+                    ? "L'illustration n'a pas pu être générée."
+                    : "Illustration visuelle Nano Banana 3"}
+                </span>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  onClick={() => ensureStepIllustration(activeSession.id, stepIdx, true)}
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                  {isCurrentImgFailed ? "Réessayer l'illustration" : "Dessiner cette étape"}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 1. Idée choc en gros */}
           <div className={oStyles.coreIdeaBanner}>
             <SmartMathContent text={currentStep.core_idea} />
           </div>
@@ -556,10 +700,12 @@ function OscoursPanelScoped({
           {/* 2. Analogie concrète + Schéma vectoriel */}
           <div className={oStyles.sectionBlock}>
             <span className={oStyles.sectionLabel}>
-              <Lightbulb size={13} aria-hidden="true" />
-              Image concrète (zéro jargon)
+              <Lightbulb size={14} aria-hidden="true" />
+              L&apos;image simple
             </span>
-            <SmartMathContent text={currentStep.analogy_markdown} />
+            <div className={oStyles.analogyText}>
+              <SmartMathContent text={currentStep.analogy_markdown} />
+            </div>
             {currentStep.diagram_markdown && (
               <SmartMathContent text={currentStep.diagram_markdown} />
             )}
@@ -733,8 +879,16 @@ function OscoursPanelScoped({
                 disabled={stepIdx === 0}
                 onClick={() => {
                   stopSpeech();
-                  setStepIdx((prev) => Math.max(0, prev - 1));
+                  const prevIdx = Math.max(0, stepIdx - 1);
+                  setStepIdx(prevIdx);
                   setAskOpen(false);
+                  const prevStep = activeSession.steps[prevIdx] ?? null;
+                  if (prevStep && !prevStep.image_url) {
+                    ensureStepIllustration(activeSession.id, prevIdx, false);
+                  }
+                  if (autoSpeak && prevStep) {
+                    void speakStep(prevStep, true);
+                  }
                 }}
               >
                 <ChevronLeft size={15} aria-hidden="true" />
@@ -834,6 +988,7 @@ function OscoursPanelScoped({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

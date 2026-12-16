@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from typing import Any
 
@@ -18,17 +19,23 @@ from app.flashback.ai import (
     VertexGenAiAdapter,
 )
 from app.flashback.ai.clair_adapter import strip_thinking_tags
-from app.flashback.ai.json_utils import parse_llm_json_object
+from app.flashback.ai.json_utils import (
+    parse_llm_json_object,
+    salvage_json_object_list,
+    salvage_json_string_field,
+)
 from app.flashback.config import AppSettings
 from app.flashback.context_bundle import compile_theme_context_bundle
 from app.flashback.models import CourseMode, Subject, Theme, utc_now
 from app.flashback.models_learning import Flashcard, FlashcardSet, OscoursSession
 from app.flashback.oscours_prompts import (
+    build_oscours_banana3_image_prompt,
     build_oscours_dumb_question_prompt,
     build_oscours_path_prompt,
     build_oscours_simpler_step_prompt,
 )
 from app.flashback.personas_chat import _load_profile_xml
+from app.flashback.vault import resolve_derived_user_file, write_derived_user_file
 from app.flashback.workshop_text_hygiene import strip_llm_reasoning_leaks
 from app.flashback.workshops_engine import (
     _domain_for_bundle,
@@ -38,6 +45,10 @@ from app.flashback.workshops_engine import (
 
 MAX_SIMPLER_VERSIONS_PER_STEP = 4
 MAX_DUMB_QA_PER_STEP = 10
+# Mini PNG 1x1 valide (bleu pastel) utilisé uniquement en mode démo hors-ligne
+_DEMO_PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
 
 
 def _ensure_user_theme(db: Session, *, user_id: str, theme_id: str) -> Theme:
@@ -102,6 +113,10 @@ def _normalize_step(raw: dict[str, Any], idx: int) -> dict[str, Any]:
         "title": _clean_text(raw.get("title"))[:120] or f"Étape {idx + 1}",
         "core_idea": _clean_text(raw.get("core_idea")),
         "analogy_markdown": _clean_text(raw.get("analogy_markdown")),
+        "image_prompt": _clean_text(raw.get("image_prompt"))[:500],
+        "image_storage_path": str(raw.get("image_storage_path") or "").strip(),
+        "image_mime": str(raw.get("image_mime") or "").strip(),
+        "image_version": int(raw.get("image_version") or 0),
         "diagram_markdown": strip_thinking_tags(str(raw.get("diagram_markdown") or "").strip()),
         "jargon_items": jargon,
         "course_link_markdown": _clean_text(raw.get("course_link_markdown")),
@@ -172,7 +187,7 @@ def _build_demo_oscours_payload(
                     {"term": focus[:60], "simple": "Le mécanisme principal étudié dans cette leçon."}
                 ],
                 "course_link_markdown": (
-                    f"Mode actif : `{entry_mode}`. Relis la définition clé du cours en remplaçant les mots techniques par leur traduction."
+                    f"Relis la définition clé de « {theme_title} » en remplaçant les mots techniques par leur traduction."
                 ),
                 "micro_check": {
                     "question": "Si un mot du cours te bloque, quel est le bon réflexe ?",
@@ -209,7 +224,20 @@ def _build_demo_oscours_payload(
 
 
 def serialize_oscours_session(session: OscoursSession) -> dict[str, Any]:
-    steps = list(session.steps_json or [])
+    raw_steps = list(session.steps_json or [])
+    steps: list[dict[str, Any]] = []
+    for idx, st in enumerate(raw_steps):
+        if not isinstance(st, dict):
+            continue
+        item = dict(st)
+        rel_path = str(item.get("image_storage_path") or "").strip()
+        ver = int(item.get("image_version") or 1)
+        item["image_url"] = (
+            f"/api/flashback/oscours/sessions/{session.id}/steps/{idx}/illustration?v={ver}"
+            if rel_path
+            else None
+        )
+        steps.append(item)
     completed = sorted(
         {
             int(i)
@@ -309,10 +337,35 @@ def generate_oscours_session(
 
     parsed: dict[str, Any] = {}
     model_used = "demo/oscours"
+    is_offline_demo = _is_offline_demo_vertex(settings, vertex)
 
-    if not _is_offline_demo_vertex(settings, vertex):
+    def _extract_oscours_payload(raw_text: str) -> dict[str, Any]:
+        obj = parse_llm_json_object(raw_text)
+        steps_cand = obj.get("steps") if isinstance(obj, dict) else None
+        if isinstance(steps_cand, list) and steps_cand:
+            return obj
+        salvaged_steps = salvage_json_object_list(
+            raw_text,
+            array_keys=("steps", "etapes", "items"),
+        )
+        if salvaged_steps:
+            return {
+                "title": salvage_json_string_field(raw_text, "title") or "",
+                "summary_markdown": salvage_json_string_field(raw_text, "summary_markdown") or "",
+                "glossary": salvage_json_object_list(raw_text, array_keys=("glossary",)),
+                "steps": salvaged_steps,
+            }
+        return {}
+
+    if is_offline_demo:
+        parsed = _build_demo_oscours_payload(
+            theme_title=bundle.theme_title,
+            target_topic=target_topic,
+            entry_mode=entry_mode,
+        )
+    else:
         router = ModelRouter(settings)
-        route = router.route(
+        base_route = router.route(
             task=AiTaskKind.COURSE_SECTION_WRITING,
             domain=domain,
             course_mode=CourseMode(bundle.course_mode),
@@ -330,26 +383,37 @@ def generate_oscours_session(
             profile_xml=profile_xml,
             include_scientific_diagrams=(domain == SubjectDomainHint.STEM),
         )
-        gen = vertex.generate_text(
-            GenerationRequest(
-                prompt=prompt,
-                cached_content_name=bundle.cached_content_name,
-                response_mime_type="application/json",
-                timeout_seconds=min(120, int(settings.llm_timeout_seconds)),
-            ),
-            route,
+        # 2 tentatives max : 1re sur la route standard, 2e avec max_output_tokens élargi et sans thinking
+        retry_route = type(base_route)(
+            model_id=base_route.model_id,
+            thinking_budget=0,
+            temperature=0.25,
+            max_output_tokens=max(16_384, base_route.max_output_tokens),
+            use_explicit_context_cache=False,
+            rationale="oscours_json_retry",
         )
-        model_used = gen.model_id or route.model_id
-        parsed = parse_llm_json_object(gen.text)
-
-    raw_steps = parsed.get("steps")
-    if not isinstance(raw_steps, list) or not raw_steps:
-        fallback = _build_demo_oscours_payload(
-            theme_title=bundle.theme_title,
-            target_topic=target_topic,
-            entry_mode=entry_mode,
-        )
-        parsed = fallback
+        for attempt_idx, (attempt_route, cache_name) in enumerate(
+            ((base_route, bundle.cached_content_name), (retry_route, None))
+        ):
+            gen = vertex.generate_text(
+                GenerationRequest(
+                    prompt=prompt,
+                    cached_content_name=cache_name,
+                    response_mime_type="application/json",
+                    timeout_seconds=min(120, int(settings.llm_timeout_seconds)),
+                ),
+                attempt_route,
+            )
+            model_used = gen.model_id or attempt_route.model_id
+            parsed = _extract_oscours_payload(gen.text)
+            if isinstance(parsed.get("steps"), list) and parsed["steps"]:
+                break
+            if attempt_idx == 1:
+                raise AiProviderError(
+                    "L'IA n'a pas renvoyé un parcours Oscours valide pour cette notion. Réessaie dans un instant.",
+                    provider="vertex_ai",
+                    operation="generate_oscours_session",
+                )
 
     steps = [
         _normalize_step(s, idx)
@@ -635,6 +699,117 @@ def export_oscours_to_fsrs(
     return {"created_count": created, "skipped_count": skipped}
 
 
-def delete_oscours_session(db: Session, *, session: OscoursSession) -> None:
+def generate_oscours_step_illustration(
+    db: Session,
+    *,
+    user_id: str,
+    session: OscoursSession,
+    step_index: int,
+    settings: AppSettings,
+    vertex: VertexGenAiAdapter,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Génère (via Nano Banana 3) et sauvegarde dans le coffre l'illustration 16:9 d'une étape Oscours."""
+    steps = [dict(s) for s in (session.steps_json or [])]
+    if step_index < 0 or step_index >= len(steps):
+        raise IndexError("Étape introuvable dans ce parcours Oscours.")
+    step = steps[step_index]
+    existing_rel = str(step.get("image_storage_path") or "").strip()
+    if existing_rel and not force:
+        try:
+            resolve_derived_user_file(
+                settings.derived_storage_dir,
+                user_id=user_id,
+                relative_path=existing_rel,
+            )
+            return serialize_oscours_session(session)
+        except Exception:
+            pass
+
+    theme = _ensure_user_theme(db, user_id=user_id, theme_id=session.theme_id)
+    img_bytes = b""
+    mime = "image/png"
+    if _is_offline_demo_vertex(settings, vertex):
+        img_bytes = _DEMO_PNG_BYTES
+        mime = "image/png"
+    else:
+        prompt = build_oscours_banana3_image_prompt(step=step, theme_title=theme.title)
+        gen_fn = getattr(vertex, "generate_slide_image", None)
+        if not callable(gen_fn):
+            raise AiProviderError(
+                "Le moteur d'illustration Nano Banana 3 est indisponible.",
+                provider="vertex_ai",
+                operation="generate_oscours_step_illustration",
+            )
+        img_bytes, mime = gen_fn(prompt=prompt, aspect_ratio="16:9")
+        if not img_bytes:
+            raise AiProviderError(
+                "Nano Banana 3 n'a renvoyé aucune image pour cette étape.",
+                provider="vertex_ai",
+                operation="generate_oscours_step_illustration",
+            )
+
+    ext = "webp" if "webp" in mime else ("jpg" if "jpeg" in mime or "jpg" in mime else "png")
+    rel_path = write_derived_user_file(
+        settings.derived_storage_dir,
+        user_id=user_id,
+        sub_dir="oscours",
+        filename=f"{session.id}_step_{step_index}.{ext}",
+        content=img_bytes,
+    )
+    step["image_storage_path"] = rel_path
+    step["image_mime"] = mime or "image/png"
+    step["image_version"] = int(step.get("image_version") or 0) + 1
+    steps[step_index] = step
+    session.steps_json = steps
+    session.updated_at = utc_now()
+    db.commit()
+    db.refresh(session)
+    return serialize_oscours_session(session)
+
+
+def resolve_oscours_step_illustration_file(
+    *,
+    user_id: str,
+    session: OscoursSession,
+    step_index: int,
+    settings: AppSettings,
+):
+    steps = list(session.steps_json or [])
+    if step_index < 0 or step_index >= len(steps):
+        raise IndexError("Étape introuvable.")
+    step = steps[step_index]
+    rel_path = str(step.get("image_storage_path") or "").strip() if isinstance(step, dict) else ""
+    if not rel_path:
+        raise FileNotFoundError("Aucune illustration générée pour cette étape.")
+    return resolve_derived_user_file(
+        settings.derived_storage_dir,
+        user_id=user_id,
+        relative_path=rel_path,
+    )
+
+
+def delete_oscours_session(
+    db: Session,
+    *,
+    session: OscoursSession,
+    settings: AppSettings | None = None,
+) -> None:
+    if settings is not None:
+        for st in list(session.steps_json or []):
+            if not isinstance(st, dict):
+                continue
+            rel = str(st.get("image_storage_path") or "").strip()
+            if not rel:
+                continue
+            try:
+                f_path = resolve_derived_user_file(
+                    settings.derived_storage_dir,
+                    user_id=session.user_id,
+                    relative_path=rel,
+                )
+                f_path.unlink(missing_ok=True)
+            except Exception:
+                continue
     db.delete(session)
     db.commit()

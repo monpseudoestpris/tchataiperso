@@ -10,34 +10,45 @@ from app.flashback.pedagogical_prompts import LATEX_RULES_JSON
 from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
 _OSCOURS_ANTI_LEAK_RULE = (
-    "RÈGLES DE SORTIE PROPRE (CRITIQUE) :\n"
+    "RÈGLES DE SORTIE PROPRE, CONCRÈTE & ULTRA-CONCISE (CRITIQUE) :\n"
     "- N'émets JAMAIS de balises `<think>...</think>`, `<internal_validation>` ni de monologue interne "
     "(« Passe 1 », « Vérifions », « En relisant »).\n"
-    "- Parle directement à l'élève avec bienveillance, chaleur et clarté (tutoiement naturel, ton rassurant, "
-    "zéro condescendance).\n"
-    "- Ne mets JAMAIS de mur de texte : phrases courtes, aérées, une seule idée par étape."
+    "- ZÉRO GÉNÉRALITÉ MÉTA : interdiction absolue de phrases creuses ou de conseils généraux sur comment étudier "
+    "(ex. « ce chapitre sert à comprendre le monde », « relis bien la définition », « par quoi commencer quand "
+    "un cours semble dur ? »). Enseigne CONCRÈTEMENT la notion demandée avec de vrais exemples chiffrés/factuels du sujet !\n"
+    "- Parle directement à l'élève avec chaleur et énergie (tutoiement naturel, ton oral fluide qui sonne bien lu à voix haute).\n"
+    "- PEU DE TEXTE : zéro pavé, phrases très courtes, vocabulaire de tous les jours, une seule image mentale par étape."
 )
 
 _ENTRY_MODE_DIRECTIVES: dict[str, str] = {
     "from_scratch": (
-        "POINT DE DÉPART : L'élève se sent totalement largué dès le début du chapitre. "
-        "Commence impérativement par l'étape 1 sur le PRÉREQUIS ou l'IDÉE DE FOND la plus simple "
-        "(« À quoi ça sert en vrai dans la vie ? »), puis construis 4 à 6 briques progressives du concret vers le cours."
+        "POINT DE DÉPART : L'élève démarre ce chapitre de zéro. "
+        "Commence directement par expliquer la 1re vraie notion concrète de base du cours (avec un exemple réel/chiffré), "
+        "puis enchaîne 4 briques concrètes qui construisent les notions clés du cours — JAMAIS d'introduction générale vague."
     ),
     "specific_concept": (
-        "POINT DE DÉPART : L'élève bloque sur une notion, un mot ou une formule précise. "
-        "Concentre 100 % des 4 à 5 étapes sur ce blocage : prérequis immédiat → intuition concrète → "
-        "traduction du jargon/symboles → mini-exemple résolu pas à pas → piège à éviter."
+        "POINT DE DÉPART : L'élève demande d'expliquer UNE NOTION ou MÊME UN SEUL MOT PRÉCIS. "
+        "VERROU STRICT & DIAGNOSTIC DES DIFFICULTÉS :\n"
+        "- À partir de ce mot/cette notion ET du cours fourni, identifie d'abord mentalement (sans afficher "
+        "ta réflexion) les **3 à 4 difficultés, confusions classiques ou points de blocage exacts** qu'un élève "
+        "rencontre sur cette notion dans CE cours (ex. pour « antécédent » : confondre image vs antécédent, "
+        "lire dans le mauvais sens sur un graphique y→x, oublier qu'il peut y avoir 0 ou plusieurs antécédents, "
+        "bloquer sur l'équation f(x)=k).\n"
+        "- Construis les 4 étapes du parcours pour **lever une par une ces difficultés précises** dans le cours : "
+        "100 % de chaque brique (idée choc, analogie, image Nano Banana 3, mini-exemple chiffré/réel du cours, "
+        "micro-check) doit directement déminer une difficulté réelle de cette notion — zéro généralité hors-sujet."
     ),
     "course_ok_exos_hard": (
-        "POINT DE DÉPART : L'élève a l'impression de comprendre le cours en le lisant, mais sèche devant les exercices. "
-        "Décompose la méthode en 4 à 5 briques d'action concrètes : « Comment reconnaître ce qu'on me demande » → "
-        "« Le 1er geste réflexe » → « Exemple ultra-simple décortiqué ligne par ligne » → « Vérifier son résultat »."
+        "POINT DE DÉPART : L'élève lit le cours mais bloque sur les exercices. "
+        "Prends un vrai mini-exercice concret tiré des notions du cours et décompose sa résolution en 4 briques d'action "
+        "concrètes (vrais chiffres/étapes, zéro conseil générique)."
     ),
     "contextual_sos": (
         "POINT DE DÉPART : L'élève vient de cliquer sur « Oscours ! » en plein Quiz, Exercice ou Cours. "
-        "Débloque d'abord EXACTEMENT la notion/question qui vient de le faire trébucher (sans le juger), "
-        "explique le pourquoi avec une image simple, puis montre comment réussir ce type de question."
+        "VERROU STRICT & DIAGNOSTIC DES DIFFICULTÉS : repère exactement pourquoi cette notion/question fait "
+        "trébucher l'élève dans CE cours (confusions de signes, lecture graphique inversée, formule mal appliquée, "
+        "prérequis manquant) et consacre les 4 étapes à lever une par une ces difficultés précises avec de vrais "
+        "exemples simples — aucune digression générale."
     ),
 }
 
@@ -56,7 +67,8 @@ def build_oscours_path_prompt(
 ) -> str:
     mode_directive = _ENTRY_MODE_DIRECTIVES.get(entry_mode, _ENTRY_MODE_DIRECTIVES["from_scratch"])
     topic_block = (
-        f"BLOCAGE CIBLÉ PAR L'ÉLÈVE : « {target_topic.strip()[:500]} »\n"
+        f"NOTION EXACTE DEMANDÉE PAR L'ÉLÈVE (À EXPLIQUER EXCLUSIVEMENT, SANS GÉNÉRALITÉS) : "
+        f"« {target_topic.strip()[:500]} »\n"
         if target_topic.strip()
         else ""
     )
@@ -85,19 +97,20 @@ def build_oscours_path_prompt(
         f"{ctx_block}"
         "PROFIL DE L'ÉLÈVE (uniquement pour choisir des analogies parlantes tirées de ses goûts quand c'est naturel) :\n"
         f"{profile_xml}\n\n"
-        "CONSIGNES PÉDAGOGIQUES STRICTES :\n"
-        "1. Génère **4 à 5 étapes atomiques** (`steps`), chacune consacrée à **UNE SEULE idée**.\n"
+        "CONSIGNES PÉDAGOGIQUES STRICTES (FORMAT ULTRA-VISUEL, PEU DE TEXTE, ORAL) :\n"
+        "1. Génère **4 étapes atomiques** (`steps`), chacune consacrée à **UNE SEULE idée simple**.\n"
         "2. Pour CHAQUE étape :\n"
-        "   - `title` : titre court et rassurant (max 60 car.).\n"
-        "   - `core_idea` : l'idée de l'étape en **1 seule phrase limpide** sans aucun jargon.\n"
-        "   - `analogy_markdown` : une analogie concrète de la vie quotidienne (3 à 5 lignes max, aérées).\n"
-        "   - `diagram_markdown` : schéma vectoriel clôturé pertinent ou `\"\"`.\n"
-        "   - `jargon_items` : 1 à 3 mots/symboles du cours traduits en vrai français (`[{\"term\": \"...\", \"simple\": \"...\"}]`).\n"
-        "   - `course_link_markdown` : le pont vers le vrai cours (la formule/règle décortiquée + 1 mini-exemple chiffré ou concret ultra-simple).\n"
-        "   - `micro_check` : 1 mini-question intuitive et douce à 2 ou 3 choix très simples pour vérifier le déclic "
+        "   - `title` : titre court et parlant (max 48 car.).\n"
+        "   - `core_idea` : l'idée clé en **1 seule phrase choc de 15 mots maximum**, zéro jargon, parfaite à lire à voix haute.\n"
+        "   - `analogy_markdown` : **2 phrases courtes max (25 à 40 mots)** décrivant une analogie du quotidien hyper visuelle (ex. robot mixeur, ascenseur, recette, GPS, jeu vidéo).\n"
+        "   - `image_prompt` : description visuelle concrète en 1–2 phrases d'une **illustration pédagogique BD / carnet coloré** qui montre l'analogie en action d'un seul coup d'œil (objets simples, flèches visuelles, max 2–3 mots courts ou symboles dans l'image, zéro mur de texte).\n"
+        "   - `diagram_markdown` : schéma vectoriel `clair-*` ultra-simple uniquement s'il complète l'illustration (sinon `\"\"`).\n"
+        "   - `jargon_items` : **1 à 2 mots clés max**, traduction ultra-courte de 8–12 mots (`[{\"term\": \"...\", \"simple\": \"...\"}]`).\n"
+        "   - `course_link_markdown` : **2 lignes courtes max** (la règle ou un mini-exemple chiffré tout simple, jamais de pavé).\n"
+        "   - `micro_check` : 1 mini-question intuitive et rapide à 2 ou 3 choix très courts "
         "(`{\"question\": \"...\", \"choices\": [\"...\", \"...\"], \"correct_index\": 0, \"gentle_feedback\": \"...\"}`).\n"
-        "3. Fournis aussi un `title` global rassurant, un `summary_markdown` (3 puces « Ce que tu viens de débloquer ») "
-        "et un `glossary` de 3 à 5 termes clés (`[{\"term\": \"...\", \"plain_meaning\": \"...\", \"course_note\": \"...\"}]`).\n\n"
+        "3. Fournis aussi un `title` global court, un `summary_markdown` (3 micro-puces de 10 mots max) "
+        "et un `glossary` de 3 termes clés (`[{\"term\": \"...\", \"plain_meaning\": \"...\", \"course_note\": \"...\"}]`).\n\n"
         f"{diagrams_block}"
         f"{LATEX_RULES_JSON}\n\n"
         f"{_OSCOURS_ANTI_LEAK_RULE}\n\n"
@@ -105,10 +118,30 @@ def build_oscours_path_prompt(
         '{"title": "...", "summary_markdown": "...", '
         '"glossary": [{"term": "...", "plain_meaning": "...", "course_note": "..."}], '
         '"steps": [{"title": "...", "core_idea": "...", "analogy_markdown": "...", '
-        '"diagram_markdown": "", "jargon_items": [{"term": "...", "simple": "..."}], '
+        '"image_prompt": "...", "diagram_markdown": "", "jargon_items": [{"term": "...", "simple": "..."}], '
         '"course_link_markdown": "...", '
         '"micro_check": {"question": "...", "choices": ["...", "..."], "correct_index": 0, "gentle_feedback": "..."}}]}\n\n'
         f"Contenu du cours de référence (interne) :\n{sample_text_evenly(course_context, 28_000)}"
+    )
+
+
+def build_oscours_banana3_image_prompt(*, step: dict[str, Any], theme_title: str) -> str:
+    """Construit un prompt Nano Banana 3 lumineux, style BD / sketchnote pédagogique sans mur de texte."""
+    scene = str(step.get("image_prompt") or "").strip()
+    if not scene:
+        scene = (
+            f"Illustration pédagogique très simple et concrète expliquant : "
+            f"{step.get('core_idea') or step.get('title') or theme_title}. "
+            f"Analogie visuelle : {str(step.get('analogy_markdown') or '')[:220]}"
+        )
+    return (
+        "Style : illustration pédagogique moderne style BD / sketchnote coloré à la main, "
+        "trait net, couleurs chaudes et lumineuses, fond papier crème très clair et aéré, "
+        "composition horizontale 16:9 avec marges confortables de 8%.\n"
+        f"Sujet (thème « {theme_title[:80]} ») : {scene[:480]}\n"
+        "RÈGLES STRICTES : image immédiatement compréhensible par un collégien/lycéen en 2 secondes, "
+        "très peu ou pas de texte (au maximum 2 à 3 étiquettes courtes très lisibles en français, "
+        "aucun paragraphe, aucun texte coupé, aucune formule illisible)."
     )
 
 

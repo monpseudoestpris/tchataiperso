@@ -24,7 +24,7 @@ function loadOscoursApi() {
   return mod.exports;
 }
 
-const { buildOscoursSpeechText } = loadOscoursApi();
+const { buildOscoursSpeechText, cleanTextForFrenchSpeech } = loadOscoursApi();
 
 test("buildOscoursSpeechText strips code fences and markdown syntax for natural TTS", () => {
   const text = buildOscoursSpeechText({
@@ -43,6 +43,19 @@ test("buildOscoursSpeechText strips code fences and markdown syntax for natural 
   assert.doesNotMatch(text, /clair-plot/);
   assert.doesNotMatch(text, /\*\*/);
   assert.match(text, /règle graduée/);
+});
+
+test("cleanTextForFrenchSpeech converts LaTeX commands (\\rightarrow, \\frac, \\le, ^2) into spoken French", () => {
+  const spoken = cleanTextForFrenchSpeech(
+    "Axe vertical $\\rightarrow y$ et axe horizontal $\\rightarrow x$, avec $f(x) = \\frac{1}{2}x^2 \\le 4$ et $x \\in \\mathbb{R}$.",
+  );
+  assert.doesNotMatch(spoken, /\\|rightarrow|frac|mathbb|le\b/);
+  assert.match(spoken, /Axe vertical: y/);
+  assert.match(spoken, /axe horizontal: x/);
+  assert.match(spoken, /1 sur 2/);
+  assert.match(spoken, /au carré/);
+  assert.match(spoken, /inférieur ou égal à 4/);
+  assert.match(spoken, /appartient à R/);
 });
 
 test("StudioShell, QuizStepViewer, StemExerciseLab and CourseTripleViewer wire Oscours entry points", () => {

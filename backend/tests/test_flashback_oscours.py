@@ -147,6 +147,20 @@ def test_oscours_full_lifecycle_and_user_isolation(tmp_path: Path) -> None:
         assert "affine" in qa_list[0]["question"]
         assert qa_list[0]["answer_markdown"].strip()
 
+        # Illustration Nano Banana 3 (génération + stockage coffre + GET + nosniff)
+        r_img_gen = client_alice.post(
+            f"/api/flashback/oscours/sessions/{session_id}/steps/0/illustration",
+            json={"force": False},
+            headers=headers,
+        )
+        assert r_img_gen.status_code == 200
+        img_url = r_img_gen.json()["steps"][0]["image_url"]
+        assert img_url and "/steps/0/illustration" in img_url
+        r_img_get = client_alice.get(img_url)
+        assert r_img_get.status_code == 200
+        assert r_img_get.headers.get("x-content-type-options") == "nosniff"
+        assert len(r_img_get.content) > 20
+
         # Export FSRS dédupliqué
         r_exp1 = client_alice.post(
             f"/api/flashback/oscours/sessions/{session_id}/export-fsrs",
@@ -172,6 +186,12 @@ def test_oscours_full_lifecycle_and_user_isolation(tmp_path: Path) -> None:
             assert r_bob.status_code == 200
             assert client_bob.get(f"/api/flashback/oscours/sessions/{session_id}").status_code == 404
             assert (
+                client_bob.get(
+                    f"/api/flashback/oscours/sessions/{session_id}/steps/0/illustration"
+                ).status_code
+                == 404
+            )
+            assert (
                 client_bob.post(
                     f"/api/flashback/oscours/sessions/{session_id}/steps/0/simpler",
                     headers=headers,
@@ -193,3 +213,92 @@ def test_oscours_full_lifecycle_and_user_isolation(tmp_path: Path) -> None:
         )
         assert r_del.status_code == 204
         assert client_alice.get(f"/api/flashback/oscours/sessions/{session_id}").status_code == 404
+
+
+def test_oscours_never_falls_back_to_demo_payload_in_production_and_salvages_truncated_json(
+    tmp_path: Path,
+) -> None:
+    import pytest
+
+    from app.flashback.ai.contracts import AiProviderError, GenerationResult
+    from app.flashback.config_adapter import FlashbackSettingsAdapter
+    from app.flashback.oscours_engine import generate_oscours_session
+
+    app = _make_app(tmp_path, "oscours_prod_guard.db")
+    prod_settings = FlashbackSettingsAdapter(
+        Settings(
+            _env_file=None,
+            demo_mode=False,
+            database_url=f"sqlite:///{tmp_path / 'oscours_prod_guard.db'}",
+            app_data_dir=tmp_path / "data",
+            uploads_dir=tmp_path / "uploads",
+            finance_data_dir=tmp_path / "finance",
+            brain_data_dir=tmp_path / "brain",
+        )
+    )
+
+    with app.state.sessions() as db:
+        u = User(username="claire", password_hash=hash_password("ClairePass123!"), is_admin=True)
+        db.add(u)
+        db.flush()
+        subj = Subject(user_id=u.id, name="Mathématiques")
+        db.add(subj)
+        db.flush()
+        theme = Theme(user_id=u.id, subject_id=subj.id, title="Fonctions")
+        db.add(theme)
+        db.flush()
+        db.add(Course(user_id=u.id, theme_id=theme.id, title="Fonctions", ocr_markdown="Cours fonctions."))
+        db.commit()
+
+        class BrokenAdapter:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def generate_text(self, req, route):
+                self.calls += 1
+                return GenerationResult(text="not json at all", model_id="google/gemini-4-neon")
+
+        broken = BrokenAdapter()
+        with pytest.raises(AiProviderError):
+            generate_oscours_session(
+                db,
+                user_id=u.id,
+                theme_id=theme.id,
+                entry_mode="specific_concept",
+                source_origin="tab",
+                target_topic="Antécédent",
+                source_context=None,
+                settings=prod_settings,
+                vertex=broken,  # type: ignore[arg-type]
+            )
+        assert broken.calls == 2
+
+        class TruncatedJsonAdapter:
+            def generate_text(self, req, route):
+                return GenerationResult(
+                    text=(
+                        '{"title": "Comprendre l\'antécédent", "summary_markdown": "- Idée clé", '
+                        '"steps": [{"title": "Remonter la machine", "core_idea": "Trouver le nombre de départ.", '
+                        '"analogy_markdown": "Comme retrouver les fruits à partir du jus.", '
+                        '"image_prompt": "Jus de pomme vers pommes", "diagram_markdown": "", '
+                        '"jargon_items": [{"term": "Antécédent", "simple": "Nombre de départ"}], '
+                        '"course_link_markdown": "Résoudre f(x)=y."}, {"title": "tronqué...'
+                    ),
+                    model_id="google/gemini-4-neon",
+                )
+
+        res = generate_oscours_session(
+            db,
+            user_id=u.id,
+            theme_id=theme.id,
+            entry_mode="specific_concept",
+            source_origin="tab",
+            target_topic="Antécédent",
+            source_context=None,
+            settings=prod_settings,
+            vertex=TruncatedJsonAdapter(),  # type: ignore[arg-type]
+        )
+        assert res["title"] == "Comprendre l'antécédent"
+        assert len(res["steps"]) == 1
+        assert "Mode actif" not in res["steps"][0]["course_link_markdown"]
+
