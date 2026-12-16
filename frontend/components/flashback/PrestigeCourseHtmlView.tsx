@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
 } from "lucide-react";
+import { ChatDiagramBlock, diagramKindFromClass } from "@/components/diagrams/ChatDiagramBlock";
 import { formatAnchorShortLabel } from "@/lib/flashback/citationFormat";
 import { getCourseHtmlExportUrl } from "@/lib/flashback/courseDocuments";
 import { renderLatexToHtml, splitTextWithMath } from "@/lib/flashback/latexMathPreview";
@@ -304,6 +305,16 @@ function domNodeToReact(node: Node, nodePath: string): React.ReactNode {
   const tag = el.tagName.toLowerCase();
   if (!ALLOWED_TAGS.has(tag)) {
     return null;
+  }
+
+  if (tag === "pre") {
+    const codeChild = el.querySelector("code");
+    const className = codeChild?.getAttribute("class") ?? "";
+    const diagKind = diagramKindFromClass(className);
+    const diagSource = (codeChild?.textContent ?? "").trim();
+    if (diagKind && diagSource) {
+      return <ChatDiagramBlock key={nodePath} kind={diagKind} source={diagSource} />;
+    }
   }
 
   if (tag === "figure" && el.classList.contains("prestige-youtube-card")) {

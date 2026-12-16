@@ -28,7 +28,7 @@ import {
   type MethodoCardsResponseDto,
 } from "@/lib/flashback/methodoApi";
 import { DifficultySlider10 } from "./DifficultySlider10";
-import { MathText } from "./RichMarkdownMath";
+import { MathText, SmartMathContent } from "./RichMarkdownMath";
 import mStyles from "./MethodoAutomatismesPanel.module.css";
 import styles from "./StudioShell.module.css";
 
@@ -598,7 +598,7 @@ export function MethodoAutomatismesPanel({
                       )}
                       {card.mini_example && (
                         <div className={mStyles.exampleBox}>
-                          <strong>Exemple éclair :</strong> <MathText text={card.mini_example} />
+                          <strong>Exemple éclair :</strong> <SmartMathContent text={card.mini_example} />
                         </div>
                       )}
                       <button

@@ -26,6 +26,7 @@ from app.flashback.stem_exercise_modes import (
     add_custom_stem_suggestion,
     delete_stem_suggestion,
     generate_stem_exercise_from_images,
+    generate_stem_exercise_variant,
     parse_visual_types_field,
     suggest_stem_exercises_for_theme,
     validate_stem_reference_images,
@@ -104,9 +105,11 @@ class StemInlineGradeRequest(BaseModel):
     prompt_markdown: str = Field(..., min_length=1, max_length=4000)
     question_type: Literal["numeric", "mcq", "open"] = "open"
     expected_answer: str = Field(default="", max_length=2000)
+    accepted_answers: list[str] = Field(default_factory=list, max_length=8)
     expected_numeric: float | None = None
     tolerance_pct: float = Field(default=2.0, ge=0.1, le=20.0)
     solution_markdown: str = Field(default="", max_length=4000)
+    statement_markdown: str = Field(default="", max_length=24_000)
     points: float = Field(default=4.0, ge=0.5, le=20.0)
     student_answer: str = Field(default="", max_length=4000)
 
@@ -345,6 +348,39 @@ def api_get_stem_session(
     return serialize_stem_session(_get_owned_session(db, session_id, user.id))
 
 
+class StemVariantRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    difficulty_level: int = Field(default=5, ge=1, le=10)
+
+
+@router.post("/sessions/{session_id}/variant", status_code=status.HTTP_201_CREATED)
+async def api_generate_stem_variant(
+    session_id: str,
+    body: StemVariantRequest | None = None,
+    user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
+) -> dict[str, Any]:
+    """Régénère une variante isomorphe d'un exercice existant avec de nouvelles valeurs."""
+    diff = body.difficulty_level if body is not None else 5
+    try:
+        session = await generate_stem_exercise_variant(
+            db,
+            settings,
+            vertex,
+            user_id=user.id,
+            session_id=session_id,
+            difficulty_level=diff,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except AiProviderError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return serialize_stem_session(session)
+
+
 @router.delete("/sessions/{session_id}")
 def api_delete_stem_session(
     session_id: str,
@@ -428,13 +464,20 @@ async def api_grade_inline_stem_question(
         "prompt_markdown": body.prompt_markdown,
         "question_type": body.question_type,
         "expected_answer": body.expected_answer,
+        "accepted_answers": body.accepted_answers,
         "expected_numeric": body.expected_numeric,
         "tolerance_pct": body.tolerance_pct,
         "solution_markdown": body.solution_markdown,
         "points": body.points,
     }
     try:
-        return await grade_single_question(settings, vertex, question, body.student_answer)
+        return await grade_single_question(
+            settings,
+            vertex,
+            question,
+            body.student_answer,
+            statement_markdown=body.statement_markdown,
+        )
     except AiProviderError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 

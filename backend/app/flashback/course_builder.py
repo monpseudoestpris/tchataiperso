@@ -34,6 +34,8 @@ from app.flashback.dual_theme_linker import (
     resolve_or_create_theme,
 )
 from app.flashback.editorial_prestige import PrestigeCourseMeta
+from app.flashback.pedagogical_prompts import TRIPLE_VERIFICATION_GENERATION_RULE
+from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 from app.flashback.models import (
     Course,
     CourseDocument,
@@ -477,6 +479,10 @@ def build_section_prompt(
             "  - Un mini-exercice d'application corrigé exactement au format :\n"
             "    :::exercise\n    Énoncé complet avec toutes les données...\n    :::solution\n    Correction détaillée étape par étape...\n    :::\n"
             "  - Termine par `> **À retenir :** ...`.\n"
+            "- SCHÉMAS VECTORIELS INTERACTIFS : dès que la notion s'y prête (courbes, variations, intervalles, "
+            "géométrie, circuits, forces, optique, molécules, stats, graphes), insère 1 à 2 blocs clôturés `clair-*`.\n"
+            f"{SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT.replace(' ; Exercices interactifs : ```clair-exercise', '')}\n"
+            f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n"
         )
 
     return (

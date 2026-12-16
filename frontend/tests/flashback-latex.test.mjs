@@ -84,3 +84,44 @@ test("renderLatexToHtml renders &infin; and alignment environments with zero KaT
   const htmlAligned = renderLatexToHtml("\\begin{aligned} x &= a + b \\\\ y &= c \\end{aligned}", true);
   assert.doesNotMatch(htmlAligned, /katex-error/);
 });
+
+test("fixBrokenMath repairs bracket-inverted [$ ... $] and spaced $ ... $ quiz intervals without breaking currency", () => {
+  const segsUnion = splitTextWithMath("[$ -5; -2 ] \\cup [ 3; 5 $]");
+  assert.equal(segsUnion.length, 1);
+  assert.equal(segsUnion[0].kind, "inline_math");
+  assert.equal(segsUnion[0].latex, "[-5; -2 ] \\cup [ 3; 5]");
+  assert.doesNotMatch(renderLatexToHtml(segsUnion[0].latex, false), /katex-error/);
+
+  const segsSimple = splitTextWithMath("[$ -2; 3 $]");
+  assert.equal(segsSimple.length, 1);
+  assert.equal(segsSimple[0].kind, "inline_math");
+  assert.equal(segsSimple[0].latex, "[-2; 3]");
+
+  const segsSpaced = splitTextWithMath("Intervalle $ -3; -2 $ et $ x \\le 4 $");
+  const mathParts = segsSpaced.filter((s) => s.kind === "inline_math").map((s) => s.latex);
+  assert.deepEqual(mathParts, ["-3; -2", "x \\le 4"]);
+
+  // Ne casse toujours pas les montants
+  assert.equal(fixBrokenMath("Cela coûte 10 $ et 20 $."), "Cela coûte 10 $ et 20 $.");
+});
+
+test("fixBrokenMath repairs bare LaTeX sets (\\{-1{,}5; 0\\}), \\left...\\right, spaced $ \\{0; 1\\} $ and \\dfrac", () => {
+  for (const rawSet of ["\\{-1{,}5; 0\\}", "\\{0; 1\\}", "\\{1; 1{,}5\\}", "\\{\\frac{1}{2}; 1\\}"]) {
+    const segs = splitTextWithMath(rawSet);
+    assert.equal(segs.length, 1, `Expected 1 math segment for ${rawSet}`);
+    assert.equal(segs[0].kind, "inline_math");
+    assert.doesNotMatch(renderLatexToHtml(segs[0].latex, false), /katex-error/);
+  }
+
+  const leftRight = splitTextWithMath("Intervalle \\left]-\\infty ; 2\\right] et \\dfrac{3}{2}");
+  const lrMath = leftRight.filter((s) => s.kind === "inline_math").map((s) => s.latex);
+  assert.deepEqual(lrMath, ["\\left]-\\infty ; 2\\right]", "\\dfrac{3}{2}"]);
+  for (const expr of lrMath) {
+    assert.doesNotMatch(renderLatexToHtml(expr, false), /katex-error/);
+  }
+
+  const spacedSet = splitTextWithMath("$ \\{0; 1\\} $");
+  assert.equal(spacedSet.length, 1);
+  assert.equal(spacedSet[0].kind, "inline_math");
+  assert.equal(spacedSet[0].latex, "\\{0; 1\\}");
+});

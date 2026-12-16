@@ -20,7 +20,11 @@ from app.flashback.config_adapter import FlashbackSettingsAdapter
 from app.flashback.context_bundle import compile_theme_context_bundle
 from app.flashback.models import Subject, Theme, utc_now
 from app.flashback.models_learning import Flashcard, FlashcardSet
-from app.flashback.pedagogical_prompts import build_difficulty_10_directive
+from app.flashback.pedagogical_prompts import (
+    TRIPLE_VERIFICATION_GENERATION_RULE,
+    build_difficulty_10_directive,
+)
+from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
 NEON_METHODO_MODEL = "google/gemini-4-neon"
 
@@ -308,8 +312,10 @@ def generate_theme_methodo_cards(
         "  * `steps`: liste de 2 à 4 étapes concrètes numérotables pour exécuter la méthode\n"
         "  * `formula_or_rule`: formule clé, théorème ou règle mnémotechnique — ENCADRE TOUJOURS toute formule ou symbole mathématique par `$...$` (ex. `$A(x_A; y_A) \\in \\mathcal{C}_f \\iff f(x_A) = y_A$`), JAMAIS de LaTeX nu sans `$`, jamais d'entités HTML\n"
         "  * `pitfall`: piège classique d'élève à éviter absolument (encadre les formules par `$...$`)\n"
-        "  * `mini_example`: micro-exemple chiffré ou concret résolu en 1–2 lignes (encadre les expressions mathématiques par `$...$`)\n"
+        "  * `mini_example`: micro-exemple chiffré ou concret résolu en 1–2 lignes (encadre les expressions mathématiques par `$...$` ; tu peux inclure un mini-schéma vectoriel `clair-*` si cela éclaire visuellement la méthode)\n"
         "- Couvre TOUTES les méthodes importantes du cours, sans doublon.\n"
+        f"{SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT.replace(' ; Exercices interactifs : ```clair-exercise', '')}\n"
+        f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n"
     )
     user_msg = (
         f"Matière : {subject_name}\n"

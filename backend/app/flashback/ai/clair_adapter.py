@@ -203,6 +203,20 @@ def seed_bundle_memory_cache(
 
 
 _SLIDE_IMAGE_RETRY_DELAYS: tuple[float, ...] = (5.0, 12.0, 25.0, 45.0)
+_THINK_BLOCK_RE = re.compile(
+    r"<(?:think|internal_validation)\b[^>]*>[\s\S]*?(?:</(?:think|internal_validation)>|$)",
+    re.IGNORECASE,
+)
+_STRAY_THINK_CLOSE_RE = re.compile(r"</(?:think|internal_validation)>", re.IGNORECASE)
+
+
+def strip_thinking_tags(text: str) -> str:
+    """Purge tout bloc `<think>...</think>` ou `<internal_validation>...</internal_validation>`."""
+    if not text or ("<" not in text):
+        return text
+    cleaned = _THINK_BLOCK_RE.sub("", text)
+    cleaned = _STRAY_THINK_CLOSE_RE.sub("", cleaned)
+    return cleaned.strip()
 
 
 def _is_retryable_image_error(exc: Exception) -> bool:
@@ -262,6 +276,8 @@ def _compute_attempt_http_timeout(
             ceiling = 18.0
         elif max_output_tokens <= 12_288:
             ceiling = 30.0
+        elif max_output_tokens >= 20_000:
+            ceiling = 75.0
         else:
             ceiling = 45.0
         read_s = min(requested_timeout_s, ceiling)
@@ -342,8 +358,10 @@ class ClairAiAdapter:
         if route.thinking_budget > 0:
             if route.thinking_budget <= 4096:
                 payload["reasoning_effort"] = "low"
-            else:
+            elif route.thinking_budget <= 8192:
                 payload["reasoning_effort"] = "medium"
+            else:
+                payload["reasoning_effort"] = "high"
         elif "gemini-3" in model_low or "gemini-4" in model_low:
             # Sur Vertex AI, omettre thinkingConfig laisse Gemini 3/4 en réflexion HIGH par défaut,
             # ce qui peut consommer tout maxOutputTokens dans les thoughts et renvoyer un contenu vide.
@@ -427,13 +445,14 @@ class ClairAiAdapter:
                             if isinstance(p, dict)
                         )
                 usage = data.get("usage") or {}
+                cleaned_text = strip_thinking_tags(text)
                 last_result = GenerationResult(
-                    text=text,
+                    text=cleaned_text,
                     model_id=cand_model,
                     input_tokens=int(usage.get("prompt_tokens") or 0),
                     output_tokens=int(usage.get("completion_tokens") or 0),
                 )
-                if text.strip() or not has_next:
+                if cleaned_text.strip() or not has_next:
                     return last_result
 
             assert last_result is not None
@@ -503,6 +522,12 @@ class ClairAiAdapter:
             target_q: queue.Queue[StreamChunk | BaseException | None],
         ) -> bool:
             emitted_any = False
+            in_hidden_tag: str | None = None
+            pending_buf = ""
+            open_tags = ("<think>", "<internal_validation>")
+            close_map = {"<think>": "</think>", "<internal_validation>": "</internal_validation>"}
+            max_open_len = max(len(t) for t in open_tags)
+
             async for raw_data in sse_iter:
                 trimmed = (raw_data or "").strip()
                 if not trimmed or trimmed == "[DONE]":
@@ -516,9 +541,54 @@ class ClairAiAdapter:
                     continue
                 delta = choices[0].get("delta") or {}
                 piece = delta.get("content")
-                if isinstance(piece, str) and piece:
+                if not isinstance(piece, str) or not piece:
+                    continue
+                pending_buf += piece
+                while pending_buf:
+                    if in_hidden_tag is not None:
+                        close_tok = close_map[in_hidden_tag]
+                        low_buf = pending_buf.lower()
+                        end_idx = low_buf.find(close_tok)
+                        if end_idx != -1:
+                            pending_buf = pending_buf[end_idx + len(close_tok) :]
+                            in_hidden_tag = None
+                            continue
+                        if len(pending_buf) > len(close_tok):
+                            pending_buf = pending_buf[-len(close_tok) :]
+                        break
+                    low_buf = pending_buf.lower()
+                    found_pos = -1
+                    found_tag = ""
+                    for tag in open_tags:
+                        pos = low_buf.find(tag)
+                        if pos != -1 and (found_pos == -1 or pos < found_pos):
+                            found_pos = pos
+                            found_tag = tag
+                    if found_pos != -1:
+                        before = pending_buf[:found_pos]
+                        if before:
+                            emitted_any = True
+                            target_q.put(StreamChunk(delta_text=before, is_final=False))
+                        pending_buf = pending_buf[found_pos + len(found_tag) :]
+                        in_hidden_tag = found_tag
+                        continue
+                    # Garde un petit suffixe si un `<` pourrait amorcer `<think>`
+                    last_lt = pending_buf.rfind("<")
+                    if last_lt != -1 and len(pending_buf) - last_lt < max_open_len:
+                        safe_part = pending_buf[:last_lt]
+                        pending_buf = pending_buf[last_lt:]
+                    else:
+                        safe_part = pending_buf
+                        pending_buf = ""
+                    if safe_part:
+                        emitted_any = True
+                        target_q.put(StreamChunk(delta_text=safe_part, is_final=False))
+                    break
+            if pending_buf and in_hidden_tag is None:
+                cleaned_tail = strip_thinking_tags(pending_buf)
+                if cleaned_tail:
                     emitted_any = True
-                    target_q.put(StreamChunk(delta_text=piece, is_final=False))
+                    target_q.put(StreamChunk(delta_text=cleaned_tail, is_final=False))
             return emitted_any
 
         def _worker() -> None:

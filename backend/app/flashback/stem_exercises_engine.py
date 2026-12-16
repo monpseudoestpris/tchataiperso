@@ -17,6 +17,7 @@ from app.flashback.ai import (
     AiTaskKind,
     DifficultyTier,
     GenerationRequest,
+    ModelRouteDecision,
     ModelRouter,
     VertexGenAiAdapter,
 )
@@ -31,6 +32,8 @@ from app.flashback.models_learning import (
     StemExerciseSession,
 )
 from app.flashback.pedagogical_prompts import (
+    TRIPLE_VERIFICATION_GENERATION_RULE,
+    TRIPLE_VERIFICATION_GRADING_RULE,
     build_difficulty_10_directive,
     difficulty_tier_from_level_10,
 )
@@ -461,6 +464,38 @@ def _demo_exercise_payload(
     }
 
 
+def _normalize_comparable_answer(raw: str) -> str:
+    """Normalise une réponse courte/QCM pour tolérer délimiteurs LaTeX, espaces et symboles équivalents."""
+    text = (raw or "").strip()
+    text = text.replace("$", "").replace("\\(", "").replace("\\)", "")
+    text = text.replace("\\cup", "u").replace("∪", "u")
+    text = text.replace("\\le", "<=").replace("≤", "<=").replace("\\ge", ">=").replace("≥", ">=")
+    text = text.replace("−", "-").replace("–", "-").replace(";", ",")
+    text = re.sub(r"\s+", "", text)
+    return text.lower()
+
+
+def build_high_reasoning_exercise_route(
+    settings: FlashbackSettingsAdapter,
+    *,
+    difficulty_level: int = 5,
+    rationale: str = "Génération d'exercice en réflexion HIGH avec triple vérification multi-méthodes.",
+) -> ModelRouteDecision:
+    """Construit une route en réflexion HIGH (`thinking_budget=16384`) avec budget de sortie généreux."""
+    base = ModelRouter(settings).route(
+        task=AiTaskKind.STEM_PROOFS_AND_GRADING,
+        difficulty=difficulty_tier_from_level_10(difficulty_level),
+    )
+    return ModelRouteDecision(
+        model_id=base.model_id,
+        thinking_budget=16_384,
+        temperature=min(base.temperature, 0.25),
+        max_output_tokens=max(base.max_output_tokens, 24_576),
+        use_explicit_context_cache=False,
+        rationale=rationale,
+    )
+
+
 def _normalize_questions(raw_questions: Any) -> list[dict[str, Any]]:
     if not isinstance(raw_questions, list):
         return []
@@ -487,20 +522,38 @@ def _normalize_questions(raw_questions: Any) -> list[dict[str, Any]]:
         exp_num = q.get("expected_numeric")
         if not isinstance(exp_num, (int, float)) or isinstance(exp_num, bool):
             exp_num = safe_eval_numeric_expression(str(q.get("expected_answer") or "")) if qtype == "numeric" else None
+        raw_accepted = q.get("accepted_answers")
+        accepted_answers = (
+            [str(a).strip()[:400] for a in raw_accepted if str(a).strip()][:8]
+            if isinstance(raw_accepted, list)
+            else []
+        )
+        choices = (
+            [str(c).strip() for c in (q.get("choices") or []) if str(c).strip()][:6]
+            if qtype == "mcq"
+            else []
+        )
+        expected_str = str(q.get("expected_answer") or "").strip()
+        if qtype == "mcq" and choices and expected_str and expected_str not in choices:
+            norm_exp = _normalize_comparable_answer(expected_str)
+            for ch in choices:
+                if _normalize_comparable_answer(ch) == norm_exp:
+                    expected_str = ch
+                    break
         out.append(
             {
                 "id": str(q.get("id") or f"q{idx}")[:24],
                 "prompt_markdown": prompt,
                 "question_type": qtype,
-                "choices": [str(c).strip() for c in (q.get("choices") or []) if str(c).strip()][:6]
-                if qtype == "mcq"
-                else [],
-                "expected_answer": str(q.get("expected_answer") or "").strip(),
+                "choices": choices,
+                "expected_answer": expected_str,
+                "accepted_answers": accepted_answers,
                 "expected_numeric": float(exp_num) if isinstance(exp_num, (int, float)) else None,
                 "unit": str(q.get("unit") or "").strip()[:24],
                 "tolerance_pct": float(q.get("tolerance_pct") or 2.0),
                 "hints": hints,
                 "solution_markdown": str(q.get("solution_markdown") or "").strip(),
+                "verification_notes": str(q.get("verification_notes") or "").strip()[:800],
                 "points": float(q.get("points") or 4.0),
             }
         )
@@ -580,16 +633,18 @@ async def generate_stem_exercise(
             "- Produis 3 à 5 questions progressives (`numeric`, `mcq` ou `open`), total = 20 points.\n"
             "- Chaque question DOIT contenir 3 indices graduels `hints` : "
             "[1: rappel de notion, 2: piste de méthode, 3: amorce de réponse/calcul] sans donner directement la réponse finale dans l'indice 1.\n"
+            f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n"
             "- Format JSON attendu :\n"
-            '{"title":"...","statement_markdown":"...","questions":[{"id":"q1","prompt_markdown":"...","question_type":"numeric|mcq|open","choices":[],"expected_answer":"...","expected_numeric":4.9,"unit":"m/s²","tolerance_pct":2.0,"hints":["...","...","..."],"solution_markdown":"...","points":6}]}\n'
+            '{"title":"...","statement_markdown":"...","questions":[{"id":"q1","prompt_markdown":"...","question_type":"numeric|mcq|open","choices":[],"expected_answer":"...","accepted_answers":["..."],"expected_numeric":4.9,"unit":"m/s²","tolerance_pct":2.0,"hints":["...","...","..."],"solution_markdown":"...","verification_notes":"Méthode 1 : ... | Méthode 2 : ...","points":6}]}\n'
         )
         user_msg = f"Sujet demandé : {topic_prompt.strip() or 'Exercice représentatif du chapitre.'}"
         if course_context:
             user_msg += f"\n\nExtraits du cours de référence :\n{course_context[:14000]}"
 
-        route = ModelRouter(settings).route(
-            task=AiTaskKind.STEM_PROOFS_AND_GRADING,
-            difficulty=difficulty_tier_from_level_10(difficulty_level),
+        route = build_high_reasoning_exercise_route(
+            settings,
+            difficulty_level=difficulty_level,
+            rationale="Génération d'exercice en réflexion HIGH avec triple relecture et double vérification.",
         )
         req = GenerationRequest(
             prompt=user_msg,
@@ -641,12 +696,18 @@ async def grade_single_question(
     vertex: VertexGenAiAdapter,
     question: dict[str, Any],
     student_answer: str,
+    *,
+    statement_markdown: str = "",
 ) -> dict[str, Any]:
     ans = (student_answer or "").strip()
     max_pts = float(question.get("points") or 4.0)
     qtype = str(question.get("question_type") or "open")
     expected = str(question.get("expected_answer") or "").strip()
+    accepted_list = [
+        str(a).strip() for a in (question.get("accepted_answers") or []) if str(a).strip()
+    ]
     solution = str(question.get("solution_markdown") or expected).strip()
+    verif_notes = str(question.get("verification_notes") or "").strip()
 
     if not ans:
         return {
@@ -657,8 +718,14 @@ async def grade_single_question(
             "feedback_markdown": f"Aucune réponse saisie. **Méthode attendue** : {solution}",
         }
 
+    norm_ans = _normalize_comparable_answer(ans)
+    comparable_targets = {_normalize_comparable_answer(expected)} | {
+        _normalize_comparable_answer(a) for a in accepted_list
+    }
+    comparable_targets.discard("")
+
     if qtype == "mcq":
-        is_ok = ans.lower() == expected.lower()
+        is_ok = ans.lower() == expected.lower() or (bool(norm_ans) and norm_ans in comparable_targets)
         return {
             "question_id": question["id"],
             "is_correct": is_ok,
@@ -675,7 +742,7 @@ async def grade_single_question(
         exp_num = float(question["expected_numeric"])
         tol = float(question.get("tolerance_pct") or 2.0)
         is_ok, parsed_val = check_numeric_answer(ans, exp_num, tol)
-        if is_ok:
+        if is_ok or (bool(norm_ans) and norm_ans in comparable_targets):
             return {
                 "question_id": question["id"],
                 "is_correct": True,
@@ -690,6 +757,16 @@ async def grade_single_question(
             "earned_points": 0.0,
             "max_points": max_pts,
             "feedback_markdown": f"Pas tout à fait. {detail} **Correction** : {solution}",
+        }
+
+    # Correspondance exacte normalisée sur `expected_answer` ou `accepted_answers` -> 100 % juste sans ambiguïté
+    if norm_ans and norm_ans in comparable_targets:
+        return {
+            "question_id": question["id"],
+            "is_correct": True,
+            "earned_points": max_pts,
+            "max_points": max_pts,
+            "feedback_markdown": f"Exact ! {solution}",
         }
 
     is_demo_only = vertex is None or (
@@ -710,18 +787,32 @@ async def grade_single_question(
         }
 
     sys_prompt = (
-        "Tu es correcteur de Maths/Physique bienveillant et rigoureux. "
-        "Évalue la réponse de l'élève par rapport au corrigé attendu et renvoie UNIQUEMENT un JSON : "
+        "Tu es professeur agrégé correcteur, bienveillant et d'une rigueur mathématique/scientifique absolue.\n"
+        f"{TRIPLE_VERIFICATION_GRADING_RULE}\n"
+        "Renvoie UNIQUEMENT un JSON strict : "
         '{"is_correct":true,"ratio":0.0..1.0,"feedback_markdown":"Explication diagnostique claire"}'
     )
+    accepted_block = (
+        f"\nFormes équivalentes acceptées : {', '.join(accepted_list)}" if accepted_list else ""
+    )
+    verif_block = f"\nNotes de vérification du générateur : {verif_notes}" if verif_notes else ""
+    stmt_block = (
+        f"Énoncé complet de l'exercice (incluant courbes/données) :\n{statement_markdown[:8000]}\n\n"
+        if statement_markdown.strip()
+        else ""
+    )
     user_msg = (
-        f"Question : {question.get('prompt_markdown')}\n"
-        f"Réponse attendue : {expected}\nCorrigé : {solution}\n"
+        f"{stmt_block}"
+        f"Question posée : {question.get('prompt_markdown')}\n"
+        f"Réponse canonique fournie par l'agent générateur : {expected}"
+        f"{accepted_block}\n"
+        f"Corrigé détaillé fourni par l'agent générateur : {solution}"
+        f"{verif_block}\n\n"
         f"Réponse de l'élève : {ans}"
     )
     route = ModelRouter(settings).route(
         task=AiTaskKind.STEM_PROOFS_AND_GRADING,
-        difficulty=DifficultyTier.MEDIUM,
+        difficulty=DifficultyTier.HARD,
     )
     req = GenerationRequest(
         prompt=user_msg,
@@ -756,7 +847,13 @@ async def grade_stem_exercise_session(
 
     for q in session.questions_json or []:
         qid = str(q.get("id") or "")
-        res = await grade_single_question(settings, vertex, q, clean_answers.get(qid, ""))
+        res = await grade_single_question(
+            settings,
+            vertex,
+            q,
+            clean_answers.get(qid, ""),
+            statement_markdown=session.statement_markdown or "",
+        )
         results.append(res)
         earned_total += float(res["earned_points"])
         max_total += float(res["max_points"])

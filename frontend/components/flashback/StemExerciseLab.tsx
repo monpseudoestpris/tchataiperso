@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  LifeBuoy,
   Lightbulb,
   Loader2,
+  RefreshCw,
   Sigma,
   Sparkles,
   Trash2,
@@ -24,6 +26,7 @@ import {
   fetchThemeStemSuggestions,
   generateThemeStemExercise,
   generateThemeStemExerciseFromImages,
+  generateStemSessionVariant,
   inferDisciplineFromSubject,
   listStemSessions,
   revealStemHint,
@@ -98,6 +101,7 @@ export function StemExerciseLab({
   targetLanguage,
   onError,
   onOpenCommentary,
+  onOpenOscours,
 }: {
   themeId: string;
   subjectName?: string;
@@ -106,6 +110,7 @@ export function StemExerciseLab({
   targetLanguage?: string | null;
   onError: (msg: string) => void;
   onOpenCommentary?: () => void;
+  onOpenOscours?: (topic: string, context: Record<string, unknown>) => void;
 }) {
   const initialDiscipline = inferDisciplineFromSubject({ subjectName, themeTitle, courseMode });
   const [mode, setMode] = useState<StemGeneratorMode>("custom");
@@ -444,6 +449,19 @@ export function StemExerciseLab({
     }
   };
 
+  const handleRegenerateVariant = () => {
+    if (!active || loading) return;
+    const sourceId = active.id;
+    setFsrsNotice(null);
+    void backgroundJobsStore.runTask(
+      generateTaskKey,
+      () => generateStemSessionVariant(sourceId, difficultyLevel),
+      {
+        onError: (msg) => onError(msg || "Impossible de régénérer une variante de cet exercice."),
+      },
+    );
+  };
+
   const handleDelete = async (id: string) => {
     try {
       await deleteStemSession(id);
@@ -751,13 +769,42 @@ export function StemExerciseLab({
             <div>
               <h3 style={{ margin: 0, fontSize: "1.05rem" }}>{active.title}</h3>
               <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
-                {active.discipline === "physics" ? "Physique-Chimie" : "Mathématiques"} · {active.level}
+                {STEM_DISCIPLINE_OPTIONS.find((d) => d.id === active.discipline)?.label ?? active.discipline} · {active.level}
               </span>
             </div>
             <div className={labStyles.row}>
               {active.score_20 !== null && (
                 <span className={labStyles.scoreBadge}>Note : {active.score_20} / 20</span>
               )}
+              {onOpenOscours && (
+                <button
+                  type="button"
+                  className={styles.btnGhost}
+                  style={{ padding: "0.28rem 0.58rem", fontSize: "0.78rem" }}
+                  onClick={() =>
+                    onOpenOscours(active.title || active.topic_prompt || themeTitle || "Exercice", {
+                      exercise_title: active.title,
+                      statement_excerpt: active.statement_markdown.slice(0, 600),
+                      score_20: active.score_20,
+                    })
+                  }
+                  title="Ouvrir le parcours Oscours pas-à-pas sur cette notion"
+                >
+                  <LifeBuoy size={13} aria-hidden="true" />
+                  <span>Oscours !</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                style={{ padding: "0.28rem 0.62rem", fontSize: "0.8rem" }}
+                onClick={handleRegenerateVariant}
+                disabled={loading}
+                title="Générer une variante inédite avec le même principe mais de nouvelles valeurs"
+              >
+                {loading ? <Loader2 size={13} className={styles.spinIcon} /> : <RefreshCw size={13} />}
+                <span>{loading ? "Variante…" : "Refaire (nouvelles valeurs)"}</span>
+              </button>
               <button
                 type="button"
                 className={styles.btnGhost}
@@ -866,6 +913,15 @@ export function StemExerciseLab({
                 <button
                   type="button"
                   className={styles.btnPrimary}
+                  onClick={handleRegenerateVariant}
+                  disabled={loading}
+                >
+                  {loading ? <Loader2 size={14} className={styles.spinIcon} /> : <RefreshCw size={14} />}
+                  <span>{loading ? "Génération de la variante…" : "Refaire avec nouvelles valeurs"}</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
                   onClick={() => void handleConvertFsrs()}
                 >
                   <Sparkles size={14} />

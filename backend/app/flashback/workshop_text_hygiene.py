@@ -81,6 +81,98 @@ _INLINE_COURSE_CLAUSES: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:?!])")
+_THINK_TAG_BLOCK_RE = re.compile(
+    r"<(?:think|internal_validation)\b[^>]*>[\s\S]*?(?:</(?:think|internal_validation)>|$)",
+    re.IGNORECASE,
+)
+_STRAY_THINK_TAG_RE = re.compile(r"</?(?:think|internal_validation)\b[^>]*>", re.IGNORECASE)
+_REASONING_LINE_PREFIX_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:\*\*)?"
+    r"(?:passe\s*[123](?:\s*\([^)]*\))?"
+    r"|m[eé]thode\s*(?:1|2|directe|inverse)\b[^:\n]{0,40}"
+    r"|v[eé]rification(?:\s+(?:par\s+une\s+2e\s+m[eé]thode|inverse|des\s+distracteurs|num[eé]rique|finale|interne))?"
+    r"|relecture\s*(?:critique|finale|[123])?"
+    r"|raisonnement(?:\s+interne)?"
+    r"|auto-?v[eé]rification"
+    r"|notes?\s+de\s+v[eé]rification"
+    r"|verification_notes"
+    r"|rectification)"
+    r"(?:\*\*)?\s*:\s*",
+    re.IGNORECASE,
+)
+_INLINE_REASONING_TAIL_RE = re.compile(
+    r"(?:\s*[—–-]\s*|\s*\(\s*|\s+)"
+    r"(?:passe\s*[123]\s*:|v[eé]rification\s*(?:par\s+une\s+2e\s+m[eé]thode|interne|inverse)\s*:|"
+    r"raisonnement\s+interne\s*:|verification_notes\s*:|attends\s*,?\s*v[eé]rifions\b|"
+    r"en\s+relisant\s*,?\s*(?:je\s+vois|on\s+remarque|il\s+faut)\b|rectification\s*:)[\s\S]*$",
+    re.IGNORECASE,
+)
+_VALID_CHOICE_TOKEN_RE = re.compile(r"[0-9A-Za-zÀ-ÿ∞π∑∫√≠≤≥∈∉∪∩∅±×÷]")
+
+
+def strip_llm_reasoning_leaks(text: str, *, is_choice: bool = False) -> str:
+    """Supprime les fuites de réflexion/vérification interne IA (`<think>`, `Passe 1/2/3`,
+    `Vérification par une 2e méthode`, monologues d'auto-correction) sans toucher au contenu pédagogique."""
+    if not text:
+        return ""
+    work = _THINK_TAG_BLOCK_RE.sub("", text)
+    work = _STRAY_THINK_TAG_RE.sub("", work)
+
+    kept_lines: list[str] = []
+    skip_internal_section = False
+    for raw_line in work.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            if not skip_internal_section and kept_lines and kept_lines[-1] != "":
+                kept_lines.append("")
+            continue
+        if _REASONING_LINE_PREFIX_RE.match(stripped):
+            skip_internal_section = True
+            continue
+        if re.match(
+            r"^(?:attends\s*,?\s*v[eé]rifions|v[eé]rifions\s+(?:cela|par|les\s+bornes|avec\s+un\s+point)|"
+            r"en\s+relisant\s*,?\s*(?:je|on)|en\s+fait\s+non\s*,?)\b",
+            stripped,
+            re.IGNORECASE,
+        ):
+            skip_internal_section = True
+            continue
+        if skip_internal_section:
+            # Si on retrouve une phrase pédagogique explicite après un bloc interne, on reprend
+            if re.match(
+                r"^(?:\*\*)?(?:explication|conclusion|r[eé]ponse|donc|ainsi|en\s+r[eé]sum[eé]|pi[eè]ge)\b",
+                stripped,
+                re.IGNORECASE,
+            ):
+                skip_internal_section = False
+                stripped = re.sub(
+                    r"^(?:\*\*)?(?:explication|conclusion)\s*:\s*(?:\*\*)?\s*",
+                    "",
+                    stripped,
+                    flags=re.IGNORECASE,
+                ).strip()
+                if not stripped:
+                    continue
+            else:
+                continue
+        cleaned_ln = _INLINE_REASONING_TAIL_RE.sub("", stripped).strip()
+        if cleaned_ln:
+            kept_lines.append(cleaned_ln)
+
+    result = "\n".join(kept_lines).strip()
+    result = re.sub(r"\n{3,}", "\n\n", result)
+    if is_choice and "\n" in result:
+        first_line = next((ln.strip() for ln in result.splitlines() if ln.strip()), "")
+        if first_line and (
+            len(result) > 220
+            or re.search(
+                r"\b(?:v[eé]rifi|passe\s*[123]|calcul\s+inverse|distracteur|rectification)\b",
+                result[len(first_line) :],
+                re.IGNORECASE,
+            )
+        ):
+            result = first_line
+    return result
 _FIG_HEADER_LINE_RE = re.compile(
     r"^\s*(?:>\s*)?(?:\*\*)?\[?Description\s+du\s+sch[eé]ma[^\]]*\]?(?:\*\*)?\s*$",
     re.IGNORECASE,
@@ -217,9 +309,12 @@ def clean_self_contained_text(raw: str) -> str:
 
 def is_polluted_or_fragmentary_choice(choice_txt: str) -> bool:
     """Détecte un choix issu d'un ancien set cassé (bandeau pur « COURS Les vecteurs Kartable »
-    ou fragment coupé sur « et »)."""
+    ou chaîne vide sans aucun symbole/alphanumérique), tout en préservant les réponses courtes
+    valides d'un seul caractère (`0`, `1`, `2`, `x`, `a`, `∞`)."""
     stripped = choice_txt.strip()
-    if not stripped or len(stripped) < 2:
+    if not stripped:
+        return True
+    if _VALID_CHOICE_TOKEN_RE.search(stripped) is None:
         return True
     if _OCR_PURE_BANNER_LINE_RE.match(stripped):
         return True
@@ -230,12 +325,14 @@ def is_polluted_or_fragmentary_choice(choice_txt: str) -> bool:
 
 def sanitize_quiz_question_dict(q: dict[str, Any]) -> dict[str, Any]:
     """Assainit un objet question de quiz (énoncé, choix A/B/C/D, réponse attendue, explication)
-    sans casser la correspondance exacte `correct_answer in choices`."""
+    contre les références externes ET les fuites de réflexion IA, sans casser `correct_answer in choices`."""
     raw_choices = [str(c) for c in (q.get("choices") or [])]
     raw_correct = str(q.get("correct_answer") or "")
     correct_idx = raw_choices.index(raw_correct) if raw_correct in raw_choices else -1
 
-    cleaned_stem = clean_self_contained_text(str(q.get("stem") or ""))
+    cleaned_stem = clean_self_contained_text(
+        strip_llm_reasoning_leaks(str(q.get("stem") or ""), is_choice=False)
+    )
     # Répare les anciens énoncés méta du type « Concernant « Cette transformation est appelée... », quel énoncé est exact ? »
     m_meta = re.match(r'^Concernant\s+«\s*(.+?)\s*»\s*,\s*quel\s+[eé]nonc[eé].*$', cleaned_stem)
     if m_meta:
@@ -254,8 +351,9 @@ def sanitize_quiz_question_dict(q: dict[str, Any]) -> dict[str, Any]:
 
     cleaned_choices: list[str] = []
     for idx, raw_c in enumerate(raw_choices):
-        c_clean = clean_self_contained_text(raw_c)
-        if is_polluted_or_fragmentary_choice(raw_c) or is_polluted_or_fragmentary_choice(c_clean):
+        c_no_think = strip_llm_reasoning_leaks(raw_c, is_choice=True)
+        c_clean = clean_self_contained_text(c_no_think)
+        if is_polluted_or_fragmentary_choice(c_no_think) or is_polluted_or_fragmentary_choice(c_clean):
             if idx != correct_idx:
                 c_clean = fallback_distractors[idx % len(fallback_distractors)]
         if c_clean.endswith((" et", " tel que", " où", " car")):
@@ -265,18 +363,23 @@ def sanitize_quiz_question_dict(q: dict[str, Any]) -> dict[str, Any]:
     if correct_idx >= 0 and correct_idx < len(cleaned_choices):
         cleaned_correct = cleaned_choices[correct_idx]
     else:
-        cleaned_correct = clean_self_contained_text(raw_correct) or (
-            cleaned_choices[0] if cleaned_choices else ""
-        )
+        cleaned_correct = clean_self_contained_text(
+            strip_llm_reasoning_leaks(raw_correct, is_choice=True)
+        ) or (cleaned_choices[0] if cleaned_choices else "")
         if cleaned_choices and cleaned_correct not in cleaned_choices:
             cleaned_choices[0] = cleaned_correct
+
+    raw_explanation = str(q.get("explanation") or "")
+    cleaned_explanation = clean_self_contained_text(
+        strip_llm_reasoning_leaks(raw_explanation, is_choice=False)
+    )
 
     return {
         **q,
         "stem": cleaned_stem,
         "choices": cleaned_choices,
         "correct_answer": cleaned_correct,
-        "explanation": clean_self_contained_text(str(q.get("explanation") or "")),
+        "explanation": cleaned_explanation,
     }
 
 

@@ -31,6 +31,8 @@ from app.flashback.models import (
     utc_now,
 )
 from app.flashback.models_learning import Flashcard, RecitationSession
+from app.flashback.pedagogical_prompts import TRIPLE_VERIFICATION_GRADING_RULE
+from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 from app.flashback.workshop_text_hygiene import (
     clean_self_contained_text,
     derive_specific_topic_from_statement,
@@ -951,6 +953,8 @@ def execute_recitation_turn(
             "- Donne un feedback explicatif et actionnable dans `teacher_reply` (jamais un simple Vrai/Faux).\n"
             "- Sur `action='answer'`, `verdict` DOIT valoir `'ok'`, `'partial'` ou `'miss'` et `score_0_100` un entier 0..100.\n"
             "- Si `verdict` vaut `'partial'` ou `'miss'`, fournis `missing_points` et une `suggested_flashcard` `{front, back}` autonome.\n"
+            f"{SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT.replace(' ; Exercices interactifs : ```clair-exercise', '')}\n"
+            f"{TRIPLE_VERIFICATION_GRADING_RULE}\n"
             "Réponds STRICTEMENT en JSON valide :\n"
             "{\n"
             '  "verdict": "ok" | "partial" | "miss" | null,\n'

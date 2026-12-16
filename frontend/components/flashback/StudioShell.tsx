@@ -8,6 +8,7 @@ import {
   FolderPlus,
   GitBranch,
   Layers,
+  LifeBuoy,
   Loader2,
   Maximize2,
   MessageSquare,
@@ -56,6 +57,7 @@ import {
   saveStoredThemeId,
   type ThemeId,
 } from "@/lib/flashback/themes";
+import type { OscoursContextualTrigger } from "@/lib/flashback/oscoursApi";
 import type { IngestionJobItemDto } from "@/lib/flashback/processInboxApi";
 import type { UrlSourceKind } from "@/lib/flashback/ingestionApi";
 import { AudioRecorderPanel } from "./AudioRecorderPanel";
@@ -67,6 +69,7 @@ import { EditThemeDialog } from "./EditThemeDialog";
 import { type AutoClassifiedMeta, ImportAndMemoBar } from "./ImportAndMemoBar";
 import { MagicImportDialog } from "./MagicImportDialog";
 import { MindmapFlowCanvas } from "./MindmapFlowCanvas";
+import { OscoursPanel } from "./OscoursPanel";
 import { ProcessInboxDrawer } from "./ProcessInboxDrawer";
 import { MasteryDashboardPanel, StudioRestitutionPanel } from "./StudioAndMasteryPanel";
 import { StudioNoticeToast } from "./StudioNoticeToast";
@@ -161,6 +164,11 @@ export default function StudioShell({
     nonce: number;
   } | null>(null);
   const [activeModule, setActiveModule] = useState<EcosystemModule>("courses");
+  const [oscoursTrigger, setOscoursTrigger] = useState<OscoursContextualTrigger | null>(null);
+  const [discoveryQuizTrigger, setDiscoveryQuizTrigger] = useState<{
+    nonce: number;
+    topic: string;
+  } | null>(null);
   const [uiBannerError, setUiBannerError] = useState<string | null>(null);
   const [uiNotice, setUiNotice] = useState<string | null>(null);
   const [quickAutoImportOpen, setQuickAutoImportOpen] = useState(false);
@@ -1135,6 +1143,15 @@ export default function StudioShell({
                 </button>
                 <button
                   type="button"
+                  className={`${styles.tabBtn} ${activeModule === "oscours" ? styles.tabBtnActive : ""}`}
+                  onClick={() => setActiveModule("oscours")}
+                  title="Oscours, j'ai rien compris ! (Parcours Déclic pas-à-pas)"
+                >
+                  <LifeBuoy size={13} strokeWidth={1.9} aria-hidden="true" />
+                  Oscours !
+                </button>
+                <button
+                  type="button"
                   className={`${styles.tabBtn} ${activeModule === "chats" ? styles.tabBtnActive : ""}`}
                   onClick={() => setActiveModule("chats")}
                   title="2. Chats Personas"
@@ -1596,6 +1613,27 @@ export default function StudioShell({
               </div>
 
               <div key={activeModule} className={styles.moduleStage}>
+                {activeModule === "oscours" && (
+                  <OscoursPanel
+                    themeId={activeTheme.id}
+                    themeTitle={activeTheme.title}
+                    pendingTrigger={oscoursTrigger}
+                    onTriggerConsumed={() => setOscoursTrigger(null)}
+                    onLaunchDiscoveryQuiz={(topic) => {
+                      setDiscoveryQuizTrigger({ nonce: Date.now(), topic });
+                      setActiveModule("workshops");
+                    }}
+                    onReturnToOrigin={(origin) => {
+                      if (origin === "quiz" || origin === "exercise") {
+                        setActiveModule("workshops");
+                      } else {
+                        setActiveModule("courses");
+                      }
+                    }}
+                    onError={setUiBannerError}
+                  />
+                )}
+
                 {activeModule === "chats" && (
                   <ChatPersonasPanel
                     themeId={activeTheme.id}
@@ -1620,6 +1658,17 @@ export default function StudioShell({
                     targetLanguage={activeTheme.target_language}
                     courses={visibleCourses}
                     sttEnabled={sttEnabled}
+                    onOpenOscours={({ sourceOrigin, topic, context }) => {
+                      setOscoursTrigger({
+                        nonce: Date.now(),
+                        source_origin: sourceOrigin,
+                        target_topic: topic,
+                        source_context: context,
+                      });
+                      setActiveModule("oscours");
+                    }}
+                    discoveryQuizTrigger={discoveryQuizTrigger}
+                    onDiscoveryQuizConsumed={() => setDiscoveryQuizTrigger(null)}
                     onError={setUiBannerError}
                   />
                 )}
@@ -1748,6 +1797,15 @@ export default function StudioShell({
                           }
                         }}
                         onSendCourseToChat={handleSendCourseToClairChat}
+                        onOpenOscours={(course) => {
+                          setOscoursTrigger({
+                            nonce: Date.now(),
+                            source_origin: "course",
+                            target_topic: course.title,
+                            source_context: { course_id: course.id, course_title: course.title },
+                          });
+                          setActiveModule("oscours");
+                        }}
                         onExportCourseToBrain={(course) => {
                           setSelectedCourseId(course.id);
                           setBridgesModal({ open: true, tab: "export" });

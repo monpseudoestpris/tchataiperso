@@ -532,6 +532,47 @@ class FbStemExerciseSession(Base):
     )
 
 
+class FbOscoursSession(Base):
+    """Parcours guidé 'Oscours, j'ai rien compris !' (briques pas-à-pas zéro-jargon, alternatives et Q&R)."""
+
+    __tablename__ = "fb_oscours_sessions"
+    __table_args__ = (
+        Index("ix_fb_oscours_sessions_user_theme", "user_id", "theme_id", "updated_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    theme_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("fb_themes.id", ondelete="CASCADE"), nullable=False
+    )
+    entry_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="from_scratch")
+    source_origin: Mapped[str] = mapped_column(String(24), nullable=False, default="tab")
+    target_topic: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_context_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
+    title: Mapped[str] = mapped_column(String(240), nullable=False, default="")
+    summary_markdown: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    glossary_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonDocument, nullable=False, default=list
+    )
+    steps_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonDocument, nullable=False, default=list
+    )
+    current_step_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completed_steps_json: Mapped[list[int]] = mapped_column(
+        JsonDocument, nullable=False, default=list
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="in_progress")
+    model_id: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
 # Alias internes au sous-package `app.flashback`
 MemoSheet = FbMemoSheet
 ThemeTransversalLink = FbThemeTransversalLink
@@ -547,3 +588,4 @@ OralRehearsal = FbOralRehearsal
 CommentarySession = FbCommentarySession
 RecitationSession = FbRecitationSession
 StemExerciseSession = FbStemExerciseSession
+OscoursSession = FbOscoursSession

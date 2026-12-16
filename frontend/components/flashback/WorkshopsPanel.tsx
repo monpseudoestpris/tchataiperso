@@ -164,6 +164,13 @@ export interface WorkshopsPanelProps {
   courses?: ReadonlyArray<{ id: string; title: string }>;
   nativeLanguage?: string;
   sttEnabled?: boolean;
+  onOpenOscours?: (payload: {
+    sourceOrigin: "quiz" | "exercise";
+    topic: string;
+    context?: Record<string, unknown>;
+  }) => void;
+  discoveryQuizTrigger?: { nonce: number; topic: string } | null;
+  onDiscoveryQuizConsumed?: () => void;
   onError: (msg: string) => void;
 }
 
@@ -228,6 +235,9 @@ function WorkshopsPanelScoped({
   courses,
   nativeLanguage,
   sttEnabled,
+  onOpenOscours,
+  discoveryQuizTrigger,
+  onDiscoveryQuizConsumed,
   onError,
 }: WorkshopsPanelProps) {
   const [subTab, setSubTabState] = useState<ActiveSubWorkshop>(() => readStoredSubTab(themeId));
@@ -263,6 +273,18 @@ function WorkshopsPanelScoped({
   );
   const [focusPrompt, setFocusPrompt] = useState<string>("");
   const [focusModalMode, setFocusModalMode] = useState<"flashcards" | "quiz" | "exam" | null>(null);
+  const lastDiscoveryNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!discoveryQuizTrigger || discoveryQuizTrigger.nonce === lastDiscoveryNonceRef.current) {
+      return;
+    }
+    lastDiscoveryNonceRef.current = discoveryQuizTrigger.nonce;
+    setSubTab("quiz");
+    setDifficultyLevel(2);
+    setFocusPrompt(discoveryQuizTrigger.topic);
+    onDiscoveryQuizConsumed?.();
+  }, [discoveryQuizTrigger, onDiscoveryQuizConsumed, setDifficultyLevel, setSubTab]);
 
   const [cards, setCards] = useState<FlashcardDto[]>([]);
   const [nowTs, setNowTs] = useState<number>(0);
@@ -1654,6 +1676,12 @@ function WorkshopsPanelScoped({
                   prev.map((q) => (q.id === questionId ? patched : q)),
                 )
               }
+              onOpenOscours={
+                onOpenOscours
+                  ? (topic, context) =>
+                      onOpenOscours({ sourceOrigin: "quiz", topic, context })
+                  : undefined
+              }
               onError={onError}
             />
           ) : (
@@ -1863,6 +1891,12 @@ function WorkshopsPanelScoped({
             targetLanguage={targetLanguage}
             onError={onError}
             onOpenCommentary={() => setSubTab("commentary")}
+            onOpenOscours={
+              onOpenOscours
+                ? (topic, context) =>
+                    onOpenOscours({ sourceOrigin: "exercise", topic, context })
+                : undefined
+            }
           />
         </div>
       )}

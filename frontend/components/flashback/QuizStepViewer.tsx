@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Flame,
   HelpCircle,
+  LifeBuoy,
   RefreshCw,
   ShieldCheck,
   XCircle,
@@ -52,6 +53,7 @@ export function QuizStepViewer({
   onSelectAnswer,
   onSubmitAll,
   onQuestionPatched,
+  onOpenOscours,
   onError,
 }: {
   themeId: string;
@@ -62,6 +64,7 @@ export function QuizStepViewer({
   onSelectAnswer: (questionId: string, choice: string) => void;
   onSubmitAll: () => Promise<void>;
   onQuestionPatched: (questionId: string, patched: StepQuizQuestion) => void;
+  onOpenOscours?: (topic: string, context: Record<string, unknown>) => void;
   onError: (msg: string) => void;
 }) {
   const sessionScope = sessionId ?? "__default__";
@@ -493,9 +496,38 @@ export function QuizStepViewer({
                 exit={{ opacity: 0, height: 0 }}
                 style={{ overflow: "hidden" }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginBottom: "0.25rem" }}>
-                  <HelpCircle size={14} aria-hidden="true" />
-                  <strong>Explication :</strong>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "0.5rem",
+                    flexWrap: "wrap",
+                    marginBottom: "0.25rem",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                    <HelpCircle size={14} aria-hidden="true" />
+                    <strong>Explication :</strong>
+                  </div>
+                  {onOpenOscours && (
+                    <button
+                      type="button"
+                      className={styles.btnGhost}
+                      style={{ padding: "0.18rem 0.5rem", fontSize: "0.75rem" }}
+                      onClick={() =>
+                        onOpenOscours(current.stem.slice(0, 180), {
+                          question: current.stem,
+                          student_answer: selected,
+                          correct_answer: current.correct_answer,
+                          explanation: current.explanation,
+                        })
+                      }
+                    >
+                      <LifeBuoy size={13} aria-hidden="true" />
+                      Oscours ! J&apos;ai pas compris
+                    </button>
+                  )}
                 </div>
                 <SmartMathContent text={current.explanation} />
               </motion.div>

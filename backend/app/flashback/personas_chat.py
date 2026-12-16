@@ -28,7 +28,10 @@ from app.flashback.context_bundle import (
 )
 from app.flashback.models import AnchorLocatorKind, CitationAnchor, CourseMode, UserProfile, utc_now
 from app.flashback.models_learning import ChatMessage, ChatSession, FailedQuestionEntry
-from app.flashback.pedagogical_prompts import build_difficulty_10_directive
+from app.flashback.pedagogical_prompts import (
+    TRIPLE_VERIFICATION_GENERATION_RULE,
+    build_difficulty_10_directive,
+)
 from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
 _QUERY_WORDS_RE = re.compile(r"[a-zA-ZÀ-ÿ0-9]{3,}", re.UNICODE)
@@ -86,7 +89,8 @@ _CHAT_LATEX_AND_STYLE_RULES = (
     "- Utilise `\\frac{a}{b}`, `\\overrightarrow{AB}`, `\\cdot` suivi d'un espace (`\\cdot m`), et `\\text{...}` pour les unités.\n"
     "- INTERDIT : `\\cdotp` et les balises internes `<think>...</think>` ou `<internal_validation>`.\n"
     "- Commence directement par la réponse (pas d'introduction narrative inutile).\n"
-    f"{SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT}"
+    f"{SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT}\n"
+    f"{TRIPLE_VERIFICATION_GENERATION_RULE}"
 )
 
 

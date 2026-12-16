@@ -29,6 +29,7 @@ from app.flashback.context_bundle import compile_theme_context_bundle
 from app.flashback.models import Theme, utc_now
 from app.flashback.models_learning import StemExerciseSession
 from app.flashback.pedagogical_prompts import (
+    TRIPLE_VERIFICATION_GENERATION_RULE,
     build_difficulty_10_directive,
     difficulty_tier_from_level_10,
 )
@@ -40,6 +41,7 @@ from app.flashback.stem_exercises_engine import (
     VALID_VISUAL_TYPES,
     _demo_exercise_payload,
     _normalize_questions,
+    build_high_reasoning_exercise_route,
 )
 
 MAX_STEM_IMAGE_COUNT = 3
@@ -209,8 +211,9 @@ async def generate_stem_exercise_from_images(
             "6. Produis 3 à 5 questions progressives (`numeric`, `mcq` ou `open`), total = 20 points, "
             "chacune avec 3 indices graduels `hints` [rappel, méthode, amorce] et un corrigé détaillé `solution_markdown`.\n"
             "7. Utilise du LaTeX pur (`$...$`, `$$...$$`, `\\infty`, `\\le`, `\\ge`) — JAMAIS d'entités HTML (`&infin;`).\n"
+            f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n"
             "Réponds UNIQUEMENT par un objet JSON strict :\n"
-            '{"title":"...","statement_markdown":"...","questions":[{"id":"q1","prompt_markdown":"...","question_type":"numeric|mcq|open","choices":[],"expected_answer":"...","expected_numeric":4.9,"unit":"","tolerance_pct":2.0,"hints":["...","...","..."],"solution_markdown":"...","points":5}]}\n'
+            '{"title":"...","statement_markdown":"...","questions":[{"id":"q1","prompt_markdown":"...","question_type":"numeric|mcq|open","choices":[],"expected_answer":"...","accepted_answers":["..."],"expected_numeric":4.9,"unit":"","tolerance_pct":2.0,"hints":["...","...","..."],"solution_markdown":"...","verification_notes":"Méthode 1 : ... | Méthode 2 : ...","points":5}]}\n'
         )
         user_msg = (
             f"Consigne complémentaire de l'élève : {clean_prompt}"
@@ -220,9 +223,10 @@ async def generate_stem_exercise_from_images(
         if course_context:
             user_msg += f"\n\nExtraits du cours de référence (pour cohérence des notations) :\n{course_context[:10_000]}"
 
-        route = ModelRouter(settings).route(
-            task=AiTaskKind.STEM_PROOFS_AND_GRADING,
-            difficulty=difficulty_tier_from_level_10(difficulty_level),
+        route = build_high_reasoning_exercise_route(
+            settings,
+            difficulty_level=difficulty_level,
+            rationale="Reproduction isomorphe depuis photo en réflexion HIGH avec triple vérification.",
         )
         req = GenerationRequest(
             prompt=user_msg,
@@ -691,3 +695,125 @@ def delete_stem_suggestion(
         "suggestions": updated,
         "cached": True,
     }
+
+
+async def generate_stem_exercise_variant(
+    db: Session,
+    settings: FlashbackSettingsAdapter,
+    vertex: VertexGenAiAdapter | None,
+    *,
+    user_id: str,
+    session_id: str,
+    difficulty_level: int = 5,
+) -> StemExerciseSession:
+    """Régénère une variante isomorphe d'un exercice existant : même principe, nouvelles valeurs."""
+    source = db.scalar(
+        select(StemExerciseSession).where(
+            StemExerciseSession.id == session_id,
+            StemExerciseSession.user_id == user_id,
+        )
+    )
+    if not source:
+        raise ValueError("Exercice introuvable.")
+
+    clean_disc = source.discipline if source.discipline in VALID_DISCIPLINES else "math"
+    disc_meta = DISCIPLINE_META[clean_disc]
+    clean_level = source.level if source.level in VALID_LEVELS else "seconde"
+    clean_fmt = source.exercise_format if source.exercise_format in VALID_FORMATS else "guided_steps"
+    clean_vis = [v for v in (source.visual_types_json or []) if v in VALID_VISUAL_TYPES][:4]
+
+    source_questions_brief = "\n".join(
+        f"- Q{i} ({q.get('question_type', 'open')}, {q.get('points', 4)} pts): {str(q.get('prompt_markdown') or '')[:320]}"
+        for i, q in enumerate(source.questions_json or [], start=1)
+    )
+
+    model_id = "demo-stem-variant"
+    is_demo_only = vertex is None or (
+        settings.demo_mode and getattr(vertex, "_sdk_client", None) is None
+    )
+    if is_demo_only:
+        payload = _demo_exercise_payload(clean_disc, clean_level, clean_fmt, clean_vis, source.topic_prompt)
+        base_title = re.sub(r"^(?:Variante\s*[—–-]\s*)+", "", source.title or payload["title"]).strip()
+        payload["title"] = f"Variante — {base_title or payload['title']}"[:240]
+    else:
+        vis_list = ", ".join(f"`clair-{v}`" for v in clean_vis)
+        visual_instruction = (
+            f"- Recrée le(s) même(s) type(s) de schéma(s) vectoriel(s) parmi {vis_list} avec les NOUVELLES valeurs "
+            "(JSON valide dans ```clair-... ). Pour `clair-plot`, utilise `points` (spline monotone passant EXACTEMENT par chaque point) "
+            "ou vérifie que chaque point satisfait exactement `y = f(x)`.\n"
+            if clean_vis
+            else "- Conserve la même structure documentaire/textuelle sans imposer de schéma.\n"
+        )
+        sys_prompt = (
+            f"Tu es un {disc_meta['professor_role']} expert en entraînement par variantes isomorphes.\n"
+            f"{build_difficulty_10_directive(difficulty_level)}\n"
+            "On te donne un exercice déjà travaillé par l'élève. TA MISSION :\n"
+            "1. CONSERVE EXACTEMENT le même principe pédagogique, la même compétence travaillée, "
+            "la même structure et le même nombre/type de questions.\n"
+            "2. CHANGE SYSTÉMATIQUEMENT TOUTES les valeurs numériques, coefficients, fonctions, coordonnées, "
+            "bornes d'intervalles, paramètres physiques/expérimentaux, phrases/exemples et résultats attendus. "
+            "Ne réutilise JAMAIS les valeurs numériques exactes de l'exercice d'origine.\n"
+            "3. Vérifie que tes nouvelles valeurs produisent des calculs propres, cohérents et exacts.\n"
+            f"{visual_instruction}"
+            "- Chaque question DOIT avoir 3 indices graduels `hints` et un corrigé détaillé `solution_markdown`, total = 20 points.\n"
+            "- Utilise du LaTeX pur (`$...$`, `$$...$$`, `\\infty`, `\\le`, `\\ge`) — JAMAIS d'entités HTML.\n"
+            f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n"
+            "Réponds UNIQUEMENT par un objet JSON strict :\n"
+            '{"title":"...","statement_markdown":"...","questions":[{"id":"q1","prompt_markdown":"...","question_type":"numeric|mcq|open","choices":[],"expected_answer":"...","accepted_answers":["..."],"expected_numeric":4.9,"unit":"","tolerance_pct":2.0,"hints":["...","...","..."],"solution_markdown":"...","verification_notes":"Méthode 1 : ... | Méthode 2 : ...","points":5}]}\n'
+        )
+        user_msg = (
+            f"EXERCICE D'ORIGINE À RÉGÉNÉRER AVEC DE NOUVELLES VALEURS :\n"
+            f"Titre : {source.title}\n"
+            f"Discipline : {disc_meta['label']} | Niveau : {clean_level} | Format : {clean_fmt}\n\n"
+            f"Énoncé d'origine :\n{(source.statement_markdown or '')[:6000]}\n\n"
+            f"Questions d'origine :\n{source_questions_brief[:4000]}"
+        )
+        route = build_high_reasoning_exercise_route(
+            settings,
+            difficulty_level=difficulty_level,
+            rationale="Variante isomorphe d'exercice en réflexion HIGH avec triple vérification.",
+        )
+        req = GenerationRequest(
+            prompt=user_msg,
+            system_instruction=sys_prompt,
+            response_mime_type="application/json",
+        )
+        resp = await asyncio.to_thread(vertex.generate_text, req, route)
+        model_id = resp.model_id or route.model_id or "vertex-stem-variant"
+        parsed = parse_llm_json_object(resp.text)
+        if not parsed or not parsed.get("questions"):
+            payload = _demo_exercise_payload(clean_disc, clean_level, clean_fmt, clean_vis, source.topic_prompt)
+            payload["title"] = f"Variante — {source.title}"[:240]
+        else:
+            payload = parsed
+
+    questions = _normalize_questions(payload.get("questions"))
+    if not questions:
+        fallback = _demo_exercise_payload(clean_disc, clean_level, clean_fmt, clean_vis, source.topic_prompt)
+        questions = _normalize_questions(fallback["questions"])
+        payload["statement_markdown"] = payload.get("statement_markdown") or fallback["statement_markdown"]
+        payload["title"] = payload.get("title") or f"Variante — {source.title}"
+
+    new_session = StemExerciseSession(
+        user_id=user_id,
+        theme_id=source.theme_id,
+        discipline=clean_disc,
+        level=clean_level,
+        exercise_format=clean_fmt,
+        visual_types_json=clean_vis,
+        title=str(payload.get("title") or f"Variante — {source.title}")[:240],
+        topic_prompt=(source.topic_prompt or f"[Variante] {source.title}")[:1000],
+        statement_markdown=str(payload.get("statement_markdown") or ""),
+        questions_json=questions,
+        student_answers_json={},
+        revealed_hints_json={},
+        grading_json=None,
+        score_20=None,
+        status="in_progress",
+        source_origin=source.source_origin or "studio",
+        model_id=model_id[:120],
+    )
+    db.add(new_session)
+    db.commit()
+    db.refresh(new_session)
+    return new_session

@@ -909,6 +909,21 @@ def test_difficulty_10_slider_calibration_and_validation(tmp_path: Path) -> None
             headers={"Origin": origin},
         )
         assert r_ok.status_code == 201
+        orig_id = r_ok.json()["id"]
+
+        # Variante isomorphe (nouvelles valeurs, même principe)
+        r_var = client.post(
+            f"/api/flashback/stem/sessions/{orig_id}/variant",
+            json={"difficulty_level": 7},
+            headers={"Origin": origin},
+        )
+        assert r_var.status_code == 201
+        var_data = r_var.json()
+        assert var_data["id"] != orig_id
+        assert var_data["discipline"] == "math"
+        assert var_data["status"] == "in_progress"
+        assert var_data["score_20"] is None
+        assert var_data["title"].startswith("Variante")
 
         # Nouvelles disciplines : svt, technology, history_geo, languages (visuels vides autorisés)
         for disc in ("svt", "technology", "history_geo", "languages"):
@@ -928,6 +943,125 @@ def test_difficulty_10_slider_calibration_and_validation(tmp_path: Path) -> None
             assert r_sug.status_code == 200
             assert len(r_sug.json()["suggestions"]) >= 5
             assert all(s["discipline"] == disc for s in r_sug.json()["suggestions"])
+
+
+def test_high_reasoning_triple_verification_and_grader_receives_full_answer_key(tmp_path: Path) -> None:
+    """Vérifie réflexion HIGH (>8192 -> high), triple relecture, transmission énoncé+corrigé au correcteur et équivalence notations."""
+    import asyncio
+
+    from app.flashback.ai.clair_adapter import ClairAiAdapter
+    from app.flashback.ai.contracts import GenerationRequest, GenerationResult, ModelRouteDecision
+    from app.flashback.config_adapter import FlashbackSettingsAdapter
+    from app.flashback.stem_exercises_engine import (
+        build_high_reasoning_exercise_route,
+        generate_stem_exercise,
+        grade_single_question,
+        grade_stem_exercise_session,
+    )
+
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path}/triple_verif.db",
+        app_data_dir=str(tmp_path / "appdata"),
+        brain_data_dir=str(tmp_path / "braindata"),
+        demo_mode=False,
+    )
+    fb_settings = FlashbackSettingsAdapter(settings)
+
+    # 1. Vérifie que build_high_reasoning_exercise_route -> thinking_budget > 8192 -> reasoning_effort == "high"
+    hi_route = build_high_reasoning_exercise_route(fb_settings, difficulty_level=5)
+    assert hi_route.thinking_budget == 16_384
+    assert hi_route.max_output_tokens >= 24_576
+    adapter_real = ClairAiAdapter(fb_settings)
+    payload = adapter_real._build_openai_payload(
+        GenerationRequest(prompt="test", response_mime_type="application/json"),
+        hi_route,
+        stream=False,
+    )
+    assert payload["reasoning_effort"] == "high"
+
+    # 2. Vérifie que le générateur impose triple relecture et que le correcteur reçoit énoncé + réponse attendue + accepted_answers + verification_notes
+    class CapturingAdapter:
+        def __init__(self) -> None:
+            self._sdk_client = object()
+            self.calls: list[tuple[GenerationRequest, ModelRouteDecision]] = []
+
+        def generate_text(self, req: GenerationRequest, route: ModelRouteDecision) -> GenerationResult:
+            self.calls.append((req, route))
+            if len(self.calls) == 1:
+                return GenerationResult(
+                    text=(
+                        '{"title":"Inéquation graphique","statement_markdown":"Soit $f$ sur $[-4;5]$ avec points $(-4,-2),(-2,2),(1,2),(4,-1)$.",'
+                        '"questions":[{"id":"q1","prompt_markdown":"Résoudre graphiquement $f(x) \\\\ge 2$.","question_type":"open",'
+                        '"choices":[],"expected_answer":"[-2 ; 1]","accepted_answers":["[-2, 1]","$[-2;1]$","-2 <= x <= 1"],'
+                        '"hints":["h1","h2","h3"],"solution_markdown":"La courbe est au-dessus de $y=2$ sur $[-2;1]$.",'
+                        '"verification_notes":"Méthode 1: lecture directe; Méthode 2: point test x=0 donne f(0)>2.","points":20}]}'
+                    ),
+                    model_id="google/gemini-4-neon",
+                )
+            return GenerationResult(
+                text='{"is_correct":true,"ratio":1.0,"feedback_markdown":"Exact !"}',
+                model_id="google/gemini-4-neon",
+            )
+
+    app = create_app(settings)
+    Base.metadata.create_all(app.state.engine)
+    fake_adapter = CapturingAdapter()
+
+    with app.state.sessions() as db:
+        u = User(username="alice", password_hash=hash_password("SecretPass123!"), is_admin=True)
+        db.add(u)
+        db.flush()
+        sess = asyncio.run(
+            generate_stem_exercise(
+                db,
+                fb_settings,
+                fake_adapter,  # type: ignore[arg-type]
+                user_id=u.id,
+                discipline="math",
+                level="seconde",
+                topic_prompt="Inéquation graphique f(x) >= 2",
+            )
+        )
+        # Générateur en réflexion HIGH + triple relecture multi-méthodes
+        gen_req, gen_route = fake_adapter.calls[0]
+        assert gen_route.thinking_budget == 16_384
+        assert "3 FOIS" in (gen_req.system_instruction or "")
+        assert "2 MÉTHODES DIFFÉRENTES" in (gen_req.system_instruction or "")
+        assert sess.questions_json[0]["accepted_answers"] == ["[-2, 1]", "$[-2;1]$", "-2 <= x <= 1"]
+        assert "Méthode 2" in sess.questions_json[0]["verification_notes"]
+
+        # Réponse équivalente normalisée -> validée directement à 100 % sans faux négatif
+        direct_res = asyncio.run(
+            grade_single_question(
+                fb_settings,
+                fake_adapter,  # type: ignore[arg-type]
+                sess.questions_json[0],
+                "[-2;1]",
+                statement_markdown=sess.statement_markdown,
+            )
+        )
+        assert direct_res["is_correct"] is True
+        assert len(fake_adapter.calls) == 1  # pas même besoin d'appeler le LLM
+
+        # Réponse rédigée -> le correcteur LLM reçoit énoncé + corrigé complet + notes de vérification
+        graded = asyncio.run(
+            grade_stem_exercise_session(
+                db,
+                fb_settings,
+                fake_adapter,  # type: ignore[arg-type]
+                sess,
+                {"q1": "Pour tout x compris entre -2 et 1 inclus"},
+            )
+        )
+        assert graded.score_20 == 20.0
+        grade_req, _ = fake_adapter.calls[1]
+        assert "Soit $f$ sur $[-4;5]$" in grade_req.prompt
+        assert "[-2 ; 1]" in grade_req.prompt
+        assert "[-2, 1]" in grade_req.prompt
+        assert "Méthode 2: point test" in grade_req.prompt
+        assert "3 FOIS" in (grade_req.system_instruction or "")
+
 
 
 

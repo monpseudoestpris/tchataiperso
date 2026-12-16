@@ -3,6 +3,7 @@
 import { ArrowRight, Loader2, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { StemDifficultyBadge, StemSuggestionDto } from "@/lib/flashback/stemExercisesApi";
+import { MathText } from "./RichMarkdownMath";
 import labStyles from "./StemExerciseLab.module.css";
 import styles from "./StudioShell.module.css";
 
@@ -225,8 +226,12 @@ export function StemSuggestionsPanel({
                     </button>
                   </div>
                 </div>
-                <strong className={labStyles.suggestionTitle}>{item.title}</strong>
-                <p className={labStyles.suggestionSummary}>{item.summary}</p>
+                <strong className={labStyles.suggestionTitle}>
+                  <MathText text={item.title} />
+                </strong>
+                <p className={labStyles.suggestionSummary}>
+                  <MathText text={item.summary} />
+                </p>
                 <div className={labStyles.suggestionFooter}>
                   <div className={labStyles.suggestionVisualTags}>
                     {item.visual_types.slice(0, 2).map((v) => (

@@ -10,6 +10,7 @@ import {
   FileText,
   FolderSync,
   Image as ImageIcon,
+  LifeBuoy,
   Loader2,
   MessageSquarePlus,
   Pencil,
@@ -71,6 +72,7 @@ export interface CourseTripleViewerProps {
   onRestoredFromServer: (markdown: string, htmlDoc: string) => void;
   onDigestUpdated?: (courseId: string, digest: CourseAiDigestDto) => void;
   onSendCourseToChat?: (course: CourseRecord) => void;
+  onOpenOscours?: (course: CourseRecord) => void;
   onExportCourseToBrain?: (course: CourseRecord) => void;
   onShareCourseWithFamily?: (course: CourseRecord) => void;
   onError: (msg: string) => void;
@@ -95,6 +97,7 @@ export function CourseTripleViewer({
   onRestoredFromServer,
   onDigestUpdated,
   onSendCourseToChat,
+  onOpenOscours,
   onExportCourseToBrain,
   onShareCourseWithFamily,
   onError,
@@ -490,6 +493,19 @@ export function CourseTripleViewer({
               )}
             </div>
             <div className={styles.topbarActions}>
+              {onOpenOscours && (
+                <button
+                  type="button"
+                  className={styles.btnGhost}
+                  style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
+                  onClick={() => onOpenOscours(activeCourse)}
+                  title="Reprendre les bases de ce cours pas-à-pas sans jargon"
+                  aria-label={`Ouvrir Oscours sur ${activeCourse.title}`}
+                >
+                  <LifeBuoy size={13} strokeWidth={1.85} aria-hidden="true" />
+                  <span>Oscours !</span>
+                </button>
+              )}
               {onSendCourseToChat && (
                 <button
                   type="button"

@@ -24,6 +24,8 @@ from app.flashback.dual_theme_linker import (
     resolve_or_create_theme,
 )
 from app.flashback.ingestion.editorial_html import compile_lossless_editorial_html
+from app.flashback.pedagogical_prompts import TRIPLE_VERIFICATION_GENERATION_RULE
+from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 from app.flashback.models import (
     CitationAnchor,
     Course,
@@ -752,6 +754,9 @@ def generate_theme_memo_sheet(
         prompt = (
             f"À partir EXCLUSIVEMENT du cours intégral du thème « {bundle.theme_title} », "
             f"rédige une Fiche Mémo Haute Densité structurée selon :\n{section_spec}\n\n"
+            f"SCHÉMAS VECTORIELS : inclus 1 à 2 blocs clôturés `clair-*` si le cours est scientifique/visuel.\n"
+            f"{SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT.replace(' ; Exercices interactifs : ```clair-exercise', '')}\n"
+            f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n\n"
             f"Contexte :\n{memo_ctx}"
         )
         try:

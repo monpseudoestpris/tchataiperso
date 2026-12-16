@@ -357,8 +357,28 @@ def _replace_html_entities_in_math(math_text: str) -> str:
     return _HTML_ENTITY_IN_MATH_RE.sub(_sub, math_text)
 
 
+_BRACKET_INVERTED_MATH_RE = re.compile(r"([\[\]])\$(?!\$)\s*([^$\n]{1,160}?)\s*\$(?!\$)([\[\]])")
+_SPACED_MATH_OPEN_RE = re.compile(
+    r"(?<!\$)\$(?!\$)[ \t]+((?=[^$\n]*(?:\\(?:[a-zA-Z]+|[{}\[\]()])|[_^=<>]|;\s*-?\d))[^$\n]{1,160}?)[ \t]*\$(?!\$)"
+)
+_SPACED_MATH_CLOSE_RE = re.compile(
+    r"(?<!\$)\$(?!\$)([^$\n]{1,160}?(?:\\(?:[a-zA-Z]+|[{}\[\]()])|[_^=<>]|;\s*-?\d)[^$\n]{0,80}?)[ \t]+\$(?!\$)"
+)
+_NEWLINE_AFTER_DOLLAR_RE = re.compile(
+    r"(?<!\$)\$(?!\$)[ \t]*\r?\n[ \t]*((?=[^\n$]*[\\_^=<>])[^\n$]{1,120}\$)"
+)
+_SAFE_CODE_LANG_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
 def _normalize_katex_macros(raw: str, *, inside_math: bool = False) -> str:
     normalized = _PRESCRIPT_RE.sub(r"{}^{\1}_{\2}\\!\3", raw)
+    if not inside_math and "$" in normalized:
+        normalized = _NEWLINE_AFTER_DOLLAR_RE.sub(r"$\1", normalized)
+        normalized = _BRACKET_INVERTED_MATH_RE.sub(
+            lambda m: f"${m.group(1)}{m.group(2).strip()}{m.group(3)}$", normalized
+        )
+        normalized = _SPACED_MATH_OPEN_RE.sub(lambda m: f"${m.group(1).strip()}$", normalized)
+        normalized = _SPACED_MATH_CLOSE_RE.sub(lambda m: f"${m.group(1).strip()}$", normalized)
     if "&" not in normalized:
         return normalized
     if inside_math:
@@ -703,6 +723,7 @@ def _render_markdown_body(
     blocks: list[str] = []
 
     in_code_block = False
+    code_lang = ""
     code_lines: list[str] = []
     in_math_block = False
     math_lines: list[str] = []
@@ -841,10 +862,14 @@ def _render_markdown_body(
             _flush_table()
             if in_code_block:
                 escaped_code = html.escape("\n".join(code_lines), quote=False)
-                blocks.append(f"<pre><code>{escaped_code}</code></pre>")
+                lang_attr = f' class="language-{code_lang}"' if code_lang else ""
+                blocks.append(f"<pre><code{lang_attr}>{escaped_code}</code></pre>")
                 code_lines.clear()
+                code_lang = ""
                 in_code_block = False
             else:
+                raw_lang = stripped[3:].strip().split()[0].lower() if stripped[3:].strip() else ""
+                code_lang = raw_lang if _SAFE_CODE_LANG_RE.match(raw_lang) else ""
                 in_code_block = True
             idx += 1
             continue

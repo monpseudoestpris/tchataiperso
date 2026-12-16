@@ -11,11 +11,14 @@ from app.flashback.coverage_text import sample_text_evenly
 from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
 WORKSHOP_SCIENTIFIC_DIAGRAMS_RULES = (
-    "### SCHÉMAS VECTORIELS INTERACTIFS (COURS SCIENTIFIQUES)\n"
-    "- Lorsque la notion s'y prête (lecture de courbe, tableau de variations/signes, intervalles ℝ, "
-    "circuit électrique, géométrie 2D/3D, bilan des forces, optique, statistiques, molécules, graphes), "
-    "inclus **1 à 2 cartes/questions visuelles pertinentes par paquet de 5** en intégrant un bloc clôturé "
+    "### SCHÉMAS VECTORIELS INTERACTIFS (COURS SCIENTIFIQUES — PRIORITAIRE)\n"
+    "- NE TE CONTENTE PAS de décrire une courbe ou un schéma avec des mots lorsque le cours porte sur des "
+    "fonctions, courbes, intervalles, tableaux de variations/signes, circuits électriques, géométrie 2D/3D, "
+    "bilan des forces, optique, statistiques, molécules ou graphes !\n"
+    "- Inclus **2 à 3 cartes/questions visuelles pertinentes par paquet de 5** en intégrant un bloc clôturé "
     "(avec `\\n` correctement échappés dans le JSON) dans `front`/`back` (flashcards) ou `stem`/`explanation` (quiz).\n"
+    "- Pour `clair-plot` sur une lecture graphique par points remarquables, utilise TOUJOURS "
+    "`\"functions\":[{\"label\":\"Cf\",\"points\":[[-4,-2],[-2,2],...]}]` (spline monotone exacte par les points).\n"
     "- N'utilise JAMAIS `clair-exercise` dans une flashcard ou un QCM, et garde les 4 `choices` d'un QCM concis.\n"
     + SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT.replace(" ; Exercices interactifs : ```clair-exercise", "")
 )
@@ -26,10 +29,14 @@ WORKSHOP_SCIENTIFIC_DIAGRAMS_RULES = (
 
 LATEX_RULES_JSON = (
     "MATHÉMATIQUES, CHIMIE & LATEX (CRITIQUE) :\n"
-    "- Encadre toute formule mathématique ou chimique par `$...$` (inline) ou `$$...$$` sur une seule ligne (bloc).\n"
+    "- Encadre toute formule mathématique ou chimique par `$...$` (inline) ou `$$...$$` sur une seule ligne (bloc), "
+    "SANS espace collé aux `$` et SANS placer `$` à l'intérieur des crochets d'intervalle "
+    "(écris `$[-2 ; 3]$` ou `$[-5 ; -2] \\cup [3 ; 5]$`, JAMAIS `[$ -2; 3 $]` ni `$ -2; 3 $`).\n"
+    "- OBLIGATOIRE DANS CHAQUE CHOIX QCM : encadre aussi tout ensemble, intervalle ou formule dans `choices` "
+    "(écris `$\\{-1{,}5 ; 0\\}$` ou `$x \\in [-3 ; 4[$`, JAMAIS `\\{-1{,}5; 0\\}` nu sans `$`).\n"
     "- Dans le JSON, échappe toujours les backslashes (`\\\\frac{a}{b}`, `\\\\overrightarrow{AB}`, `\\\\cdot`).\n"
     "- Ajoute un espace après chaque commande LaTeX suivie d'un texte ou d'une variable (`\\\\cdot m`, `\\\\int f(x)`).\n"
-    "- INTERDIT : `\\\\cdotp` et les balises `<think>...</think>`.\n"
+    "- INTERDIT : `\\\\cdotp`, les entités HTML (`&infin;`, `&le;`) et les balises `<think>...</think>`.\n"
     "- Utilise `\\\\text{...}` pour les unités physiques (ex. `$9,81\\,\\text{m}\\cdot\\text{s}^{-2}$`)."
 )
 
@@ -73,6 +80,52 @@ ANTI_MULTI_ANSWER_RULE = (
     "des causes secondaires vraies ou des approximations numériques concurrentes ($3,14$ vs $3,14159$).\n"
     "- Évite les formulations négatives piégeuses sauf niveau Concours/Expert.\n"
     "- Place la bonne réponse à l'index 0 de 'choices' (le serveur mélangera automatiquement l'ordre des choix)."
+)
+
+TRIPLE_VERIFICATION_GENERATION_RULE = (
+    "PROTOCOLE DE TRIPLE RELECTURE & VÉRIFICATION MULTI-MÉTHODES (OBLIGATOIRE) :\n"
+    "Avant d'écrire le JSON final, tu DOIS relire 3 FOIS chaque solution et vérifier CHAQUE réponse "
+    "par AU MOINS 2 MÉTHODES DIFFÉRENTES :\n"
+    "1. Passe 1 (Méthode directe) : résous rigoureusement chaque question (calcul algébrique, lecture "
+    "graphique intervalle par intervalle sur la courbe fournie, application de théorème ou règle).\n"
+    "2. Passe 2 (Vérification par une 2e méthode indépendante) : contrôle chaque résultat autrement "
+    "(substitution d'une valeur test intérieure + vérification aux bornes pour toute équation/inéquation, "
+    "calcul inverse, vérification numérique directe sur les coordonnées exactes des points de la courbe, "
+    "analyse dimensionnelle/signe/ordre de grandeur).\n"
+    "3. Passe 3 (Relecture critique des bornes et notations) : vérifie scrupuleusement les crochets "
+    "ouverts `]a ; b[` vs fermés `[a ; b]` selon `<` vs `≤` et le domaine $D_f$, la cohérence exacte entre "
+    "l'énoncé, le schéma, `expected_answer`, `accepted_answers` et `solution_markdown`.\n"
+    "- FOURNIS SYSTÉMATIQUEMENT pour chaque question la clé de correction complète destinée à la "
+    "correction : `expected_answer` (réponse canonique), `accepted_answers` (liste des écritures "
+    "équivalentes valides : intervalles avec `;` ou `,`, `U` ou `\\cup`, inégalités, fractions/décimaux), "
+    "`solution_markdown` (corrigé complet) et `verification_notes` (résumé des 2 méthodes de contrôle)."
+)
+
+TRIPLE_VERIFICATION_QCM_SILENT_RULE = (
+    "PROTOCOLE DE TRIPLE VÉRIFICATION INTERNE POUR QCM (SILENCIEUX — ZÉRO FUITE) :\n"
+    "- Effectue tes 3 relectures (calcul direct, vérification par une 2e méthode indépendante, contrôle des "
+    "crochets/signes et des 3 distracteurs) UNIQUEMENT dans le champ interne `raisonnement`.\n"
+    "- INTERDICTION ABSOLUE de faire apparaître ta réflexion, ton monologue, « Passe 1/2/3 », « Vérifions », "
+    "« Rectification », « Méthode 2 » ou des notes de vérification dans `stem`, `choices`, `correct_answer` ou `explanation`.\n"
+    "- Chaque entrée de `choices` doit être une réponse propre et concise (jamais d'explication ni de parenthèse de vérification).\n"
+    "- `explanation` doit être une explication pédagogique directe et finale de 2 à 3 phrases maximum."
+)
+
+TRIPLE_VERIFICATION_GRADING_RULE = (
+    "PROTOCOLE DE CORRECTION TRIPLE RELECTURE & ÉQUIVALENCE MATHÉMATIQUE (OBLIGATOIRE) :\n"
+    "Tu reçois l'énoncé COMPLET (dont courbes/données), la question, le corrigé complet produit par "
+    "l'agent générateur (`expected_answer`, `accepted_answers`, `solution_markdown`, `verification_notes`) "
+    "et la réponse de l'élève.\n"
+    "1. Relis 3 FOIS la solution et vérifie par 2 méthodes différentes (ex. lecture directe sur l'énoncé/"
+    "courbe + test d'un point intérieur et des bornes) avant de trancher.\n"
+    "2. ACCEPTE TOUTE FORME ÉQUIVALENTE : espaces, `;` vs `,`, `U` vs `\\cup` vs `ou`, `<=` vs `\\le` vs `≤`, "
+    "`]a;b[` vs `(a;b)`, fractions équivalentes (`1/2` = `0,5`), ordre des solutions/intervalles, "
+    "formulation en français équivalente.\n"
+    "3. ARBITRAGE HONNÊTE : si la réponse de l'élève diffère de `expected_answer`, re-vérifie contre "
+    "l'énoncé et les points de la courbe par 2 méthodes indépendantes ; si l'élève a mathématiquement "
+    "raison et que le corrigé pré-calculé avait une coquille, CRÉDITE L'ÉLÈVE JUSTE (`is_correct: true`, "
+    "`ratio: 1.0`) et explique-le clairement.\n"
+    "4. Ne déclare JAMAIS une réponse juste comme fausse pour un détail de syntaxe."
 )
 
 
@@ -227,6 +280,7 @@ def build_flashcards_generation_prompt(
         f"2. Extraction de {batch_size} notions atomiques distinctes et précises.\n"
         "3. Formulation autonome et ajustement au niveau de difficulté.\n"
         f"4. {TRIPLE_VALIDATION_CALCUL}\n\n"
+        f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n\n"
         f"{LATEX_RULES_JSON}\n\n"
         + (f"{WORKSHOP_SCIENTIFIC_DIAGRAMS_RULES}\n\n" if include_scientific_diagrams else "")
         + "### GARDE-FOUS\n"
@@ -307,7 +361,8 @@ def build_quiz_generation_prompt(
         "- Les 4 choix doivent être plausibles (tirés des erreurs classiques sur le cours), de longueur similaire "
         "et de même nature grammaticale. Place la bonne réponse à l'index 0.\n\n"
         f"{ANTI_MULTI_ANSWER_RULE}\n\n"
-        "### INSTRUCTION DE RAISONNEMENT INTERNE (champ 'raisonnement')\n"
+        f"{TRIPLE_VERIFICATION_QCM_SILENT_RULE}\n\n"
+        "### INSTRUCTION DE RAISONNEMENT INTERNE (champ 'raisonnement' uniquement — jamais visible par l'élève)\n"
         f"1. Identifie {batch_size} concepts fondamentaux distincts.\n"
         "2. Ajuste la formulation et la subtilité des 3 distracteurs au niveau de difficulté.\n"
         "3. Vérifie pour CHAQUE distracteur : « Si un élève le choisit, a-t-il objectivement tort ? ».\n"
@@ -443,12 +498,40 @@ def build_rapid_drill_prompt(
 # =============================================================================
 
 
+_MATH_OPTION_HINT_RE = re.compile(
+    r"[\$\\\[\]{}<>=≤≥≠∈∉∪∩∞^_/|±×÷]|(?<![A-Za-zÀ-ÿ])-?\d+(?:[.,]\d+)?",
+    re.UNICODE,
+)
+
+
+def _looks_like_math_option(text: str) -> bool:
+    s = (text or "").strip()
+    if not s:
+        return False
+    if len(s) <= 3:
+        return True
+    return bool(_MATH_OPTION_HINT_RE.search(s))
+
+
 def _normalize_option_for_dedup(text: str) -> str:
-    t = text.lower().strip()
+    t = text.strip()
+    if _looks_like_math_option(t):
+        # Préserve strictement les crochets d'intervalles, signes, opérateurs et accolades mathématiques
+        t = re.sub(r"\$+", "", t)
+        t = t.replace("−", "-").replace("–", "-").replace("—", "-")
+        t = re.sub(r"\\leq\b|\\le\b|≤", "<=", t)
+        t = re.sub(r"\\geq\b|\\ge\b|≥", ">=", t)
+        t = re.sub(r"\\neq\b|\\ne\b|≠", "!=", t)
+        t = re.sub(r"\\infty\b|∞", "inf", t)
+        t = t.replace("{,}", ",")
+        t = re.sub(r"\s+", "", t).lower()
+        return t
+
+    t = t.lower()
     t = unicodedata.normalize("NFD", t)
     t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
     t = re.sub(r"\$+", "", t)
-    t = re.sub(r"[.,;:!?\-—–'\"()\[\]{}]+", " ", t)
+    t = re.sub(r"[.,;:!?'\"()]+", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
@@ -459,13 +542,15 @@ def validate_and_shuffle_quiz_options(
     choices: list[str],
     correct_answer: str,
     seed_hint: str = "",
+    allow_generic_fallback: bool = True,
 ) -> tuple[list[str], str]:
-    """Supprime les distracteurs doublons / quasi-identiques à la bonne réponse (porté de `flash/process_quizz.py`)
-    puis mélange les choix par Fisher-Yates déterministe afin que la bonne réponse ne soit jamais figée en position A."""
+    """Supprime les distracteurs doublons / quasi-identiques à la bonne réponse (math-safe :
+    préserve crochets, signes et opérateurs) puis mélange les choix par Fisher-Yates déterministe."""
     clean_correct = correct_answer.strip()
     raw_unique: list[str] = []
     seen_norm: set[str] = set()
 
+    correct_is_math = _looks_like_math_option(clean_correct)
     correct_norm = _normalize_option_for_dedup(clean_correct)
     if clean_correct:
         raw_unique.append(clean_correct)
@@ -478,10 +563,12 @@ def validate_and_shuffle_quiz_options(
         opt_norm = _normalize_option_for_dedup(trimmed)
         if not opt_norm or opt_norm in seen_norm:
             continue
-        # Écarte les quasi-doublons qui englobent la bonne réponse (>75% de recouvrement)
+        # Écarte les quasi-doublons textuels (>78% de recouvrement), JAMAIS sur des options mathématiques
         if (
-            len(opt_norm) >= 4
-            and len(correct_norm) >= 4
+            not correct_is_math
+            and not _looks_like_math_option(trimmed)
+            and len(opt_norm) >= 8
+            and len(correct_norm) >= 8
             and (
                 (opt_norm in correct_norm and len(opt_norm) / len(correct_norm) > 0.78)
                 or (correct_norm in opt_norm and len(correct_norm) / len(opt_norm) > 0.78)
@@ -493,20 +580,21 @@ def validate_and_shuffle_quiz_options(
         if len(raw_unique) >= 4:
             break
 
-    # Complète à 4 choix si un doublon a été retiré (formulations disciplinaires neutres)
-    fallback_pool = (
-        "Aucune des propositions précédentes n'est systématiquement exacte.",
-        "La proposition inverse appliquée sans ses conditions de validité.",
-        "Une généralisation abusive ne tenant pas compte des hypothèses requises.",
-        "Une formulation partielle omettant un élément déterminant de la règle.",
-    )
-    for fb in fallback_pool:
-        if len(raw_unique) >= 4:
-            break
-        fb_norm = _normalize_option_for_dedup(fb)
-        if fb_norm not in seen_norm:
-            seen_norm.add(fb_norm)
-            raw_unique.append(fb)
+    # Complète à 4 choix uniquement si explicitement autorisé et hors question purement mathématique déjà >= 3 choix
+    if allow_generic_fallback and (len(raw_unique) < 2 or (not correct_is_math and len(raw_unique) < 4)):
+        fallback_pool = (
+            "Aucune des propositions précédentes n'est systématiquement exacte.",
+            "La proposition inverse appliquée sans ses conditions de validité.",
+            "Une généralisation abusive ne tenant pas compte des hypothèses requises.",
+            "Une formulation partielle omettant un élément déterminant de la règle.",
+        )
+        for fb in fallback_pool:
+            if len(raw_unique) >= 4:
+                break
+            fb_norm = _normalize_option_for_dedup(fb)
+            if fb_norm not in seen_norm:
+                seen_norm.add(fb_norm)
+                raw_unique.append(fb)
 
     # Mélange Fisher-Yates avec graine dérivée de l'énoncé (reproductible et équilibré entre A/B/C/D)
     digest = hashlib.sha256(f"{seed_hint}:{stem}".encode("utf-8")).digest()

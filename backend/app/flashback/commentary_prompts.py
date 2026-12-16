@@ -10,6 +10,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.flashback.ai.json_utils import parse_llm_json_list, parse_llm_json_object
+from app.flashback.pedagogical_prompts import (
+    TRIPLE_VERIFICATION_GENERATION_RULE,
+    TRIPLE_VERIFICATION_GRADING_RULE,
+)
 
 _VALID_MEDIA_TYPES = frozenset({"text", "chart", "table", "image"})
 _VALID_CHART_TYPES = frozenset({"line", "bar", "scatter", "area"})
@@ -774,7 +778,8 @@ def build_dossier_generation_prompt(
         "- Chaque document doit être 100 % autosuffisant, daté/sourcé (`source_credit`) et exploitable sans document externe.\n"
         '- Chaque question doit citer explicitement les documents concernés (`target_doc_ids`, ex. `["doc_1"]`), '
         "inclure 2-3 indices graduels (`hint_ladder`) et un corrigé détaillé (`model_answer_markdown`).\n"
-        "- Ne jamais utiliser de marqueurs opaques (`[source_1]`, `[chunk_4]`).\n\n"
+        "- Ne jamais utiliser de marqueurs opaques (`[source_1]`, `[chunk_4]`).\n"
+        f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n\n"
         "Réponds STRICTEMENT en JSON valide selon cette structure :\n"
         "{\n"
         '  "documents": [\n'
@@ -836,6 +841,12 @@ def build_socratic_reply_prompt(
     )
 
     expected = "\n".join(f"- {p}" for p in question.get("expected_points", []))
+    model_answer = str(question.get("model_answer_markdown") or "").strip()
+    model_answer_block = (
+        f"Corrigé modèle produit par l'agent générateur :\n{model_answer}\n\n"
+        if model_answer
+        else ""
+    )
 
     return (
         f"Tu mènes un échange socratique de commentaire de documents en {language} sur le sujet « {subject_title} ».\n"
@@ -844,8 +855,10 @@ def build_socratic_reply_prompt(
         f"Dossier documentaire disponible :\n{documents_summary[:10000]}\n\n"
         f"Question active ({question.get('id')}) :\n{question.get('prompt_markdown')}\n\n"
         f"Points attendus de correction :\n{expected}\n\n"
+        f"{model_answer_block}"
         f"Échanges précédents sur cette question :\n{history_text}\n\n"
         f"Nouvelle réponse de l'élève :\n{latest_answer}\n\n"
+        f"{TRIPLE_VERIFICATION_GRADING_RULE}\n\n"
         "Règles :\n"
         "- Commentaire constructif et précis : distingue clairement les acquis (`strengths`), les manques/imprécisions (`missing_points`), "
         "et pose UNE demande de précision ciblée (`follow_up_question`) si la réponse est incomplète ou non justifiée par le document.\n"
@@ -885,14 +898,23 @@ def build_final_evaluation_prompt(
             )
             or "  - (Aucune réponse soumise)"
         )
-        qa_blocks.append(f"Question {q.get('order')} ({qid}) : {q.get('prompt_markdown')}\n{t_txt}")
+        expected_pts = "; ".join(str(p) for p in (q.get("expected_points") or []) if str(p).strip())
+        model_ans = str(q.get("model_answer_markdown") or "").strip()
+        key_lines = []
+        if expected_pts:
+            key_lines.append(f"  [Critères attendus du générateur] {expected_pts}")
+        if model_ans:
+            key_lines.append(f"  [Corrigé modèle du générateur] {model_ans[:600]}")
+        key_txt = ("\n".join(key_lines) + "\n") if key_lines else ""
+        qa_blocks.append(f"Question {q.get('order')} ({qid}) : {q.get('prompt_markdown')}\n{key_txt}{t_txt}")
 
     return (
         f"Tu établis le BILAN FINAL d'un commentaire de documents en {language} sur « {subject_title} ».\n"
         f"Niveau : {preset.label}\n"
         f"{preset.examiner_instruction}\n\n"
         f"Dossier documentaire :\n{documents_summary[:10000]}\n\n"
-        "Copie & échanges de l'élève :\n" + "\n\n".join(qa_blocks)[:12000] + "\n\n"
+        "Copie, corrigés de référence & échanges de l'élève :\n" + "\n\n".join(qa_blocks)[:14000] + "\n\n"
+        f"{TRIPLE_VERIFICATION_GRADING_RULE}\n\n"
         "Évalue honnêtement l'élève (si des questions n'ont pas reçu de réponse, pénalise proportionnellement).\n"
         "Réponds STRICTEMENT en JSON valide :\n"
         "{\n"

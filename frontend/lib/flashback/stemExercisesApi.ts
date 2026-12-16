@@ -364,6 +364,19 @@ export async function deleteStemSession(sessionId: string): Promise<void> {
   await parseJsonOrThrow<{ deleted: boolean }>(resp);
 }
 
+export async function generateStemSessionVariant(
+  sessionId: string,
+  difficultyLevel = 5,
+): Promise<StemSessionDto> {
+  const resp = await fetch(`/api/flashback/stem/sessions/${encodeURIComponent(sessionId)}/variant`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ difficulty_level: difficultyLevel }),
+  });
+  return parseJsonOrThrow<StemSessionDto>(resp);
+}
+
 export async function gradeInlineStemQuestion(payload: {
   question_id: string;
   prompt_markdown: string;

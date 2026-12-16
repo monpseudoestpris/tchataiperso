@@ -591,10 +591,18 @@ def create_commentary_session(
             exercise_mode=resolved_mode,
         )
         router = ModelRouter(settings)
-        route = router.route(
+        base_route = router.route(
             task=AiTaskKind.COURSE_SECTION_WRITING,
             domain=SubjectDomainHint.GENERAL,
             difficulty=_difficulty_tier_for_level(preset.level),
+        )
+        route = ModelRouteDecision(
+            model_id=base_route.model_id,
+            thinking_budget=16_384,
+            temperature=min(base_route.temperature, 0.3),
+            max_output_tokens=max(base_route.max_output_tokens, 24_576),
+            use_explicit_context_cache=False,
+            rationale="Génération de dossier de commentaire/rédaction en réflexion HIGH avec triple vérification.",
         )
         res = vertex.generate_text(
             GenerationRequest(

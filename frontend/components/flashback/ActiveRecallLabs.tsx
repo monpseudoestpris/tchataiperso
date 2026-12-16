@@ -7,7 +7,7 @@ import {
   useBackgroundTask,
 } from "@/lib/flashback/backgroundJobsStore";
 import { formatAnchorShortLabel } from "@/lib/flashback/citationFormat";
-import { MathText, RichMarkdownMath } from "./RichMarkdownMath";
+import { MathText, RichMarkdownMath, SmartMathContent } from "./RichMarkdownMath";
 import styles from "./StudioShell.module.css";
 
 interface HeatmapZone {
@@ -363,12 +363,12 @@ export function QuickDrillLab({
           <div key={dr.id} className={styles.subjectPill} style={{ alignItems: "flex-start" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <strong>
-                <MathText text={dr.prompt} />
+                <SmartMathContent text={dr.prompt} />
               </strong>
               {revealed && (
-                <p style={{ margin: "0.35rem 0 0", color: "var(--status-ok-ink)" }}>
-                  <MathText text={dr.expected_summary} />
-                </p>
+                <div style={{ margin: "0.35rem 0 0", color: "var(--status-ok-ink)" }}>
+                  <SmartMathContent text={dr.expected_summary} />
+                </div>
               )}
             </div>
             {!revealed ? (

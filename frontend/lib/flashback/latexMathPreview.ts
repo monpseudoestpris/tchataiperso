@@ -184,19 +184,59 @@ export function fixBrokenMath(text: string): string {
     .replace(/\\cdotp\b/g, "\\cdot ")
     // Répare un saut de ligne parasite juste après un `$` ouvrant (ex. "Soient $\mathcal{C}_f$ et $\n\mathcal{C}_g$")
     // sans toucher aux blocs `$$...$$` ni aux montants isolés ("10 $\n20 $").
-    .replace(/(?<!\$)\$(?!\$)[ \t]*\r?\n[ \t]*((?=[^\n$]*[\\_^=<>])[^\n$]{1,120}\$)/g, "$$$1");
-  const parts = normalized.split(
-    /(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))/,
+    .replace(/(?<!\$)\$(?!\$)[ \t]*\r?\n[ \t]*((?=[^\n$]*[\\_^=<>])[^\n$]{1,120}\$)/g, "$$$1")
+    // Répare les intervalles où `$` a été placé à l'intérieur des crochets (ex. "[$ -5; -2 ] \cup [ 3; 5 $]" ou "[$ -2; 3 $]")
+    .replace(/([[\]])\$(?!\$)\s*([^$\n]{1,160}?)\s*\$(?!\$)([[\]])/g, (_m, open: string, inner: string, close: string) => {
+      return `$${open}${inner.trim()}${close}$`;
+    })
+    // Répare les délimiteurs `$ ... $` avec espaces internes contenant de vraies maths (jamais les montants "10 $ et 20 $")
+    .replace(
+      /(?<!\$)\$(?!\$)[ \t]+((?=[^$\n]*(?:\\(?:[a-zA-Z]+|[{}\[\]()])|[_^=<>]|;\s*-?\d))[^$\n]{1,160}?)[ \t]*\$(?!\$)/g,
+      (_m, inner: string) => `$${inner.trim()}$`,
+    )
+    .replace(
+      /(?<!\$)\$(?!\$)([^$\n]{1,160}?(?:\\(?:[a-zA-Z]+|[{}\[\]()])|[_^=<>]|;\s*-?\d)[^$\n]{0,80}?)[ \t]+\$(?!\$)/g,
+      (_m, inner: string) => `$${inner.trim()}$`,
+    );
+
+  const mathSplitRe = /(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))/;
+  const wrapOutsideMath = (source: string, pattern: RegExp): string => {
+    const segs = source.split(mathSplitRe);
+    for (let i = 0; i < segs.length; i += 2) {
+      const chunk = segs[i];
+      if (chunk) {
+        segs[i] = chunk.replace(pattern, "$$$1$$");
+      }
+    }
+    return segs.join("");
+  };
+
+  let work = normalized;
+  // 1. Blocs délimités complets orphelins (\left...\right et ensembles \{...\}) avant les commandes atomiques
+  work = wrapOutsideMath(
+    work,
+    /(\\left\s*(?:\\?[{}\[\]()|.])[^\n$]{1,160}?\\right\s*(?:\\?[{}\[\]()|.]))/g,
   );
-  for (let i = 0; i < parts.length; i += 2) {
-    let chunk = parts[i] ?? "";
-    chunk = chunk.replace(/(\\overrightarrow\s*\{[^}]+\})/g, "$$$1$$");
-    chunk = chunk.replace(/(\\vec\s*\{[^}]+\})/g, "$$$1$$");
-    chunk = chunk.replace(/(\\frac\s*\{[^}]+\}\s*\{[^}]+\})/g, "$$$1$$");
-    chunk = chunk.replace(/(\\sqrt\s*(?:\[[^\]]+\])?\s*\{[^}]+\})/g, "$$$1$$");
-    parts[i] = chunk;
-  }
-  return parts.join("");
+  work = wrapOutsideMath(
+    work,
+    /(\\\{(?:[^{}\\\n$]|\\[A-Za-z]+(?:\s*\{[^{}\n$]*\})*|\{[^{}\n$]*\})+\\\})/g,
+  );
+  // 2. Commandes LaTeX à arguments oubliées hors $...$
+  work = wrapOutsideMath(work, /(\\overrightarrow\s*\{[^{}]+\})/g);
+  work = wrapOutsideMath(work, /(\\vec\s*\{[^{}]+\})/g);
+  work = wrapOutsideMath(work, /(\\(?:d|t)?frac\s*\{[^{}]+\}\s*\{[^{}]+\})/g);
+  work = wrapOutsideMath(work, /(\\binom\s*\{[^{}]+\}\s*\{[^{}]+\})/g);
+  work = wrapOutsideMath(work, /(\\sqrt\s*(?:\[[^\]]+\])?\s*\{[^{}]+\})/g);
+  work = wrapOutsideMath(
+    work,
+    /(\\(?:mathcal|mathbb|mathrm|mathbf|overline|underline|widehat|bar|hat|tilde|ce)\s*\{[^{}]+\}(?:_\{?[A-Za-z0-9]+\}?)?)/g,
+  );
+  // 3. Symboles LaTeX atomiques orphelins
+  work = wrapOutsideMath(
+    work,
+    /(\\(?:cup|cap|infty|emptyset|varnothing|le|leq|ge|geq|neq|ne|approx|equiv|sim|times|div|pm|mp|cdot|in|notin|subset|subseteq|forall|exists|iff|implies|rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftarrow|Leftrightarrow|to|mapsto|perp|parallel|angle|alpha|beta|gamma|delta|Delta|epsilon|theta|lambda|mu|pi|rho|sigma|Sigma|tau|phi|omega|Omega|sum|prod|int)\b)/g,
+  );
+  return work;
 }
 
 /**

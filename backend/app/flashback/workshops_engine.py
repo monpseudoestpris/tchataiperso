@@ -998,7 +998,10 @@ def generate_quiz_batch_5(
                 choices=raw_choices,
                 correct_answer=correct,
                 seed_hint=f"{theme_id}:{batch_index}:{idx}",
+                allow_generic_fallback=False,
             )
+            if len(shuffled_choices) < 2:
+                continue
             code_cand = str(raw_q.get("anchor_code") or "").strip()
             questions.append(
                 {

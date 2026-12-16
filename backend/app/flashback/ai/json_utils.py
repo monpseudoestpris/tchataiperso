@@ -11,9 +11,10 @@ _OUTER_FENCE_CLOSE_RE = re.compile(r"\r?\n?```\s*\Z")
 _VALID_OR_STRAY_BS_RE = re.compile(r'\\(\\|["/bfnrt]|u[0-9a-fA-F]{4})|\\')
 _LATEX_CTRL_CMD_RE = re.compile(
     r"(?<!\\)\\(?="
-    r"(?:frac|tfrac|dfrac|binom|text(?:bf|it|rm|tt|sf)?|bar|hat)(?=\s*\{)"
-    r"|(?:rightarrow|Rightarrow|leftrightarrow|Leftrightarrow|theta|times|tau|tan|triangle"
-    r"|beta|neq|nabla|notin|nu|rho)\b"
+    r"(?:frac|tfrac|dfrac|binom|text(?:bf|it|rm|tt|sf|normal)?|bar|hat|tilde|begin|boxed)(?=\s*\{)"
+    r"|(?:rightarrow|Rightarrow|leftrightarrow|Leftrightarrow|right(?:harpoondown|harpoonup|leftharpoons|rightarrows)?|right(?=\s*\\?[{}\[\]()|.])"
+    r"|rceil|rfloor|rangle|theta|times|tau|tan|triangle(?:left|right|q)?|to|top|tiny"
+    r"|beta|bullet|big[glmrt]?|Big[glmrt]?|forall|frown|neq|neg|nleq|ngeq|nless|ngtr|natural|nabla|notin|nu|rho)\b"
     r")"
 )
 _TRAILING_COMMA_RE = re.compile(r",\s*([\]}])")

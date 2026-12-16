@@ -35,7 +35,14 @@ const EXPLORER_TONE_CLASS: Record<ThemeTone, string> = {
   neutral: cloudStyles.toneNeutral,
 };
 
-export type TargetWorkspaceModule = "courses" | "chats" | "workshops" | "mindmap" | "studio" | "mastery";
+export type TargetWorkspaceModule =
+  | "courses"
+  | "oscours"
+  | "chats"
+  | "workshops"
+  | "mindmap"
+  | "studio"
+  | "mastery";
 
 export function ThemeExplorerModal({
   subjects,
