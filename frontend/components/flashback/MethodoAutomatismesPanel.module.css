@@ -1,0 +1,392 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+  padding-bottom: 1.5rem;
+}
+
+.toolbarCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md, 14px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: var(--bg-panel, rgba(255, 255, 255, 0.78));
+}
+
+.toolbarTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.modeTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem;
+  border-radius: 10px;
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.14));
+}
+
+.modeTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary, #475569);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modeTabActive {
+  background: var(--accent, #7c3aed);
+  color: #fff;
+}
+
+.modeTab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.toolbarActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.noticeBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.48rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.13);
+  color: #047857;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.customForm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.32));
+}
+
+.customFormRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.filterBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.filterPills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.catPill {
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.32));
+  background: var(--bg-panel, #fff);
+  color: var(--ink-secondary, #475569);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.catPillActive {
+  border-color: var(--accent, #7c3aed);
+  background: rgba(124, 58, 237, 0.12);
+  color: var(--accent, #6d28d9);
+}
+
+.cardsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 0.85rem;
+}
+
+.methodCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: var(--bg-panel, #fff);
+}
+
+.cardTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.catBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: rgba(124, 58, 237, 0.12);
+  color: var(--accent, #6d28d9);
+}
+
+.deleteBtn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted, #94a3b8);
+  cursor: pointer;
+  padding: 0.22rem;
+  border-radius: 6px;
+}
+
+.deleteBtn:hover {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.cardQuestion {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.42;
+  color: var(--ink-primary, #0f172a);
+}
+
+.revealBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 10px;
+  border: 1px dashed var(--accent, #7c3aed);
+  background: rgba(124, 58, 237, 0.06);
+  color: var(--accent, #6d28d9);
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.revealBtn:hover {
+  background: rgba(124, 58, 237, 0.12);
+}
+
+.answerPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.reflexBox {
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border-left: 3px solid var(--accent, #7c3aed);
+  background: rgba(124, 58, 237, 0.08);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.formulaBox {
+  padding: 0.5rem 0.72rem;
+  border-radius: 9px;
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.04));
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  font-size: 0.86rem;
+  overflow-x: auto;
+}
+
+.stepsList {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  font-size: 0.84rem;
+  line-height: 1.42;
+}
+
+.pitfallBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.42rem;
+  padding: 0.5rem 0.68rem;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.11);
+  color: #92400e;
+  font-size: 0.81rem;
+  line-height: 1.4;
+}
+
+.exampleBox {
+  padding: 0.48rem 0.68rem;
+  border-radius: 9px;
+  background: rgba(16, 185, 129, 0.09);
+  font-size: 0.82rem;
+  line-height: 1.42;
+}
+
+.hideBtn {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted, #64748b);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.65rem;
+  padding: 2.4rem 1.5rem;
+  border-radius: 16px;
+  border: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.38));
+  background: var(--bg-panel, rgba(255, 255, 255, 0.6));
+}
+
+.emptyState h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.emptyState p {
+  margin: 0;
+  max-width: 560px;
+  color: var(--ink-secondary, #475569);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.drillStage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.drillHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+}
+
+.progressTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.22));
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--accent, #7c3aed);
+  transition: width 0.25s ease;
+}
+
+.drillCard,
+.drillDone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.4rem 1.5rem;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.3));
+  background: var(--bg-panel, #fff);
+}
+
+.drillDone {
+  align-items: center;
+  text-align: center;
+}
+
+.drillQuestion {
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.45;
+}
+
+.drillPromptBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 1.2rem;
+  border-radius: 12px;
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.1));
+  text-align: center;
+}
+
+.drillPromptBox p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-secondary, #475569);
+}
+
+.drillBtnRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+}
+
+.spin {
+  animation: methodoSpin 0.9s linear infinite;
+}
+
+@keyframes methodoSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+:global([data-theme="dark"]) .pitfallBox {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+
+:global([data-theme="dark"]) .noticeBanner {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}

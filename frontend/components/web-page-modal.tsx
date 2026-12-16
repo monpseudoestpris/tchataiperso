@@ -1425,7 +1425,7 @@ export function WebPageModal({
             </div>
             <div className={styles.titleArea}>
               <h2 id="web-pages-modal-title" className={styles.headerTitle}>
-                {selectedPage ? selectedPage.title : "cLAIr Pages"}
+                {selectedPage ? selectedPage.title : "monClair Pages"}
               </h2>
               <span className={styles.headerSubtitle}>
                 <span>HTML5 + CSS3 + SVG + Vanilla JS</span>
@@ -1718,7 +1718,7 @@ export function WebPageModal({
           {/* Sidebar */}
           <aside className={`${styles.sidebar} ${!sidebarOpen ? styles.collapsed : ""}`}>
             <div className={styles.sidebarHeader}>
-              <div className={styles.sidebarTabs} role="tablist" aria-label="Navigation cLAIr Pages">
+              <div className={styles.sidebarTabs} role="tablist" aria-label="Navigation monClair Pages">
                 <button
                   type="button"
                   role="tab"

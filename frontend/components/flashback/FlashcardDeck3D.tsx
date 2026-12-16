@@ -5,7 +5,7 @@ import { AnimatePresence, motion, type Variants } from "motion/react";
 import { ChevronLeft, ChevronRight, Cpu, RotateCcw, RotateCw, ShieldCheck } from "lucide-react";
 import { formatAnchorShortLabel } from "@/lib/flashback/citationFormat";
 import { SPRING_SMOOTH, SPRING_SNAPPY, TAP_SCALE } from "@/lib/flashback/motion";
-import { MathText } from "./RichMarkdownMath";
+import { SmartMathContent } from "./RichMarkdownMath";
 import styles from "./StudioShell.module.css";
 import wStyles from "./WorkshopsPanel.module.css";
 
@@ -364,7 +364,7 @@ export function FlashcardDeck3D({
                 </div>
 
                 <div className={wStyles.cardContent}>
-                  <MathText text={card.front_markdown} />
+                  <SmartMathContent text={card.front_markdown} stopPropagationOnDiagram />
 
                   {card.card_kind === "image_occlusion" && card.occlusion_figure_anchor_id && (
                     <div style={{ position: "relative", maxWidth: "460px", width: "100%" }}>
@@ -422,7 +422,7 @@ export function FlashcardDeck3D({
                 </div>
 
                 <div className={`${wStyles.cardContent} ${wStyles.cardBackContent}`}>
-                  <MathText text={card.back_markdown} />
+                  <SmartMathContent text={card.back_markdown} stopPropagationOnDiagram />
                 </div>
 
                 <div className={wStyles.cardFooterHint}>

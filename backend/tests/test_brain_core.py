@@ -50,12 +50,12 @@ def test_parse_frontmatter_typed_links_and_tasks() -> None:
         ),
         status="sprout",
         tags=["archi"],
-        project="cLAIr",
+        project="monClair",
     )
     parsed = parse_note_content("Tech/Module Auth.md", raw)
     assert parsed.note_id == nid
     assert parsed.status == "sprout"
-    assert parsed.project == "cLAIr"
+    assert parsed.project == "monClair"
     assert set(parsed.tags) == {"archi", "securite", "backend"}
     rels = {(lnk.target_raw, lnk.relation_type, lnk.alias) for lnk in parsed.links}
     assert ("Base SQLite", "depends_on", "") in rels

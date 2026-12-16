@@ -52,6 +52,18 @@ from app.flashback.vault import (
 router = APIRouter(prefix="/api/flashback", tags=["flashback-course-builder"])
 
 
+def _truncate_ellipsis(text: str, max_len: int) -> str:
+    cleaned = " ".join(text.split())
+    if len(cleaned) <= max_len:
+        return cleaned
+    if max_len <= 1:
+        return cleaned[:max_len]
+    cut = cleaned[: max_len - 1]
+    if " " in cut and cut.rfind(" ") >= max_len // 2:
+        cut = cut[: cut.rfind(" ")]
+    return f"{cut.rstrip(' ,;:-')}…"
+
+
 class CreateBuilderSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -59,23 +71,45 @@ class CreateBuilderSessionRequest(BaseModel):
     subject_id: str | None = Field(default=None, max_length=36)
     theme_id: str | None = Field(default=None, max_length=36)
     course_id: str | None = Field(default=None, max_length=36)
-    subject_name: str = Field(default="", max_length=160)
-    theme_title: str = Field(default="", max_length=200)
-    topic: str = Field(..., min_length=2, max_length=240)
+    subject_name: str = Field(default="", max_length=500)
+    theme_title: str = Field(default="", max_length=2000)
+    topic: str = Field(..., min_length=1, max_length=2000)
     expertise_level: ExpertiseLevel = ExpertiseLevel.SUPERIEUR
-    expertise_detail: str = Field(default="", max_length=300)
+    expertise_detail: str = Field(default="", max_length=1000)
     format_depth: CourseFormatDepth = CourseFormatDepth.COMPLET
     course_mode: CourseMode = CourseMode.STANDARD
     native_language: str = Field(default="fr", min_length=2, max_length=16)
     target_language: str | None = Field(default=None, max_length=16)
-    custom_instruction: str = Field(default="", max_length=4000)
+    custom_instruction: str = Field(default="", max_length=12000)
     generate_illustrations: bool = False
     include_youtube_videos: bool = True
 
     @model_validator(mode="after")
     def _validate_brief(self) -> CreateBuilderSessionRequest:
+        self.subject_name = _truncate_ellipsis(self.subject_name.strip(), 160)
+        self.expertise_detail = _truncate_ellipsis(self.expertise_detail.strip(), 300)
+        self.native_language = self.native_language.strip() or "fr"
+        if self.target_language is not None:
+            self.target_language = self.target_language.strip() or None
+
+        raw_topic = self.topic.strip()
+        if not raw_topic:
+            raise ValueError("Le sujet du cours est obligatoire.")
+        raw_instruction = self.custom_instruction.strip()
+        if len(raw_topic) > 240:
+            self.topic = _truncate_ellipsis(raw_topic, 240)
+            if raw_topic not in raw_instruction:
+                prefix = f"Sujet détaillé : {raw_topic}"
+                raw_instruction = f"{prefix}\n\n{raw_instruction}" if raw_instruction else prefix
+        else:
+            self.topic = raw_topic
+        self.custom_instruction = raw_instruction[:12000]
+
+        raw_theme_title = self.theme_title.strip()
+        self.theme_title = _truncate_ellipsis(raw_theme_title, 200) if raw_theme_title else ""
+
         if self.course_mode == CourseMode.LANGUAGE and (
-            not self.target_language or len(self.target_language.strip()) < 2
+            not self.target_language or len(self.target_language) < 2
         ):
             raise ValueError("Un cours de langue requiert 'target_language'.")
         if self.mode == CourseGenMode.APPEND_COURSE and not self.course_id:

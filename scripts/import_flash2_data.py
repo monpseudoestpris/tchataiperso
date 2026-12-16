@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Script CLI d'import à la demande des données `/home/chabert/Projets_Oscar/flash2/data` vers un compte clAIr."""
+"""Script CLI d'import à la demande des données `/home/chabert/Projets_Oscar/flash2/data` vers un compte monClair."""
 
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ from app.models import Base, User
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Importe les données flash2/data vers un compte utilisateur clAIr.")
-    parser.add_argument("--username", required=True, help="Nom d'utilisateur cible dans clAIr")
+    parser = argparse.ArgumentParser(description="Importe les données flash2/data vers un compte utilisateur monClair.")
+    parser.add_argument("--username", required=True, help="Nom d'utilisateur cible dans monClair")
     parser.add_argument(
         "--flash2-data-dir",
         default=str(DEFAULT_FLASH2_DATA_DIR),
@@ -53,7 +53,7 @@ def main() -> int:
     with sessions() as db:
         user = db.scalar(select(User).where(User.username == args.username))
         if user is None:
-            print(f"Erreur : utilisateur clAIr '{args.username}' introuvable.", file=sys.stderr)
+            print(f"Erreur : utilisateur monClair '{args.username}' introuvable.", file=sys.stderr)
             return 1
         summary = import_external_flash2_directory(
             db,

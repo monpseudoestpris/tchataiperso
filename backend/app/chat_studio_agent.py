@@ -141,8 +141,8 @@ _PRESENTATIONS_RE = re.compile(
 )
 
 _PAGES_RE = re.compile(
-    rf"(?:clair\s+pages?|mes\s+pages\s+clair|mes\s+mini[- ]?apps?|"
-    rf"{_ACTION_VERB}\b[^\n.!?]{{0,65}}\b(?:une?\s+page\s+(?:clair|web|html|interactive)|une?\s+fiche\s+a4|un\s+cheat\s*sheet|une?\s+antiseche|une?\s+mini[- ]?app(?:lication)?|mes\s+pages))",
+    rf"(?:(?:mon)?clair\s+pages?|mes\s+pages\s+(?:mon)?clair|mes\s+mini[- ]?apps?|"
+    rf"{_ACTION_VERB}\b[^\n.!?]{{0,65}}\b(?:une?\s+page\s+(?:(?:mon)?clair|web|html|interactive)|une?\s+fiche\s+a4|un\s+cheat\s*sheet|une?\s+antiseche|une?\s+mini[- ]?app(?:lication)?|mes\s+pages))",
     re.IGNORECASE,
 )
 
@@ -509,7 +509,7 @@ async def _plan_combined_tools_via_json_router(
         for t in tools
     ]
     sys_msg = (
-        "Tu es un routeur JSON vers les outils natifs de cLAIr.\n"
+        "Tu es un routeur JSON vers les outils natifs de monClair.\n"
         f"Outils autorisés : {json.dumps(catalog, ensure_ascii=False)}\n"
         "Retourne UNIQUEMENT un JSON valide : {\"calls\": [{\"name\": \"...\", \"arguments\": {...}}]} (max 2 appels)."
     )
@@ -641,7 +641,7 @@ async def stream_studio_chat_turn(
     emitted_any_text = False
     tools_unsupported = False
 
-    yield {"type": "status", "message": "Orchestrateur d'outils cLAIr : analyse de la demande…"}
+    yield {"type": "status", "message": "Orchestrateur d'outils monClair : analyse de la demande…"}
 
     for turn in range(_MAX_LLM_TURNS):
         allow_tools = total_tool_calls < _MAX_TOOL_CALLS and turn < (_MAX_LLM_TURNS - 1)
@@ -801,7 +801,7 @@ async def stream_studio_chat_turn(
         enriched = list(messages) + [
             {
                 "role": "system",
-                "content": "Résultats des outils cLAIr exécutés :\n" + json.dumps(collected, ensure_ascii=False)[:24000],
+                "content": "Résultats des outils monClair exécutés :\n" + json.dumps(collected, ensure_ascii=False)[:24000],
             }
         ]
         async for ev in providers.stream_chat_events(

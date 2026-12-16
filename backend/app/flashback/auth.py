@@ -1,4 +1,4 @@
-"""Façade d'authentification interne à `app.flashback` branchée sur la session clAIr."""
+"""Façade d'authentification interne à `app.flashback` branchée sur la session monClair."""
 
 from .deps import CurrentUser, require_current_user
 

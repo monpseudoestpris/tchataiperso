@@ -4,6 +4,13 @@ export type DiagramKind =
   | "plot"
   | "circuit"
   | "geometry"
+  | "variation"
+  | "graph"
+  | "geo3d"
+  | "mechanics"
+  | "optics"
+  | "stats"
+  | "interval"
   | "mermaid"
   | "svg";
 
@@ -21,6 +28,24 @@ const DIAGRAM_LANG_ENTRIES: ReadonlyArray<readonly [string, DiagramKind]> = [
   ["clair-geometry", "geometry"],
   ["clair-geo", "geometry"],
   ["geometry", "geometry"],
+  ["clair-variation", "variation"],
+  ["clair-tableau", "variation"],
+  ["variation", "variation"],
+  ["clair-graph", "graph"],
+  ["clair-graphe", "graph"],
+  ["clair-geo3d", "geo3d"],
+  ["geo3d", "geo3d"],
+  ["clair-mechanics", "mechanics"],
+  ["clair-forces", "mechanics"],
+  ["mechanics", "mechanics"],
+  ["clair-optics", "optics"],
+  ["clair-optique", "optics"],
+  ["optics", "optics"],
+  ["clair-stats", "stats"],
+  ["clair-stat", "stats"],
+  ["clair-interval", "interval"],
+  ["clair-intervalles", "interval"],
+  ["interval", "interval"],
   ["mermaid", "mermaid"],
   ["clair-mermaid", "mermaid"],
   ["clair-svg", "svg"],
@@ -37,6 +62,7 @@ export const NON_CANVAS_DIAGRAM_LANGS: ReadonlySet<string> = new Set([
   "clair-quiz",
   "clair-flashcards",
   "clair-cloze",
+  "clair-exercise",
   "query",
   "calc",
 ]);
@@ -52,4 +78,44 @@ export function diagramKindFromClass(className?: string | null): DiagramKind | n
   const match = /(?:^|\s)language-([a-z0-9_-]+)(?:\s|$)/i.exec(className);
   if (!match) return null;
   return diagramKindFromLang(match[1]);
+}
+
+/**
+ * Corrige la confusion fréquente des LLMs entre `clair-graph` (graphe de nœuds/arêtes)
+ * et `clair-plot` (courbe représentative de fonction `functions`/`domain`/`points`).
+ */
+export function resolveEffectiveDiagramKind(kind: DiagramKind, source: string): DiagramKind {
+  if (kind !== "graph" && kind !== "plot") {
+    return kind;
+  }
+  const trimmed = source.trim();
+  if (!trimmed.startsWith("{")) {
+    return kind;
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return kind;
+    }
+    const hasNodes = Array.isArray(parsed.nodes) && parsed.nodes.length > 0;
+    const hasEdges = Array.isArray(parsed.edges) && parsed.edges.length > 0;
+    const hasPlotPayload =
+      (Array.isArray(parsed.functions) && parsed.functions.length > 0) ||
+      (Array.isArray(parsed.curves) && parsed.curves.length > 0) ||
+      typeof parsed.expr === "string" ||
+      typeof parsed.fn === "string" ||
+      Array.isArray(parsed.domain) ||
+      Array.isArray(parsed.xDomain) ||
+      (Array.isArray(parsed.points) && parsed.points.length > 0);
+
+    if (kind === "graph" && !hasNodes && !hasEdges && hasPlotPayload) {
+      return "plot";
+    }
+    if (kind === "plot" && !hasPlotPayload && hasNodes) {
+      return "graph";
+    }
+  } catch {
+    // JSON incomplet pendant le streaming : garder le kind initial
+  }
+  return kind;
 }

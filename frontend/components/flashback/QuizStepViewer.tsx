@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { computeCorrectStreak } from "@/lib/flashback/quizStreak";
 import { SPRING_BOUNCY, SPRING_SMOOTH, SPRING_SNAPPY, TAP_SCALE } from "@/lib/flashback/motion";
-import { MathText } from "./RichMarkdownMath";
+import { SmartMathContent } from "./RichMarkdownMath";
 import styles from "./StudioShell.module.css";
 import wStyles from "./WorkshopsPanel.module.css";
 
@@ -326,7 +326,7 @@ export function QuizStepViewer({
           <div className={wStyles.quizStemRow}>
             <span className={wStyles.quizNumBadge}>{stepIdx + 1}</span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <MathText text={current.stem} />
+              <SmartMathContent text={current.stem} />
             </div>
           </div>
 
@@ -467,7 +467,7 @@ export function QuizStepViewer({
                 >
                   <span className={wStyles.choiceLetter}>{letters[cIdx] ?? cIdx + 1}</span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <MathText text={ch} />
+                    <SmartMathContent text={ch} />
                   </span>
                   {isCorrect && (
                     <motion.span
@@ -497,7 +497,7 @@ export function QuizStepViewer({
                   <HelpCircle size={14} aria-hidden="true" />
                   <strong>Explication :</strong>
                 </div>
-                <MathText text={current.explanation} />
+                <SmartMathContent text={current.explanation} />
               </motion.div>
             )}
           </AnimatePresence>

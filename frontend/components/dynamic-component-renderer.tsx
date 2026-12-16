@@ -465,7 +465,7 @@ export function DynamicComponentRenderer({
       });
       const labels = {
         chat: "Synthèse ajoutée dans la discussion.",
-        page: "Brouillon créé dans cLAIr Pages.",
+        page: "Brouillon créé dans monClair Pages.",
         presentation: "Storyboard créé dans Studio Présentations.",
       };
       setBridgeNotice(labels[target]);
@@ -1333,7 +1333,7 @@ export function DynamicComponentRenderer({
               className={styles.btn}
               disabled={Boolean(bridgingTarget)}
               onClick={() => void handleBridge("page")}
-              title="Créer un brouillon dans cLAIr Pages"
+              title="Créer un brouillon dans monClair Pages"
             >
               {bridgingTarget === "page" ? (
                 <LoaderCircle size={13} className={styles.spin} />
@@ -1540,7 +1540,7 @@ export function DynamicComponentRenderer({
               <div className={styles.emptyState}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                   <LoaderCircle size={16} className={styles.spin} />
-                  Collecte des connecteurs cLAIr et génération structurée en cours…
+                  Collecte des connecteurs monClair et génération structurée en cours…
                 </span>
               </div>
             )}

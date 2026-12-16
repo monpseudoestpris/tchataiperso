@@ -40,7 +40,7 @@ PERMISSION_WORKSPACE = "studio:workspace"
 
 
 class ToolResult(BaseModel):
-    """Réponse structurée commune à tous les outils métier cLAIr."""
+    """Réponse structurée commune à tous les outils métier monClair."""
 
     success: bool
     tool_name: str
@@ -59,7 +59,7 @@ class ClairPageSourceInput(BaseModel):
 
 
 class ClairCreatePageInput(BaseModel):
-    """Schéma d'entrée validé pour la création d'un brouillon cLAIr Page."""
+    """Schéma d'entrée validé pour la création d'un brouillon monClair Page."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -67,7 +67,7 @@ class ClairCreatePageInput(BaseModel):
     content: str = Field(
         default="",
         max_length=60000,
-        description="Contenu structuré (Markdown ou plan détaillé) à transformer en page cLAIr, ou descriptif si html_content est fourni.",
+        description="Contenu structuré (Markdown ou plan détaillé) à transformer en page monClair, ou descriptif si html_content est fourni.",
     )
     html_content: str | None = Field(
         default=None,
@@ -148,7 +148,7 @@ class RegisteredTool:
 
 
 class ToolRegistry:
-    """Registre centralisé des outils métier cLAIr."""
+    """Registre centralisé des outils métier monClair."""
 
     def __init__(self) -> None:
         self._tools: dict[str, RegisteredTool] = {}
@@ -280,12 +280,12 @@ async def _handle_clair_create_page(args: BaseModel, ctx: ToolExecutionContext) 
         return ToolResult(
             success=False,
             tool_name="clair_create_page",
-            error="Contexte utilisateur/base indisponible pour créer un brouillon cLAIr Page.",
+            error="Contexte utilisateur/base indisponible pour créer un brouillon monClair Page.",
         )
 
     sources_block = _format_sources_for_page_prompt(args.sources)
     prompt_parts = [
-        f"Crée une page Web cLAIr structurée et soignée intitulée « {args.title} ».",
+        f"Crée une page Web monClair structurée et soignée intitulée « {args.title} ».",
         "",
         "## Contenu structuré à mettre en page",
         args.content or "Contenu HTML fourni directement.",
@@ -332,7 +332,7 @@ async def _handle_clair_create_page(args: BaseModel, ctx: ToolExecutionContext) 
             "studio_action": {
                 "studio": "pages",
                 "action": "created_draft",
-                "title": f"Page cLAIr créée · {page_json['title']}",
+                "title": f"Page monClair créée · {page_json['title']}",
                 "resource_id": str(page_json["id"]),
                 "tab": "pages",
                 "auto_open": True,
@@ -346,7 +346,7 @@ CLAIR_TOOL_REGISTRY.register(
     RegisteredTool(
         name="clair_create_page",
         description=(
-            "Crée un NOUVEAU brouillon de page Web dans cLAIr Pages (jamais publié automatiquement, "
+            "Crée un NOUVEAU brouillon de page Web dans monClair Pages (jamais publié automatiquement, "
             "n'écrase aucune page existante). Accepte `content` pour génération assistée par IA, "
             "ou directement `html_content` si le code HTML a déjà été rédigé/calibré."
         ),

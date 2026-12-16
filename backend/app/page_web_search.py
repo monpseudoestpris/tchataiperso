@@ -1,9 +1,9 @@
-"""Recherche web SearXNG dédiée à cLAIr Pages.
+"""Recherche web SearXNG dédiée à monClair Pages.
 
 Reformule d'abord la demande utilisateur (en retirant les consignes de design/format
 et en ciblant les concepts clés) via un modèle rapide, puis interroge SearXNG
 (`providers.search_web`) pour ancrer la proposition de thèmes, la génération initiale
-et l'affinage de pages cLAIr sur des informations web récentes et vérifiables.
+et l'affinage de pages monClair sur des informations web récentes et vérifiables.
 Non bloquant en cas d'indisponibilité et inactif en mode démo.
 """
 
@@ -144,7 +144,7 @@ async def reformulate_page_search_queries(
     title: str | None = None,
     selected_topics: list[dict[str, Any]] | None = None,
 ) -> list[str]:
-    """Reformule la consigne cLAIr Pages en 1 à 3 requêtes SearXNG ciblées via un LLM rapide.
+    """Reformule la consigne monClair Pages en 1 à 3 requêtes SearXNG ciblées via un LLM rapide.
 
     Bascule silencieusement sur `_build_search_queries` si aucun modèle n'est disponible ou en cas d'erreur.
     """
@@ -204,11 +204,11 @@ async def reformulate_page_search_queries(
             )
         reformulated = _parse_reformulated_queries(str(raw_content or ""))
         if reformulated:
-            _logger.info("Requêtes SearXNG cLAIr Pages reformulées (%s) : %s", model, reformulated)
+            _logger.info("Requêtes SearXNG monClair Pages reformulées (%s) : %s", model, reformulated)
             return reformulated
     except Exception as exc:
         _logger.debug(
-            "Reformulation SearXNG cLAIr Pages ignorée (%s: %r) ; utilisation des requêtes directes.",
+            "Reformulation SearXNG monClair Pages ignorée (%s: %r) ; utilisation des requêtes directes.",
             type(exc).__name__,
             exc,
         )
@@ -285,7 +285,7 @@ async def gather_page_web_context(
     merged: list[dict[str, str]] = []
     for q, res in zip(queries, raw_results):
         if isinstance(res, Exception):
-            _logger.warning("Recherche SearXNG cLAIr Pages ignorée pour %r : %s", q, res)
+            _logger.warning("Recherche SearXNG monClair Pages ignorée pour %r : %s", q, res)
             continue
         if res:
             merged = merge_web_sources(merged, res, limit=limit)

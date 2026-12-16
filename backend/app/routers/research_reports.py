@@ -567,7 +567,7 @@ async def get_learn_report_slides(
         if not report:
             raise HTTPException(404, "Cours introuvable")
 
-        title = report.title or "Cours cLAIr"
+        title = report.title or "Cours monClair"
         markdown_content = report.markdown_content
         topic = report.topic
         created_at_str = report.created_at.strftime("%d/%m/%Y") if report.created_at else None
@@ -588,7 +588,7 @@ async def get_learn_report_slides(
         title=title,
         markdown_content=markdown_content,
         topic=topic,
-        model="cLAIr Apprendre",
+        model="monClair Apprendre",
         created_at_str=created_at_str,
         sources=sources,
     )
@@ -717,7 +717,7 @@ async def get_message_html(
 
         # Si l'utilisateur demande la synthèse complète de la conversation
         if scope in ("conversation", "all"):
-            title = conv.title or "Synthèse de la discussion cLAIr"
+            title = conv.title or "Synthèse de la discussion monClair"
             messages_data = [
                 {
                     "role": m.role,
@@ -745,7 +745,7 @@ async def get_message_html(
                 )
             )
             if learn_rep:
-                title = learn_rep.title or "Cours cLAIr"
+                title = learn_rep.title or "Cours monClair"
                 html_doc = generate_learn_course_html(
                     title=learn_rep.title,
                     topic=learn_rep.topic,
@@ -781,8 +781,8 @@ async def get_message_html(
                         )
                         .order_by(Message.created_at.desc())
                     )
-                    topic = prev_user_msg.content.strip() if prev_user_msg else (conv.title or "Échange cLAIr")
-                    title = conv.title or topic[:60] or "Échange cLAIr"
+                    topic = prev_user_msg.content.strip() if prev_user_msg else (conv.title or "Échange monClair")
+                    title = conv.title or topic[:60] or "Échange monClair"
 
                     turn_messages = []
                     if prev_user_msg:
@@ -859,7 +859,7 @@ async def get_message_slides(
         conv = message.conversation
 
         if scope in ("conversation", "all"):
-            title = conv.title or "Synthèse de la discussion cLAIr"
+            title = conv.title or "Synthèse de la discussion monClair"
             messages_data = [
                 {
                     "role": m.role,
@@ -888,13 +888,13 @@ async def get_message_slides(
                 )
             )
             if learn_rep:
-                title = learn_rep.title or "Cours cLAIr"
+                title = learn_rep.title or "Cours monClair"
                 html_doc = await generate_report_presentation_html(
                     settings=settings,
                     title=learn_rep.title,
                     markdown_content=learn_rep.markdown_content,
                     topic=learn_rep.topic,
-                    model=conv.model or "cLAIr Apprendre",
+                    model=conv.model or "monClair Apprendre",
                     created_at_str=learn_rep.created_at.strftime("%d/%m/%Y") if learn_rep.created_at else None,
                     sources=learn_rep.sources or [],
                 )
@@ -928,8 +928,8 @@ async def get_message_slides(
                         )
                         .order_by(Message.created_at.desc())
                     )
-                    topic = prev_user_msg.content.strip() if prev_user_msg else (conv.title or "Échange cLAIr")
-                    title = conv.title or topic[:60] or "Présentation cLAIr"
+                    topic = prev_user_msg.content.strip() if prev_user_msg else (conv.title or "Échange monClair")
+                    title = conv.title or topic[:60] or "Présentation monClair"
 
                     turn_messages = []
                     if prev_user_msg:

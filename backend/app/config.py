@@ -515,7 +515,7 @@ class Settings(BaseSettings):
     summary_every_messages: int = 12
     max_summary_chars: int = 6000
     llm_temperature: float = 0.2
-    llm_max_tokens: int = 2048
+    llm_max_tokens: int = 65536
     llm_timeout_seconds: int = 480
     summary_temperature: float = 0.1
     summary_max_tokens: int = 900

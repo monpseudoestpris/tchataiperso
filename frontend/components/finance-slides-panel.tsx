@@ -708,7 +708,7 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
           <h4 className={styles.emptyTitle}>Aucune fiche slides générée pour {normalizedSymbol}</h4>
           <p className={styles.emptyDesc}>
             Choisis de <strong>1 à 5 slides</strong> puis clique sur <strong>Générer</strong> pour que{" "}
-            <strong>Gemini 4 Neon</strong> condense les fondamentaux, courbes 5 ans, tableaux, scores clAIr,
+            <strong>Gemini 4 Neon</strong> condense les fondamentaux, courbes 5 ans, tableaux, scores monClair,
             les + / les − et les perspectives, illustrés par <strong>Nano Banana 3</strong>.
           </p>
         </div>

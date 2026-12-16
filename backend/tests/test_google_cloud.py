@@ -284,7 +284,7 @@ def test_vertex_oauth_endpoints_cache_sanitization_and_streaming(tmp_path, monke
             s_sa,
             payload,
             client=mock_cls(),
-            extra_headers={"HTTP-Referer": "https://clair.local", "X-Title": "cLAIr"},
+            extra_headers={"HTTP-Referer": "https://clair.local", "X-Title": "monClair"},
         )
     )
     assert resp.status_code == 200

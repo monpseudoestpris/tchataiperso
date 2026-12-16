@@ -1,7 +1,7 @@
 """Moteur Sprout « Fiche Slides » Finance (Gemini 4 Neon + Google Nano Banana 3).
 
 Pipeline en 2 étapes :
-1. Collecte des données exactes clAIr (Dossier, 31 scores Uncle Stock, IH, Piotroski,
+1. Collecte des données exactes monClair (Dossier, 31 scores Uncle Stock, IH, Piotroski,
    valorisations intrinsèques, consensus, Moat/News/Rapports utilisateur + recherche web
    optionnelle) puis synthèse structurée JSON via `google/gemini-4-neon`.
 2. Rendu visuel séquentiel 16:9 `2K` au style « fait à la main fun » via
@@ -395,7 +395,7 @@ def extract_compact_dossier_context(
     div_info = dossier.get("dividends") or {}
     price_val, price_date = _resolve_dossier_price(dossier)
 
-    sources_used = ["Dossier clAIr (Fondamentaux, Scores & Valorisations)"]
+    sources_used = ["Dossier monClair (Fondamentaux, Scores & Valorisations)"]
 
     compact_moat: dict[str, Any] | None = None
     if moat is not None:
@@ -521,7 +521,7 @@ async def collect_stock_slide_context(
     *,
     include_web_search: bool = False,
 ) -> dict[str, Any]:
-    """Charge le dossier financier clAIr + données utilisateur (isolées `user_id`) + web optionnel."""
+    """Charge le dossier financier monClair + données utilisateur (isolées `user_id`) + web optionnel."""
     dossier = await get_financial_dossier(settings, symbol, refresh=False, background_sync=False)
     canonical = str(dossier.get("symbol") or symbol).upper()
 
@@ -611,7 +611,7 @@ def _build_fallback_slides(context: dict[str, Any], slide_count: int) -> list[di
                     f"## Identité & Valorisation\n"
                     f"- Cours : {price} | Cap. : {mcap} | PER : {pe}\n"
                     f"- Marge de sécurité intrinsèque : {mos}\n\n"
-                    f"## Scores clAIr\n"
+                    f"## Scores monClair\n"
                     f"- Uncle Stock : {us_score} | IH Score : {ih_score}\n\n"
                     f"## Les + / Les − & Perspectives\n"
                     f"- À compléter selon l'analyse fondamentale et le consensus."
@@ -646,7 +646,7 @@ def _build_fallback_slides(context: dict[str, Any], slide_count: int) -> list[di
             "title": f"{name} ({sym}) — Scores, Les + / Les − & Perspectives",
             "subtitle": "Synthèse qualitative, catalyseurs et verdict",
             "brief_markdown": (
-                f"## Scores clAIr\n- Uncle Stock : {us_score} | IH Score : {ih_score}\n"
+                f"## Scores monClair\n- Uncle Stock : {us_score} | IH Score : {ih_score}\n"
                 f"## Les + / Les −\n- Forces et points de vigilance issus du dossier\n"
                 f"## Perspectives & Verdict\n- Catalyseurs et synthèse à retenir"
             ),
@@ -671,7 +671,7 @@ def _build_fallback_slides(context: dict[str, Any], slide_count: int) -> list[di
         },
         {
             "role": "scores_quality_health",
-            "title": f"{name} ({sym}) — Scores clAIr & Santé Financière",
+            "title": f"{name} ({sym}) — Scores monClair & Santé Financière",
             "subtitle": f"Uncle Stock {us_score} · IH {ih_score}",
             "brief_markdown": (
                 f"## Tableau des Scores\n- Uncle Stock : {us_score} | IH Score : {ih_score}\n"
@@ -747,7 +747,7 @@ def _build_neon_prompts(context: dict[str, Any], slide_count: int, style_preset:
             "1) Identité (nom, ticker, secteur, cours, capitalisation, activité en 1 phrase)\n"
             "2) 1 MINI-TABLEAU synthétique (4–6 lignes : PER, EV/EBITDA, ROCE/ROE, Dette/EBITDA, Dividende, Valeur intrinsèque & Marge de sécurité)\n"
             "3) 1 COURBE / HISTOGRAMME 5 ANS prêt à tracer (CA et FCF ou Résultat net avec les 5 valeurs exactes année par année + tendance)\n"
-            "4) Jauges visuelles des scores majeurs clAIr (Uncle Stock /100, IH /9, Piotroski /9, Quality, Health)\n"
+            "4) Jauges visuelles des scores majeurs monClair (Uncle Stock /100, IH /9, Piotroski /9, Quality, Health)\n"
             "5) 3 points forts (Les +) vs 3 points de vigilance (Les −) + Perspectives & Verdict en 1–2 phrases."
         )
     elif slide_count == 2:
@@ -757,7 +757,7 @@ def _build_neon_prompts(context: dict[str, Any], slide_count: int, style_preset:
             "COURBES & HISTOGRAMMES 5 ANS chiffrés prêts à tracer (1 courbe/barres CA & FCF ou Résultat net 5 ans avec valeurs exactes par année + flèche de tendance, "
             "et 1 courbe Marges ou ROCE 5 ans + perf boursière 1A/5A), "
             "et 1 MINI-TABLEAU synthétique « Fondamentaux & Valorisation » (5–6 lignes : PER, EV/EBITDA, ROCE/ROE, Dette nette/EBITDA, Dividende, Valeur Intrinsèque vs Cours & Marge de sécurité).\n"
-            "- Slide 2 (role='scores_pros_cons_outlook') : 1 MINI-TABLEAU / GRILLE DE JAUGES « Scores clAIr » "
+            "- Slide 2 (role='scores_pros_cons_outlook') : 1 MINI-TABLEAU / GRILLE DE JAUGES « Scores monClair » "
             "(Uncle Stock /100, IH /9, Piotroski /9, Quality, Financial Health, Altman Z avec statut visuel), "
             "un tableau comparatif visuel Les + (3–4 forces/Moat) vs Les − (3–4 risques/vigilances), "
             "et un bloc Perspectives / Catalyseurs (avec jauge Cours vs Objectif analystes si dispo) + encart Verdict / À retenir."
@@ -766,7 +766,7 @@ def _build_neon_prompts(context: dict[str, Any], slide_count: int, style_preset:
         layout_instruction = (
             "Produis EXACTEMENT 3 slides aérées, visuelles et compréhensibles d'un coup d'œil :\n"
             "- Slide 1 (role='identity_evolution') : Carte d'identité (nom, ticker, secteur, activité, cours, cap.) + COURBES & HISTOGRAMMES 5 ANS (CA, Résultat net/FCF, Marges/ROCE année par année + perf 1A/5A).\n"
-            "- Slide 2 (role='valuation_scores') : MINI-TABLEAU Valorisation & Bilan (PER, EV/EBITDA, P/FCF, Dette/EBITDA, Dividende, Valeur intrinsèque vs Cours & MoS) + JAUGES Scores clAIr (Uncle Stock /100, IH /9, Piotroski /9, Quality, Health, Altman Z).\n"
+            "- Slide 2 (role='valuation_scores') : MINI-TABLEAU Valorisation & Bilan (PER, EV/EBITDA, P/FCF, Dette/EBITDA, Dividende, Valeur intrinsèque vs Cours & MoS) + JAUGES Scores monClair (Uncle Stock /100, IH /9, Piotroski /9, Quality, Health, Altman Z).\n"
             "- Slide 3 (role='moat_outlook_verdict') : Moat & Avantages concurrentiels, tableau comparatif Les + vs Les −, Perspectives / Catalyseurs (objectif analystes) & Verdict final."
         )
     elif slide_count == 4:
@@ -774,7 +774,7 @@ def _build_neon_prompts(context: dict[str, Any], slide_count: int, style_preset:
             "Produis EXACTEMENT 4 slides aérées, visuelles et compréhensibles d'un coup d'œil :\n"
             "- Slide 1 (role='identity_performance') : Carte d'identité, modèle économique, géographie/secteur, parcours boursier & risque (perf 1A/3A/5A, volatilité, drawdown max).\n"
             "- Slide 2 (role='evolution_5y') : COURBES & HISTOGRAMMES 5 ANS chiffrés (CA, Résultat net, FCF, Marges op./nette, ROCE/ROE) avec tendances annotées.\n"
-            "- Slide 3 (role='valuation_scores') : MINI-TABLEAU Valorisation Intrinsèque & Ratios (PER, EV/EBITDA, Dividende, Dette/EBITDA, Cours vs Valeur intrinsèque & MoS) + JAUGES Scores clAIr (Uncle Stock, IH, Piotroski, Quality, Health, Altman Z).\n"
+            "- Slide 3 (role='valuation_scores') : MINI-TABLEAU Valorisation Intrinsèque & Ratios (PER, EV/EBITDA, Dividende, Dette/EBITDA, Cours vs Valeur intrinsèque & MoS) + JAUGES Scores monClair (Uncle Stock, IH, Piotroski, Quality, Health, Altman Z).\n"
             "- Slide 4 (role='moat_outlook_verdict') : Moat, comparatif visuel Les + vs Les −, Perspectives / Catalyseurs récents & Verdict final."
         )
     else:
@@ -783,7 +783,7 @@ def _build_neon_prompts(context: dict[str, Any], slide_count: int, style_preset:
             "- Slide 1 (role='identity_business') : Carte d'identité, activité, positionnement secteur, cours, capitalisation & profil boursier (perf 1A/3A/5A, volatilité, drawdown).\n"
             "- Slide 2 (role='growth_profitability_5y') : COURBES & HISTOGRAMMES 5 ANS (CA, Résultat net, FCF, Marge op., Marge nette, ROCE/ROE) prêts à tracer année par année.\n"
             "- Slide 3 (role='valuation_balance_dividends') : MINI-TABLEAU Valorisation & Bilan (PER, Forward PER, EV/EBITDA, P/FCF, Dette nette/EBITDA, Dividende) + jauge visuelle Cours vs Valeur Intrinsèque (Marge de sécurité).\n"
-            "- Slide 4 (role='scores_quality_health') : TABLEAU & JAUGES des Scores clAIr (Uncle Stock /100, IH /9, Piotroski /9, Quality, Financial Health, Value, Altman Z) avec lecture immédiate.\n"
+            "- Slide 4 (role='scores_quality_health') : TABLEAU & JAUGES des Scores monClair (Uncle Stock /100, IH /9, Piotroski /9, Quality, Financial Health, Value, Altman Z) avec lecture immédiate.\n"
             "- Slide 5 (role='moat_outlook_verdict') : Moat, tableau comparatif Les + vs Les −, Perspectives & Catalyseurs (consensus, actualités) + encart Verdict / À retenir."
         )
 
@@ -1081,6 +1081,6 @@ def build_slides_pdf_bytes(image_paths: list[Path], title: str) -> bytes:
         save_all=True,
         append_images=pages[1:],
         resolution=150.0,
-        title=title[:140] or "Fiche Action clAIr",
+        title=title[:140] or "Fiche Action monClair",
     )
     return buf.getvalue()

@@ -1583,7 +1583,7 @@ def generate_report_html(
           <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
         </svg>
       </span>
-      <span>cLAIr &bull; Grand Rapport DeepSearch</span>
+      <span>monClair &bull; Grand Rapport DeepSearch</span>
     </div>
     <div class="topbar-actions">
       <button type="button" class="nav-btn" onclick="toggleTheme()" title="Basculer entre thème sombre et clair">
@@ -1641,7 +1641,7 @@ def generate_report_html(
           <span>⏱️ Lecture estimée : {reading_time} min</span>
         </div>
         <div class="meta-item">
-          <span>🤖 Agent StateGraph 5 étapes (cLAIr DeepSearch)</span>
+          <span>🤖 Agent StateGraph 5 étapes (monClair DeepSearch)</span>
         </div>
       </div>
     </header>
@@ -1658,7 +1658,7 @@ def generate_report_html(
     {sources_html}
 
     <footer class="report-footer">
-      <p>Rapport d'analyse généré automatiquement par <strong>cLAIr DeepSearch</strong> via exploration internationale SearXNG et synthèse multi-sources.</p>
+      <p>Rapport d'analyse généré automatiquement par <strong>monClair DeepSearch</strong> via exploration internationale SearXNG et synthèse multi-sources.</p>
     </footer>
   </main>
 

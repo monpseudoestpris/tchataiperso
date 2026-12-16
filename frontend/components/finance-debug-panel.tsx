@@ -145,9 +145,9 @@ function UncleStockCellInput({
             className={badgeCls}
             title={
               cmp.deltaPct != null
-                ? `Écart cLAIr vs Uncle Stock : ${cmp.deltaPct > 0 ? "+" : ""}${cmp.deltaPct}%`
+                ? `Écart monClair vs Uncle Stock : ${cmp.deltaPct > 0 ? "+" : ""}${cmp.deltaPct}%`
                 : cmp.status === "missing_ours"
-                  ? "Valeur présente sur Uncle Stock mais manquante dans cLAIr"
+                  ? "Valeur présente sur Uncle Stock mais manquante dans monClair"
                   : "Correspondance Uncle Stock"
             }
           >
@@ -520,7 +520,7 @@ export function FinanceDebugPanel({
               type="button"
               className={styles.actionBtn}
               onClick={() => handleExportFile("csv")}
-              title="Télécharger un fichier CSV complet avec valeurs cLAIr, Uncle Stock et écarts"
+              title="Télécharger un fichier CSV complet avec valeurs monClair, Uncle Stock et écarts"
             >
               <Download size={14} />
               <span>Export CSV</span>

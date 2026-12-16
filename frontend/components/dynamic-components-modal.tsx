@@ -531,7 +531,7 @@ function DynamicComponentsModalInner({
               </h2>
               <p className={styles.headerSub}>
                 {posture === "library"
-                  ? "Créez vos propres outils IA réutilisables (Briques Lego ou Mode Wizard) connectés à tout cLAIr."
+                  ? "Créez vos propres outils IA réutilisables (Briques Lego ou Mode Wizard) connectés à tout monClair."
                   : posture === "use"
                     ? draft.tagline || draft.mission || "Mode Utilisation"
                     : "Atelier Split-Screen · Wizard & Briques à gauche, Aperçu interactif à droite"}

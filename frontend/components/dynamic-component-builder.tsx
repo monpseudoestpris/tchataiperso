@@ -825,7 +825,7 @@ export function DynamicComponentBuilder({
           {legoTab === "caps" && (
             <div className={styles.legoSection}>
               <div className={styles.legoSectionTitle}>
-                <span>Connecteurs internes & Briques Médias cLAIr</span>
+                <span>Connecteurs internes & Briques Médias monClair</span>
               </div>
               <div className={styles.capToggleGrid}>
                 {CAPABILITY_BRICK_SPECS.map((cap) => {

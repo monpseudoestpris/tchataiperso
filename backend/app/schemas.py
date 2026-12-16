@@ -1177,7 +1177,7 @@ from .base_prompt import BASE_USER_PROMPT
 DEFAULT_PROMPT_PRESETS: list[dict[str, str]] = [
     {
         "id": "base_clair",
-        "title": "🌟 Naturel, Cultivé & Stimulant (Base cLAIr)",
+        "title": "🌟 Naturel, Cultivé & Stimulant (Base monClair)",
         "description": "Chaleureux, rigoureux, conversation vivante, écoute active et honnêteté intellectuelle.",
         "prompt": BASE_USER_PROMPT,
     },

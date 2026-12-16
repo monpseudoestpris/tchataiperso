@@ -2224,3 +2224,32 @@ def test_stream_chat_emits_explicit_notice_on_recitation_and_length(settings, tr
     assert "limite maximale de longueur" in joined_len
 
 
+def test_stream_chat_raises_max_tokens_for_artifact_protocol_and_default_settings(settings, transport):
+    assert Settings(_env_file=None).llm_max_tokens == 65536
+
+    settings.llm_max_tokens = 2048
+    observed_payloads = []
+
+    def handler(request):
+        observed_payloads.append(json.loads(request.content.decode("utf-8")))
+        sse = (
+            'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n'
+            'data: [DONE]\n\n'
+        ).encode("utf-8")
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse)
+
+    transport(handler)
+    messages = [
+        {"role": "system", "content": "Protocole Artifact Interactif (`<clair-artifact>`) : ..."},
+        {"role": "user", "content": "Crée un atelier fonctions"},
+    ]
+
+    async def _run():
+        return [c async for c in providers.stream_chat(settings, messages, "example/model")]
+
+    chunks = asyncio.run(_run())
+    assert "".join(chunks) == "ok"
+    assert observed_payloads[0]["max_tokens"] == 65536
+
+
+

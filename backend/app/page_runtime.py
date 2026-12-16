@@ -1,5 +1,5 @@
 """
-Runtime de robustesse et d'interactivité universelle pour les pages HTML cLAIr Pages.
+Runtime de robustesse et d'interactivité universelle pour les pages HTML monClair Pages.
 Respecte la règle un module = une responsabilité.
 Garantit que tous les liens, onglets, ancres et boutons fonctionnent dans l'iframe srcDoc.
 """
@@ -32,7 +32,7 @@ PUBLIC_PAGE_SANDBOX_CSP = (
 )
 
 CLAIR_PAGE_RUNTIME_JS = """
-// === cLAIr Pages - Runtime Universel d'Interactivité, Navigation & Robustesse ===
+// === monClair Pages - Runtime Universel d'Interactivité, Navigation & Robustesse ===
 (function() {
   if (typeof window === 'undefined' || window.__clair_runtime_installed__) return;
   window.__clair_runtime_installed__ = true;
@@ -199,7 +199,7 @@ CLAIR_PAGE_RUNTIME_JS = """
     }
   }, true);
 
-  // 4. Désactivation du bouton de bascule de thème dans clAIr pages
+  // 4. Désactivation du bouton de bascule de thème dans monClair pages
   // (Le changement de thème est désactivé pour éviter les incompatibilités de rendu)
 
   // 5. Nettoyer les éléments de navigation cachés à tort (.tabs[hidden]) et calibrer les fiches A4

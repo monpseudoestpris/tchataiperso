@@ -59,15 +59,6 @@ class ModelRouter:
             )
 
         if task == AiTaskKind.PROGRESSIVE_BATCH:
-            if batch_index == 0 or difficulty == DifficultyTier.EASY:
-                return ModelRouteDecision(
-                    model_id=self._resolve_model_alias(self._settings.fast_lite_model),
-                    thinking_budget=0,
-                    temperature=0.3,
-                    max_output_tokens=4_096,
-                    use_explicit_context_cache=use_cache,
-                    rationale="Premier lot rapide via Gemini 4 Hydrogen.",
-                )
             if effective_domain == SubjectDomainHint.STEM:
                 if difficulty == DifficultyTier.HARD:
                     return ModelRouteDecision(
@@ -82,9 +73,18 @@ class ModelRouter:
                     model_id=self._resolve_model_alias(self._settings.standard_flash_model),
                     thinking_budget=512,
                     temperature=0.3,
-                    max_output_tokens=6_144,
+                    max_output_tokens=8_192,
                     use_explicit_context_cache=use_cache,
-                    rationale="Lot STEM suivant via Gemini 4 Neon.",
+                    rationale="Lot STEM (maths/sciences/logique) via Gemini 4 Neon.",
+                )
+            if batch_index == 0 or difficulty == DifficultyTier.EASY:
+                return ModelRouteDecision(
+                    model_id=self._resolve_model_alias(self._settings.fast_lite_model),
+                    thinking_budget=0,
+                    temperature=0.3,
+                    max_output_tokens=4_096,
+                    use_explicit_context_cache=use_cache,
+                    rationale="Premier lot rapide hors-sciences via Gemini 4 Hydrogen.",
                 )
             if difficulty == DifficultyTier.HARD:
                 return ModelRouteDecision(

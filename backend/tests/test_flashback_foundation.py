@@ -1,4 +1,4 @@
-"""Tests d'intégration des tranches T1a, T1b et T1c (schéma 0050, coffre, adaptateur IA, worker & migration clAIr)."""
+"""Tests d'intégration des tranches T1a, T1b et T1c (schéma 0050, coffre, adaptateur IA, worker & migration monClair)."""
 
 from __future__ import annotations
 
@@ -146,6 +146,22 @@ def test_clair_ai_adapter_demo_and_json_utils(tmp_path: Path) -> None:
         batch_index=1,
     )
     assert "gemini-4" in route.model_id
+
+    # Sciences / logique : Neon dès le 1er lot (batch_index=0) et même en niveau EASY
+    route_stem_b0 = router.route(
+        task=AiTaskKind.PROGRESSIVE_BATCH,
+        domain=SubjectDomainHint.STEM,
+        difficulty=DifficultyTier.MEDIUM,
+        batch_index=0,
+    )
+    assert route_stem_b0.model_id == "google/gemini-4-neon"
+    route_stem_easy = router.route(
+        task=AiTaskKind.PROGRESSIVE_BATCH,
+        domain=SubjectDomainHint.STEM,
+        difficulty=DifficultyTier.EASY,
+        batch_index=0,
+    )
+    assert route_stem_easy.model_id == "google/gemini-4-neon"
 
     res = adapter.generate_text(GenerationRequest(prompt="Théorème de Pythagore"), route)
     assert "[DEMO:" in res.text
@@ -652,3 +668,45 @@ def test_clair_ai_adapter_real_async_context_manager_stream_and_drill_thinking_g
     assert len(img_calls) == 3
     assert all(m == "google/gemini-nano-banana-3" and sz == "2K" and tl == "HIGH" for m, sz, tl in img_calls)
     assert all("2.5-flash-image" not in m for m, _, _ in img_calls)
+
+
+def test_editorial_prestige_normalizes_html_entities_inside_latex_only() -> None:
+    from app.flashback.editorial_prestige import (
+        PrestigeCourseMeta,
+        PrestigeDocumentBlock,
+        compile_prestige_course_html,
+    )
+
+    md = (
+        "## Intervalles\n\n"
+        "Texte R&D et borne $+&infin;$ puis $| x \\in [a; +&infin;[ |$ et `&#8734;`.\n\n"
+        "| Intervalle | Inégalité |\n"
+        "| --- | --- |\n"
+        "| $x \\in [a; +&infin;[$ | $x &ge; a$ |\n\n"
+        "$$\n"
+        "\\begin{aligned}\n"
+        "x &= +&infin; \\\\\n"
+        "y &= -&#8734;\n"
+        "\\end{aligned}\n"
+        "$$\n"
+    )
+    rendered = compile_prestige_course_html(
+        meta=PrestigeCourseMeta(title="Intervalles"),
+        documents=[
+            PrestigeDocumentBlock(
+                doc_id="doc-1",
+                position=0,
+                doc_kind="generated_section",
+                title="Intervalles",
+                markdown_content=md,
+            )
+        ],
+    )
+    assert r"$x \in [a; +\infty[$" in rendered
+    assert r"$x \ge a$" in rendered
+    assert r"$+\infty$" in rendered
+    assert "&amp;infin;" not in rendered
+    assert r"x &amp;= +\infty" in rendered
+    assert r"y &amp;= -\infty" in rendered
+    assert "R&amp;D" in rendered
+

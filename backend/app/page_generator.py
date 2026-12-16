@@ -146,8 +146,8 @@ def extract_title_from_html(html_code: str, fallback: str = "Page Web") -> str:
     if match:
         title = html.unescape(match.group(1).strip())
         if title:
-            # Clean possible suffix like " - cLAIr" or " | cLAIr Pages"
-            cleaned = re.sub(r"\s*[-|]\s*cLAIr.*$", "", title, flags=re.IGNORECASE).strip()
+            # Clean possible suffix like " - monClair", " - cLAIr" or " | monClair Pages"
+            cleaned = re.sub(r"\s*[-|]\s*(?:mon)?clair.*$", "", title, flags=re.IGNORECASE).strip()
             return cleaned or title
     # Fallback to first h1
     h1_match = re.search(r"<h1[^>]*>(.*?)</h1>", html_code, re.IGNORECASE | re.DOTALL)
@@ -516,7 +516,7 @@ def generate_fallback_page(
     mandatory_sections: list[str] | None = None,
 ) -> str:
     """Generate a rich, responsive, completely self-contained fallback HTML page with custom options."""
-    safe_title = html.escape(title or "cLAIr Pages — Guide interactif")
+    safe_title = html.escape(title or "monClair Pages — Guide interactif")
     safe_topic = html.escape(topic or "Présentation et synthèse interactive")
 
     palette = PALETTES.get(theme_palette, PALETTES["ocean"])
@@ -1083,7 +1083,7 @@ def generate_fallback_page(
   <header class="no-print">
     <div class="nav-container">
       <div class="brand">
-        <span>cLAIr Pages</span>
+        <span>monClair Pages</span>
         {print_badge}
       </div>
       <div class="actions-row">
@@ -1135,7 +1135,7 @@ def generate_fallback_page(
   </main>
 
   <footer class="no-print">
-    Document généré par <strong>cLAIr Pages</strong> — Moteur web autonome sans dépendance.
+    Document généré par <strong>monClair Pages</strong> — Moteur web autonome sans dépendance.
   </footer>
 
   <script>
@@ -1243,7 +1243,7 @@ async def generate_page_html(
     user_query_parts = []
     if chat_transcript:
         user_query_parts.append(
-            "Voici la conversation cLAIr à synthétiser sous forme de page web interactive didactique :\n"
+            "Voici la conversation monClair à synthétiser sous forme de page web interactive didactique :\n"
             f"```\n{chat_transcript[:24000]}\n```\n"
         )
     if clean_prompt:

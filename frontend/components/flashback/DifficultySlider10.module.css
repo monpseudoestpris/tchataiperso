@@ -1,0 +1,89 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.28rem 0.62rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: var(--surface-elevated, rgba(255, 255, 255, 0.72));
+  color: var(--text-primary, inherit);
+  font-size: 0.82rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.compact {
+  gap: 0.42rem;
+  padding: 0.22rem 0.52rem;
+  font-size: 0.79rem;
+}
+
+.label {
+  font-weight: 600;
+  opacity: 0.82;
+  user-select: none;
+}
+
+.range {
+  width: 96px;
+  height: 4px;
+  accent-color: var(--accent, #7c3aed);
+  cursor: pointer;
+  margin: 0;
+}
+
+.compact .range {
+  width: 82px;
+}
+
+.range:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.46rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  min-width: 6.4rem;
+  justify-content: center;
+}
+
+.badgeEasy {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.badgeMedium {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+}
+
+.badgeHard {
+  background: rgba(220, 38, 38, 0.13);
+  color: #b91c1c;
+}
+
+:global([data-theme="dark"]) .root {
+  background: rgba(30, 41, 59, 0.68);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+:global([data-theme="dark"]) .badgeEasy {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+:global([data-theme="dark"]) .badgeMedium {
+  background: rgba(139, 92, 246, 0.22);
+  color: #c4b5fd;
+}
+
+:global([data-theme="dark"]) .badgeHard {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fca5a5;
+}

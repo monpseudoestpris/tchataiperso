@@ -112,7 +112,7 @@ class CourseFormatDepth(str, Enum):
 
 
 class FbStudentProfile(Base):
-    """Profil élève rattaché au compte clAIr (`users.id`) pour personnaliser langue et analogies."""
+    """Profil élève rattaché au compte monClair (`users.id`) pour personnaliser langue et analogies."""
 
     __tablename__ = "fb_student_profiles"
     __table_args__ = (
@@ -193,6 +193,8 @@ class FbTheme(Base):
     vertex_cache_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    stem_suggestions_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
+    methodo_cards_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
     is_locked_by_user: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

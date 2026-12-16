@@ -22,6 +22,7 @@ import {
   useChatChannel,
   useRunningChatChannels,
 } from "@/lib/flashback/chatStreamsStore";
+import { DifficultySlider10 } from "./DifficultySlider10";
 import {
   cleanAnchorExcerpt,
   formatAnchorLongLabel,
@@ -107,6 +108,7 @@ export function ChatPersonasPanel({
   onError,
 }: ChatPersonasPanelProps) {
   const [persona, setPersona] = useState<ChatPersonaType>("professor");
+  const [difficultyLevel, setDifficultyLevel] = useState<number>(5);
   const [confirmResetSlot, setConfirmResetSlot] = useState<string | null>(null);
   const currentChannelSlot = makeChatChannelKey(themeId, persona);
   const confirmReset = confirmResetSlot === currentChannelSlot;
@@ -161,7 +163,7 @@ export function ChatPersonasPanel({
       return;
     }
     pinnedBottomRef.current = true;
-    void chatStreamsStore.sendQuestion(themeId, persona, trimmed, onError);
+    void chatStreamsStore.sendQuestion(themeId, persona, trimmed, onError, difficultyLevel);
   }
 
   function toggleAnchorPreview(messageId: string, anchorCode: string) {
@@ -205,6 +207,14 @@ export function ChatPersonasPanel({
         </div>
 
         <div style={{ display: "inline-flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+          <DifficultySlider10
+            id={`chat-difficulty-${themeId}`}
+            value={difficultyLevel}
+            onChange={setDifficultyLevel}
+            compact
+            label="Niveau"
+          />
+
           <label
             style={{
               display: "inline-flex",
@@ -578,9 +588,20 @@ export function ChatPersonasPanel({
         )}
       </div>
 
-      <form onSubmit={handleSendQuestion} style={{ display: "flex", gap: "0.65rem" }}>
+      <form
+        onSubmit={handleSendQuestion}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.65rem",
+          flexShrink: 0,
+          paddingTop: "0.2rem",
+          paddingBottom: "0.15rem",
+        }}
+      >
         <input
           className={styles.textInput}
+          style={{ minHeight: "42px" }}
           value={channel.draft}
           onChange={(e) => chatStreamsStore.setDraft(themeId, persona, e.target.value)}
           placeholder={`Pose ta question à ${activePersonaLabel}...`}
@@ -588,6 +609,7 @@ export function ChatPersonasPanel({
         <button
           type="submit"
           className={styles.btnPrimary}
+          style={{ minHeight: "42px", flexShrink: 0, whiteSpace: "nowrap", padding: "0 1rem" }}
           disabled={channel.sending || !channel.draft.trim()}
         >
           <Send size={15} strokeWidth={1.75} />

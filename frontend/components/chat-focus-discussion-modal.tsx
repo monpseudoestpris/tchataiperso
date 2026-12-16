@@ -499,7 +499,7 @@ export function ChatFocusDiscussionModal({
       : recordPhase === "transcribing"
         ? `Transcription (${providerLabel})…`
         : isStreaming || working
-          ? "cLAIr rédige sa réponse…"
+          ? "monClair rédige sa réponse…"
           : sttEnabled
             ? "Cliquer sur le micro ou appuyer sur Espace pour parler"
             : "Micro indisponible — utilisez la saisie ci-dessous";
@@ -702,7 +702,7 @@ export function ChatFocusDiscussionModal({
                   <div className={styles.assistantMeta}>
                     <span className={styles.assistantAuthor}>
                       {isMsgStreaming && <span className={styles.streamingDot} aria-hidden="true" />}
-                      <span>cLAIr</span>
+                      <span>monClair</span>
                       {qaHit && (
                         <span
                           className={styles.docMetaPill}

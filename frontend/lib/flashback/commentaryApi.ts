@@ -1,5 +1,49 @@
 export type CommentaryMediaType = "text" | "chart" | "table" | "image";
+export type CommentaryExerciseMode =
+  | "corpus_commentary"
+  | "introduction"
+  | "conclusion"
+  | "essay_plan";
 export type CommentaryChartType = "line" | "bar" | "scatter" | "area";
+
+export interface CommentaryExerciseModeOption {
+  id: CommentaryExerciseMode;
+  label: string;
+  shortDesc: string;
+  defaultDocs: number;
+  defaultQuestions: number;
+}
+
+export const COMMENTARY_EXERCISE_MODES: readonly CommentaryExerciseModeOption[] = [
+  {
+    id: "corpus_commentary",
+    label: "Corpus (2–3 textes)",
+    shortDesc: "2 à 3 textes/docs à analyser + questions & allers-retours",
+    defaultDocs: 2,
+    defaultQuestions: 4,
+  },
+  {
+    id: "introduction",
+    label: "Atelier Introduction",
+    shortDesc: "Accroche, contexte, problématique & annonce du plan",
+    defaultDocs: 1,
+    defaultQuestions: 4,
+  },
+  {
+    id: "conclusion",
+    label: "Atelier Conclusion",
+    shortDesc: "Bilan synthétique, réponse à la problématique & ouverture",
+    defaultDocs: 1,
+    defaultQuestions: 4,
+  },
+  {
+    id: "essay_plan",
+    label: "Problématique & Plan",
+    shortDesc: "Analyse du sujet, problématique & plan en 2–3 parties",
+    defaultDocs: 1,
+    defaultQuestions: 3,
+  },
+] as const;
 export type ChartColorToken = "accent" | "cobalt" | "coral" | "emerald" | "iris" | "amber";
 export type CommentaryReplyStatus = "needs_precision" | "partially_correct" | "validated";
 export type CommentaryNextAction = "clarify" | "next_question";
@@ -269,8 +313,13 @@ async function readErrorDetail(resp: Response, fallback: string): Promise<string
 
 export async function proposeCommentaryTopics(
   themeId: string,
-  params: { focusPrompt?: string; excludeTitles?: string[]; signal?: AbortSignal },
-): Promise<{ topics: CommentaryTopicDto[]; model_used: string }> {
+  params: {
+    focusPrompt?: string;
+    excludeTitles?: string[];
+    exerciseMode?: CommentaryExerciseMode;
+    signal?: AbortSignal;
+  },
+): Promise<{ topics: CommentaryTopicDto[]; model_used: string; exercise_mode?: CommentaryExerciseMode }> {
   const resp = await fetch(`/api/flashback/commentary/themes/${themeId}/topics`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -278,12 +327,17 @@ export async function proposeCommentaryTopics(
     body: JSON.stringify({
       focus_prompt: params.focusPrompt ?? "",
       exclude_titles: params.excludeTitles ?? [],
+      exercise_mode: params.exerciseMode ?? "corpus_commentary",
     }),
   });
   if (!resp.ok) {
     throw new Error(await readErrorDetail(resp, "Impossible de proposer 10 sujets de commentaire."));
   }
-  return (await resp.json()) as { topics: CommentaryTopicDto[]; model_used: string };
+  return (await resp.json()) as {
+    topics: CommentaryTopicDto[];
+    model_used: string;
+    exercise_mode?: CommentaryExerciseMode;
+  };
 }
 
 export async function createCommentarySession(
@@ -295,6 +349,7 @@ export async function createCommentarySession(
     docCount: number;
     questionCount: number;
     preferredMedia?: CommentaryMediaType[];
+    exerciseMode?: CommentaryExerciseMode;
     signal?: AbortSignal;
   },
 ): Promise<CommentarySessionDto> {
@@ -309,6 +364,7 @@ export async function createCommentarySession(
       doc_count: params.docCount,
       question_count: params.questionCount,
       preferred_media: params.preferredMedia ?? [],
+      exercise_mode: params.exerciseMode ?? "corpus_commentary",
     }),
   });
   if (!resp.ok) {

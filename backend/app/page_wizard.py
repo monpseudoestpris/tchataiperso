@@ -1,4 +1,4 @@
-"""Assistant / Wizard interactif de conception pour cLAIr Pages.
+"""Assistant / Wizard interactif de conception pour monClair Pages.
 
 Mène un court entretien (questions ciblées avec options cliquables),
 raffine la consigne initiale en un prompt structuré et exhaustif,
@@ -108,7 +108,7 @@ VALID_TEXT_EFFECTS = {
     "gsap_counters",
 }
 
-_WIZARD_SYSTEM_PROMPT = """Tu es l'architecte éditorial et UI du studio **cLAIr Pages**.
+_WIZARD_SYSTEM_PROMPT = """Tu es l'architecte éditorial et UI du studio **monClair Pages**.
 Ton rôle est d'aider l'utilisateur à concevoir une page web HTML5/CSS/JS complète, précise, structurée et parfaitement adaptée à son besoin.
 
 Tu dois fonctionner en 2 phases :
@@ -620,7 +620,7 @@ async def interview_page_wizard(
                 }
     except Exception as exc:
         _logger.warning(
-            "Erreur Wizard cLAIr Pages IA (model=%s, %s): %r ; utilisation du fallback.",
+            "Erreur Wizard monClair Pages IA (model=%s, %s): %r ; utilisation du fallback.",
             target_model,
             type(exc).__name__,
             exc,

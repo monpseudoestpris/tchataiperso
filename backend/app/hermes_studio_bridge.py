@@ -1,4 +1,4 @@
-"""Pont d'enregistrement des outils cLAIr (Finance complet + tous Studios) dans `CLAIR_TOOL_REGISTRY`.
+"""Pont d'enregistrement des outils monClair (Finance complet + tous Studios) dans `CLAIR_TOOL_REGISTRY`.
 
 Expose de manière idempotente et unifiée (OpenAI/OpenRouter + MCP JSON-RPC) :
 - Pack `finance` : les 9 outils lecture/backtest + les 6 outils d'écriture & niveaux d'achat + `studio_finance`.
@@ -155,7 +155,7 @@ def _make_studio_handler(tool_name: str):
                     ctx.created_pages.append(
                         {
                             "id": pid,
-                            "title": str(dumped.get("title") or "Brouillon cLAIr Page"),
+                            "title": str(dumped.get("title") or "Brouillon monClair Page"),
                             "slug": "",
                             "is_published": False,
                         }

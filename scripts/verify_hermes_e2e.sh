@@ -51,7 +51,7 @@ try:
                 "prompt": (
                     'Appelle immédiatement l outil mcp__clair__clair_create_page avec '
                     'title="E2E Gateway Draft", '
-                    'content="Contenu de validation bout en bout Hermes Gateway vers cLAIr Pages via MCP params._meta.", '
+                    'content="Contenu de validation bout en bout Hermes Gateway vers monClair Pages via MCP params._meta.", '
                     'page_type="educational".'
                 ),
                 "execution_mode": "gateway",

@@ -14,10 +14,7 @@ import {
   ExternalLink,
   FileText,
   Globe2,
-  ListFilter,
   LoaderCircle,
-  Maximize2,
-  Plus,
   Presentation,
   RefreshCw,
   Search,
@@ -118,8 +115,6 @@ export function DeepSearchModal({
   conversationId,
   initialTab = "plan",
   initialReportId = null,
-  models = [],
-  onRefreshModels,
   onClose,
   onLaunch,
 }: DeepSearchModalProps) {
@@ -1038,7 +1033,6 @@ export function DeepSearchModal({
                         typeof src === "string" && src.trim() ? (
                           <span className="markdown-inline-figure">
                             <span className="markdown-inline-img-wrap">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={src}
                                 alt={alt || "Illustration"}

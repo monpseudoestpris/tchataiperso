@@ -858,7 +858,7 @@ def convert_legacy_app_to_component_fields(
     return {
         "name": (title or "Application importée").strip()[:200],
         "slug": slugify_component_id(slug or title, fallback="app-importee"),
-        "tagline": "Mini-application importée depuis cLAIr Pages",
+        "tagline": "Mini-application importée depuis monClair Pages",
         "description": (prompt_used or "").strip()[:2000],
         "category": "productivite",
         "icon": "code-2" if has_custom_html else "puzzle",

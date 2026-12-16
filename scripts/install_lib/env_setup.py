@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Préparation sécurisée du fichier .env pour cLAIr (tchataiperso).
+Préparation sécurisée du fichier .env pour monClair (tchataiperso).
 
 - Crée .env depuis .env.example s'il n'existe pas (permissions 0600 dès la création).
 - Génère des secrets cryptographiques aléatoires pour POSTGRES_PASSWORD, SEARXNG_SECRET et HERMES_API_KEY.
@@ -222,7 +222,7 @@ def _read_gcp_project(target_path: Path) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Initialise ou complète le fichier .env de cLAIr.")
+    parser = argparse.ArgumentParser(description="Initialise ou complète le fichier .env de monClair.")
     parser.add_argument("--repo-dir", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--env-file", type=Path, default=None, help="Chemin cible du fichier .env.")
     parser.add_argument("--mode", choices=("docker", "local", "all"), default="docker")

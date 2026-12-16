@@ -1,8 +1,8 @@
-"""Adaptateur MCP (JSON-RPC 2.0 sur HTTP) exposant le Tool Registry cLAIr à Hermes Gateway.
+"""Adaptateur MCP (JSON-RPC 2.0 sur HTTP) exposant le Tool Registry monClair à Hermes Gateway.
 
 Permet au conteneur `clair-hermes` (`nousresearch/hermes-agent`, via `mcp_servers` dans
 `~/.hermes/config.yaml`) de découvrir (`tools/list`) et d'exécuter (`tools/call`) les outils
-métier cLAIr avec les mêmes règles de validation, permissions utilisateur et réponse
+métier monClair avec les mêmes règles de validation, permissions utilisateur et réponse
 structurée (`ToolResult`) que le moteur `local_autonomous`.
 """
 

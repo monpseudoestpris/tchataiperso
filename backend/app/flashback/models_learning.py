@@ -448,7 +448,7 @@ class FbCommentarySession(Base):
 
 
 class FbRecitationSession(Base):
-    """Session de Récitation progressive 10×10 (greffe clAIr : difficulté 1–10 × sévérité 1–10, Thème ou Cours)."""
+    """Session de Récitation progressive 10×10 (greffe monClair : difficulté 1–10 × sévérité 1–10, Thème ou Cours)."""
 
     __tablename__ = "fb_recitation_sessions"
     __table_args__ = (
@@ -488,6 +488,50 @@ class FbRecitationSession(Base):
     )
 
 
+class FbStemExerciseSession(Base):
+    """Session d'exercice Maths & Physique avec schémas vectoriels, indices graduels et correction."""
+
+    __tablename__ = "fb_stem_exercise_sessions"
+    __table_args__ = (
+        Index("ix_fb_stem_exercises_user_theme_created", "user_id", "theme_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    theme_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("fb_themes.id", ondelete="SET NULL"), nullable=True
+    )
+    discipline: Mapped[str] = mapped_column(String(16), nullable=False, default="math")
+    level: Mapped[str] = mapped_column(String(24), nullable=False, default="terminale")
+    exercise_format: Mapped[str] = mapped_column(String(24), nullable=False, default="guided_steps")
+    visual_types_json: Mapped[list[str]] = mapped_column(JsonDocument, nullable=False, default=list)
+    title: Mapped[str] = mapped_column(String(240), nullable=False, default="")
+    topic_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    statement_markdown: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    questions_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonDocument, nullable=False, default=list
+    )
+    student_answers_json: Mapped[dict[str, str]] = mapped_column(
+        JsonDocument, nullable=False, default=dict
+    )
+    revealed_hints_json: Mapped[dict[str, int]] = mapped_column(
+        JsonDocument, nullable=False, default=dict
+    )
+    grading_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
+    score_20: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="in_progress")
+    source_origin: Mapped[str] = mapped_column(String(16), nullable=False, default="studio")
+    model_id: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
 # Alias internes au sous-package `app.flashback`
 MemoSheet = FbMemoSheet
 ThemeTransversalLink = FbThemeTransversalLink
@@ -502,3 +546,4 @@ SlideDeck = FbSlideDeck
 OralRehearsal = FbOralRehearsal
 CommentarySession = FbCommentarySession
 RecitationSession = FbRecitationSession
+StemExerciseSession = FbStemExerciseSession

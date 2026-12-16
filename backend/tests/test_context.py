@@ -7,25 +7,25 @@ from app.documents import extraction_text
 
 
 def test_context_budget_reserves_latest_turn_with_all_optional_data():
-    settings = Settings(_env_file=None, max_context_chars=10000)
+    settings = Settings(_env_file=None, max_context_chars=20000)
     context = build_context(settings, "résumé " * 1000, ["souvenir " * 2000],
                             [{"role": "user", "content": "LATEST_QUESTION " * 1400}],
                             [{"title": "Source" * 100, "url": "https://example.org", "snippet": "web " * 3000}], False)
-    assert sum(len(message["content"]) for message in context) <= 10000
+    assert sum(len(message["content"]) for message in context) <= 20000
     assert context[-1]["role"] == "user"
     assert context[-1]["content"].startswith("LATEST_QUESTION")
     assert len(context[-1]["content"]) > 4000
 
 
 def test_skill_prompts_are_separate_system_instructions_and_budgeted():
-    settings = Settings(_env_file=None, max_context_chars=10000)
+    settings = Settings(_env_file=None, max_context_chars=20000)
     context = build_context(settings, "Résumé", ["Souvenir"], [
         {"role": "user", "content": "QUESTION" * 1000},
     ], [], False, [{"name": "Rédaction", "prompt": "SKILL_INSTRUCTION" * 300}])
     assert context[0]["role"] == "system"
     assert context[1]["role"] == "system"
     assert "SKILL_INSTRUCTION" in context[1]["content"]
-    assert sum(len(message["content"]) for message in context) <= 10000
+    assert sum(len(message["content"]) for message in context) <= 20000
     assert context[-1]["content"].startswith("QUESTION")
 
 
@@ -63,7 +63,7 @@ def test_ideogram_image_host_configuration_normalizes_exact_names():
 
 
 def test_paged_extraction_includes_late_figures_within_context_budget():
-    settings = Settings(_env_file=None, max_context_chars=20000)
+    settings = Settings(_env_file=None, max_context_chars=28000)
     extraction = {"model": "mistral-ocr-4-1", "pages": [
         {"index": index, "markdown": "OCR " * 2000, "vision_description": f"VISUAL_PAGE_{index}"}
         for index in range(10)

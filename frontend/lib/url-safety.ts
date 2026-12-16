@@ -87,7 +87,7 @@ export function safeExternalHref(rawUrl?: string | null): string | undefined {
 
 /**
  * Filtre d'URL sécurisé pour `<ReactMarkdown urlTransform={safeChatUrlTransform}>`.
- * Autorise les protocoles web sûrs (`http:`, `https:`, `mailto:`) ainsi que les schémas internes cLAIr,
+ * Autorise les protocoles web sûrs (`http:`, `https:`, `mailto:`) ainsi que les schémas internes monClair,
  * tout en bloquant `javascript:`, `data:`, `vbscript:` et `file:`.
  */
 export function safeChatUrlTransform(rawUrl: string): string {

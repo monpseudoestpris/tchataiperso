@@ -272,6 +272,7 @@ export class ChatStreamsStore {
     persona: ChatPersonaType,
     rawQuestion: string,
     onError?: (msg: string) => void,
+    difficultyLevel?: number,
   ): Promise<void> {
     const trimmed = rawQuestion.trim();
     const key = makeChatChannelKey(themeId, persona);
@@ -309,10 +310,14 @@ export class ChatStreamsStore {
       if (epoch !== this.generationEpoch || chEpoch !== (this.channelEpochs.get(key) ?? 0)) {
         return;
       }
+      const payload: { question: string; difficulty_level?: number } = { question: trimmed };
+      if (difficultyLevel !== undefined) {
+        payload.difficulty_level = difficultyLevel;
+      }
       const resp = await this.fetcher(`/api/flashback/chats/${activeSess.id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: trimmed }),
+        body: JSON.stringify(payload),
       });
       if (!resp.ok || !resp.body) {
         throw new Error(`Flux pédagogique interrompu (HTTP ${resp.status}).`);

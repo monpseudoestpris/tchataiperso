@@ -523,7 +523,7 @@ check_port_status() {
 }
 
 run_system_check() {
-  log_banner "Diagnostic des prérequis — cLAIr (tchataiperso)"
+  log_banner "Diagnostic des prérequis — monClair (tchataiperso)"
   log_info "Système      : $OS_TYPE (distro: $DISTRO_ID, gestionnaire: $PKG_MANAGER, WSL: $IS_WSL)"
 
   log_step "Outils système"

@@ -636,6 +636,51 @@ def sanitize_gap_flashcards(raw_items: Sequence[Any]) -> list[dict[str, str]]:
     return out
 
 
+VALID_COMMENTARY_EXERCISE_MODES = frozenset(
+    {"corpus_commentary", "introduction", "conclusion", "essay_plan"}
+)
+
+_EXERCISE_MODE_DIRECTIVES: dict[str, tuple[str, str]] = {
+    "corpus_commentary": (
+        "COMMENTAIRE DE TEXTE / ÉTUDE DE CORPUS (2 à 3 textes/documents)",
+        "Posture de PROFESSEUR AGRÉGÉ : conçois un corpus cohérent de 2 à 3 textes/documents riches à analyser "
+        "en lien avec le thème appris (extraits littéraires, historiques, philosophiques, économiques ou scientifiques), "
+        "accompagné d'un questionnaire progressif (compréhension fine, analyse des procédés/arguments, mise en relation "
+        "et synthèse critique) conçu pour des allers-retours exigeants avec l'élève.",
+    ),
+    "introduction": (
+        "ATELIER RÉDACTION D'INTRODUCTION (Français, Histoire-Géo, Philosophie, SES…)",
+        "Posture de PROFESSEUR AGRÉGÉ : conçois un sujet précis tiré du thème appris (et un court extrait ou document "
+        "d'appui si utile) destiné à entraîner l'élève à rédiger une INTRODUCTION IRRÉPROCHABLE. "
+        "Structure les questions comme un guidage progressif : (1) Accroche / amorce et mise en contexte, "
+        "(2) Définition des termes et formulation d'une problématique en tension, "
+        "(3) Annonce claire et fluide du plan, (4) Rédaction intégrale de l'introduction. "
+        "Chaque `expected_points` liste les critères précis de prof agrégé et `model_answer_markdown` donne un modèle exemplaire.",
+    ),
+    "conclusion": (
+        "ATELIER RÉDACTION DE CONCLUSION (Français, Histoire-Géo, Philosophie, SES…)",
+        "Posture de PROFESSEUR AGRÉGÉ : fournis dans les documents le sujet du devoir ET le plan détaillé du développement "
+        "supposé déjà rédigé (2 ou 3 axes avec arguments et exemples du cours). "
+        "Structure les questions pour guider l'élève sur : (1) Bilan synthétique sans résumer mécaniquement, "
+        "(2) Réponse directe et nuancée à la problématique, (3) Ouverture pertinente (œuvre, période, débat ou prolongement), "
+        "(4) Rédaction intégrale de la conclusion.",
+    ),
+    "essay_plan": (
+        "ATELIER PROBLÉMATIQUE & PLAN DÉTAILLÉ (Dissertation / Composition)",
+        "Posture de PROFESSEUR AGRÉGÉ : propose un sujet de dissertation/composition ou d'étude critique ancré sur le thème, "
+        "avec 1 à 2 courts documents/repères si pertinent. "
+        "Guide l'élève étape par étape : (1) Analyse des termes et présupposés du sujet, "
+        "(2) Formulation d'une problématique rigoureuse, (3) Construction d'un plan détaillé en 2 ou 3 parties "
+        "avec sous-parties et exemples précis mobilisant le cours.",
+    ),
+}
+
+
+def normalize_commentary_exercise_mode(raw: str | None) -> str:
+    val = str(raw or "").strip().lower()
+    return val if val in VALID_COMMENTARY_EXERCISE_MODES else "corpus_commentary"
+
+
 def build_topics_proposal_prompt(
     *,
     subject_name: str,
@@ -644,8 +689,11 @@ def build_topics_proposal_prompt(
     focus_prompt: str = "",
     exclude_titles: Sequence[str] = (),
     language: str = "fr",
+    exercise_mode: str = "corpus_commentary",
 ) -> str:
     """Construit le prompt proposant 10 sujets variés d'application à commenter."""
+    mode = normalize_commentary_exercise_mode(exercise_mode)
+    mode_label, mode_directive = _EXERCISE_MODE_DIRECTIVES[mode]
     excl_block = ""
     if exclude_titles:
         joined = "\n".join(f"- {t}" for t in exclude_titles[:30])
@@ -658,12 +706,13 @@ def build_topics_proposal_prompt(
     )
 
     return (
-        f"Tu es un professeur expert en {subject_name} ({theme_title}). Langue : {language}.\n"
-        "À partir des notions et de la méthode du cours ci-dessous, propose EXACTEMENT 10 sujets originaux "
-        "d'entraînement au COMMENTAIRE DE DOCUMENTS.\n"
-        "Chaque sujet doit porter sur des documents INÉDITS D'APPLICATION (ex. un poème précis de Baudelaire pour un "
-        "commentaire composé, une courbe expérimentale, une série statistique, un extrait historique ou juridique, "
-        "une œuvre iconographique à analyser avec les outils du cours).\n"
+        f"Tu es un professeur agrégé expert en {subject_name} ({theme_title}). Langue : {language}.\n"
+        f"FORMAT D'ENTRAÎNEMENT DEMANDÉ : {mode_label}.\n"
+        f"{mode_directive}\n"
+        "À partir des notions et de la méthode du cours ci-dessous, propose EXACTEMENT 10 sujets originaux, "
+        "variés et directement exploitables dans ce format.\n"
+        "Chaque sujet doit porter sur des textes, corpus ou problématiques INÉDITS D'APPLICATION liés au thème "
+        "(ex. extraits littéraires, documents historiques, textes philosophiques, débats économiques, courbes/tableaux).\n"
         'Varie les formats pertinents selon la discipline parmi : "text", "chart", "table", "image".\n'
         f"{focus_block}{excl_block}"
         "\nRéponds STRICTEMENT en JSON valide (tableau de 10 objets) avec ce schéma :\n"
@@ -671,8 +720,8 @@ def build_topics_proposal_prompt(
         "  {\n"
         '    "title": "Titre précis et concret du sujet (max 140 car.)",\n'
         '    "angle": "Problématique ou axe d\'analyse principal (max 220 car.)",\n'
-        '    "discipline_tag": "Ex: Littérature, Analyse, Cinétique, Histoire...",\n'
-        '    "suggested_media": ["text", "chart"],\n'
+        '    "discipline_tag": "Ex: Littérature, Histoire-Géo, Philosophie, SES, Analyse...",\n'
+        '    "suggested_media": ["text", "table"],\n'
         '    "why_relevant": "Lien concret avec les notions du cours (max 180 car.)"\n'
         "  }\n"
         "]\n\n"
@@ -692,14 +741,18 @@ def build_dossier_generation_prompt(
     preferred_media: Sequence[str],
     course_context: str,
     language: str = "fr",
+    exercise_mode: str = "corpus_commentary",
 ) -> str:
     """Construit le prompt de génération du dossier documentaire hybride et des Y questions."""
     preset = get_difficulty_preset(difficulty_level)
+    mode = normalize_commentary_exercise_mode(exercise_mode)
+    mode_label, mode_directive = _EXERCISE_MODE_DIRECTIVES[mode]
     media_hint = ", ".join(preferred_media) if preferred_media else "libre selon la discipline"
 
     return (
-        f"Tu conçois une épreuve de COMMENTAIRE DE DOCUMENTS en {language} pour la matière « {subject_name} » "
+        f"Tu conçois une épreuve de {mode_label} en {language} pour la matière « {subject_name} » "
         f"(thème « {theme_title} »).\n"
+        f"{mode_directive}\n"
         f"Sujet choisi : {subject_title}\n"
         f"Angle / Problématique : {subject_angle or 'Analyse méthodique et interprétation'}\n"
         f"Difficulté : {preset.label}\n"

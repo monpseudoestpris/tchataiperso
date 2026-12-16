@@ -696,7 +696,7 @@ def test_blog_design_config_crud_and_validation(settings):
                     "reading_width": "wide",
                     "cover_image_url": "https://images.example.com/architecture.jpg",
                     "tagline": "Chroniques d'architecture et d'objets durables",
-                    "author_name": "Rédaction cLAIr",
+                    "author_name": "Rédaction monClair",
                     "kicker": "Édition Spéciale",
                     "show_trends": True,
                     "show_sources": False,

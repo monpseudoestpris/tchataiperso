@@ -5,9 +5,10 @@ import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 
-function loadSavedFiltersModule() {
-  const filePath = path.resolve(process.cwd(), "lib/finance-saved-filters.ts");
-  const source = fs.readFileSync(filePath, "utf8");
+function loadTsModule(filePath, cache = new Map()) {
+  const resolved = path.resolve(filePath);
+  if (cache.has(resolved)) return cache.get(resolved).exports;
+  const source = fs.readFileSync(resolved, "utf8");
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -15,11 +16,28 @@ function loadSavedFiltersModule() {
     },
   });
   const mod = { exports: {} };
+  cache.set(resolved, mod);
+  const localRequire = (specifier) => {
+    if (specifier.startsWith(".")) {
+      const base = path.resolve(path.dirname(resolved), specifier);
+      const candidate = fs.existsSync(`${base}.ts`)
+        ? `${base}.ts`
+        : fs.existsSync(`${base}.tsx`)
+          ? `${base}.tsx`
+          : base;
+      return loadTsModule(candidate, cache);
+    }
+    throw new Error(`Unexpected non-relative require in test: ${specifier}`);
+  };
   vm.runInThisContext(
-    `(function(module, exports) {\n${transpiled.outputText}\n})`,
-    { filename: filePath },
-  )(mod, mod.exports);
+    `(function(module, exports, require) {\n${transpiled.outputText}\n})`,
+    { filename: resolved },
+  )(mod, mod.exports, localRequire);
   return mod.exports;
+}
+
+function loadSavedFiltersModule() {
+  return loadTsModule(path.resolve(process.cwd(), "lib/finance-saved-filters.ts"));
 }
 
 const {

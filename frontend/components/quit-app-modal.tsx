@@ -138,7 +138,7 @@ export function QuitAppModal({
         </div>
 
         <h2 id="quit-app-dialog-title">
-          {isQuiesced ? "Application prête à être fermée" : "Quitter proprement cLAIr"}
+          {isQuiesced ? "Application prête à être fermée" : "Quitter proprement monClair"}
         </h2>
 
         {!isQuiesced ? (

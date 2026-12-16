@@ -1,4 +1,4 @@
-"""Routeur FastAPI de la tranche T4 : Backup ZIP, Import `flash2/data` et 4 Ponts Écosystème clAIr."""
+"""Routeur FastAPI de la tranche T4 : Backup ZIP, Import `flash2/data` et 4 Ponts Écosystème monClair."""
 
 from __future__ import annotations
 

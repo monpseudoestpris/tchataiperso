@@ -398,12 +398,20 @@ async def stream_chat_events(
         msg.get("role") == "system" and isinstance(msg.get("content"), str) and "Mode Code Canvas" in msg["content"]
         for msg in messages
     )
+    is_artifact_mode = any(
+        msg.get("role") == "system"
+        and isinstance(msg.get("content"), str)
+        and "Protocole Artifact Interactif" in msg["content"]
+        for msg in messages
+    )
     if is_code_mode:
         max_tokens = max(settings.llm_max_tokens, getattr(settings, "code_mode_max_tokens", 131072))
     elif is_learn_mode:
         max_tokens = max(settings.llm_max_tokens, getattr(settings, "learn_mode_max_tokens", 16384))
     elif is_deep_search:
         max_tokens = max(settings.llm_max_tokens, getattr(settings, "deep_search_max_tokens", 24576))
+    elif is_artifact_mode:
+        max_tokens = max(settings.llm_max_tokens, 65536)
     else:
         max_tokens = settings.llm_max_tokens
 
@@ -4449,7 +4457,7 @@ async def search_web(
     limit: int = 5,
     engines: list[str] | None = None,
 ) -> list[dict[str, str]]:
-    """Recherche web à deux passes cLAIr DeepSearch :
+    """Recherche web à deux passes monClair DeepSearch :
     1. Passe 1 : Recherche générale ciblée (DuckDuckGo, Google, Qwant, Bing via SearXNG).
     2. Passe 2 : Moteurs spécialisés selon le domaine (arXiv, OpenAlex, PubMed, EuropePMC, MDN, Microsoft Learn, Reuters).
     3. Secours : repli vers Brave Search API ou recherche ouverte si résultats insuffisants.
@@ -4897,7 +4905,7 @@ async def stream_sonar_deep_research(
 
     if learn_mode:
         system_content = (
-            f"Tu es cLAIr Apprendre, un professeur universitaire et pédagogue d'élite propulsé par Perplexity {sonar_display_name}.\n"
+            f"Tu es monClair Apprendre, un professeur universitaire et pédagogue d'élite propulsé par Perplexity {sonar_display_name}.\n"
             "Ton rôle est de concevoir un cours magistral complet, approfondi, hautement pédagogique et parfaitement structuré "
             "sur le sujet demandé, en t'appuyant sur les connaissances les plus récentes et des sources fiables vérifiées en temps réel.\n\n"
             "Directives pédagogiques et structurelles :\n"
@@ -4912,7 +4920,7 @@ async def stream_sonar_deep_research(
         )
     else:
         system_content = (
-            f"Tu es cLAIr DeepSearch, un chercheur-analyste multidisciplinaire d'élite propulsé par Perplexity {sonar_display_name}.\n"
+            f"Tu es monClair DeepSearch, un chercheur-analyste multidisciplinaire d'élite propulsé par Perplexity {sonar_display_name}.\n"
             "Ton rôle est de mener une investigation approfondie et sans concession sur le sujet demandé en exploitant exhaustivement les données web en temps réel.\n\n"
             "Directives méthodologiques :\n"
             "- Réfère-toi aux sources primaires fiables (instituts statistiques, ministères, rapports officiels, études empiriques, publications scientifiques).\n"
@@ -4946,7 +4954,7 @@ async def stream_sonar_deep_research(
 
     extra_headers = {
         "HTTP-Referer": "https://clair.app",
-        "X-Title": f"cLAIr {mode_label}",
+        "X-Title": f"monClair {mode_label}",
     }
     configured_max = getattr(settings, "deep_search_max_tokens", 131072) if not learn_mode else getattr(settings, "learn_mode_max_tokens", 98304)
     max_tokens = max(int(configured_max or 131072), 131072 if not learn_mode else 98304)

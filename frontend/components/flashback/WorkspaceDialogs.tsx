@@ -148,8 +148,8 @@ export function StudioTopbar({
             type="button"
             className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
             onClick={onOpenClairBridges}
-            aria-label="Ponts clAIr, Famille & Sauvegarde ZIP"
-            title="Ponts clAIr, Famille & Sauvegarde ZIP"
+            aria-label="Ponts monClair, Famille & Sauvegarde ZIP"
+            title="Ponts monClair, Famille & Sauvegarde ZIP"
           >
             <Share2 size={14} strokeWidth={1.85} aria-hidden="true" />
             <span>Ponts</span>
@@ -227,8 +227,8 @@ export function StudioTopbar({
 }
 
 /**
- * Composant neutralisé dans clAIr : l'authentification est intégralement gérée
- * par la session globale clAIr (aucun formulaire ni appel autonome vers /api/auth/*).
+ * Composant neutralisé dans monClair : l'authentification est intégralement gérée
+ * par la session globale monClair (aucun formulaire ni appel autonome vers /api/auth/*).
  */
 export function AuthOnboardingStage({
   bannerError,
@@ -255,7 +255,7 @@ export function AuthOnboardingStage({
           </div>
         )}
         <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--ink-secondary)" }}>
-          Veuillez vous connecter à votre compte clAIr pour accéder à l&apos;atelier Mes Cours.
+          Veuillez vous connecter à votre compte monClair pour accéder à l&apos;atelier Mes Cours.
         </p>
         {onAuthenticated && (
           <button
@@ -263,7 +263,7 @@ export function AuthOnboardingStage({
             className={styles.btnPrimary}
             onClick={() => void onAuthenticated()}
           >
-            Vérifier ma session clAIr
+            Vérifier ma session monClair
           </button>
         )}
       </section>

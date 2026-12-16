@@ -1,8 +1,8 @@
 /* ==========================================================================
-   cLAIr — Studio Presse & Blogs Éditoriaux Haute Couture (CSS Modules)
+   monClair — Studio Presse & Blogs Éditoriaux Haute Couture (CSS Modules)
    ========================================================================== */
 
-/* --- Coque globale (100 % tokens cLAIr, harmonie clair & sombre) --- */
+/* --- Coque globale (100 % tokens monClair, harmonie clair & sombre) --- */
 .modalShell {
   width: min(1680px, 97vw);
   height: min(960px, 94dvh);

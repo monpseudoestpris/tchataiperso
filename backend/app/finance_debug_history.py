@@ -463,7 +463,7 @@ def compute_intrinsic_valuations_history_5y(
             if m.get("unclestock_value") is not None:
                 m_steps.append(_step("Valeur Uncle Stock", f"{float(m['unclestock_value']):.2f} {currency}".strip(), "unclestock_value"))
             if m.get("corrected_value") is not None:
-                m_steps.append(_step("Valeur Corrigée cLAIr", f"{float(m['corrected_value']):.2f} {currency}".strip(), "corrected_value"))
+                m_steps.append(_step("Valeur Corrigée monClair", f"{float(m['corrected_value']):.2f} {currency}".strip(), "corrected_value"))
             if mos_m is not None:
                 m_steps.append(_step("Marge de sécurité", _fmt_pct(mos_m), "margin_of_safety_corrected_pct"))
             inter_src = m.get("intermediates")

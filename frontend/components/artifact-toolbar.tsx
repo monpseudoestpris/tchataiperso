@@ -137,10 +137,10 @@ export function ArtifactPreviewToolbar({
               style={{ minHeight: 29, padding: "4px 10px" }}
               disabled={savingToPages}
               onClick={onSaveToPages}
-              title="Enregistrer cet Artifact dans cLAIr Pages"
+              title="Enregistrer cet Artifact dans monClair Pages"
             >
               <FileText size={13} />
-              <span>{savingToPages ? "Envoi…" : "Vers cLAIr Pages"}</span>
+              <span>{savingToPages ? "Envoi…" : "Vers monClair Pages"}</span>
             </button>
           </div>
         )}

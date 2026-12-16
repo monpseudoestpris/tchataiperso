@@ -1,4 +1,4 @@
-"""Service dédié aux Briques Préfaites (ex. Agent IA) pour cLAIr Pages & Code Canvas.
+"""Service dédié aux Briques Préfaites (ex. Agent IA) pour monClair Pages & Code Canvas.
 
 Gère la normalisation des définitions de briques, leur exécution sécurisée côté serveur
 (modèle, prompt système, validation des entrées et contrat de sortie structuré)
@@ -461,7 +461,7 @@ async def execute_page_brick(
 
     # Construction du contrat système
     sys_parts = [
-        f"Tu es l'agent IA intégré « {spec['name']} » (brique applicative cLAIr).",
+        f"Tu es l'agent IA intégré « {spec['name']} » (brique applicative monClair).",
     ]
     if spec["system_prompt"]:
         sys_parts.append(f"INSTRUCTIONS DE L'AGENT :\n{spec['system_prompt']}")
@@ -596,7 +596,7 @@ async def execute_page_brick(
 
 
 _BRICKS_RUNTIME_TEMPLATE = r"""
-// === cLAIr Bricks Runtime (SDK Agent IA + Widgets Clé-en-main) ===
+// === monClair Bricks Runtime (SDK Agent IA + Widgets Clé-en-main) ===
 (function() {
   if (typeof window === 'undefined') return;
   var BRICKS = __BRICKS_JSON__;
@@ -637,7 +637,7 @@ _BRICKS_RUNTIME_TEMPLATE = r"""
   function runBrick(brickId, inputs) {
     return new Promise(function(resolve, reject) {
       if (window.parent === window) {
-        reject(new Error("Cette brique IA nécessite d'être exécutée dans l'environnement cLAIr (Aperçu Canvas ou Mes Apps)."));
+        reject(new Error("Cette brique IA nécessite d'être exécutée dans l'environnement monClair (Aperçu Canvas ou Mes Apps)."));
         return;
       }
       var resolved = resolveBrick(brickId);
@@ -1238,7 +1238,7 @@ def inject_bricks_runtime_html(html_code: str, bricks: list[dict[str, Any]] | No
 
 _VALID_DIAGRAM_KINDS = {"ui_input", "ai_brick", "ui_output", "ui_state"}
 
-_DIAGRAM_PROPOSAL_PROMPT = """Tu es un architecte logiciel spécialisé dans les applications web propulsées par des agents IA cLAIr.
+_DIAGRAM_PROPOSAL_PROMPT = """Tu es un architecte logiciel spécialisé dans les applications web propulsées par des agents IA monClair.
 À partir de l'idée d'application décrite par l'utilisateur, conçois un DIAGRAMME D'ARCHITECTURE complet en JSON strict :
 - L'application a une vraie interface utilisateur (composants `ui_input`, `ui_output`, `ui_state`) et un ou plusieurs cerveaux IA (`ai_brick`).
 - Chaque brique `ai_brick` est intégrée À L'INTÉRIEUR de l'app (`show_widget: false`) et appelée via `window.clair.runBrick(id, inputs)`.
@@ -1563,7 +1563,7 @@ async def propose_app_diagram(
         return _build_fallback_diagram(clean_prompt, title)
 
 
-_DIAGRAM_INTERVIEW_PROMPT = """Tu es l'Agent Architecte cLAIr : tu aides l'utilisateur à concevoir son application web AVANT la génération du code.
+_DIAGRAM_INTERVIEW_PROMPT = """Tu es l'Agent Architecte monClair : tu aides l'utilisateur à concevoir son application web AVANT la génération du code.
 Tu disposes d'un catalogue de briques préfaites prêtes à l'emploi (ex. `bot_ia_chat`, `simulateur_roleplay`, `web_research_agent`, `studio_reecriture`, `traducteur_ia`, `extracteur_json`, `synthese_reunion`, `brainstorm_idees`, `generateur_quiz`, `coach_evaluateur`, `expliqueur_feynman`, `auditeur_code`, `finance_eod_indicateurs`, `finance_fondamentaux`, `finance_moat_ia`, `finance_actualites_ia`).
 
 Ta mission en 2 phases :
@@ -1826,7 +1826,7 @@ async def interview_app_diagram(
     return _build_fallback_diagram(clean_prompt, title)
 
 
-_DIAGRAM_INTERVIEW_PROMPT = """Tu es l'Agent Architecte cLAIr : tu aides l'utilisateur à concevoir son application web AVANT la génération du code.
+_DIAGRAM_INTERVIEW_PROMPT = """Tu es l'Agent Architecte monClair : tu aides l'utilisateur à concevoir son application web AVANT la génération du code.
 Tu disposes d'un catalogue de briques préfaites prêtes à l'emploi (ex. `bot_ia_chat`, `simulateur_roleplay`, `web_research_agent`, `studio_reecriture`, `traducteur_ia`, `extracteur_json`, `synthese_reunion`, `brainstorm_idees`, `generateur_quiz`, `coach_evaluateur`, `expliqueur_feynman`, `auditeur_code`, `finance_eod_indicateurs`, `finance_fondamentaux`, `finance_moat_ia`, `finance_actualites_ia`).
 
 Ta mission en 2 phases :

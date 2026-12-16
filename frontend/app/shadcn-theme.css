@@ -1,5 +1,5 @@
 /* ==========================================================================
-   cLAIr — Pont Tailwind v4 pour shadcn/ui, @fluid, @magicui, @aceternity & @react-bits
+   monClair — Pont Tailwind v4 pour shadcn/ui, @fluid, @magicui, @aceternity & @react-bits
    Mappe les utilitaires Tailwind vers les tokens canoniques de design-tokens.css
    sans jamais écraser les variables legacy (:root --primary/--muted/--accent)
    de globals.css.

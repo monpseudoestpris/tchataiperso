@@ -18,6 +18,13 @@ from app.flashback.deps import (
     get_fb_vertex,
     require_current_user,
 )
+from app.flashback.methodo_engine import (
+    add_custom_methodo_card,
+    delete_methodo_card,
+    export_methodo_cards_to_flashcards,
+    generate_theme_methodo_cards,
+    get_theme_methodo_cards,
+)
 from app.flashback.models import Theme, utc_now
 from app.flashback.models_learning import (
     FailedQuestionEntry,
@@ -54,6 +61,7 @@ class ProgressiveBatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     difficulty: DifficultyTier = DifficultyTier.MEDIUM
+    difficulty_level: int | None = Field(default=None, ge=1, le=10)
     batch_index: int = Field(default=0, ge=0, le=50)
     total_batches: int | None = Field(default=None, ge=1, le=50)
     exam_mode: bool = False
@@ -355,6 +363,7 @@ def generate_flashcards_5x5_endpoint(
             user_id=current_user.id,
             theme_id=theme_id,
             difficulty=payload.difficulty,
+            difficulty_level=payload.difficulty_level,
             batch_index=payload.batch_index,
             total_batches=payload.total_batches,
             settings=settings,
@@ -421,6 +430,7 @@ def generate_quiz_5x5_endpoint(
             user_id=current_user.id,
             theme_id=theme_id,
             difficulty=payload.difficulty,
+            difficulty_level=payload.difficulty_level,
             batch_index=payload.batch_index,
             total_batches=payload.total_batches,
             exam_mode=payload.exam_mode,
@@ -694,5 +704,127 @@ def start_rapid_drill_endpoint(
         )
     except AiProviderError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+class MethodoGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    difficulty_level: int = Field(default=5, ge=1, le=10)
+    force_refresh: bool = False
+
+
+class MethodoCustomCardRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(..., min_length=3, max_length=260)
+    reflex: str = Field(..., min_length=2, max_length=500)
+    category: str = Field(default="Perso", max_length=60)
+    steps: list[str] = Field(default_factory=list, max_length=5)
+    formula_or_rule: str = Field(default="", max_length=320)
+    pitfall: str = Field(default="", max_length=300)
+    mini_example: str = Field(default="", max_length=480)
+
+
+class MethodoExportFsrsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    card_ids: list[str] | None = Field(default=None, max_length=40)
+
+
+@router.get("/themes/{theme_id}/methodo")
+def get_methodo_cards_endpoint(
+    theme_id: str,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    try:
+        return get_theme_methodo_cards(db, user_id=current_user.id, theme_id=theme_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/themes/{theme_id}/methodo/generate")
+def generate_methodo_cards_endpoint(
+    theme_id: str,
+    payload: MethodoGenerateRequest,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
+) -> dict[str, Any]:
+    try:
+        return generate_theme_methodo_cards(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            settings=settings,
+            vertex=vertex,
+            difficulty_level=payload.difficulty_level,
+            force_refresh=payload.force_refresh,
+        )
+    except AiProviderError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/themes/{theme_id}/methodo/custom", status_code=status.HTTP_201_CREATED)
+def add_custom_methodo_card_endpoint(
+    theme_id: str,
+    payload: MethodoCustomCardRequest,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    try:
+        return add_custom_methodo_card(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            question=payload.question,
+            reflex=payload.reflex,
+            category=payload.category,
+            steps=payload.steps,
+            formula_or_rule=payload.formula_or_rule,
+            pitfall=payload.pitfall,
+            mini_example=payload.mini_example,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.delete("/themes/{theme_id}/methodo/{card_id}")
+def delete_methodo_card_endpoint(
+    theme_id: str,
+    card_id: str,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    try:
+        return delete_methodo_card(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            card_id=card_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/themes/{theme_id}/methodo/to-flashcards")
+def export_methodo_to_flashcards_endpoint(
+    theme_id: str,
+    payload: MethodoExportFsrsRequest,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    try:
+        return export_methodo_cards_to_flashcards(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            card_ids=payload.card_ids,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

@@ -15,7 +15,9 @@ function stripCssComments(css) {
 
 test("spatial-23c.css is loaded last in layout.tsx and respects dark palettes + reduced motion", () => {
   const layout = readRel("app/layout.tsx");
-  assert.match(layout, /import\s+"\.\/editorial-prism\.css";\s*\nimport\s+"\.\/spatial-23c\.css";/);
+  const cssImports = [...layout.matchAll(/import\s+"([^"]+\.css)";/g)].map((m) => m[1]);
+  assert.ok(cssImports.includes("./editorial-prism.css"), "layout.tsx must import ./editorial-prism.css");
+  assert.equal(cssImports.at(-1), "./spatial-23c.css", "spatial-23c.css must be the last CSS import in layout.tsx");
 
   const css = stripCssComments(readRel("app/spatial-23c.css"));
   assert.match(css, /:root\[data-theme="dark"\]/);

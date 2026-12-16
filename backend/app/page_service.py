@@ -1,4 +1,4 @@
-"""Service partagé de création de brouillons cLAIr Pages.
+"""Service partagé de création de brouillons monClair Pages.
 
 Réutilisé par le routeur `/api/pages` et par l'outil agentique `clair_create_page`
 pour garantir une logique unique, la création stricte en brouillon (`is_published=False`),
@@ -58,7 +58,7 @@ async def create_draft_web_page(
     web_search: bool = True,
     multipass_exhaustive: bool = False,
 ) -> dict[str, Any]:
-    """Génère et enregistre une nouvelle page Web ou App cLAIr strictement en brouillon."""
+    """Génère et enregistre une nouvelle page Web ou App monClair strictement en brouillon."""
     resolved_kind = "app" if kind == "app" else "page"
     normalized_bricks = normalize_bricks(bricks)
     normalized_canvas_files = [
@@ -114,7 +114,7 @@ async def create_draft_web_page(
 
     if html_content and html_content.strip():
         resolved_title = (
-            fallback_title or extract_title_from_html(html_content, fallback="Application Canvas" if resolved_kind == "app" else "Brouillon cLAIr Page")
+            fallback_title or extract_title_from_html(html_content, fallback="Application Canvas" if resolved_kind == "app" else "Brouillon monClair Page")
         ).strip()
         final_html = sanitize_and_enhance_html(
             html_content.strip(),

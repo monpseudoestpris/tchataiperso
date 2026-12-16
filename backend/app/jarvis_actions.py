@@ -2,7 +2,7 @@
 
 Garanties de sécurité :
 - Isolation stricte `user_id` sur toutes les lectures/écritures (`JarvisNote`, `JarvisReminder`, `JarvisWebhook`, tâches Hermes).
-- Zéro exécution shell : `jarvis_system_status` inspecte uniquement l'état interne de cLAIr en lecture seule.
+- Zéro exécution shell : `jarvis_system_status` inspecte uniquement l'état interne de monClair en lecture seule.
 - Protection SSRF : `jarvis_trigger_webhook` n'accepte jamais d'URL fournie par le LLM ; seul un `slug`
   pré-enregistré par l'utilisateur est résolu, sans suivi de redirections (`follow_redirects=False`) et avec délai borné.
 """
@@ -630,7 +630,7 @@ async def execute_system_status_tool(
     sessions: sessionmaker,
     user_id: str,
 ) -> dict[str, Any]:
-    """Diagnostic interne en lecture seule de cLAIr (aucun accès shell ni variable secrète)."""
+    """Diagnostic interne en lecture seule de monClair (aucun accès shell ni variable secrète)."""
     with sessions() as db:
         conv_count = db.scalar(select(func.count(Conversation.id)).where(Conversation.user_id == user_id)) or 0
         docs_count = db.scalar(select(func.count(VisualDocument.id)).where(VisualDocument.user_id == user_id)) or 0
@@ -737,7 +737,7 @@ async def execute_trigger_webhook_tool(
     if len(encoded) > _MAX_WEBHOOK_PAYLOAD_CHARS:
         return {"error": "La charge utile JSON du webhook dépasse la taille maximale autorisée (8 Ko)."}
 
-    headers = {"User-Agent": "cLAIr-Jarvis-Webhook/1.0"}
+    headers = {"User-Agent": "monClair-Jarvis-Webhook/1.0"}
     if header_name and header_val:
         clean_hn = header_name.strip()
         clean_hv = header_val.strip()

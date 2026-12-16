@@ -24,5 +24,5 @@ Follow this deterministic pipeline in strict accordance with `AGENTS.md`:
    - Delegate test execution and edge-case regression testing to `@verifier`.
 
 5. **Handoff & Summary (Orchestrator Only)**
-   - Update all 8 required sections of `HANDOFF.md` at the project root.
+   - Update all 6 required sections of `HANDOFF.md` at the project root.
    - Report to the user in French: changes made, files affected, exact checks run with results, and any remaining risks.

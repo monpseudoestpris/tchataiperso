@@ -1,4 +1,4 @@
-"""Tests d'intégration de la tranche T4 : Backup ZIP, Import `flash2/data` et les 4 Ponts Écosystème clAIr."""
+"""Tests d'intégration de la tranche T4 : Backup ZIP, Import `flash2/data` et les 4 Ponts Écosystème monClair."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def test_t4_all_four_clair_bridges_backup_zip_and_flash2_import(tmp_path: Path) 
         db.flush()
         parent_id, child_id, outsider_id = parent.id, child.id, outsider.id
 
-        # 1. Conversation clAIr pour le pont Tchat -> Cours
+        # 1. Conversation monClair pour le pont Tchat -> Cours
         conv = Conversation(
             user_id=parent_id,
             title="Cours sur les suites géométriques",

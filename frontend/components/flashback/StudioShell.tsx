@@ -785,7 +785,7 @@ export default function StudioShell({
       }
       if (typeof navigator !== "undefined" && navigator.clipboard) {
         void navigator.clipboard.writeText(formatted);
-        setUiNotice("Extrait du cours copié dans le presse-papiers pour le Tchat clAIr.");
+        setUiNotice("Extrait du cours copié dans le presse-papiers pour le Tchat monClair.");
       }
     },
     [onSendToChat],
@@ -926,12 +926,12 @@ export default function StudioShell({
           <section className={styles.authStage} role="alert">
             <h1 className={styles.brandTitle}>
               {boot.status === "unauthenticated"
-                ? "Session clAIr requise"
+                ? "Session monClair requise"
                 : "Connexion au serveur interrompue"}
             </h1>
             <p>
               {boot.status === "unauthenticated"
-                ? "Reconnectez-vous à votre espace clAIr pour accéder à vos cours et cartes FSRS."
+                ? "Reconnectez-vous à votre espace monClair pour accéder à vos cours et cartes FSRS."
                 : boot.message}
             </p>
             <div className={styles.topbarActions}>
@@ -953,7 +953,7 @@ export default function StudioShell({
               </button>
               {onClose && (
                 <button type="button" className={styles.btnSecondary} onClick={onClose}>
-                  Retour à clAIr
+                  Retour à monClair
                 </button>
               )}
             </div>
@@ -1615,6 +1615,9 @@ export default function StudioShell({
                   <WorkshopsPanel
                     themeId={activeTheme.id}
                     themeTitle={activeTheme.title}
+                    subjectName={activeSubject?.name}
+                    courseMode={activeTheme.course_mode}
+                    targetLanguage={activeTheme.target_language}
                     courses={visibleCourses}
                     sttEnabled={sttEnabled}
                     onError={setUiBannerError}

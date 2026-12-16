@@ -236,7 +236,7 @@ def sanitize_custom_logo_svg(raw_svg: str) -> str:
 
 
 def sanitize_background_image_url(raw_url: str) -> str:
-    """Restreint les images de fond aux routes locales sûres servies par cLAIr."""
+    """Restreint les images de fond aux routes locales sûres servies par monClair."""
     url = (raw_url or "").strip()
     if not url:
         return ""

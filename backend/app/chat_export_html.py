@@ -39,7 +39,7 @@ def generate_chat_export_html(
     Génère un document HTML complet, autonome et prêt pour l'impression PDF (A4)
     pour un échange ponctuel (question & réponse) ou l'ensemble de la discussion.
     """
-    clean_title = (title or "").strip() or "Échange cLAIr"
+    clean_title = (title or "").strip() or "Échange monClair"
     escaped_title = html.escape(clean_title)
     is_turn_scope = scope == "turn"
 
@@ -52,7 +52,7 @@ def generate_chat_export_html(
         if msg.get("role") == "assistant" and msg.get("model"):
             effective_model = msg["model"]
             break
-    model_display = html.escape(effective_model or "Assistant cLAIr")
+    model_display = html.escape(effective_model or "Assistant monClair")
 
     # Work on copies: export must not mutate persisted message content or sources.
     messages = deepcopy(messages)
@@ -91,7 +91,7 @@ def generate_chat_export_html(
     # Construction du corps principal selon le scope
     if is_turn_scope:
         scope_badge = "Échange · Question & Réponse"
-        scope_desc = "Sortie d'un échange ciblé entre l'utilisateur et l'assistant cLAIr."
+        scope_desc = "Sortie d'un échange ciblé entre l'utilisateur et l'assistant monClair."
         
         # Identifier la question utilisateur et la réponse assistant
         user_msg = next((m for m in messages if m.get("role") == "user"), None)
@@ -150,7 +150,7 @@ def generate_chat_export_html(
             <header class="message-card-header">
               <div class="message-role-badge asst-badge">
                 <span class="role-icon">🤖</span>
-                <strong>Réponse de l'assistant cLAIr</strong>
+                <strong>Réponse de l'assistant monClair</strong>
               </div>
               <span class="message-time">{asst_date}</span>
             </header>
@@ -211,7 +211,7 @@ def generate_chat_export_html(
                   <header class="message-card-header">
                     <div class="message-role-badge asst-badge">
                       <span class="role-icon">🤖</span>
-                      <strong>Assistant cLAIr</strong>
+                      <strong>Assistant monClair</strong>
                     </div>
                     {f'<span class="message-time">{m_date}</span>' if m_date else ''}
                   </header>
@@ -1147,7 +1147,7 @@ def generate_chat_export_html(
   <!-- Navigation Topbar -->
   <header class="chat-export-topbar">
     <div class="topbar-brand">
-      <span class="topbar-badge">cLAIr Tchat IA</span>
+      <span class="topbar-badge">monClair Tchat IA</span>
       <span>{escaped_title}</span>
     </div>
     <div class="topbar-actions">
@@ -1192,7 +1192,7 @@ def generate_chat_export_html(
       <div class="hero-badges-row">
         <span class="hero-badge highlight">{scope_badge}</span>
         {sources_badge_html}
-        <span class="hero-badge">Édition cLAIr</span>
+        <span class="hero-badge">Édition monClair</span>
       </div>
 
       <h1 class="chat-export-title">{escaped_title}</h1>
@@ -1222,7 +1222,7 @@ def generate_chat_export_html(
     {sources_html}
 
     <footer class="chat-export-footer">
-      <p>Document exporté automatiquement par <strong>cLAIr Tchat IA</strong> · {scope_badge} · {date_display}</p>
+      <p>Document exporté automatiquement par <strong>monClair Tchat IA</strong> · {scope_badge} · {date_display}</p>
     </footer>
   </main>
 

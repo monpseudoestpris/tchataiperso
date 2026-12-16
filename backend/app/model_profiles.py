@@ -488,7 +488,7 @@ _CURATED_LLM_PROFILES: list[tuple[tuple[str, ...], dict[str, Any]]] = [
             "benchmarks": [
                 {"benchmark": "SimpleQA Factuel", "score": "85,8 % – 93,9 %"},
             ],
-            "competitors": ["Google Gemini Deep Research", "GPT-4o Search", "cLAIr DeepSearch"],
+            "competitors": ["Google Gemini Deep Research", "GPT-4o Search", "monClair DeepSearch"],
         },
     ),
 ]
@@ -979,7 +979,7 @@ def attach_profiles_to_models(
 # ---------------------------------------------------------------------------
 
 _SEARXNG_PROFILE_SYSTEM_PROMPT = (
-    "Tu es un analyste expert en évaluation de modèles d'intelligence artificielle pour la plateforme française cLAIr.\n"
+    "Tu es un analyste expert en évaluation de modèles d'intelligence artificielle pour la plateforme française monClair.\n"
     "À partir des métadonnées du modèle et des extraits de recherche web SearXNG fournis, rédige une fiche comparative "
     "100 % EN FRANÇAIS, concise, honnête et directement utile pour choisir un modèle.\n\n"
     "RÈGLES STRICTES :\n"

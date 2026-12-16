@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AudioWaveform, Check, CircleAlert, Copy, Download, ExternalLink, Languages,
-  LoaderCircle, Mic, Music, Music2, Pause, Play, Radio, RotateCcw, Search,
+  LoaderCircle, Mic, Music, Pause, Play, Radio, RotateCcw, Search,
   Sparkles, Trash2, Volume2, VolumeX, WandSparkles, X
 } from "lucide-react";
 import {
-  api, errorMessage, type Config, type GeneratedSound,
+  errorMessage, type Config, type GeneratedSound,
   createGeneratedSound, fetchGeneratedSounds, improveSoundPrompt, translateSoundPrompt, deleteGeneratedSound
 } from "@/lib/api";
 import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "@/components/studio-modal-controls";
@@ -21,16 +21,6 @@ type SoundStudioModalProps = {
 };
 
 type SoundCategory = "all" | "cinema" | "scifi" | "nature" | "games" | "daily" | "horror";
-
-const SOUND_CATEGORIES: { id: SoundCategory; label: string }[] = [
-  { id: "all", label: "Tous les styles" },
-  { id: "cinema", label: "🎬 Cinéma & Impacts" },
-  { id: "scifi", label: "🛸 Science-Fiction" },
-  { id: "nature", label: "🌧️ Nature & Éléments" },
-  { id: "games", label: "🎮 Jeux vidéo & UI" },
-  { id: "daily", label: "🚪 Quotidien & Objets" },
-  { id: "horror", label: "👻 Frisson & Horreur" },
-];
 
 const SUGGESTED_SOUNDS: { label: string; prompt: string; category: SoundCategory; duration: number }[] = [
   {
@@ -96,19 +86,6 @@ const SUGGESTED_SOUNDS: { label: string; prompt: string; category: SoundCategory
 ];
 
 type MusicCategory = "all" | "cinema" | "lofi" | "synthwave" | "jazz" | "rock" | "electro" | "zen" | "classical" | "hiphop";
-
-const MUSIC_CATEGORIES: { id: MusicCategory; label: string }[] = [
-  { id: "all", label: "Tous les genres" },
-  { id: "cinema", label: "🎬 Bande originale & Épique" },
-  { id: "lofi", label: "🎧 Lo-Fi Chill & Détente" },
-  { id: "synthwave", label: "🕹️ Synthwave & Rétro 80s" },
-  { id: "jazz", label: "🎹 Jazz Lounge & Piano" },
-  { id: "rock", label: "🎸 Rock & Guitares" },
-  { id: "electro", label: "⚡ Électro & Dance" },
-  { id: "zen", label: "🌿 Méditation & Ambiant" },
-  { id: "classical", label: "🎻 Néoclassique & Cordes" },
-  { id: "hiphop", label: "🥁 Hip-Hop & Trap" },
-];
 
 const SUGGESTED_MUSIC: { label: string; prompt: string; category: MusicCategory; duration: number; instrumental: boolean }[] = [
   {
@@ -246,7 +223,6 @@ function formatDate(iso: string): string {
 // Mini-lecteur audio réactif avec onde visuelle
 function SoundPlayer({
   url,
-  filename,
   loop = false,
   autoPlay = false,
 }: {
@@ -336,8 +312,6 @@ function SoundPlayer({
     }
   }
 
-  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
-
   return (
     <div className="sound-player-wrap">
       <audio ref={audioRef} src={url} loop={loop} preload="metadata" />
@@ -414,7 +388,6 @@ function SoundPlayer({
 }
 
 export function SoundStudioModal({
-  config,
   initialPrompt = "",
   initialTab = "effects",
   onClose,
@@ -428,7 +401,7 @@ export function SoundStudioModal({
   // Sound Effects state
   const [sfxPrompt, setSfxPrompt] = useState(initialPrompt);
   const [sfxPreviousPrompt, setSfxPreviousPrompt] = useState<string | null>(null);
-  const [sfxCategory, setSfxCategory] = useState<SoundCategory>("all");
+  const [sfxCategory] = useState<SoundCategory>("all");
   const [sfxDurationMode, setSfxDurationMode] = useState<"auto" | "manual">("auto");
   const [sfxDurationSeconds, setSfxDurationSeconds] = useState(3.0);
   const [sfxPromptInfluence, setSfxPromptInfluence] = useState(0.3);
@@ -438,7 +411,7 @@ export function SoundStudioModal({
   // Music state
   const [musicPrompt, setMusicPrompt] = useState(initialPrompt);
   const [musicPreviousPrompt, setMusicPreviousPrompt] = useState<string | null>(null);
-  const [musicCategory, setMusicCategory] = useState<MusicCategory>("all");
+  const [musicCategory] = useState<MusicCategory>("all");
   const [musicInstrumental, setMusicInstrumental] = useState(true);
   const [musicModelId, setMusicModelId] = useState("music_v1");
   const [musicDurationMode, setMusicDurationMode] = useState<"auto" | "manual">("manual");

@@ -28,6 +28,7 @@ from app.flashback.context_bundle import (
 )
 from app.flashback.models import AnchorLocatorKind, CitationAnchor, CourseMode, UserProfile, utc_now
 from app.flashback.models_learning import ChatMessage, ChatSession, FailedQuestionEntry
+from app.flashback.pedagogical_prompts import build_difficulty_10_directive
 from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
 _QUERY_WORDS_RE = re.compile(r"[a-zA-ZÀ-ÿ0-9]{3,}", re.UNICODE)
@@ -96,6 +97,7 @@ def build_persona_system_instruction(
     profile_xml: str,
     allow_off_course: bool,
     recent_mistakes_summary: str = "",
+    difficulty_level: int | None = None,
 ) -> str:
     grounding_rule = (
         "RÈGLE ZÉRO HALLUCINATION (MODE STRICT ACTIF) :\n"
@@ -131,8 +133,16 @@ def build_persona_system_instruction(
         else ""
     )
 
+    diff_block = (
+        f"{build_difficulty_10_directive(difficulty_level)}\n"
+        "Adapte la profondeur, le formalisme, les exemples et la complexité de tes explications/questions à ce niveau.\n\n"
+        if difficulty_level is not None
+        else ""
+    )
+
     return (
         f"{_PERSONA_DIRECTIVES[persona]}\n\n"
+        f"{diff_block}"
         f"{grounding_rule}\n\n"
         f"{lang_rule}\n\n"
         f"{_CHAT_LATEX_AND_STYLE_RULES}\n\n"
@@ -322,6 +332,7 @@ def stream_grounded_persona_turn(
     requires_deep_proof: bool,
     settings: AppSettings,
     vertex: VertexGenAiAdapter,
+    difficulty_level: int | None = None,
 ) -> Iterator[str]:
     """Exécute un tour de chat SSE sur 100 % du ThemeContextBundle et valide les citations en Python."""
     chat_sess = db.execute(
@@ -397,7 +408,7 @@ def stream_grounded_persona_turn(
         persona=persona.value,
         domain=domain_hint,
         context_tokens=bundle.total_tokens,
-        requires_deep_proof=requires_deep_proof,
+        requires_deep_proof=requires_deep_proof or (difficulty_level is not None and difficulty_level >= 8),
         settings=settings,
         vertex=vertex,
     )
@@ -422,6 +433,7 @@ def stream_grounded_persona_turn(
         profile_xml=profile_xml,
         allow_off_course=chat_sess.allow_off_course,
         recent_mistakes_summary=mistakes_summary,
+        difficulty_level=difficulty_level,
     )
 
     history_txt = ("\n".join(history_lines) + "\n\n") if history_lines else ""

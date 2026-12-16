@@ -374,7 +374,7 @@ class WebPage(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    title: Mapped[str] = mapped_column(String(200), default="Page Web cLAIr")
+    title: Mapped[str] = mapped_column(String(200), default="Page Web monClair")
     slug: Mapped[str] = mapped_column(String(200), default="page-web")
     kind: Mapped[str] = mapped_column(String(20), default="page")
     bricks: Mapped[list] = mapped_column(JSON, default=list)

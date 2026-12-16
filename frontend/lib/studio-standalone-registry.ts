@@ -78,7 +78,7 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
   {
     slug: "pages",
     studio: "pages",
-    title: "cLAIr Pages",
+    title: "monClair Pages",
     shortTitle: "Pages",
     aliases: ["web-pages"],
   },

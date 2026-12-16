@@ -41,7 +41,7 @@ export function AuthPanel({ invitationToken, serviceError, onAuthenticated, onRe
             <circle cx="16" cy="16" r="2.4" fill="var(--accent-primary)" />
           </svg>
         </span>
-        <span>cLAIr<span className="brand-dot">.</span></span>
+        <span>monClair<span className="brand-dot">.</span></span>
       </div>
       <span className="auth-eyebrow"><ShieldCheck size={14} /> ESPACE PERSONNEL</span>
       <h1 id="auth-title">{registering ? "Créer votre espace" : "Retrouver votre espace"}</h1>

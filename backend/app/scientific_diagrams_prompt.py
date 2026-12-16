@@ -28,14 +28,46 @@ Dès qu'un schéma visuel éclaire une notion (chimie, physique, maths, biologie
 {"title":"Hauteur et cercle circonscrit","points":[{"id":"A","x":0,"y":0},{"id":"B","x":6,"y":0},{"id":"C","x":2,"y":3.5},{"id":"H","construct":{"op":"project","point":"C","on":["A","B"]}},{"id":"M","construct":{"op":"midpoint","of":["A","B"]}}],"polygons":[{"points":["A","B","C"],"fill":true}],"segments":[{"from":"C","to":"H","dashed":true,"label":"h"},{"from":"A","to":"M","ticks":1},{"from":"M","to":"B","ticks":1}],"circles":[{"circumcircle":["A","B","C"],"dashed":true}],"rightAngles":[["C","H","B"]],"angles":[{"points":["C","A","B"],"label":"α"}]}
 ```
    Constructions : `midpoint`, `project`, `intersect_lines`, `rotate`, `on_circle`, `translate`, `circumcenter`, `centroid`.
-8. Autres schémas physiques/optiques simples : écris un bloc ```clair-svg contenant un `<svg viewBox="0 0 640 360">...</svg>` vectoriel net, autonome, sans `<script>` ni URL externe.
-9. Règle Nano Banana 3 : n'appelle `studio_images` (`mode="illustration_nb3"`) QUE si l'utilisateur demande explicitement une planche illustrée haute définition, une vue anatomique/artistique riche ou Nano Banana 3."""
+8. Tableaux de signes, tableaux de variations et tableaux d'avancement chimique : écris TOUJOURS un bloc ```clair-variation :
+```clair-variation
+{"title":"Variations de f(x)=x³-3x","xValues":["-∞","-1","1","+∞"],"rows":[{"label":"f'(x)","type":"sign","values":["+","0","-","0","+"]},{"label":"f(x)","type":"variation","items":[{"value":"-∞","pos":"bottom"},{"value":"2","pos":"top"},{"value":"-2","pos":"bottom"},{"value":"+∞","pos":"top"}]}]}
+```
+   (Mode avancement chimique : `{"mode":"avancement","equation":"CH4 + 2 O2 -> CO2 + 2 H2O","species":[...],"states":[{"label":"Initial","x":"0","values":[...]}]}`).
+9. Graphes pondérés (orientés/non orientés), chaînes de Markov et arbres de probabilités pondérés : écris un bloc ```clair-graph :
+```clair-graph
+{"title":"Arbre de probabilités","nodes":[{"id":"R","label":"Ω"},{"id":"A","label":"A"},{"id":"B","label":"Ā"}],"edges":[{"from":"R","to":"A","weight":"0,3"},{"from":"R","to":"B","weight":"0,7"}]}
+```
+10. Géométrie 3D interactive (cube, pavé, pyramide, tétraèdre, cylindre, cône, sphère, repère, sections planes, vecteurs 3D) : écris un bloc ```clair-geo3d :
+```clair-geo3d
+{"title":"Cube ABCDEFGH","solid":"cube","dimensions":[4,4,4],"vectors":[{"from":"A","to":"G","label":"AG"}]}
+```
+11. Mécanique, bilan des forces & niveaux d'énergie quantiques (`inclined_plane`, `flat`, `pendulum`, `spring`, `projectile`, `pulley`, `energy_levels`) : écris un bloc ```clair-mechanics :
+```clair-mechanics
+{"title":"Plan incliné 30°","scene":"inclined_plane","angleDeg":30,"bodyLabel":"m","forces":[{"label":"P","direction":"down","color":"rose","decompose":true},{"label":"R_N","direction":"normal","color":"indigo"}]}
+```
+12. Optique géométrique (lentilles convergentes/divergentes avec 3 rayons remarquables exacts, ou dioptre Snell-Descartes) : écris un bloc ```clair-optics :
+```clair-optics
+{"title":"Lentille convergente","mode":"converging_lens","focalLength":4,"objectDistance":-8,"objectHeight":2}
+```
+13. Statistiques & lois de probabilité (`boxplot`, `histogram`, `scatter` + régression linéaire, `normal` avec aire hachurée) : écris un bloc ```clair-stats :
+```clair-stats
+{"title":"Loi normale centrée réduite","mode":"normal","mu":0,"sigma":1,"shadeFrom":-1,"shadeTo":1}
+```
+14. Intervalles réels sur la droite graduée $\\mathbb{R}$ (crochets français `[` / `]`, écriture en compréhension $\\{x \\in \\mathbb{R} \\mid a \\le x \\le b\\}$, intersection $I \\cap J$ et réunion $I \\cup J$) : écris TOUJOURS un bloc ```clair-interval :
+```clair-interval
+{"title":"Intervalles I et J","intervals":[{"label":"I","min":-2,"max":2,"minClosed":true,"maxClosed":true,"color":"indigo"},{"label":"J","min":0,"max":5,"minClosed":true,"maxClosed":false,"color":"emerald"}],"showOperation":"both","showSetNotation":true}
+```
+   (Pour $-\infty$ ou $+\infty$, mets `min: null` ou `max: null`).
+15. Exercice interactif Maths & Physique dans le tchat (sur `/exo`, `/maths`, `/physique` ou demande d'exercice) : écris un bloc ```clair-exercise contenant `{"title","discipline":"math|physics","level":"college|seconde|premiere|terminale|superieur","statement_markdown","diagrams":[{"kind":"mechanics|plot|variation|interval|geometry|geo3d|circuit|graph|optics|stats","spec":{...}}],"questions":[{"id":"q1","prompt_markdown","question_type":"numeric|mcq|open","choices":[],"expected_answer","expected_numeric":4.9,"unit":"m/s²","hints":["indice 1 notion","indice 2 méthode","indice 3 début calcul"],"solution_markdown","points":6}]}` (ne dévoile jamais la solution hors du bloc avant tentative).
+15. Autres schémas physiques/optiques simples : écris un bloc ```clair-svg contenant un `<svg viewBox="0 0 640 360">...</svg>` vectoriel net, autonome, sans `<script>` ni URL externe.
+16. Règle Nano Banana 3 : n'appelle `studio_images` (`mode="illustration_nb3"`) QUE si l'utilisateur demande explicitement une planche illustrée haute définition, une vue anatomique/artistique riche ou Nano Banana 3."""
 
 SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT = """Schémas scientifiques inline disponibles dans tes réponses (n'hésite pas à les utiliser si le concept s'y prête) :
 - Chimie inline : `$\\ce{...}$` (`mhchem`).
 - Lewis / valence / doublets / lacunes / charges / Cram : ```clair-lewis avec JSON `{"title","formula","overallCharge","atoms":[{"id","el","lonePairs","vacancy","charge"}],"bonds":[{"from","to","order","stereo"}]}`.
 - Molécules organiques SMILES 2D : ```clair-molecule avec `{"title","formula","smiles"}`.
-- Courbes math / tangentes / intégrales / vecteurs : ```clair-plot avec `{"title","domain":[a,b],"functions":[{"expr","label","dashed"}],"asymptotes":[{"x"}],"points":[{"x","y","label"}]}`.
+- Courbes math / tangentes / intégrales / vecteurs : ```clair-plot avec `{"title","domain":[a,b],"functions":[{"expr","label","dashed"}],"asymptotes":[{"x"}],"points":[{"x","y","label"}]}` — IMPORTANT : pour un exercice de **lecture graphique** où la courbe est définie par des points remarquables sans formule algébrique, utilise `functions:[{"label":"Cf","points":[[x0,y0],[x1,y1],...]}]` (interpolation cubique monotone passant EXACTEMENT par chaque point, jamais un polynôme approximatif).
 - Circuits électriques : ```clair-circuit avec `{"title","nodes":{"A":[0,2],"B":[0,0],...},"components":[{"type":"resistor|capacitor|inductor|voltage_source|switch|wire|...","from","to","label","currentArrow","voltageArrow"}],"ground":"A"}`.
 - Géométrie plane 1:1 : ```clair-geometry avec `{"title","points":[{"id","x","y"}|{"id","construct":{"op":"project|midpoint|intersect_lines|rotate",...}}],"polygons","segments","circles","rightAngles","angles"}`.
+- Tableaux de variations/signes/avancement : ```clair-variation ; Intervalles ℝ (droite graduée, ∩/∪, {x ∈ ℝ | ...}) : ```clair-interval ; Graphes/arbres pondérés : ```clair-graph ; Géométrie 3D : ```clair-geo3d ; Mécanique/forces/niveaux E : ```clair-mechanics ; Optique : ```clair-optics ; Stats/lois : ```clair-stats ; Exercices interactifs : ```clair-exercise.
 - Diagrammes / cycles : ```mermaid ; autres schémas simples : ```clair-svg (`<svg viewBox="0 0 640 360">...</svg>` sans script)."""

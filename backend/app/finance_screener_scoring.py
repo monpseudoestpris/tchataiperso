@@ -369,7 +369,7 @@ PDF_INSTITUTIONAL_PRESETS: tuple[dict[str, Any], ...] = (
             {"kind": "metric", "field": "change_1m_pct", "op": "gte", "value": 0},
         ],
     },
-    # Famille 6 : Technique & Intrinsèque cLAIr (3 presets institutionnels de structure & compression)
+    # Famille 6 : Technique & Intrinsèque monClair (3 presets institutionnels de structure & compression)
     {
         "id": "minervini_trend_template",
         "number": None,

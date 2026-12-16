@@ -1,4 +1,4 @@
-"""Migration automatique idempotente des cours/documents/activités/cartes SM-2 historiques de clAIr vers `fb_*`."""
+"""Migration automatique idempotente des cours/documents/activités/cartes SM-2 historiques de monClair vers `fb_*`."""
 
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ def _compile_legacy_blocks_markdown(legacy: LegacyCourse, docs: list[LegacyCours
 
     joined = "\n\n".join(s for s in sections if s.strip()).strip()
     if not joined:
-        joined = f"# {legacy.title}\n\nCours migré depuis l'historique clAIr."
+        joined = f"# {legacy.title}\n\nCours migré depuis l'historique monClair."
     return joined
 
 
@@ -154,7 +154,7 @@ def _populate_legacy_course_documents(
 ) -> None:
     pos = 0
     if blocks_only_md and doc_records_to_add:
-        # Si le cours structuré clAIr existe en plus de documents PDF/OCR, on place d'abord le cours
+        # Si le cours structuré monClair existe en plus de documents PDF/OCR, on place d'abord le cours
         # structuré puis uniquement les documents dont l'OCR n'est pas déjà inclus dedans.
         extra_docs = [
             (dtitle, dmd, dsrc_id)
@@ -338,7 +338,7 @@ def migrate_legacy_clair_courses_for_user(
     user_id: str,
     raw_vault: RawVault,
 ) -> int:
-    """Migre de manière idempotente tous les cours historiques clAIr d'un utilisateur vers `fb_*`."""
+    """Migre de manière idempotente tous les cours historiques monClair d'un utilisateur vers `fb_*`."""
     legacy_courses = list(
         db.scalars(
             select(LegacyCourse)
@@ -527,7 +527,7 @@ def migrate_legacy_clair_courses_for_user(
             fc_set = FbFlashcardSet(
                 user_id=user_id,
                 theme_id=theme.id,
-                label=f"Import clAIr — {fb_course.title[:110]}",
+                label=f"Import monClair — {fb_course.title[:110]}",
                 difficulty_tier="medium",
             )
             db.add(fc_set)
@@ -667,7 +667,7 @@ def migrate_legacy_clair_courses_for_user(
     db.flush()
     if migrated_count:
         _logger.info(
-            "Flashback : %d cours historique(s) clAIr migré(s) pour user_id=%s",
+            "Flashback : %d cours historique(s) monClair migré(s) pour user_id=%s",
             migrated_count,
             user_id,
         )

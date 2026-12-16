@@ -200,7 +200,7 @@ async def generate_finance_slides_stream(
                 "progress",
                 {
                     "stage": "collecting",
-                    "message": f"Collecte du dossier clAIr, des scores et valorisations pour {clean_symbol}…",
+                    "message": f"Collecte du dossier monClair, des scores et valorisations pour {clean_symbol}…",
                     "step": 1,
                     "total_steps": slide_count + 2,
                 },

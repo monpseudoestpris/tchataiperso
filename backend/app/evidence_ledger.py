@@ -1,4 +1,4 @@
-"""Evidence Ledger pour cLAIr DeepSearch V2 — Architecture Evidence-First.
+"""Evidence Ledger pour monClair DeepSearch V2 — Architecture Evidence-First.
 
 Base de preuves structurées immuables : chaque élément probant (statistique, norme,
 constat empirique, réserve méthodologique) est extrait de son document source,

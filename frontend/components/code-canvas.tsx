@@ -139,7 +139,7 @@ export function CodeCanvas({
   const [newFileName, setNewFileName] = useState("");
   const [previewNonce, setPreviewNonce] = useState(0);
 
-  // Premade bricks, Diagram architecture & cLAIr Pages ("Mes Apps") integration state
+  // Premade bricks, Diagram architecture & monClair Pages ("Mes Apps") integration state
   const [bricks, setBricks] = useState<PageBrick[]>(() => initialBricks ?? []);
   const [diagramState, setDiagramState] = useState<AppDiagram>(() =>
     createInitialDiagram(title || "Nouvelle Application IA", initialBricks ?? []),
@@ -356,7 +356,7 @@ export function CodeCanvas({
           content: f.content,
         })),
       });
-      setIntegrateStatus({ ok: "Enregistré dans cLAIr Pages !" });
+      setIntegrateStatus({ ok: "Enregistré dans monClair Pages !" });
       onIntegratedToPages?.(created);
     } catch (err) {
       setIntegrateStatus({ err: errorMessage(err) });
@@ -383,7 +383,7 @@ export function CodeCanvas({
     const compiledHtml = buildAppHtmlForIntegration();
     if (!compiledHtml) {
       setIntegrateStatus({
-        err: "Ajoutez au moins un fichier HTML, CSS ou JS pour intégrer cette application dans cLAIr Pages.",
+        err: "Ajoutez au moins un fichier HTML, CSS ou JS pour intégrer cette application dans monClair Pages.",
       });
       return;
     }

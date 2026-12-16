@@ -16,6 +16,7 @@ from app.flashback.ai import (
     AiTaskKind,
     DifficultyTier,
     GenerationRequest,
+    ModelRouteDecision,
     ModelRouter,
     SubjectDomainHint,
     VertexGenAiAdapter,
@@ -30,6 +31,7 @@ from app.flashback.commentary_prompts import (
     extract_json_list,
     extract_json_object,
     get_difficulty_preset,
+    normalize_commentary_exercise_mode,
     sanitize_documents_and_questions,
     sanitize_final_evaluation,
     sanitize_gap_flashcards,
@@ -249,10 +251,16 @@ def serialize_commentary_session(
         if any(t.get("role") == "user" for t in turns_map.get(str(q.get("id")), []))
     )
 
+    docs_raw = list(session.documents_json or [])
+    detected_mode = normalize_commentary_exercise_mode(
+        docs_raw[0].get("exercise_mode") if docs_raw and isinstance(docs_raw[0], dict) else None
+    )
+
     summary: dict[str, Any] = {
         "id": session.id,
         "theme_id": session.theme_id,
         "subject_title": session.subject_title,
+        "exercise_mode": detected_mode,
         "difficulty_level": session.difficulty_level,
         "difficulty_label": preset.label,
         "posture_key": preset.posture_key,
@@ -468,8 +476,10 @@ def propose_commentary_topics(
     theme_id: str,
     focus_prompt: str = "",
     exclude_titles: list[str] | None = None,
+    exercise_mode: str = "corpus_commentary",
 ) -> dict[str, Any]:
-    """Propose 10 sujets de commentaire pertinents pour le thème actif."""
+    """Propose 10 sujets pertinents (Prof Agrégé) via Gemini 4 Neon pour le thème actif."""
+    resolved_mode = normalize_commentary_exercise_mode(exercise_mode)
     subject, theme, language, overview = _load_theme_overview_context(
         db, settings=settings, user_id=user_id, theme_id=theme_id
     )
@@ -477,7 +487,7 @@ def propose_commentary_topics(
 
     if _is_offline_demo_vertex(settings, vertex):
         topics = _demo_topics_list(theme.title, excluded)
-        return {"topics": topics, "model_used": "demo"}
+        return {"topics": topics, "model_used": "demo", "exercise_mode": resolved_mode}
 
     prompt = build_topics_proposal_prompt(
         subject_name=subject.name,
@@ -486,13 +496,16 @@ def propose_commentary_topics(
         focus_prompt=focus_prompt,
         exclude_titles=excluded,
         language=language,
+        exercise_mode=resolved_mode,
     )
-    router = ModelRouter(settings)
-    route = router.route(
-        task=AiTaskKind.PROGRESSIVE_BATCH,
-        domain=SubjectDomainHint.GENERAL,
-        difficulty=DifficultyTier.MEDIUM,
-        batch_index=1,
+    neon_model = getattr(settings, "standard_flash_model", "google/gemini-4-neon") or "google/gemini-4-neon"
+    route = ModelRouteDecision(
+        model_id=neon_model,
+        thinking_budget=1_024,
+        temperature=0.45,
+        max_output_tokens=6_144,
+        use_explicit_context_cache=False,
+        rationale="Propositions de sujets Prof Agrégé via Gemini 4 Neon.",
     )
     res = vertex.generate_text(
         GenerationRequest(
@@ -517,7 +530,7 @@ def propose_commentary_topics(
             provider="vertex_ai",
             operation="propose_commentary_topics",
         )
-    return {"topics": topics, "model_used": res.model_id}
+    return {"topics": topics, "model_used": res.model_id, "exercise_mode": resolved_mode}
 
 
 def create_commentary_session(
@@ -533,13 +546,25 @@ def create_commentary_session(
     doc_count: int | None = None,
     question_count: int | None = None,
     preferred_media: list[str] | None = None,
+    exercise_mode: str = "corpus_commentary",
 ) -> dict[str, Any]:
     """Génère le dossier documentaire hybride + Y questions et persiste la session."""
+    resolved_mode = normalize_commentary_exercise_mode(exercise_mode)
     preset = get_difficulty_preset(difficulty_level)
-    resolved_docs = max(1, min(3, doc_count if doc_count is not None else preset.default_docs))
-    resolved_questions = max(
-        1, min(6, question_count if question_count is not None else preset.default_questions)
-    )
+    if doc_count is not None:
+        resolved_docs = max(1, min(3, doc_count))
+    elif resolved_mode == "corpus_commentary":
+        resolved_docs = max(2, min(3, preset.default_docs))
+    else:
+        resolved_docs = 1
+    if question_count is not None:
+        resolved_questions = max(1, min(6, question_count))
+    elif resolved_mode in {"introduction", "conclusion"}:
+        resolved_questions = 4
+    elif resolved_mode == "essay_plan":
+        resolved_questions = 3
+    else:
+        resolved_questions = max(1, min(6, preset.default_questions))
 
     subject, theme, language, overview = _load_theme_overview_context(
         db, settings=settings, user_id=user_id, theme_id=theme_id
@@ -563,6 +588,7 @@ def create_commentary_session(
             preferred_media=preferred_media or [],
             course_context=overview,
             language=language,
+            exercise_mode=resolved_mode,
         )
         router = ModelRouter(settings)
         route = router.route(
@@ -628,6 +654,9 @@ def create_commentary_session(
 
         with ThreadPoolExecutor(max_workers=min(2, len(image_docs))) as pool:
             list(pool.map(_render_doc_image, image_docs))
+
+    if docs and isinstance(docs[0], dict):
+        docs[0]["exercise_mode"] = resolved_mode
 
     session = CommentarySession(
         id=session_id,

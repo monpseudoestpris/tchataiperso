@@ -130,7 +130,7 @@ async def _inspect_github_repo(raw_repo: str) -> tuple[dict[str, Any], str]:
     base = f"https://api.github.com/repos/{owner}/{repo}"
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "cLAIr-Hermes-Agent/1.0",
+        "User-Agent": "monClair-Hermes-Agent/1.0",
     }
     async with httpx.AsyncClient(timeout=_GITHUB_TIMEOUT, follow_redirects=False) as client:
         repo_resp = await client.get(base, headers=headers)

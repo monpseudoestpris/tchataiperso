@@ -1820,14 +1820,14 @@ def test_creativity_and_sampling_params_for_chats_skills_and_models(tmp_path, mo
     with authenticated_client(settings) as client:
         # 1. Inspect model parameter availability via /api/models/{model_id}/parameters
         gpt_params = client.get("/api/models/openai/gpt-4o-mini/parameters").json()
-        assert gpt_params["supported_parameters"] == ["temperature", "top_p", "presence_penalty", "frequency_penalty", "seed"]
+        assert gpt_params["supported_parameters"] == ["temperature", "top_p", "presence_penalty", "frequency_penalty", "logit_bias", "seed"]
         by_name = {p["name"]: p["available"] for p in gpt_params["parameters"]}
         assert by_name["temperature"] is True
         assert by_name["top_k"] is False
         assert by_name["repetition_penalty"] is False
 
         sonnet_params = client.get("/api/models/anthropic/claude-sonnet-5.5/parameters").json()
-        assert sonnet_params["supported_parameters"] == ["reasoning", "verbosity"]
+        assert sonnet_params["supported_parameters"] == ["reasoning", "reasoning_effort", "verbosity"]
         sonnet_by_name = {p["name"]: p for p in sonnet_params["parameters"]}
         assert sonnet_by_name["temperature"]["available"] is False
         assert sonnet_by_name["temperature"]["unavailable_label"] == "Pas de contrôle direct de l'aléatoire"

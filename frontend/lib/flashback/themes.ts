@@ -35,8 +35,8 @@ export const THEME_STORAGE_PREFIX = "clair:fb-theme";
 
 const AUTO_CLAIR_THEME: ThemeDefinition = {
   id: "auto",
-  name: "Auto (clAIr)",
-  tagline: "Synchronisé automatiquement avec votre palette clAIr active",
+  name: "Auto (monClair)",
+  tagline: "Synchronisé automatiquement avec votre palette monClair active",
   isDark: false,
   previewColors: ["#FAF7F2", "#3B5BDB", "#182232"],
   hasGoldMotes: false,

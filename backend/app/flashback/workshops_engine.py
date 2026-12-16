@@ -53,6 +53,7 @@ from app.flashback.pedagogical_prompts import (
     build_rapid_drill_prompt,
     build_saboteur_challenge_prompt,
     build_saboteur_verify_prompt,
+    difficulty_tier_from_level_10,
     validate_and_shuffle_quiz_options,
 )
 from app.flashback.workshop_coverage import (
@@ -609,15 +610,19 @@ def generate_flashcards_batch_5(
     focus_prompt: str | None = None,
     total_batches: int | None = None,
     set_id: str | None = None,
+    difficulty_level: int | None = None,
 ) -> dict[str, Any]:
     """Génère exactement un paquet de 5 flashcards rattachées à un set nommé."""
+    effective_diff = (
+        difficulty_tier_from_level_10(difficulty_level) if difficulty_level is not None else difficulty
+    )
     card_set = resolve_flashcard_set(
         db,
         user_id=user_id,
         theme_id=theme_id,
         set_id=set_id,
         focus_prompt=focus_prompt,
-        difficulty=difficulty,
+        difficulty=effective_diff,
     )
     bundle = compile_theme_context_bundle(
         db, user_id=user_id, theme_id=theme_id, settings=settings
@@ -663,7 +668,8 @@ def generate_flashcards_batch_5(
     prompt = build_flashcards_generation_prompt(
         subject_name=subject_name,
         theme_title=bundle.theme_title,
-        difficulty=difficulty,
+        difficulty=effective_diff,
+        difficulty_level=difficulty_level,
         batch_size=batch_size,
         native_language=bundle.native_language,
         target_language=bundle.target_language,
@@ -673,13 +679,14 @@ def generate_flashcards_batch_5(
         self_contained_rules=SELF_CONTAINED_FLASHCARD_RULES,
         focus_prompt=focus_prompt,
         coverage_directive=coverage_plan.coverage_directive,
+        include_scientific_diagrams=(domain == SubjectDomainHint.STEM and not is_lang),
     )
 
     raw_generated, model_used, thinking_budget = _generate_workshop_json_with_theme_routing(
         prompt=prompt,
         domain=domain,
         course_mode=CourseMode(bundle.course_mode),
-        difficulty=difficulty,
+        difficulty=effective_diff,
         batch_index=batch_index,
         context_tokens=bundle.total_tokens,
         cached_content_name=None if coverage_plan.coverage_directive else bundle.cached_content_name,
@@ -896,8 +903,12 @@ def generate_quiz_batch_5(
     vertex: VertexGenAiAdapter,
     focus_prompt: str | None = None,
     total_batches: int | None = None,
+    difficulty_level: int | None = None,
 ) -> dict[str, Any]:
     """Génère 5 questions de quiz par paquet."""
+    effective_diff = (
+        difficulty_tier_from_level_10(difficulty_level) if difficulty_level is not None else difficulty
+    )
     bundle = compile_theme_context_bundle(
         db, user_id=user_id, theme_id=theme_id, settings=settings
     )
@@ -945,7 +956,8 @@ def generate_quiz_batch_5(
     prompt = build_quiz_generation_prompt(
         subject_name=subject_name,
         theme_title=bundle.theme_title,
-        difficulty=difficulty,
+        difficulty=effective_diff,
+        difficulty_level=difficulty_level,
         batch_size=batch_size,
         native_language=bundle.native_language,
         target_language=bundle.target_language,
@@ -955,13 +967,14 @@ def generate_quiz_batch_5(
         excluded_stems=existing_stems,
         focus_prompt=focus_prompt,
         coverage_directive=coverage_plan.coverage_directive,
+        include_scientific_diagrams=(domain == SubjectDomainHint.STEM and not is_lang),
     )
 
     raw_quiz, model_used, _ = _generate_workshop_json_with_theme_routing(
         prompt=prompt,
         domain=domain,
         course_mode=CourseMode(bundle.course_mode),
-        difficulty=difficulty,
+        difficulty=effective_diff,
         batch_index=batch_index,
         context_tokens=bundle.total_tokens,
         cached_content_name=None if coverage_plan.coverage_directive else bundle.cached_content_name,

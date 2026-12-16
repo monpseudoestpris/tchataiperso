@@ -109,7 +109,7 @@ export const DEFAULT_BLOG_DESIGN: ResolvedBlogDesign = {
 export const BLOG_SURFACES: BlogSurfaceDef[] = [
   {
     id: "auto",
-    label: "Thème cLAIr",
+    label: "Thème monClair",
     description: "Suit automatiquement l'apparence globale",
     isDark: false,
     swatchBg: "var(--bg-canvas, #faf9f6)",

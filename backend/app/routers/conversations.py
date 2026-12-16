@@ -327,7 +327,7 @@ async def get_conversation_html(
             }
             for m in conv.messages
         ]
-        title = conv.title or "Synthèse de la discussion cLAIr"
+        title = conv.title or "Synthèse de la discussion monClair"
         html_doc = generate_chat_export_html(
             title=title,
             messages=messages_data,
@@ -374,7 +374,7 @@ async def get_conversation_slides(
             }
             for m in conv.messages
         ]
-        title = conv.title or "Présentation de la discussion cLAIr"
+        title = conv.title or "Présentation de la discussion monClair"
         topic = conv.title
         model = conv.model
         created_at_str = conv.created_at.strftime("%d/%m/%Y") if conv.created_at else None

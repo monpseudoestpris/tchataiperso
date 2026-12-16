@@ -1,4 +1,4 @@
-"""Générateur Encyclopédique Multi-Passes pour cLAIr Pages.
+"""Générateur Encyclopédique Multi-Passes pour monClair Pages.
 
 Permet de générer des pages web HTML5 massives, complexes et véritablement exhaustives
 (ex. 30+ entités avec tableaux complets et fiches détaillées) sans jamais subir de
@@ -42,7 +42,7 @@ _BATCH_TIMEOUT = httpx.Timeout(240.0, connect=20.0, pool=15.0)
 _MAX_BATCHES = 14
 _MAX_CONCURRENT_BATCHES = 4
 
-_PLAN_SYSTEM_PROMPT = """Tu es l'architecte encyclopédique de **cLAIr Pages**.
+_PLAN_SYSTEM_PROMPT = """Tu es l'architecte encyclopédique de **monClair Pages**.
 L'utilisateur souhaite générer une page web HTML5 **exhaustive, complète et très détaillée** (pouvant couvrir des dizaines d'entités, rosters, chapitres, tableaux ou fiches).
 Ta mission (Passe 1) est d'établir le **plan exhaustif complet** et de regrouper TOUTES les entités en lots de **3 à 4 éléments maximum par lot** (jusqu'à 14 lots max).
 
@@ -75,7 +75,7 @@ Réponds UNIQUEMENT par un objet JSON valide (sans markdown autour) :
   ]
 }"""
 
-_BATCH_SYSTEM_PROMPT = """Tu es un rédacteur encyclopédique et intégrateur HTML5 d'élite pour **cLAIr Pages**.
+_BATCH_SYSTEM_PROMPT = """Tu es un rédacteur encyclopédique et intégrateur HTML5 d'élite pour **monClair Pages**.
 Tu rédiges **un lot précis** d'une grande page encyclopédique déjà dotée de son propre shell HTML, CSS et JavaScript.
 
 RÈGLES STRICTES DE SORTIE :
@@ -278,7 +278,7 @@ async def _plan_encyclopedic_batches(
         raw_content = _extract_message_text((payload.get("choices") or [{}])[0].get("message")).strip()
 
     parsed = _extract_json_dict(raw_content) or {}
-    resolved_title = str(parsed.get("title") or title or prompt[:70] or "Encyclopédie cLAIr").strip()[:160]
+    resolved_title = str(parsed.get("title") or title or prompt[:70] or "Encyclopédie monClair").strip()[:160]
     subtitle = str(parsed.get("subtitle") or "Référentiel complet généré en mode encyclopédique multi-passes").strip()[:280]
     intro_html = _strip_fragment_wrappers(str(parsed.get("intro_html") or ""))
     batches = _normalize_batches(
@@ -749,7 +749,7 @@ def _assemble_multipass_html(
   <div class="mp-shell">
     <aside class="mp-sidebar">
       <div>
-        <div class="mp-brand">cLAIr Pages · Encyclopédie</div>
+        <div class="mp-brand">monClair Pages · Encyclopédie</div>
         <div class="mp-sidebar-title">{safe_title}</div>
       </div>
       <input id="mpSearch" class="mp-search" type="search" placeholder="Filtrer par race, compétence, mot-clé..." aria-label="Filtrer les sections" />
@@ -871,7 +871,7 @@ async def generate_multipass_page_html(
     if getattr(settings, "demo_mode", False) or not has_llm_access(settings, target_model):
         if raise_on_failure and not getattr(settings, "demo_mode", False):
             raise ProviderError("La génération encyclopédique multi-passes nécessite un fournisseur IA actif.")
-        demo_title = (title or clean_prompt[:70] or "Encyclopédie cLAIr").strip()
+        demo_title = (title or clean_prompt[:70] or "Encyclopédie monClair").strip()
         demo_batches = _normalize_batches(None, selected_topics=selected_topics, fallback_title=demo_title)
         demo_fragments = [
             f'<section class="mp-entry" id="{html.escape(it["id"])}" data-category="{html.escape(it["category"])}" '
@@ -929,7 +929,7 @@ async def generate_multipass_page_html(
     resolved_title = blueprint["title"]
     batches = blueprint["batches"]
     _logger.info(
-        "cLAIr Pages Multi-Passes : « %s » planifié en %d lot(s) (%d items).",
+        "monClair Pages Multi-Passes : « %s » planifié en %d lot(s) (%d items).",
         resolved_title,
         len(batches),
         sum(len(b["items"]) for b in batches),

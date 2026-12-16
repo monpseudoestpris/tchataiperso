@@ -160,14 +160,14 @@ export function ArtifactInlineCard({
                 className={styles.btn}
                 disabled={savingTarget !== null}
                 onClick={() => void handleSaveToPages()}
-                title="Envoyer dans cLAIr Pages"
+                title="Envoyer dans monClair Pages"
               >
                 {savingTarget === "page" ? (
                   <LoaderCircle size={13} className={styles.spin} />
                 ) : (
                   <FileText size={13} />
                 )}
-                <span>cLAIr Pages</span>
+                <span>monClair Pages</span>
               </button>
             </>
           )}

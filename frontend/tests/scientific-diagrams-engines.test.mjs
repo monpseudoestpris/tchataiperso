@@ -236,12 +236,26 @@ test("invariants CSS/sécurité et câblage universel de ChatDiagramBlock sur to
     "lib/diagrams/lewis-engine.ts",
     "lib/diagrams/circuit-engine.ts",
     "lib/diagrams/geometry-engine.ts",
+    "lib/diagrams/variation-engine.ts",
+    "lib/diagrams/graph-engine.ts",
+    "lib/diagrams/geo3d-engine.ts",
+    "lib/diagrams/mechanics-engine.ts",
+    "lib/diagrams/optics-engine.ts",
+    "lib/diagrams/stats-engine.ts",
+    "lib/diagrams/interval-engine.ts",
     "lib/diagrams/svg-diagram-sanitizer.ts",
     "components/diagrams/ChatDiagramBlock.tsx",
     "components/diagrams/LewisDiagramView.tsx",
     "components/diagrams/MathPlotView.tsx",
     "components/diagrams/CircuitDiagramView.tsx",
     "components/diagrams/GeometryDiagramView.tsx",
+    "components/diagrams/VariationTableView.tsx",
+    "components/diagrams/GraphDiagramView.tsx",
+    "components/diagrams/Geo3dDiagramView.tsx",
+    "components/diagrams/MechanicsDiagramView.tsx",
+    "components/diagrams/OpticsDiagramView.tsx",
+    "components/diagrams/StatsDiagramView.tsx",
+    "components/diagrams/IntervalDiagramView.tsx",
     "components/diagrams/MoleculeSmilesView.tsx",
     "components/diagrams/MermaidDiagramView.tsx",
     "components/diagrams/InlineSvgDiagramView.tsx",
@@ -366,4 +380,195 @@ test("geometry-engine garde un ratio 1:1 exact et résout projeté orthogonal, m
   assert.equal(layout.rightAngles.length, 1);
   assert.equal(layout.angles.length, 1);
   assert.equal(layout.segments[1].tickMarks.length, 1);
+});
+
+test("6 nouveaux moteurs STEM (variation, graph, geo3d, mechanics, optics, stats) + registry", () => {
+  for (const [lang, kind] of [
+    ["clair-variation", "variation"],
+    ["clair-graph", "graph"],
+    ["clair-geo3d", "geo3d"],
+    ["clair-mechanics", "mechanics"],
+    ["clair-optics", "optics"],
+    ["clair-stats", "stats"],
+  ]) {
+    assert.equal(registry.diagramKindFromLang(lang), kind);
+    assert.equal(registry.NON_CANVAS_DIAGRAM_LANGS.has(lang), true);
+  }
+  assert.equal(registry.NON_CANVAS_DIAGRAM_LANGS.has("clair-exercise"), true);
+
+  const variationEngine = loadTsModule("lib/diagrams/variation-engine.ts");
+  const varLayout = variationEngine.computeVariationLayout(
+    variationEngine.parseVariationSpec(
+      JSON.stringify({
+        title: "f(x) = x³ - 3x",
+        xValues: ["-∞", "-1", "1", "+∞"],
+        rows: [
+          { label: "f'(x)", type: "sign", values: ["+", "0", "-", "0", "+"] },
+          {
+            label: "f(x)",
+            type: "variation",
+            items: [
+              { value: "-∞", pos: "bottom" },
+              { value: "2", pos: "top" },
+              { value: "-2", pos: "bottom" },
+              { value: "+∞", pos: "top" },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  assert.equal(varLayout.arrows.length, 3);
+  assert.equal(varLayout.arrows[0].rising, true);
+  assert.equal(varLayout.arrows[1].rising, false);
+
+  const avLayout = variationEngine.computeVariationLayout(
+    variationEngine.parseVariationSpec(
+      JSON.stringify({
+        mode: "avancement",
+        equation: "CH4 + 2 O2 -> CO2 + 2 H2O",
+        species: ["CH₄", "2 O₂", "CO₂", "2 H₂O"],
+        states: [
+          { label: "Initial", x: "0", values: ["2", "4", "0", "0"] },
+          { label: "Final", x: "x_max", values: ["0", "0", "2", "4"] },
+        ],
+      }),
+    ),
+  );
+  assert.ok(avLayout.texts.some((t) => t.text.includes("CH4")));
+
+  const graphEngine = loadTsModule("lib/diagrams/graph-engine.ts");
+  const gLayout = graphEngine.computeGraphLayout(
+    graphEngine.parseGraphSpec(
+      JSON.stringify({
+        title: "Arbre de probabilités",
+        nodes: [{ id: "R", label: "Ω" }, { id: "A", label: "A" }, { id: "B", label: "Ā" }],
+        edges: [
+          { from: "R", to: "A", weight: "0,3" },
+          { from: "R", to: "B", weight: "0,7" },
+        ],
+      }),
+    ),
+  );
+  assert.equal(gLayout.nodes.length, 3);
+  assert.equal(gLayout.edges.length, 2);
+
+  const geo3dEngine = loadTsModule("lib/diagrams/geo3d-engine.ts");
+  const g3dLayout = geo3dEngine.computeGeo3dLayout(
+    geo3dEngine.parseGeo3dSpec(
+      JSON.stringify({
+        title: "Cube ABCDEFGH",
+        solid: "cube",
+        dimensions: [4, 4, 4],
+        vectors: [{ from: "A", to: "G", label: "AG" }],
+      }),
+    ),
+  );
+  assert.equal(g3dLayout.points.length, 8);
+  assert.equal(g3dLayout.edges.length, 12);
+  assert.equal(g3dLayout.vectors.length, 1);
+
+  const mechEngine = loadTsModule("lib/diagrams/mechanics-engine.ts");
+  const mLayout = mechEngine.computeMechanicsLayout(
+    mechEngine.parseMechanicsSpec(
+      JSON.stringify({
+        scene: "inclined_plane",
+        angleDeg: 30,
+        forces: [
+          { label: "P", direction: "down", decompose: true },
+          { label: "R_N", direction: "normal" },
+        ],
+      }),
+    ),
+  );
+  assert.ok(mLayout.lines.length >= 6);
+
+  const opticsEngine = loadTsModule("lib/diagrams/optics-engine.ts");
+  const oLayout = opticsEngine.computeOpticsLayout(
+    opticsEngine.parseOpticsSpec(
+      JSON.stringify({ mode: "converging_lens", focalLength: 4, objectDistance: -8, objectHeight: 2 }),
+    ),
+  );
+  assert.match(oLayout.summary, /OA' = 8\.00/);
+  assert.match(oLayout.summary, /image réelle/);
+
+  const statsEngine = loadTsModule("lib/diagrams/stats-engine.ts");
+  const sLayout = statsEngine.computeStatsLayout(
+    statsEngine.parseStatsSpec(
+      JSON.stringify({ mode: "normal", mu: 0, sigma: 1, shadeFrom: -1, shadeTo: 1 }),
+    ),
+  );
+  assert.match(sLayout.subtitle, /68\.3 %/);
+
+  const intervalEngine = loadTsModule("lib/diagrams/interval-engine.ts");
+  assert.equal(registry.diagramKindFromLang("clair-interval"), "interval");
+  const iLayout = intervalEngine.computeIntervalLayout(
+    intervalEngine.parseIntervalSpec(
+      JSON.stringify({
+        title: "Intervalles I et J",
+        intervals: [
+          { label: "I", min: -2, max: 2, minClosed: true, maxClosed: true },
+          { label: "J", min: 0, max: 5, minClosed: true, maxClosed: false },
+        ],
+        showOperation: "both",
+        showSetNotation: true,
+      }),
+    ),
+  );
+  assert.ok(iLayout.summaryLines.some((l) => l.includes("[-2 ; 2] = { x ∈ ℝ | -2 ≤ x ≤ 2 }")));
+  assert.ok(iLayout.summaryLines.some((l) => l.includes("I ∩ J = [0 ; 2]")));
+  assert.ok(iLayout.summaryLines.some((l) => l.includes("I ∪ J = [-2 ; 5[")));
+});
+
+test("clair-plot monotone cubic spline passes EXACTLY through all remarkable points", () => {
+  const plotEngine = loadTsModule("lib/diagrams/math-plot-engine.ts");
+  const pts = [
+    [-4, -5],
+    [-2, 2],
+    [-1, 3.5],
+    [0, 4],
+    [1, 2],
+    [2, 0],
+    [3, -0.5],
+    [4, 2],
+    [5, 5.5],
+  ];
+  const fn = plotEngine.compileMonotoneSpline(pts);
+  for (const [x, y] of pts) {
+    assert.ok(Math.abs(fn(x) - y) < 1e-9, `Expected f(${x}) === ${y}, got ${fn(x)}`);
+  }
+  assert.ok(Number.isNaN(fn(-4.5)));
+  assert.ok(Number.isNaN(fn(5.5)));
+
+  const spec = plotEngine.parsePlotSpec(
+    JSON.stringify({
+      title: "Courbe représentative Cf sur [-4 ; 5]",
+      domain: [-5, 6],
+      functions: [{ label: "Cf", points: pts }],
+      points: pts.map(([x, y], idx) => ({ x, y, label: `P${idx}` })),
+    }),
+  );
+  const layout = plotEngine.buildPlotGeometry(spec);
+  assert.equal(layout.curves.length, 1);
+  assert.ok(layout.curves[0].paths.length >= 1);
+  // Le cadrage vertical ne doit jamais couper les bornes d'une courbe bornée ([-5, 5.5])
+  assert.ok(layout.yDomain[0] <= -5, `yMin ${layout.yDomain[0]} clipped -5`);
+  assert.ok(layout.yDomain[1] >= 5.5, `yMax ${layout.yDomain[1]} clipped 5.5`);
+
+  // Auto-routage clair-graph avec payload de courbe de fonction -> plot
+  const registry = loadTsModule("lib/diagrams/diagram-registry.ts");
+  assert.equal(
+    registry.resolveEffectiveDiagramKind(
+      "graph",
+      JSON.stringify({ title: "Courbe Cf", domain: [-4, 5], functions: [{ label: "Cf", points: pts }] }),
+    ),
+    "plot",
+  );
+  assert.equal(
+    registry.resolveEffectiveDiagramKind(
+      "graph",
+      JSON.stringify({ nodes: [{ id: "A" }, { id: "B" }], edges: [{ from: "A", to: "B" }] }),
+    ),
+    "graph",
+  );
 });

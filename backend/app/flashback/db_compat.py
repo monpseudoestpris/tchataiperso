@@ -78,7 +78,7 @@ class EmbeddingJsonVector(TypeDecorator[list[float]]):
 
 
 class FlashbackDbAdapter:
-    """Adaptateur léger autour du couple `(engine, sessionmaker)` de clAIr."""
+    """Adaptateur léger autour du couple `(engine, sessionmaker)` de monClair."""
 
     def __init__(self, engine: Engine, session_factory: sessionmaker[Session]) -> None:
         self.engine = engine
@@ -115,7 +115,7 @@ def get_fb_db_adapter(request: Request) -> FlashbackDbAdapter:
 
 
 def get_fb_db_session(request: Request) -> Iterator[Session]:
-    """Dépendance FastAPI auto-commit / auto-rollback sur la session SQLAlchemy de clAIr."""
+    """Dépendance FastAPI auto-commit / auto-rollback sur la session SQLAlchemy de monClair."""
     db_adapter = get_fb_db_adapter(request)
     with db_adapter.session_scope() as session:
         yield session

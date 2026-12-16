@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Ban, BookOpen, Brush, Check, CircleAlert, Coins, Copy, Download, Eraser, Expand, ExternalLink, Eye, FileCode2, Grid2x2, ImagePlus,
   Layers, LoaderCircle, Maximize2, Minimize2, Paintbrush, RefreshCw, Replace, RotateCcw, Scissors, SlidersHorizontal, Sparkles, Star, Trash2, Type, Undo2, Upload, WandSparkles, X,
@@ -582,12 +582,16 @@ export function ImageStudioModal({
   const [dynamicImageModels, setDynamicImageModels] = useState<ImageModel[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
 
-  const availableImageModels =
-    dynamicImageModels.length > 0
-      ? dynamicImageModels
-      : (config?.image_models && config.image_models.length > 0
-          ? config.image_models
-          : [{ id: "ideogram-4-5", name: "Ideogram 4.5 (Dernière génération)", provider: "ideogram" as const }]);
+  const configImageModels = config?.image_models;
+  const availableImageModels = useMemo(
+    () =>
+      dynamicImageModels.length > 0
+        ? dynamicImageModels
+        : (configImageModels && configImageModels.length > 0
+            ? configImageModels
+            : [{ id: "ideogram-4-5", name: "Ideogram 4.5 (Dernière génération)", provider: "ideogram" as const }]),
+    [dynamicImageModels, configImageModels],
+  );
 
   const initialGenModel = config?.default_image_model || availableImageModels[0]?.id || "ideogram-4-5";
   const [generationModel, setGenerationModel] = useState<string>(initialGenModel);
@@ -657,8 +661,6 @@ export function ImageStudioModal({
     availableImageModels.find(m => m.id === "ideogram-4-5")
     || availableImageModels.find(m => m.provider === "ideogram")
     || { id: "ideogram-4-5", name: "Ideogram 4.5", provider: "ideogram" as const };
-  const topModels = availableImageModels.filter(m => m.is_top);
-  const otherModels = availableImageModels.filter(m => !m.is_top);
 
   useEffect(() => {
     let cancelled = false;

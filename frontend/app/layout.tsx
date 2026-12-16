@@ -37,7 +37,7 @@ const fontFunHand = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "clAIr — votre espace IA",
+  title: "monClair — votre espace IA",
   description: "Un espace personnel pour discuter, explorer et garder le fil avec vos modèles IA.",
 };
 

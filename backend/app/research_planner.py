@@ -1,6 +1,6 @@
 """Planificateur de recherche par sous-questions et preuves attendues (ResearchPlanner).
 
-Architecture cLAIr DeepSearch V2 — Evidence First.
+Architecture monClair DeepSearch V2 — Evidence First.
 Gère la décomposition d'un objectif de recherche en sous-questions ciblées,
 le suivi de leur état de couverture (NOT_STARTED, SEARCHING, PARTIAL, COVERED)
 et l'audit des preuves collectées dans l'Evidence Ledger.

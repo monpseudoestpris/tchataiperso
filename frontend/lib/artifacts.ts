@@ -2,7 +2,7 @@
  * Protocole natif `<clair-artifact>` & runtime d'inspection Click-to-Edit (`ADR-0006`).
  *
  * Unifie le pattern Artifact à travers le Tchat principal, CodeCanvas, Mes Composants
- * et cLAIr Pages sans aucune dépendance externe.
+ * et monClair Pages sans aucune dépendance externe.
  */
 
 export type ArtifactKind = "html" | "svg" | "markdown" | "code";

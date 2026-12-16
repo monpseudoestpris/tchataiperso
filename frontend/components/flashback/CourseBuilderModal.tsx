@@ -90,7 +90,7 @@ export function CourseBuilderModal({
     targetCourse?.native_language ?? initialTheme?.native_language ?? (defaultNativeLanguage || "fr"),
   );
   const [targetLanguage, setTargetLanguage] = useState(
-    targetCourse?.target_language ?? initialTheme?.target_language ?? "en",
+    targetCourse?.target_language || initialTheme?.target_language || "en",
   );
   const [customInstruction, setCustomInstruction] = useState("");
   const [generateIllustrations, setGenerateIllustrations] = useState(false);
@@ -182,14 +182,14 @@ export function CourseBuilderModal({
         theme_title:
           themeMode === "existing" && chosenTheme
             ? chosenTheme.title
-            : newThemeTitle.trim() || topic.trim(),
+            : (newThemeTitle.trim() || topic.trim()).slice(0, 200),
         topic: topic.trim(),
         expertise_level: expertiseLevel,
         expertise_detail: expertiseDetail.trim(),
         format_depth: formatDepth,
         course_mode: courseMode,
         native_language: nativeLanguage,
-        target_language: courseMode === "language" ? targetLanguage : null,
+        target_language: courseMode === "language" ? targetLanguage || "en" : null,
         custom_instruction: customInstruction.trim(),
         generate_illustrations: generateIllustrations,
         include_youtube_videos: includeYoutubeVideos,

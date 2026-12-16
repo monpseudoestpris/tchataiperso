@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -45,6 +45,16 @@ export function LearnFlashcards({ flashcards: initialFlashcards, title, subtitle
   const currentCard = cards[currentIndex] || cards[0];
   const total = cards.length;
 
+  const handlePrev = useCallback(() => {
+    setIsFlipped(false);
+    setCurrentIndex((prev) => (prev > 0 ? prev - 1 : cards.length - 1));
+  }, [cards.length]);
+
+  const handleNext = useCallback(() => {
+    setIsFlipped(false);
+    setCurrentIndex((prev) => (prev < cards.length - 1 ? prev + 1 : 0));
+  }, [cards.length]);
+
   // Raccourcis clavier (Espace, Flèche gauche, Flèche droite)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -65,20 +75,10 @@ export function LearnFlashcards({ flashcards: initialFlashcards, title, subtitle
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [viewMode, currentIndex, cards.length]);
+  }, [viewMode, handlePrev, handleNext]);
 
   function handleFlip() {
     setIsFlipped((prev) => !prev);
-  }
-
-  function handlePrev() {
-    setIsFlipped(false);
-    setCurrentIndex((prev) => (prev > 0 ? prev - 1 : cards.length - 1));
-  }
-
-  function handleNext() {
-    setIsFlipped(false);
-    setCurrentIndex((prev) => (prev < cards.length - 1 ? prev + 1 : 0));
   }
 
   function handleMarkMastered(cardId: number, e?: React.MouseEvent) {

@@ -1128,8 +1128,8 @@ function JarvisHudSession({
             type="button"
             className={styles.iconBtn}
             onClick={toggleHudTheme}
-            aria-label="Basculer entre le cockpit Stark sombre et le thème actif de cLAIr"
-            title={hudTheme === "stark" ? "Passer au thème actif cLAIr" : "Revenir au cockpit Stark sombre"}
+            aria-label="Basculer entre le cockpit Stark sombre et le thème actif de monClair"
+            title={hudTheme === "stark" ? "Passer au thème actif monClair" : "Revenir au cockpit Stark sombre"}
           >
             <SunMoon size={15} />
           </button>

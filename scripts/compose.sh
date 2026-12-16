@@ -97,7 +97,7 @@ PY
 fi
 print_site_link() {
   local site_url='http://localhost:3001'
-  printf '\ncLAIr — ouvrir le site : '
+  printf '\nmonClair — ouvrir le site : '
   if [[ -t 1 ]]; then
     # OSC 8 rend le lien cliquable dans les terminaux compatibles.
     printf '\033]8;;%s\033\\%s\033]8;;\033\\\n' "$site_url" "$site_url"

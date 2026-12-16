@@ -27,6 +27,116 @@ _PUBLISHER_NOISE_RE = re.compile(
     re.IGNORECASE,
 )
 _PRESCRIPT_RE = re.compile(r"\\prescript\s*\{([^{}]+)\}\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
+_MATH_SPAN_RE = re.compile(
+    r"(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))"
+)
+_HTML_ENTITY_IN_MATH_RE = re.compile(
+    r"&(?:#x([0-9a-fA-F]{1,6})|#(\d{1,7})|([A-Za-z][A-Za-z0-9]{1,15}));"
+)
+_HTML_ENTITY_TO_LATEX: dict[str, str] = {
+    "infin": r"\infty",
+    "le": r"\le",
+    "leq": r"\leq",
+    "ge": r"\ge",
+    "geq": r"\geq",
+    "ne": r"\ne",
+    "neq": r"\neq",
+    "lt": "<",
+    "gt": ">",
+    "minus": "-",
+    "times": r"\times",
+    "divide": r"\div",
+    "plusmn": r"\pm",
+    "middot": r"\cdot",
+    "sdot": r"\cdot",
+    "asymp": r"\approx",
+    "equiv": r"\equiv",
+    "rarr": r"\rightarrow",
+    "larr": r"\leftarrow",
+    "harr": r"\leftrightarrow",
+    "rArr": r"\Rightarrow",
+    "lArr": r"\Leftarrow",
+    "hArr": r"\Leftrightarrow",
+    "isin": r"\in",
+    "notin": r"\notin",
+    "cup": r"\cup",
+    "cap": r"\cap",
+    "sub": r"\subset",
+    "sube": r"\subseteq",
+    "empty": r"\emptyset",
+    "forall": r"\forall",
+    "exist": r"\exists",
+    "nabla": r"\nabla",
+    "part": r"\partial",
+    "sum": r"\sum",
+    "prod": r"\prod",
+    "int": r"\int",
+    "deg": r"^{\circ}",
+    "nbsp": " ",
+    "thinsp": " ",
+    "ensp": " ",
+    "emsp": " ",
+    "alpha": r"\alpha",
+    "beta": r"\beta",
+    "gamma": r"\gamma",
+    "Gamma": r"\Gamma",
+    "delta": r"\delta",
+    "Delta": r"\Delta",
+    "epsilon": r"\epsilon",
+    "zeta": r"\zeta",
+    "eta": r"\eta",
+    "theta": r"\theta",
+    "Theta": r"\Theta",
+    "iota": r"\iota",
+    "kappa": r"\kappa",
+    "lambda": r"\lambda",
+    "Lambda": r"\Lambda",
+    "mu": r"\mu",
+    "nu": r"\nu",
+    "xi": r"\xi",
+    "Xi": r"\Xi",
+    "pi": r"\pi",
+    "Pi": r"\Pi",
+    "rho": r"\rho",
+    "sigma": r"\sigma",
+    "Sigma": r"\Sigma",
+    "tau": r"\tau",
+    "upsilon": r"\upsilon",
+    "phi": r"\phi",
+    "Phi": r"\Phi",
+    "chi": r"\chi",
+    "psi": r"\psi",
+    "Psi": r"\Psi",
+    "omega": r"\omega",
+    "Omega": r"\Omega",
+}
+_UNICODE_TO_LATEX: dict[str, str] = {
+    "∞": r"\infty",
+    "≤": r"\le",
+    "≥": r"\ge",
+    "≠": r"\ne",
+    "×": r"\times",
+    "÷": r"\div",
+    "±": r"\pm",
+    "−": "-",
+    "·": r"\cdot",
+    "≈": r"\approx",
+    "≡": r"\equiv",
+    "→": r"\rightarrow",
+    "←": r"\leftarrow",
+    "↔": r"\leftrightarrow",
+    "⇒": r"\Rightarrow",
+    "⇐": r"\Leftarrow",
+    "⇔": r"\Leftrightarrow",
+    "∈": r"\in",
+    "∉": r"\notin",
+    "∪": r"\cup",
+    "∩": r"\cap",
+    "∅": r"\emptyset",
+    "∀": r"\forall",
+    "∃": r"\exists",
+    "\u00a0": " ",
+}
 
 _LEVEL_LABELS: dict[str, str] = {
     "debutant": "Débutant",
@@ -219,8 +329,41 @@ class PrestigeCourseMeta:
     estimated_minutes: int | None = None
 
 
-def _normalize_katex_macros(raw: str) -> str:
-    return _PRESCRIPT_RE.sub(r"{}^{\1}_{\2}\\!\3", raw)
+def _replace_html_entities_in_math(math_text: str) -> str:
+    if "&" not in math_text:
+        return math_text
+
+    def _sub(match: re.Match[str]) -> str:
+        hex_code, dec_code, named = match.group(1), match.group(2), match.group(3)
+        replacement: str | None = None
+        if named:
+            replacement = _HTML_ENTITY_TO_LATEX.get(named)
+        else:
+            try:
+                cp = int(hex_code, 16) if hex_code else int(dec_code or "", 10)
+            except ValueError:
+                cp = 0
+            if 0 < cp <= 0x10FFFF:
+                ch = chr(cp)
+                replacement = _UNICODE_TO_LATEX.get(ch, r"\&" if ch == "&" else ch)
+        if replacement is None:
+            return match.group(0)
+        end = match.end()
+        next_ch = math_text[end] if end < len(math_text) else ""
+        if replacement.startswith("\\") and replacement[-1].isalpha() and next_ch.isalpha():
+            return f"{replacement} "
+        return replacement
+
+    return _HTML_ENTITY_IN_MATH_RE.sub(_sub, math_text)
+
+
+def _normalize_katex_macros(raw: str, *, inside_math: bool = False) -> str:
+    normalized = _PRESCRIPT_RE.sub(r"{}^{\1}_{\2}\\!\3", raw)
+    if "&" not in normalized:
+        return normalized
+    if inside_math:
+        return _replace_html_entities_in_math(normalized)
+    return _MATH_SPAN_RE.sub(lambda m: _replace_html_entities_in_math(m.group(0)), normalized)
 
 
 def _format_inline(raw_line: str) -> str:
@@ -721,7 +864,7 @@ def _render_markdown_body(
 
         if in_math_block:
             if stripped in {"$$", r"\]"}:
-                joined_math = _normalize_katex_macros("\n".join(math_lines).strip())
+                joined_math = _normalize_katex_macros("\n".join(math_lines).strip(), inside_math=True)
                 if joined_math:
                     blocks.append(f'<div class="math-block">$${html.escape(joined_math, quote=False)}$$</div>')
                 math_lines.clear()
@@ -732,7 +875,7 @@ def _render_markdown_body(
                 tail_clean = stripped[:-2].rstrip()
                 if tail_clean:
                     math_lines.append(tail_clean)
-                joined_math = _normalize_katex_macros("\n".join(math_lines).strip())
+                joined_math = _normalize_katex_macros("\n".join(math_lines).strip(), inside_math=True)
                 if joined_math:
                     blocks.append(f'<div class="math-block">$${html.escape(joined_math, quote=False)}$$</div>')
                 math_lines.clear()
@@ -762,7 +905,7 @@ def _render_markdown_body(
             _flush_list()
             _flush_quote()
             _flush_table()
-            inner_math = _normalize_katex_macros(stripped[2:-2].strip())
+            inner_math = _normalize_katex_macros(stripped[2:-2].strip(), inside_math=True)
             blocks.append(f'<div class="math-block">$${html.escape(inner_math, quote=False)}$$</div>')
             idx += 1
             continue
@@ -944,8 +1087,9 @@ def _render_markdown_body(
     if in_code_block and code_lines:
         blocks.append(f"<pre><code>{html.escape(chr(10).join(code_lines), quote=False)}</code></pre>")
     if in_math_block and math_lines:
+        eof_math = _normalize_katex_macros(chr(10).join(math_lines).strip(), inside_math=True)
         blocks.append(
-            f'<div class="math-block">$${html.escape(chr(10).join(math_lines).strip(), quote=False)}$$</div>'
+            f'<div class="math-block">$${html.escape(eof_math, quote=False)}$$</div>'
         )
     _flush_list()
     _flush_quote()

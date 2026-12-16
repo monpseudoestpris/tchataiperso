@@ -2,13 +2,10 @@
 
 import { useState } from "react";
 import {
-  Award,
   Check,
   CheckCircle2,
-  HelpCircle,
   Lightbulb,
   RotateCcw,
-  Sparkles,
   Trophy,
   X,
   Eye,

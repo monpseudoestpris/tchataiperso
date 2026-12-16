@@ -1,4 +1,4 @@
-"""Routeur `/api/flashback` pour l'identité session clAIr (`GET /auth/me`) et le profil élève (`GET/PUT /profile`)."""
+"""Routeur `/api/flashback` pour l'identité session monClair (`GET /auth/me`) et le profil élève (`GET/PUT /profile`)."""
 
 from __future__ import annotations
 

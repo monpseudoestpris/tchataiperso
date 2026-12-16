@@ -491,7 +491,7 @@ def export_slide_deck_to_clair_presentations(
     settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
     db: Session = Depends(get_fb_db_session),
 ) -> dict[str, Any]:
-    """Pont Studio Cours -> Studio Présentations de clAIr (copie deck, notes et visuels éventuels)."""
+    """Pont Studio Cours -> Studio Présentations de monClair (copie deck, notes et visuels éventuels)."""
     deck = db.execute(
         select(FbSlideDeck).where(
             FbSlideDeck.id == deck_id,

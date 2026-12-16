@@ -22,6 +22,7 @@ import {
   useBackgroundTask,
 } from "@/lib/flashback/backgroundJobsStore";
 import {
+  COMMENTARY_EXERCISE_MODES,
   completeCommentarySession,
   createCommentarySession,
   createFlashcardsFromCommentary,
@@ -33,6 +34,7 @@ import {
   proposeCommentaryTopics,
   requestCommentaryAssist,
   submitCommentaryReply,
+  type CommentaryExerciseMode,
   type CommentaryMediaType,
   type CommentarySessionDto,
   type CommentarySessionSummaryDto,
@@ -104,6 +106,7 @@ function CommentaryLabScoped({
   const [showDossierOnEval, setShowDossierOnEval] = useState(false);
 
   // Configuration d'un nouveau commentaire (étape 1)
+  const [exerciseMode, setExerciseMode] = useState<CommentaryExerciseMode>("corpus_commentary");
   const [difficultyLevel, setDifficultyLevel] = useState<number>(3);
   const [docCount, setDocCount] = useState<number>(2);
   const [questionCount, setQuestionCount] = useState<number>(3);
@@ -254,6 +257,7 @@ function CommentaryLabScoped({
         const res = await proposeCommentaryTopics(themeId, {
           focusPrompt: currentFocus,
           excludeTitles: exclude,
+          exerciseMode,
           signal,
         });
         const mergedSeen = Array.from(
@@ -296,6 +300,7 @@ function CommentaryLabScoped({
           docCount,
           questionCount,
           preferredMedia: media,
+          exerciseMode,
           signal,
         });
         setActiveSession(created);
@@ -578,7 +583,38 @@ function CommentaryLabScoped({
       {!activeSession && (
         <div className={cStyles.paneScroll}>
           <div className={cStyles.setupCard}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--ink-primary)" }}>
+                Format d&apos;entraînement (Professeur Agrégé · toutes matières)
+              </h3>
+              <p style={{ margin: "0.18rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
+                Choisis un atelier : corpus de 2–3 textes à commenter, rédaction d&apos;introduction, conclusion ou problématique &amp; plan, avec allers-retours guidés et bilan /20.
+              </p>
+            </div>
+            <div className={cStyles.difficultyRow} role="radiogroup" aria-label="Format d'entraînement littéraire et SHS">
+              {COMMENTARY_EXERCISE_MODES.map((m) => {
+                const selected = exerciseMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`${cStyles.difficultyPill} ${selected ? cStyles.difficultyPillActive : ""}`}
+                    onClick={() => {
+                      setExerciseMode(m.id);
+                      setDocCount(m.defaultDocs);
+                      setQuestionCount(m.defaultQuestions);
+                    }}
+                  >
+                    <strong style={{ fontSize: "0.84rem" }}>{m.label}</strong>
+                    <span className={cStyles.difficultyMeta}>{m.shortDesc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.35rem" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--ink-primary)" }}>
                   1. Calibrage de l&apos;épreuve (Difficulté 1 à 5)
@@ -678,7 +714,38 @@ function CommentaryLabScoped({
           </div>
 
           <div className={cStyles.setupCard}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--ink-primary)" }}>
+                Format d&apos;entraînement (Professeur Agrégé · toutes matières)
+              </h3>
+              <p style={{ margin: "0.18rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
+                Choisis un atelier : corpus de 2–3 textes à commenter, rédaction d&apos;introduction, conclusion ou problématique &amp; plan, avec allers-retours guidés et bilan /20.
+              </p>
+            </div>
+            <div className={cStyles.difficultyRow} role="radiogroup" aria-label="Format d'entraînement littéraire et SHS">
+              {COMMENTARY_EXERCISE_MODES.map((m) => {
+                const selected = exerciseMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`${cStyles.difficultyPill} ${selected ? cStyles.difficultyPillActive : ""}`}
+                    onClick={() => {
+                      setExerciseMode(m.id);
+                      setDocCount(m.defaultDocs);
+                      setQuestionCount(m.defaultQuestions);
+                    }}
+                  >
+                    <strong style={{ fontSize: "0.84rem" }}>{m.label}</strong>
+                    <span className={cStyles.difficultyMeta}>{m.shortDesc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.35rem" }}>
               <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--ink-primary)" }}>
                 2. Choisis un des 10 sujets ou saisis un sujet libre
               </h3>

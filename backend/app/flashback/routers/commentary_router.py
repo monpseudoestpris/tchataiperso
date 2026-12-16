@@ -38,11 +38,17 @@ from app.flashback.vault import build_safe_binary_headers
 router = APIRouter(prefix="/api/flashback/commentary", tags=["flashback-commentary"])
 
 
+CommentaryExerciseMode = Literal[
+    "corpus_commentary", "introduction", "conclusion", "essay_plan"
+]
+
+
 class ProposeTopicsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     focus_prompt: str = Field(default="", max_length=600)
     exclude_titles: list[str] = Field(default_factory=list, max_length=50)
+    exercise_mode: CommentaryExerciseMode = "corpus_commentary"
 
 
 class CreateCommentarySessionRequest(BaseModel):
@@ -56,6 +62,7 @@ class CreateCommentarySessionRequest(BaseModel):
     preferred_media: list[Literal["text", "chart", "table", "image"]] = Field(
         default_factory=list, max_length=4
     )
+    exercise_mode: CommentaryExerciseMode = "corpus_commentary"
 
 
 class SubmitQuestionReplyRequest(BaseModel):
@@ -88,6 +95,7 @@ def propose_topics_endpoint(
             theme_id=theme_id,
             focus_prompt=payload.focus_prompt,
             exclude_titles=payload.exclude_titles,
+            exercise_mode=payload.exercise_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -117,6 +125,7 @@ def create_session_endpoint(
             doc_count=payload.doc_count,
             question_count=payload.question_count,
             preferred_media=list(payload.preferred_media),
+            exercise_mode=payload.exercise_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

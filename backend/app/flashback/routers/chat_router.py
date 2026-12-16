@@ -48,6 +48,7 @@ class SendChatTurnRequest(BaseModel):
     question: str | None = Field(default=None, max_length=16_000)
     content: str | None = Field(default=None, max_length=16_000)
     requires_deep_proof: bool = False
+    difficulty_level: int | None = Field(default=None, ge=1, le=10)
 
     @model_validator(mode="after")
     def _ensure_question_present(self) -> "SendChatTurnRequest":
@@ -221,6 +222,7 @@ def stream_chat_turn_sse(
                 user_id=current_user.id,
                 user_question=question_text,
                 requires_deep_proof=payload.requires_deep_proof,
+                difficulty_level=payload.difficulty_level,
                 settings=settings,
                 vertex=vertex,
             )

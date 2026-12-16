@@ -4,7 +4,7 @@ Combine en une seule boucle compatible Vertex AI & OpenRouter :
 - Le séparateur temps réel `HybridStreamSplitter` (`---HUD---`) isolant la synthèse orale (lue en TTS)
   du panneau riche Markdown (tableaux Screener, liens `clair-finance://`, code, schémas, sources).
 - Les 8 outils de l'entrepôt Finance (`finance_screener_query`, `finance_get_stock_dossier`, watchlists, indices…).
-- La recherche web SearXNG (`jarvis_web_search`), les Studios cLAIr (`studio_*`), la délégation non-bloquante
+- La recherche web SearXNG (`jarvis_web_search`), les Studios monClair (`studio_*`), la délégation non-bloquante
   Hermes (`jarvis_delegate_hermes`) et les actions perso sécurisées (`jarvis_personal_*`, `jarvis_system_status`, `jarvis_trigger_webhook`).
 - L'émission automatique d'un accusé vocal court (`speech_ack`) mis en cache mémoire dès qu'un outil dépasse ~600 ms.
 """
@@ -279,7 +279,7 @@ JARVIS_PERSONAL_TOOLS: list[dict[str, Any]] = [
         "function": {
             "name": "jarvis_system_status",
             "description": (
-                "Vérifie l'état interne de cLAIr en lecture seule : santé de la base SQL, inventaire et "
+                "Vérifie l'état interne de monClair en lecture seule : santé de la base SQL, inventaire et "
                 "synchronisation de l'entrepôt Finance (`finance_warehouse.db`), état du connecteur Hermes, "
                 "notes et rappels actifs."
             ),
@@ -363,7 +363,7 @@ def format_jarvis_tool_status(fn_name: str, args: dict[str, Any]) -> str:
     if fn_name == "jarvis_personal_reminders":
         return "⏰ Gestion des rappels Jarvis…"
     if fn_name == "jarvis_system_status":
-        return "🩺 Diagnostic interne de cLAIr…"
+        return "🩺 Diagnostic interne de monClair…"
     if fn_name == "jarvis_trigger_webhook":
         return f"⚡ Déclenchement du webhook « {args.get('slug', '')} »…"
     return f"Exécution de `{fn_name}`…"

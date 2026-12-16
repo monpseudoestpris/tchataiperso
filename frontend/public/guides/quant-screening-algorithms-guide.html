@@ -121,7 +121,7 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
         <li><a href="#biais">14. Biais Point-in-Time, McLean-Pontiff &amp; Krachs</a></li>
       </ul>
     </nav>
-    <div class="side-foot">Synthèse méthodologique intégrale (MSCI, AQR, Fama-French, TUM, O'Shaughnessy, Minervini, Weinstein, López de Prado) reliée au Screener cLAIr.</div>
+    <div class="side-foot">Synthèse méthodologique intégrale (MSCI, AQR, Fama-French, TUM, O'Shaughnessy, Minervini, Weinstein, López de Prado) reliée au Screener monClair.</div>
   </aside>
 
   <div class="content">
@@ -206,12 +206,12 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
       <p>Avant tout calcul comptable, un screener exploitable écarte les titres impossibles à négocier sans fort décalage de prix (<em>slippage</em>) :</p>
       <ul>
         <li><strong>Capitalisation boursière minimale :</strong> typiquement ≥ 200 à 500 M€/$ en gestion institutionnelle (ou ≥ 50 M€ pour les poches <em>Small-Caps</em> dédiées).</li>
-        <li><strong>Volume quotidien moyen échangé en devise (ADTV) :</strong> souvent ≥ 1 M$/j pour un fonds actif (≥ 150 k€/j par défaut dans les pré-filtres d'hygiène du Screener cLAIr), ou les 90 % les plus liquides sur 12 mois dans les indices MSCI.</li>
+        <li><strong>Volume quotidien moyen échangé en devise (ADTV) :</strong> souvent ≥ 1 M$/j pour un fonds actif (≥ 150 k€/j par défaut dans les pré-filtres d'hygiène du Screener monClair), ou les 90 % les plus liquides sur 12 mois dans les indices MSCI.</li>
         <li><strong>Ratio d'illiquidité d'Amihud (2002) :</strong> mesure l'impact de prix moyen par unité de volume monétaire échangé sur une fenêtre de <em>D</em> séances :</li>
       </ul>
       <div class="formula">
         ILLIQ<sub>i,y</sub> = (1 / D<sub>i,y</sub>) × ∑<sub>t=1..D</sub> ( |R<sub>i,t</sub>| / VOLD<sub>i,t</sub> )
-        <span class="caption">Où |R<sub>i,t</sub>| est le rendement quotidien absolu et VOLD<sub>i,t</sub> le volume quotidien en devise (exprimé en % d'impact par M€ échangé dans cLAIr : <code>amihud_illiq</code>).</span>
+        <span class="caption">Où |R<sub>i,t</sub>| est le rendement quotidien absolu et VOLD<sub>i,t</sub> le volume quotidien en devise (exprimé en % d'impact par M€ échangé dans monClair : <code>amihud_illiq</code>).</span>
       </div>
       <p>Un ratio d'Amihud élevé trahit un carnet d'ordres étroit où un ordre modeste déplace violemment le cours. <strong>Deux biais pratiques doivent être surveillés :</strong> la formule standard ignore les séances à volume nul (qui traduisent pourtant une illiquidité extrême, d'où le compteur complémentaire <code>zero_vol_days_pct</code>) et peut baisser artificiellement lors d'un krach lorsque des volumes de panique gonflent temporairement le dénominateur.</p>
 
@@ -231,7 +231,7 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
       <p><strong>Neutralisation sectorielle :</strong> un PER de 15 est élevé pour une banque mais très bas pour un éditeur SaaS. Les moteurs institutionnels recalculent donc le score au sein de chaque secteur GICS : <code>z_sec = (x − μ_sec) / σ_sec</code>. Pour transformer ensuite un Z-score centré sur 0 en multiplicateur strictement positif sans asymétrie destructrice, MSCI applique la formule non linéaire :</p>
       <div class="formula">
         Score<sub>MSCI</sub>(Z) = 1 + Z &nbsp;si Z ≥ 0 &nbsp;&nbsp;|&nbsp;&nbsp; (1 − Z)<sup>−1</sup> &nbsp;si Z &lt; 0
-        <span class="caption">Activé à la demande dans le Screener cLAIr via le mode <strong>Z-Score MSCI</strong> et l'option <strong>Neutralisation sectorielle</strong>, accompagné de règles de tampon (<em>buffer rules</em> 50–60 %) pour limiter la rotation lors des rebalancements.</span>
+        <span class="caption">Activé à la demande dans le Screener monClair via le mode <strong>Z-Score MSCI</strong> et l'option <strong>Neutralisation sectorielle</strong>, accompagné de règles de tampon (<em>buffer rules</em> 50–60 %) pour limiter la rotation lors des rebalancements.</span>
       </div>
 
       <!-- CHAPITRE 4 -->
@@ -368,7 +368,7 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
               <th>Secteur</th>
               <th>Pourquoi les ratios standards échouent</th>
               <th>Métriques dédiées reconnues</th>
-              <th>Lecture institutionnelle (&amp; champs cLAIr)</th>
+              <th>Lecture institutionnelle (&amp; champs monClair)</th>
             </tr>
           </thead>
           <tbody>
@@ -437,7 +437,7 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
               <th>Algorithme / Pattern</th>
               <th>Phénomène capturé</th>
               <th>Règle mathématique / structurelle</th>
-              <th>Activation &amp; Champ Screener cLAIr</th>
+              <th>Activation &amp; Champ Screener monClair</th>
             </tr>
           </thead>
           <tbody>
@@ -560,7 +560,7 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
         </table>
       </div>
 
-      <p><strong>Scoring intégré vs juxtaposition de poches :</strong> mélanger séparément un portefeuille Value et un portefeuille Momentum peut amener à détenir un titre très décoté mais en chute libre. Les architectures intégrées utilisent un composite par titre (ex. <strong>MSCI LibertyQ</strong> : <code>0,50·Z_Qualité + 0,30·Z_Valeur + 0,10·Z_Momentum + 0,10·Z_LowVol</code>) complété d'un <strong>verrou non linéaire anti-value trap</strong> (<code>Timing = min(Score Valeur, Score Momentum)</code> ou plafonnement du score global sous un seuil critique de momentum, activable dans le Screener cLAIr).</p>
+      <p><strong>Scoring intégré vs juxtaposition de poches :</strong> mélanger séparément un portefeuille Value et un portefeuille Momentum peut amener à détenir un titre très décoté mais en chute libre. Les architectures intégrées utilisent un composite par titre (ex. <strong>MSCI LibertyQ</strong> : <code>0,50·Z_Qualité + 0,30·Z_Valeur + 0,10·Z_Momentum + 0,10·Z_LowVol</code>) complété d'un <strong>verrou non linéaire anti-value trap</strong> (<code>Timing = min(Score Valeur, Score Momentum)</code> ou plafonnement du score global sous un seuil critique de momentum, activable dans le Screener monClair).</p>
 
       <!-- CHAPITRE 14 -->
       <h2 id="biais">14. Limites critiques, biais de backtest et gestion des régimes de marché</h2>
@@ -591,11 +591,11 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
 
       <p>Pour séparer un vrai moteur économique d'un artefact de sur-optimisation, Bailey &amp; López de Prado imposent trois tests : le <strong>Deflated Sharpe Ratio (DSR)</strong> (pénalisant le nombre de variantes testées et la non-normalité), la <strong>Probability of Backtest Overfitting (PBO &lt; 50 %)</strong> par validation croisée purgée combinatoire (CPCV), et la <strong>Walk-Forward Efficiency (WFE ≥ 50 %)</strong> sur fenêtres glissantes.</p>
 
-      <h3>C. Krachs de momentum, coûts de rotation et synthèse pratique dans cLAIr</h3>
+      <h3>C. Krachs de momentum, coûts de rotation et synthèse pratique dans monClair</h3>
       <p>Daniel &amp; Moskowitz (2016) montrent que le facteur Momentum souffre d'une asymétrie négative sévère (<em>skewness</em> −4,70 en long-short, −0,82 sur la jambe acheteuse) : 14 des 15 pires mois historiques surviennent lors des rebonds violents post-marché baissier (1932, 2009) quand les valeurs massacrées à fort bêta explosent. La parade de <strong>Barroso &amp; Santa-Clara (2015)</strong> consiste à moduler l'exposition inversement à la volatilité réalisée récente (<em>volatility scaling</em>). Par ailleurs, les stratégies à rotation modérée (Qualité annuelle, Conservative Formula trimestrielle) préservent beaucoup mieux leur alpha net de frais et de fiscalité que le momentum pur ou le PEAD (100 à 200 %+ de rotation annuelle).</p>
 
       <div class="clair-box">
-        <p><strong>Application directe dans l'onglet Screener de cLAIr :</strong> toutes les métriques et stratégies de ce guide — ratio d'Amihud, Z-Score MSCI, neutralisation sectorielle, verrou Anti-Value Trap, Altman Z'' adapté, FS-Score `/10`, accruals TATA, ROIIC, FFO/LTV (REITs), ROTCE (Banques), Rule of 40 hors SBC, Momentum 12-1, Volatilité 36M, Frog-in-the-Pan ID, surprise SUE, Weinstein Phase 2 + Mansfield RS, Minervini 8 règles, TTM Squeeze, VCP, ATR5/60 et Pocket Pivot — sont directement filtrables, triables et disponibles sous forme de <strong>Presets prêts à l'emploi</strong> (100 % calculés localement, 0 crédit API).</p>
+        <p><strong>Application directe dans l'onglet Screener de monClair :</strong> toutes les métriques et stratégies de ce guide — ratio d'Amihud, Z-Score MSCI, neutralisation sectorielle, verrou Anti-Value Trap, Altman Z'' adapté, FS-Score `/10`, accruals TATA, ROIIC, FFO/LTV (REITs), ROTCE (Banques), Rule of 40 hors SBC, Momentum 12-1, Volatilité 36M, Frog-in-the-Pan ID, surprise SUE, Weinstein Phase 2 + Mansfield RS, Minervini 8 règles, TTM Squeeze, VCP, ATR5/60 et Pocket Pivot — sont directement filtrables, triables et disponibles sous forme de <strong>Presets prêts à l'emploi</strong> (100 % calculés localement, 0 crédit API).</p>
       </div>
 
       <details class="biblio">
@@ -632,7 +632,7 @@ details.biblio li{break-inside:avoid;margin-bottom:6px}
       </details>
     </main>
 
-    <footer class="footer">Guide autonome 4/4 · Architecture &amp; Algorithmes de Screening Quantitatif · cLAIr Marchés Financiers · Novembre 2026</footer>
+    <footer class="footer">Guide autonome 4/4 · Architecture &amp; Algorithmes de Screening Quantitatif · monClair Marchés Financiers · Novembre 2026</footer>
   </div>
 </div>
 <a href="#haut" class="top-link" aria-label="Revenir en haut">↑</a>

@@ -73,7 +73,7 @@ def _fake_context(symbol: str = "MC.PA") -> dict:
         "intrinsic": {"weighted_iv": 745.0, "margin_of_safety_pct": 8.7},
         "scores": {"uncle_stock_score": 78, "ih_score": "7.5/9"},
         "annual_5y": {"years": ["2020", "2021", "2022", "2023", "2024"], "series": {}},
-        "sources_used": ["Dossier clAIr (Fondamentaux, Scores & Valorisations)"],
+        "sources_used": ["Dossier monClair (Fondamentaux, Scores & Valorisations)"],
     }
 
 

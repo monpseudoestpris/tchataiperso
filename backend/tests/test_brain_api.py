@@ -74,7 +74,7 @@ def test_brain_crud_inbox_tasks_links_and_git(tmp_path: Path) -> None:
         "/api/brain/notes",
         json={
             "title": "Plan Backend",
-            "folder": "Projets/cLAIr",
+            "folder": "Projets/monClair",
             "status": "sprout",
             "tags": ["backend"],
             "body": f"Ce plan repose sur [[{note_a['title']}::depends_on]].",

@@ -246,10 +246,10 @@ export function ToolsModal({
       ? [
           {
             id: "pages",
-            title: "cLAIr Pages",
+            title: "monClair Pages",
             desc: "Générateur de pages web interactives autonomes (HTML/CSS/SVG/JS) sans serveur ni compilation.",
             actionLabel: "Générer une page web",
-            tooltip: "Ouvrir cLAIr Pages",
+            tooltip: "Ouvrir monClair Pages",
             badgeText: "HTML5 · Autonome",
             icon: <Globe size={19} />,
             iconToneClass: styles.toneInfo,

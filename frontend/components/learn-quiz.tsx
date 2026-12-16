@@ -5,10 +5,8 @@ import {
   Award,
   Check,
   CheckCircle2,
-  HelpCircle,
   Lightbulb,
   RotateCcw,
-  Sparkles,
   Trophy,
   X,
 } from "lucide-react";

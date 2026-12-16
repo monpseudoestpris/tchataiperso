@@ -1,8 +1,8 @@
 """Catalogue et exécuteurs des outils Studio & Bibliothèque accessibles depuis le tchat.
 
-Couvre l'ensemble des studios et espaces de travail de cLAIr :
+Couvre l'ensemble des studios et espaces de travail de monClair :
 - Studio Présentations (`studio_presentations`)
-- cLAIr Pages & Apps (`studio_pages`)
+- monClair Pages & Apps (`studio_pages`)
 - Marchés Financiers & Matières Premières (`studio_finance`)
 - Vidéothèque YouTube « Mes Vidéos » (`studio_videos`)
 - Studio Son & Musique ElevenLabs (`studio_sound`)
@@ -206,7 +206,7 @@ class StudioPagesInput(BaseModel):
 
     operation: Literal["create_draft", "open_studio", "list"] = Field(
         default="create_draft",
-        description="`create_draft` crée un brouillon cLAIr Page non publié et ouvre l'éditeur ; `open_studio` ouvre cLAIr Pages ou Mes Apps ; `list` liste les pages/apps.",
+        description="`create_draft` crée un brouillon monClair Page non publié et ouvre l'éditeur ; `open_studio` ouvre monClair Pages ou Mes Apps ; `list` liste les pages/apps.",
     )
     kind: Literal["page", "app"] = Field(default="page", description="`page` pour une page Web éditoriale/A4, `app` pour une mini-application interactive.")
     title: str = Field(default="", max_length=200)
@@ -581,9 +581,9 @@ async def _exec_pages(args: StudioPagesInput, ctx: StudioToolContext) -> dict[st
                     ChatToolAction(
                         studio="pages",
                         action="open",
-                        title="cLAIr Pages & Apps",
+                        title="monClair Pages & Apps",
                         subtitle=f"{len(pages)} page(s) ou application(s) enregistrée(s)",
-                        cta_label="Ouvrir cLAIr Pages",
+                        cta_label="Ouvrir monClair Pages",
                         resource_id=target_id,
                         tab=tab_name,
                         auto_open=True,
@@ -599,9 +599,9 @@ async def _exec_pages(args: StudioPagesInput, ctx: StudioToolContext) -> dict[st
                     ChatToolAction(
                         studio="pages",
                         action="open",
-                        title=f"cLAIr Pages · {target.title}",
+                        title=f"monClair Pages · {target.title}",
                         subtitle="Brouillon / Page Web prête dans l'éditeur",
-                        cta_label="Ouvrir dans cLAIr Pages",
+                        cta_label="Ouvrir dans monClair Pages",
                         resource_id=target.id,
                         tab=t_kind,
                         auto_open=args.auto_open,
@@ -611,7 +611,7 @@ async def _exec_pages(args: StudioPagesInput, ctx: StudioToolContext) -> dict[st
 
     clean_prompt = args.prompt.strip()
     if args.operation == "open_studio" or args.kind == "app" or not clean_prompt:
-        label = "Mini-App cLAIr Pages" if args.kind == "app" else "cLAIr Pages"
+        label = "Mini-App monClair Pages" if args.kind == "app" else "monClair Pages"
         act = ctx.record_action(
             ChatToolAction(
                 studio="pages",
@@ -644,9 +644,9 @@ async def _exec_pages(args: StudioPagesInput, ctx: StudioToolContext) -> dict[st
             ChatToolAction(
                 studio="pages",
                 action="created_draft",
-                title=f"Page cLAIr créée · {page_json['title']}",
+                title=f"Page monClair créée · {page_json['title']}",
                 subtitle="Enregistrée en brouillon privé · Éditable et publiable en 1 clic",
-                cta_label="Ouvrir dans cLAIr Pages",
+                cta_label="Ouvrir dans monClair Pages",
                 resource_id=str(page_json["id"]),
                 tab="pages",
                 auto_open=args.auto_open,
@@ -666,9 +666,9 @@ async def _exec_pages(args: StudioPagesInput, ctx: StudioToolContext) -> dict[st
             ChatToolAction(
                 studio="pages",
                 action="open",
-                title=f"cLAIr Pages · {(args.title or clean_prompt)[:70]}",
+                title=f"monClair Pages · {(args.title or clean_prompt)[:70]}",
                 subtitle="Ouverture de l'éditeur avec votre consigne pré-remplie",
-                cta_label="Ouvrir cLAIr Pages",
+                cta_label="Ouvrir monClair Pages",
                 tab=tab_name,
                 prompt=clean_prompt,
                 auto_open=args.auto_open,
@@ -1724,7 +1724,7 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
         _exec_pages,
         _tool_spec(
             "studio_pages",
-            "Crée un brouillon de page Web autonome ou fiche A4 dans cLAIr Pages, ouvre l'éditeur de mini-applications interactives (`kind='app'`), ou liste les pages existantes.",
+            "Crée un brouillon de page Web autonome ou fiche A4 dans monClair Pages, ouvre l'éditeur de mini-applications interactives (`kind='app'`), ou liste les pages existantes.",
             StudioPagesInput,
         ),
     ),
@@ -1794,7 +1794,7 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
         _exec_workspace,
         _tool_spec(
             "studio_workspace",
-            "Lance ou consulte les autres studios et outils de cLAIr : `deep_search`, `learn` (Cours), `study` (Mode Réviser Flashcards/Quiz), `canvas` (Code Canvas), `blogs`, `multi_agent` (Conseil IA), `hermes`, `topics` (Espaces), `memories`, `skills`, `voice_fullscreen`, `toolbox`.",
+            "Lance ou consulte les autres studios et outils de monClair : `deep_search`, `learn` (Cours), `study` (Mode Réviser Flashcards/Quiz), `canvas` (Code Canvas), `blogs`, `multi_agent` (Conseil IA), `hermes`, `topics` (Espaces), `memories`, `skills`, `voice_fullscreen`, `toolbox`.",
             StudioWorkspaceInput,
         ),
     ),
@@ -1818,14 +1818,14 @@ def format_studio_tool_status(fn_name: str, args: dict[str, Any]) -> str:
     labels = {
         "studio_components": "Mes Composants · Ouverture de l'atelier et de la bibliothèque…",
         "studio_presentations": "Studio Présentations · Préparation du storyboard et ouverture du studio…",
-        "studio_pages": "cLAIr Pages · Préparation du brouillon et ouverture de l'éditeur…",
+        "studio_pages": "monClair Pages · Préparation du brouillon et ouverture de l'éditeur…",
         "studio_finance": "Marchés Financiers · Ouverture du tableau de bord…",
         "studio_videos": "Mes Vidéos · Consultation de votre vidéothèque YouTube…",
         "studio_sound": "Sons & Musique · Préparation du studio audio…",
         "studio_images": "Studio Image · Préparation de l'atelier visuel…",
         "studio_visual_docs": "Documents Illustrés · Consultation de la bibliothèque…",
         "studio_notes": "Deuxième Cerveau · Consultation de vos notes souveraines…",
-        "studio_workspace": f"Ouverture de l'outil {args.get('target', 'cLAIr')}…",
+        "studio_workspace": f"Ouverture de l'outil {args.get('target', 'monClair')}…",
     }
     return labels.get(fn_name, f"Exécution de l'outil `{fn_name}`…")
 

@@ -8,6 +8,17 @@ from typing import Any
 
 from app.flashback.ai.contracts import DifficultyTier
 from app.flashback.coverage_text import sample_text_evenly
+from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
+
+WORKSHOP_SCIENTIFIC_DIAGRAMS_RULES = (
+    "### SCHÉMAS VECTORIELS INTERACTIFS (COURS SCIENTIFIQUES)\n"
+    "- Lorsque la notion s'y prête (lecture de courbe, tableau de variations/signes, intervalles ℝ, "
+    "circuit électrique, géométrie 2D/3D, bilan des forces, optique, statistiques, molécules, graphes), "
+    "inclus **1 à 2 cartes/questions visuelles pertinentes par paquet de 5** en intégrant un bloc clôturé "
+    "(avec `\\n` correctement échappés dans le JSON) dans `front`/`back` (flashcards) ou `stem`/`explanation` (quiz).\n"
+    "- N'utilise JAMAIS `clair-exercise` dans une flashcard ou un QCM, et garde les 4 `choices` d'un QCM concis.\n"
+    + SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT.replace(" ; Exercices interactifs : ```clair-exercise", "")
+)
 
 # =============================================================================
 # BLOCS PÉDAGOGIQUES RÉUTILISABLES (portés et affinés depuis flash/prompts.py)
@@ -65,8 +76,54 @@ ANTI_MULTI_ANSWER_RULE = (
 )
 
 
-def build_difficulty_directive(difficulty: DifficultyTier) -> str:
-    """Traduit le palier de difficulté en consigne cognitive concrète (inspirée de DIFFICULTY_IMPACT_BLOCK)."""
+def difficulty_tier_from_level_10(level_10: int) -> DifficultyTier:
+    """Convertit un cran fin 1..10 vers le DifficultyTier canonique (EASY/MEDIUM/HARD)."""
+    clamped = max(1, min(10, int(level_10)))
+    if clamped <= 3:
+        return DifficultyTier.EASY
+    if clamped >= 8:
+        return DifficultyTier.HARD
+    return DifficultyTier.MEDIUM
+
+
+def build_difficulty_10_directive(level_10: int) -> str:
+    """Produit une consigne pédagogique calibrée au cran exact N/10 (1 = découverte, 10 = concours)."""
+    lvl = max(1, min(10, int(level_10)))
+    if lvl <= 2:
+        desc = (
+            "Découverte très guidée : vocabulaire limpide, rappels directs, étapes ultra-décomposées, "
+            "exemples concrets et zéro piège caché."
+        )
+    elif lvl <= 4:
+        desc = (
+            "Bases & application directe : notions fondamentales du cours, exercices guidés à 1–2 étapes, "
+            "erreurs classiques évidentes."
+        )
+    elif lvl <= 6:
+        desc = (
+            "Maîtrise du cours : compréhension active, mise en lien des propriétés, calculs/raisonnements "
+            "standard sans trivialité."
+        )
+    elif lvl <= 8:
+        desc = (
+            "Approfondissement exigeant (Bac / Licence) : raisonnement multi-étapes, subtilités de méthode, "
+            "cas limites, justifications rigoureuses et pièges classiques réalistes."
+        )
+    else:
+        desc = (
+            "Expert / Prépa / Concours / Agrégation : formalisme complet, démonstrations exigeantes, "
+            "contre-exemples subtils, transfert inédit et questions à haute valeur discriminante."
+        )
+    return f"CALIBRAGE DE DIFFICULTÉ ({lvl}/10) : {desc}"
+
+
+def build_difficulty_directive(
+    difficulty: DifficultyTier,
+    difficulty_level: int | None = None,
+) -> str:
+    """Traduit le palier de difficulté (et le cran fin 1..10 s'il est fourni) en consigne cognitive."""
+    if difficulty_level is not None:
+        return build_difficulty_10_directive(difficulty_level)
     if difficulty == DifficultyTier.EASY:
         return (
             "NIVEAU DÉCOUVERTE (FACILE) : rappel direct de définitions, faits clés et formules de base. "
@@ -110,13 +167,15 @@ def build_flashcards_generation_prompt(
     self_contained_rules: str,
     focus_prompt: str | None = None,
     coverage_directive: str = "",
+    include_scientific_diagrams: bool = False,
+    difficulty_level: int | None = None,
 ) -> str:
     """Construit le prompt complet pour la génération de flashcards autonomes
     (porté fidèlement de `FLASHCARD_GENERATION_PROMPT` et `TEXT_TO_FLASHCARDS_LANGUAGE_PROMPT` de `flash`)."""
     excl_block = (
         "\n".join(f"- {q[:110]}" for q in excluded_fronts[:80]) if excluded_fronts else "(aucune)"
     )
-    diff_directive = build_difficulty_directive(difficulty)
+    diff_directive = build_difficulty_directive(difficulty, difficulty_level=difficulty_level)
     focus_block = _build_focus_directive(focus_prompt)
     coverage_block = coverage_directive if not focus_block else ""
 
@@ -169,7 +228,8 @@ def build_flashcards_generation_prompt(
         "3. Formulation autonome et ajustement au niveau de difficulté.\n"
         f"4. {TRIPLE_VALIDATION_CALCUL}\n\n"
         f"{LATEX_RULES_JSON}\n\n"
-        "### GARDE-FOUS\n"
+        + (f"{WORKSHOP_SCIENTIFIC_DIAGRAMS_RULES}\n\n" if include_scientific_diagrams else "")
+        + "### GARDE-FOUS\n"
         "- Atomicité : une seule information précise par carte. Pas de longue liste à puces dans la réponse.\n"
         "- Pas de méta-langage : la réponse ne commence jamais par « La réponse est... » ou « C'est... ».\n\n"
         f"⛔ NE GÉNÈRE PAS ces questions déjà existantes :\n{excl_block}\n\n"
@@ -192,10 +252,12 @@ def build_quiz_generation_prompt(
     excluded_stems: list[str] | None = None,
     focus_prompt: str | None = None,
     coverage_directive: str = "",
+    include_scientific_diagrams: bool = False,
+    difficulty_level: int | None = None,
 ) -> str:
     """Construit le prompt QCM expert porté fidèlement de `QUIZ_GENERATION_PROMPT`
     et `TEXT_TO_QUIZZ_LANGUAGE_PROMPT` de `flash` (adapté au format 4 choix de flash2)."""
-    diff_directive = build_difficulty_directive(difficulty)
+    diff_directive = build_difficulty_directive(difficulty, difficulty_level=difficulty_level)
     focus_block = _build_focus_directive(focus_prompt)
     coverage_block = coverage_directive if not focus_block else ""
     excl_list = [s.strip()[:120] for s in (excluded_stems or []) if s and s.strip()][:60]
@@ -251,7 +313,8 @@ def build_quiz_generation_prompt(
         "3. Vérifie pour CHAQUE distracteur : « Si un élève le choisit, a-t-il objectivement tort ? ».\n"
         f"4. {TRIPLE_VALIDATION_CALCUL}\n\n"
         f"{LATEX_RULES_JSON}\n\n"
-        "- L'explication ('explanation') démontre directement pourquoi la bonne réponse est exacte ET précise "
+        + (f"{WORKSHOP_SCIENTIFIC_DIAGRAMS_RULES}\n\n" if include_scientific_diagrams else "")
+        + "- L'explication ('explanation') démontre directement pourquoi la bonne réponse est exacte ET précise "
         "en une phrase le piège principal des mauvais choix, sans renvoyer au cours.\n\n"
         f"{excl_block}"
         'Réponds UNIQUEMENT en JSON strict : {"raisonnement": "...", "items": [{"id": "q1", "question_type": "mcq", '

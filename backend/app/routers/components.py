@@ -1179,7 +1179,7 @@ async def bridge_component_run_endpoint(
     settings: Settings = Depends(get_settings),
     sessions: sessionmaker = Depends(get_sessions),
 ) -> dict[str, Any]:
-    """Pont de sortie : envoie le résultat d'un composant vers le Tchat, cLAIr Pages ou Studio Présentations."""
+    """Pont de sortie : envoie le résultat d'un composant vers le Tchat, monClair Pages ou Studio Présentations."""
     with sessions() as db:
         comp = db.scalar(
             select(DynamicComponent).where(

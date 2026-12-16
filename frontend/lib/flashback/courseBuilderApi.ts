@@ -100,10 +100,42 @@ export interface GeneratePartResultDto {
   model_used: string;
 }
 
+const VALIDATION_FIELD_LABELS: Record<string, string> = {
+  topic: "Sujet du cours",
+  theme_title: "Thème",
+  subject_name: "Matière",
+  expertise_detail: "Précision sur le niveau",
+  custom_instruction: "Consigne pédagogique",
+  target_language: "Langue cible",
+  native_language: "Langue source",
+  course_id: "Cours cible",
+};
+
 async function readApiError(resp: Response, fallback: string): Promise<string> {
   const body = (await resp.json().catch(() => null)) as { detail?: unknown } | null;
   if (body && typeof body.detail === "string" && body.detail.trim()) {
     return body.detail;
+  }
+  if (body && Array.isArray(body.detail) && body.detail.length > 0) {
+    const messages = body.detail
+      .map((item) => {
+        if (!item || typeof item !== "object") {
+          return null;
+        }
+        const entry = item as { loc?: unknown; msg?: unknown };
+        const msg = typeof entry.msg === "string" ? entry.msg.trim() : "";
+        if (!msg) {
+          return null;
+        }
+        const locArr = Array.isArray(entry.loc) ? entry.loc : [];
+        const rawField = locArr.length > 0 ? String(locArr[locArr.length - 1]) : "";
+        const fieldLabel = VALIDATION_FIELD_LABELS[rawField] || rawField;
+        return fieldLabel && fieldLabel !== "body" ? `${fieldLabel} : ${msg}` : msg;
+      })
+      .filter((m): m is string => Boolean(m));
+    if (messages.length > 0) {
+      return messages.slice(0, 2).join(" · ");
+    }
   }
   return fallback;
 }

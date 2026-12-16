@@ -2,7 +2,7 @@
 
 Orchestre de manière isolée par `user_id` :
 - la collecte des entrées riches (texte, fichier, URL YouTube, ticker, contexte de tchat) ;
-- les connecteurs internes cLAIr (SearXNG, Finance EODHD, Documents Illustrés, Vidéos,
+- les connecteurs internes monClair (SearXNG, Finance EODHD, Documents Illustrés, Vidéos,
   Mémoire personnelle, Espaces Thématiques, Compétences) ;
 - l'exécution récursive bornée des sous-composants réutilisables (`max_depth = 2`) ;
 - la génération structurée multi-briques UI (KPI, Cartes Bento, Tableau, Graphique, Jauge, Quiz,
@@ -239,7 +239,7 @@ async def _gather_component_context(
             blocks.append(
                 f"TRANSCRIPTION YOUTUBE ({cached_title} — {url}) :\n{cached_md[:_MAX_CONTEXT_BLOCK_CHARS]}"
             )
-            sources.append({"title": cached_title or f"YouTube {yt_id}", "url": url, "snippet": "Vidéothèque cLAIr"})
+            sources.append({"title": cached_title or f"YouTube {yt_id}", "url": url, "snippet": "Vidéothèque monClair"})
         elif not settings.demo_mode:
             try:
                 _fn, _b, _m, full_md, meta = await fetch_and_parse_youtube_video(settings, url, yt_id)
@@ -1247,7 +1247,7 @@ async def execute_dynamic_component(
             "outputs": sub_res["outputs"],
         })
 
-    # 2. Gather context from enabled cLAIr connectors
+    # 2. Gather context from enabled monClair connectors
     context_blocks, sources = await _gather_component_context(
         settings=settings,
         sessions=sessions,
@@ -1583,7 +1583,7 @@ def inject_component_bridge_runtime_html(html_content: str, component_id: str) -
       var entry = pending[d.requestId];
       delete pending[d.requestId];
       if (d.ok) entry.resolve(d.result);
-      else entry.reject(new Error(d.error || "Erreur composant cLAIr"));
+      else entry.reject(new Error(d.error || "Erreur composant monClair"));
     }}
   }});
   function callHost(type, payload) {{
@@ -1616,7 +1616,7 @@ def inject_component_bridge_runtime_html(html_content: str, component_id: str) -
   }});
 }})();
 </script>"""
-    sanitized = sanitize_and_enhance_html(html_content, title="Composant cLAIr")
+    sanitized = sanitize_and_enhance_html(html_content, title="Composant monClair")
     if "</head>" in sanitized:
         return sanitized.replace("</head>", f"{bridge_script}\n</head>", 1)
     return f"{bridge_script}\n{sanitized}"

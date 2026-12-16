@@ -348,7 +348,7 @@ function matchCanvasFileByRef(files: CanvasFile[], rawRef: string): CanvasFile |
 
 /**
  * Builds a self-contained HTML preview document if the Canvas files contain HTML (or CSS/JS).
- * Also injects the cLAIr Bricks runtime (`window.clair.runBrick(...)` + optional brick dock).
+ * Also injects the monClair Bricks runtime (`window.clair.runBrick(...)` + optional brick dock).
  */
 const SANDBOX_STORAGE_SHIM_SCRIPT = `<script data-clair-storage-shim>
 (function(){
@@ -450,7 +450,7 @@ export function buildCanvasPreviewHtml(files: CanvasFile[], bricks: PageBrick[] 
     }
   }
 
-  // 3. Inject cLAIr Bricks runtime before any app script runs
+  // 3. Inject monClair Bricks runtime before any app script runs
   const bricksScript = buildBricksClientRuntimeScript(bricks);
   if (/<\/head>/i.test(doc)) {
     doc = doc.replace(/<\/head>/i, () => `${bricksScript}\n</head>`);

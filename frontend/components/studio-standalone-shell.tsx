@@ -206,10 +206,10 @@ export function StudioStandaloneShell({
 
   useEffect(() => {
     if (!spec) {
-      document.title = "Studio introuvable · cLAIr";
+      document.title = "Studio introuvable · monClair";
       return;
     }
-    document.title = `${spec.title} · cLAIr`;
+    document.title = `${spec.title} · monClair`;
   }, [spec]);
 
   useEffect(() => {
@@ -273,7 +273,7 @@ export function StudioStandaloneShell({
       } else if (res.openedNewChatTab) {
         showBridgeToast("Ouvert dans un nouvel onglet Tchat");
       } else {
-        showBridgeToast("Prêt dans le Tchat (ouvrez l'accueil cLAIr)");
+        showBridgeToast("Prêt dans le Tchat (ouvrez l'accueil monClair)");
       }
     },
     [showBridgeToast],
@@ -300,7 +300,7 @@ export function StudioStandaloneShell({
             Cet outil ou Studio n&apos;existe pas
           </h1>
           <p className={styles.stateDesc}>
-            L&apos;identifiant « {rawToolSlug} » ne correspond à aucun Studio autonome de cLAIr. Choisissez un Studio ci-dessous ou retournez au Tchat principal.
+            L&apos;identifiant « {rawToolSlug} » ne correspond à aucun Studio autonome de monClair. Choisissez un Studio ci-dessous ou retournez au Tchat principal.
           </p>
           <div className={styles.quickStudioGrid}>
             {STANDALONE_STUDIO_SPECS.slice(0, 6).map((item) => (
@@ -312,7 +312,7 @@ export function StudioStandaloneShell({
           <div className={styles.stateActions}>
             <Link href="/" className={styles.primaryAction}>
               <ArrowLeft size={15} />
-              <span>Retourner au Tchat cLAIr</span>
+              <span>Retourner au Tchat monClair</span>
             </Link>
           </div>
         </section>
@@ -356,7 +356,7 @@ export function StudioStandaloneShell({
           <AlertTriangle size={22} />
           <h1 className={styles.stateTitle}>Impossible de charger {spec.title}</h1>
           <p className={styles.stateDesc}>
-            {loadError || "Le serveur cLAIr n'a pas répondu à temps. Vérifiez que les services sont démarrés."}
+            {loadError || "Le serveur monClair n'a pas répondu à temps. Vérifiez que les services sont démarrés."}
           </p>
           <div className={styles.stateActions}>
             <button type="button" className={styles.primaryAction} onClick={retryBootstrap}>
@@ -426,7 +426,7 @@ export function StudioStandaloneShell({
             </button>
             <Link href="/" className={styles.quickStudioLink}>
               <ArrowLeft size={14} />
-              <span>Retourner au Tchat cLAIr</span>
+              <span>Retourner au Tchat monClair</span>
             </Link>
           </div>
         </section>
@@ -467,10 +467,10 @@ export function StudioStandaloneShell({
       {!ribbonHidden && (
       <header className={styles.ribbon} aria-label="Barre de navigation Studio autonome">
         <div className={styles.ribbonLeft}>
-          <Link href="/" target="_blank" rel="noopener noreferrer" className={styles.brandLink} title="Ouvrir l'accueil cLAIr dans un onglet">
+          <Link href="/" target="_blank" rel="noopener noreferrer" className={styles.brandLink} title="Ouvrir l'accueil monClair dans un onglet">
             <span className={styles.brandBadge} aria-hidden="true" />
             <span>
-              cLAIr<span className={styles.brandDot}>.</span>
+              monClair<span className={styles.brandDot}>.</span>
             </span>
           </Link>
           <span className={styles.divider} aria-hidden="true" />
@@ -531,7 +531,7 @@ export function StudioStandaloneShell({
             target="_blank"
             rel="noopener noreferrer"
             className={styles.chatJumpLink}
-            title="Ouvrir le Tchat principal cLAIr dans un autre onglet"
+            title="Ouvrir le Tchat principal monClair dans un autre onglet"
           >
             <MessageSquare size={14} />
             <span>Tchat</span>

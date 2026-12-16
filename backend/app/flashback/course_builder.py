@@ -703,7 +703,7 @@ def _resolve_brief_entities(
         course_mode=course_mode,
         native_language=native_lang,
         target_language=target_lang if course_mode == CourseMode.LANGUAGE.value else None,
-        custom_instruction=brief.custom_instruction.strip()[:4000],
+        custom_instruction=brief.custom_instruction.strip()[:12000],
         generate_illustrations=brief.generate_illustrations,
         include_youtube_videos=bool(brief.include_youtube_videos),
     )

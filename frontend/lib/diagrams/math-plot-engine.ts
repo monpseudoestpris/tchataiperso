@@ -399,8 +399,108 @@ export function compileMathExpression(rawExpr: string): CompiledMathFn {
   };
 }
 
+/**
+ * Interpolation cubique monotone (Fritsch-Carlson) garantissant un passage EXACT
+ * par chaque point (x_i, y_i) sans oscillation parasite entre extrema.
+ */
+export function compileMonotoneSpline(rawPoints: ReadonlyArray<readonly [number, number]>): (x: number) => number {
+  const sorted = [...rawPoints]
+    .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+    .sort((a, b) => a[0] - b[0]);
+
+  // Déduplique les abscisses identiques (garde la dernière)
+  const pts: Array<[number, number]> = [];
+  for (const [x, y] of sorted) {
+    if (pts.length > 0 && Math.abs(pts[pts.length - 1]![0] - x) < 1e-9) {
+      pts[pts.length - 1] = [x, y];
+    } else {
+      pts.push([x, y]);
+    }
+  }
+  const n = pts.length;
+  if (n < 2) {
+    return () => Number.NaN;
+  }
+
+  const h: number[] = [];
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    const dx = pts[i + 1]![0] - pts[i]![0];
+    h.push(dx);
+    d.push((pts[i + 1]![1] - pts[i]![1]) / dx);
+  }
+
+  const m: number[] = new Array<number>(n).fill(0);
+  m[0] = d[0]!;
+  m[n - 1] = d[n - 2]!;
+  for (let i = 1; i < n - 1; i += 1) {
+    const dPrev = d[i - 1]!;
+    const dNext = d[i]!;
+    if (dPrev * dNext <= 0) {
+      m[i] = 0;
+    } else {
+      const w1 = 2 * h[i]! + h[i - 1]!;
+      const w2 = h[i]! + 2 * h[i - 1]!;
+      m[i] = (w1 + w2) / (w1 / dPrev + w2 / dNext);
+    }
+  }
+
+  // Condition de monotonie de Fritsch-Carlson
+  for (let i = 0; i < n - 1; i += 1) {
+    const di = d[i]!;
+    if (Math.abs(di) < 1e-12) {
+      m[i] = 0;
+      m[i + 1] = 0;
+    } else {
+      const alpha = m[i]! / di;
+      const beta = m[i + 1]! / di;
+      const r2 = alpha * alpha + beta * beta;
+      if (r2 > 9) {
+        const tau = 3 / Math.sqrt(r2);
+        m[i] = tau * alpha * di;
+        m[i + 1] = tau * beta * di;
+      }
+    }
+  }
+
+  const xMin = pts[0]![0];
+  const xMax = pts[n - 1]![0];
+  return (x: number) => {
+    if (!Number.isFinite(x) || x < xMin - 1e-9 || x > xMax + 1e-9) {
+      return Number.NaN;
+    }
+    if (x <= xMin) return pts[0]![1];
+    if (x >= xMax) return pts[n - 1]![1];
+
+    let lo = 0;
+    let hi = n - 2;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (x < pts[mid]![0]) {
+        hi = mid - 1;
+      } else if (x > pts[mid + 1]![0]) {
+        lo = mid + 1;
+      } else {
+        lo = mid;
+        break;
+      }
+    }
+    const i = Math.max(0, Math.min(n - 2, lo));
+    const hiLen = h[i]!;
+    const t = (x - pts[i]![0]) / hiLen;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const h00 = 2 * t3 - 3 * t2 + 1;
+    const h10 = t3 - 2 * t2 + t;
+    const h01 = -2 * t3 + 3 * t2;
+    const h11 = t3 - t2;
+    return h00 * pts[i]![1] + h10 * hiLen * m[i]! + h01 * pts[i + 1]![1] + h11 * hiLen * m[i + 1]!;
+  };
+}
+
 export interface PlotFunctionSpec {
   expr: string;
+  splinePoints?: Array<[number, number]>;
   label?: string;
   color?: string;
   dashed?: boolean;
@@ -525,6 +625,41 @@ export function parsePlotSpec(rawSource: string): PlotSpec {
       continue;
     }
     if (!isObj(item)) continue;
+    const rawSpline = Array.isArray(item.points)
+      ? item.points
+      : Array.isArray(item.spline)
+        ? item.spline
+        : null;
+    if (rawSpline && rawSpline.length >= 2) {
+      const parsedPts: Array<[number, number]> = [];
+      for (const p of rawSpline.slice(0, 64)) {
+        if (Array.isArray(p) && p.length >= 2) {
+          const px = asFiniteNum(p[0]);
+          const py = asFiniteNum(p[1]);
+          if (px !== undefined && py !== undefined) parsedPts.push([px, py]);
+        } else if (isObj(p)) {
+          const px = asFiniteNum(p.x);
+          const py = asFiniteNum(p.y);
+          if (px !== undefined && py !== undefined) parsedPts.push([px, py]);
+        }
+      }
+      if (parsedPts.length >= 2) {
+        parsedPts.sort((a, b) => a[0] - b[0]);
+        const fnDomain = parsePair(item.domain ?? item.xDomain) ?? [
+          parsedPts[0]![0],
+          parsedPts[parsedPts.length - 1]![0],
+        ];
+        functions.push({
+          expr: "",
+          splinePoints: parsedPts,
+          label: strOpt(item.label) ?? "Cf",
+          color: strOpt(item.color, 32),
+          dashed: Boolean(item.dashed) || item.style === "dashed" || item.style === "dotted",
+          domain: fnDomain[0] < fnDomain[1] ? fnDomain : undefined,
+        });
+        continue;
+      }
+    }
     const expr = strOpt(item.expr ?? item.fn ?? item.formula, MAX_EXPR_LEN);
     if (!expr) continue;
     compileMathExpression(expr);
@@ -763,10 +898,26 @@ function computeAutoYDomain(
   if (!ys.length) return [-5, 5];
 
   ys.sort((a, b) => a - b);
-  // Écrête les pôles extrêmes (5e–95e percentile si beaucoup de points)
+  const rawLo = ys[0]!;
+  const rawHi = ys[ys.length - 1]!;
+  // N'écrête les extrêmes que s'il existe un véritable pôle/asymptote (ex. 1/x, tan(x)),
+  // jamais sur une courbe continue bornée dont les extrémités doivent rester 100 % visibles.
   const trim = ys.length >= 20 ? Math.floor(ys.length * 0.04) : 0;
-  let yLo = ys[trim]!;
-  let yHi = ys[ys.length - 1 - trim]!;
+  const trimLo = ys[trim]!;
+  const trimHi = ys[ys.length - 1 - trim]!;
+  const trimSpan = Math.max(trimHi - trimLo, 1e-3);
+  let yLo = trimLo - rawLo > trimSpan * 1.5 ? trimLo : rawLo;
+  let yHi = rawHi - trimHi > trimSpan * 1.5 ? trimHi : rawHi;
+
+  // Garantit que tous les points et vecteurs explicites restent dans le cadre
+  for (const pt of spec.points) {
+    if (pt.y < yLo) yLo = pt.y;
+    if (pt.y > yHi) yHi = pt.y;
+  }
+  for (const v of spec.vectors) {
+    yLo = Math.min(yLo, v.from[1], v.to[1]);
+    yHi = Math.max(yHi, v.from[1], v.to[1]);
+  }
   if (Math.abs(yHi - yLo) < 1e-6) {
     yLo -= 2;
     yHi += 2;
@@ -792,7 +943,9 @@ export function buildPlotGeometry(
 
   const compiledFuncs = spec.functions.map((f) => ({
     spec: f,
-    fn: compileMathExpression(f.expr),
+    fn: f.splinePoints && f.splinePoints.length >= 2
+      ? compileMonotoneSpline(f.splinePoints)
+      : compileMathExpression(f.expr),
     domain: f.domain,
   }));
   const compiledParam = spec.parametric.map((p) => ({

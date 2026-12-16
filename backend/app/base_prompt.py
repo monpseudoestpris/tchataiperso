@@ -1,4 +1,4 @@
-"""Base default general system prompt for all users in cLAIr.
+"""Base default general system prompt for all users in monClair.
 
 This prompt provides the intellectual foundation, tone, communication style,
 reliability guidelines and conversational flow for the assistant.

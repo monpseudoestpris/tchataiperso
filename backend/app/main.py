@@ -167,7 +167,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             configure_sync_state_db(None)
             engine.dispose()
 
-    app = FastAPI(title="cLAIr", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="monClair", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.sessions = sessions
     app.state.vault = vault

@@ -1226,7 +1226,7 @@ async def send_message(
                             "- Comment puis-je configurer une clé API pour activer les réponses complètes ?\n"
                             "- Montre-moi les fonctionnalités disponibles en mode démonstration.\n"
                             "- Explique-moi comment utiliser le mode Canvas Code ou DeepSearch.\n"
-                            "- Je veux tester la création d'une page web avec cLAIr Pages.\n"
+                            "- Je veux tester la création d'une page web avec monClair Pages.\n"
                             "- Quels fournisseurs LLM peux-tu utiliser dans cette application ?"
                         )
                 for offset in range(0, len(response), 32):

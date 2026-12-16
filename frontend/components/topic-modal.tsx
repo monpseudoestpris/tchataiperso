@@ -4,9 +4,7 @@ import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-di
 import { useModalEscape } from "./studio-modal-controls";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  BookOpen,
   Brain,
-  Calendar,
   Check,
   CheckSquare,
   ChevronRight,
@@ -44,14 +42,11 @@ import {
   deleteTopicMemory,
   deleteTopicResource,
   fetchTopic,
-  fetchTopics,
   unlinkConversationFromTopic,
   updateTopic,
   updateTopicMemory,
-  type Conversation,
   type TopicMemory,
   type TopicMemoryStatus,
-  type TopicResource,
   type TopicResourceType,
   type TopicSpace,
   type TopicType,
@@ -799,7 +794,7 @@ export function TopicModal({
                       setNewTitle(e.target.value);
                       if (error) setError("");
                     }}
-                    placeholder="Ex : Apprendre l'espagnol, Développement cLAIr, Production audio..."
+                    placeholder="Ex : Apprendre l'espagnol, Développement monClair, Production audio..."
                     className={styles.formInput}
                     autoFocus
                   />

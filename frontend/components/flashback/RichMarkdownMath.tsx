@@ -732,3 +732,31 @@ export function RichMarkdownMath({
     </article>
   );
 }
+
+/**
+ * Rend automatiquement un contenu contenant des blocs clôturés (```clair-plot, ```clair-circuit,
+ * ```clair-variation, ```mermaid, etc.) via `RichMarkdownMath compact`, et garde le rendu léger
+ * `MathText` pour les contenus purement texte/LaTeX.
+ */
+export function SmartMathContent({
+  text,
+  className,
+  stopPropagationOnDiagram = false,
+}: {
+  text: string;
+  className?: string;
+  stopPropagationOnDiagram?: boolean;
+}) {
+  if (text && text.includes("```")) {
+    return (
+      <div
+        className={className}
+        style={{ width: "100%", textAlign: "left" }}
+        onClick={stopPropagationOnDiagram ? (e) => e.stopPropagation() : undefined}
+      >
+        <RichMarkdownMath markdown={text} compact />
+      </div>
+    );
+  }
+  return <MathText text={text} className={className} />;
+}

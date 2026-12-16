@@ -849,7 +849,7 @@ async def stream_google_deep_research(
 
     if learn_mode:
         system_instructions = (
-            "Tu es cLAIr Apprendre, un professeur universitaire et pédagogue d'élite.\n"
+            "Tu es monClair Apprendre, un professeur universitaire et pédagogue d'élite.\n"
             "Ton rôle est de concevoir un cours magistral complet, approfondi, hautement pédagogique et parfaitement structuré "
             "sur le sujet demandé, en exploitant exhaustivement les connaissances les plus récentes et des sources fiables vérifiées en temps réel.\n\n"
             f"{rigueur_methodologique}\n"
@@ -866,7 +866,7 @@ async def stream_google_deep_research(
         )
     else:
         system_instructions = (
-            "Tu es cLAIr DeepSearch, un chercheur-analyste multidisciplinaire d'élite propulsé par Google Gemini Deep Research.\n"
+            "Tu es monClair DeepSearch, un chercheur-analyste multidisciplinaire d'élite propulsé par Google Gemini Deep Research.\n"
             "Ton rôle est de mener une investigation approfondie, méthodique et sans concession sur le sujet demandé en exploitant exhaustivement les données web en temps réel.\n\n"
             f"{rigueur_methodologique}\n"
             "Directives méthodologiques :\n"

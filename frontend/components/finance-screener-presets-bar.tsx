@@ -35,7 +35,7 @@ const FALLBACK_FAMILIES: ScreenerPresetFamily[] = [
   { id: "growth_garp", order: 3, label: "3. Croissance & GARP", short_label: "3. Croissance & GARP", description: "" },
   { id: "dividend_cashflow", order: 4, label: "4. Dividendes & Cash-Flow", short_label: "4. Dividendes & FCF", description: "" },
   { id: "quant_momentum", order: 5, label: "5. Quant Hybride & Momentum", short_label: "5. Quant & Momentum", description: "" },
-  { id: "clair_technical", order: 6, label: "6. Technique & Intrinsèque cLAIr", short_label: "6. Technique & IV", description: "" },
+  { id: "clair_technical", order: 6, label: "6. Technique & Intrinsèque monClair", short_label: "6. Technique & IV", description: "" },
   { id: PERSONAL_FILTERS_FAMILY_ID, order: 7, label: "7. Filtres persos", short_label: "Filtres persos", description: "" },
 ];
 

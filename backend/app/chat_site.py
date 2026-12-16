@@ -1,4 +1,4 @@
-"""Turn chat exports into editorial clAIr Pages, isolated from the app session."""
+"""Turn chat exports into editorial monClair Pages, isolated from the app session."""
 
 import html
 import json
@@ -132,7 +132,7 @@ def _site_document(title: str, page: str) -> str:
     return f'''<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(title)} — clAIr Pages</title>
+<title>{html.escape(title)} — monClair Pages</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#f5f7fb;color:#17243b;font:15px system-ui}}
 header{{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:14px 4%;border-bottom:1px solid #dde3ef;background:white;flex-wrap:wrap}}
@@ -141,7 +141,7 @@ button{{border:1px solid #d5ddef;border-radius:8px;background:white;padding:8px 
 iframe{{display:block;width:100%;height:calc(100vh - 85px);min-height:600px;border:0;background:white}}
 @media(max-width:600px){{iframe{{min-height:500px}}}}
 </style></head><body>
-<header><strong>clAIr Pages · Synthèse du tchat</strong><nav>
+<header><strong>monClair Pages · Synthèse du tchat</strong><nav>
 <button type="button" id="download">Télécharger .html</button></nav></header>
 <iframe title="Synthèse illustrée de la conversation" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="{isolated(clean_page)}"></iframe>
 <script>

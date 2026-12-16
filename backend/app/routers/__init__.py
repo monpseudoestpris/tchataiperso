@@ -1,2 +1,2 @@
-# Package des routeurs FastAPI de l'application cLAIr
+# Package des routeurs FastAPI de l'application monClair
 

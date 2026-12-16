@@ -147,6 +147,7 @@ export function CourseBuilderBriefStep({
             {subjectMode === "new" && (
               <input
                 className={styles.textInput}
+                maxLength={160}
                 value={newSubjectName}
                 onChange={(e) => setNewSubjectName(e.target.value)}
                 placeholder="Nom de la nouvelle matière (ex. Économie)"
@@ -181,6 +182,7 @@ export function CourseBuilderBriefStep({
             {themeMode === "new" && (
               <input
                 className={styles.textInput}
+                maxLength={200}
                 value={newThemeTitle}
                 onChange={(e) => setNewThemeTitle(e.target.value)}
                 placeholder="Nom du thème (ex. Politique monétaire)"
@@ -195,6 +197,7 @@ export function CourseBuilderBriefStep({
         <input
           required
           autoFocus
+          maxLength={2000}
           className={styles.textInput}
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
@@ -248,6 +251,7 @@ export function CourseBuilderBriefStep({
           Précision libre sur le niveau (optionnel)
           <input
             className={styles.textInput}
+            maxLength={300}
             value={expertiseDetail}
             onChange={(e) => setExpertiseDetail(e.target.value)}
             placeholder="Ex. Prépa MPSI, concours X-ENS, vulgarisation claire..."
@@ -292,6 +296,7 @@ export function CourseBuilderBriefStep({
         Consigne pédagogique libre (optionnel)
         <textarea
           rows={3}
+          maxLength={12000}
           className={styles.textInput}
           value={customInstruction}
           onChange={(e) => setCustomInstruction(e.target.value)}

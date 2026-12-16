@@ -228,7 +228,7 @@ def build_jarvis_system_prompt(persona_id: str | None = None) -> str:
     persona = resolve_jarvis_persona(persona_id)
     return (
         f"MODE JARVIS V2 (CONVERSATION VOCALE TEMPS RÉEL + SORTIE HYBRIDE VOIX/HUD + OUTILS) ACTIVÉ :\n"
-        f"Tu es Jarvis, l'assistant vocal temps réel de l'utilisateur dans cLAIr.\n"
+        f"Tu es Jarvis, l'assistant vocal temps réel de l'utilisateur dans monClair.\n"
         f"- PERSONNALITÉ ACTIVE ({persona['name']}) : {persona['prompt']}\n"
         f"{_JARVIS_CONTRACT_BODY}"
     )

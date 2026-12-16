@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Script d'installation complet et idempotent pour cLAIr (tchataiperso).
+# Script d'installation complet et idempotent pour monClair (tchataiperso).
 # Prépare un PC neuf de bout en bout : prérequis système, .env, GCP ADC,
 # assets SVG, dépendances Docker et/ou locales, migrations BDD et compte admin.
 set -euo pipefail
@@ -21,7 +21,7 @@ usage() {
   cat <<'EOF'
 Usage : ./scripts/install.sh [mode] [options]
 
-Prépare et installe l'application cLAIr de zéro sur un nouveau PC (ou met à jour
+Prépare et installe l'application monClair de zéro sur un nouveau PC (ou met à jour
 une installation existante sans écraser .env ni les données).
 
 Modes :
@@ -182,7 +182,7 @@ prepare_env_and_gcloud() {
 }
 
 prepare_svg_assets() {
-  log_step "4/6 — Banques vectorielles SVG locales (cLAIr Pages)"
+  log_step "4/6 — Banques vectorielles SVG locales (monClair Pages)"
   if ! python3 "$repo_dir/scripts/download_svg_assets.py"; then
     log_warn "Téléchargement des banques SVG incomplet (mode hors-ligne ?) : le repli en mémoire reste actif."
   fi
@@ -354,7 +354,7 @@ print_summary() {
 }
 
 main() {
-  log_banner "Installation de cLAIr (mode : $INSTALL_MODE)"
+  log_banner "Installation de monClair (mode : $INSTALL_MODE)"
   prepare_repo_layout
   prepare_system_prerequisites
   prepare_env_and_gcloud

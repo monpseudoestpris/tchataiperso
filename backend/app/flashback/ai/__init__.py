@@ -1,4 +1,4 @@
-"""Point d'entrée du sous-système IA Flashback unifié sur clAIr."""
+"""Point d'entrée du sous-système IA Flashback unifié sur monClair."""
 
 from .clair_adapter import (
     ClairAiAdapter,

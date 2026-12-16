@@ -70,7 +70,7 @@ export function ClairBridgesModal({
   // Destination commune pour les imports
   const [destThemeId, setDestThemeId] = useState<string>(activeThemeId ?? "");
   const [newSubjectName, setNewSubjectName] = useState("Général");
-  const [newThemeTitle, setNewThemeTitle] = useState("Imports clAIr");
+  const [newThemeTitle, setNewThemeTitle] = useState("Imports monClair");
 
   // Source 1 : Conversation
   const [selectedConvId, setSelectedConvId] = useState<string>(initialConversationId ?? "");
@@ -122,7 +122,7 @@ export function ClairBridgesModal({
       .catch((err: unknown) => {
         if (!cancelled) {
           setErrorMessage(
-            err instanceof Error ? err.message : "Impossible de charger le catalogue clAIr.",
+            err instanceof Error ? err.message : "Impossible de charger le catalogue monClair.",
           );
         }
       })
@@ -338,7 +338,7 @@ export function ClairBridgesModal({
           <div className={bStyles.titleWrap}>
             <Share2 size={18} strokeWidth={2} aria-hidden="true" />
             <div>
-              <h2 id="clair-bridges-modal-title">Ponts Écosystème clAIr & Sauvegarde</h2>
+              <h2 id="clair-bridges-modal-title">Ponts Écosystème monClair & Sauvegarde</h2>
               <p className={bStyles.subtitle}>
                 Tchat, Deuxième Cerveau, Documents Illustrés (0 crédit OCR), Famille & Backup ZIP
               </p>
@@ -348,20 +348,20 @@ export function ClairBridgesModal({
             type="button"
             className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
             onClick={onClose}
-            aria-label="Fermer la fenêtre des ponts clAIr"
+            aria-label="Fermer la fenêtre des ponts monClair"
           >
             <X size={16} strokeWidth={2} aria-hidden="true" />
           </button>
         </header>
 
-        <nav className={bStyles.tabsBar} aria-label="Catégories de ponts clAIr">
+        <nav className={bStyles.tabsBar} aria-label="Catégories de ponts monClair">
           <button
             type="button"
             className={`${bStyles.tabBtn} ${tab === "import" ? bStyles.tabBtnActive : ""}`}
             onClick={() => setTab("import")}
           >
             <FolderSync size={14} aria-hidden="true" />
-            Importer depuis clAIr
+            Importer depuis monClair
           </button>
           <button
             type="button"
@@ -404,7 +404,7 @@ export function ClairBridgesModal({
           {loadingCatalog ? (
             <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", padding: "1rem" }}>
               <Loader2 size={16} className={styles.spinIcon} aria-hidden="true" />
-              <span>Chargement de vos espaces clAIr…</span>
+              <span>Chargement de vos espaces monClair…</span>
             </div>
           ) : (
             <>
@@ -458,10 +458,10 @@ export function ClairBridgesModal({
                   <section className={bStyles.cardSection}>
                     <h3 className={bStyles.cardTitle}>
                       <MessageSquarePlus size={16} aria-hidden="true" />
-                      Depuis une conversation Tchat clAIr
+                      Depuis une conversation Tchat monClair
                     </h3>
                     <p className={bStyles.cardHint}>
-                      Transforme une discussion clAIr en cours structuré « Cahier fun » révisable en FSRS.
+                      Transforme une discussion monClair en cours structuré « Cahier fun » révisable en FSRS.
                     </p>
                     <div className={bStyles.fieldGrid}>
                       <label className={bStyles.fieldLabel}>
@@ -601,7 +601,7 @@ export function ClairBridgesModal({
                 <section className={bStyles.cardSection}>
                   <h3 className={bStyles.cardTitle}>
                     <Brain size={16} aria-hidden="true" />
-                    Exporter un cours vers Second Brain ou le Tchat clAIr
+                    Exporter un cours vers Second Brain ou le Tchat monClair
                   </h3>
                   <div className={bStyles.fieldGrid}>
                     <label className={bStyles.fieldLabel}>
@@ -640,7 +640,7 @@ export function ClairBridgesModal({
                         }}
                       >
                         <Send size={14} aria-hidden="true" />
-                        Envoyer au Tchat clAIr
+                        Envoyer au Tchat monClair
                       </button>
                     )}
                     <button
@@ -669,7 +669,7 @@ export function ClairBridgesModal({
 
                   {(catalog?.family_members ?? []).length === 0 ? (
                     <p className={bStyles.cardHint}>
-                      Aucun autre membre actif détecté dans votre groupe familial clAIr.
+                      Aucun autre membre actif détecté dans votre groupe familial monClair.
                     </p>
                   ) : (
                     <>
@@ -828,7 +828,7 @@ export function ClairBridgesModal({
                         Migration directe du projet local Flashback (flash2/data)
                       </h3>
                       <p className={bStyles.cardHint}>
-                        Dossier hôte détecté : importe de façon idempotente vos cours, matières, cartes FSRS et les 172 fichiers du coffre local Flashback dans votre compte clAIr.
+                        Dossier hôte détecté : importe de façon idempotente vos cours, matières, cartes FSRS et les 172 fichiers du coffre local Flashback dans votre compte monClair.
                       </p>
                       <div className={bStyles.actionsRow}>
                         <button

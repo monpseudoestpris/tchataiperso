@@ -177,7 +177,7 @@ function formatHistoryTime(timestamp: number): string {
 
 const MODE_LABELS: Record<string, { label: string; className: string }> = {
   gateway: { label: "Gateway Hermes actif (8642)", className: styles.modeGateway },
-  local_autonomous: { label: "Boucle Autonome cLAIr", className: styles.modeLocal },
+  local_autonomous: { label: "Boucle Autonome monClair", className: styles.modeLocal },
   demo: { label: "Mode Démonstration", className: styles.modeDemo },
   offline: { label: "Hors-ligne (clé requise)", className: styles.modeOffline },
   disabled: { label: "Désactivé", className: styles.modeOffline },
@@ -625,10 +625,10 @@ export function HermesAgentModal({
                 aria-label="Moteur Hermes"
               >
                 <option value="auto">
-                  Auto ({statusData?.gateway_reachable ? "Gateway Hermes" : "Boucle Autonome cLAIr"})
+                  Auto ({statusData?.gateway_reachable ? "Gateway Hermes" : "Boucle Autonome monClair"})
                 </option>
                 <option value="local_autonomous">
-                  Boucle Autonome cLAIr ({providerLabel})
+                  Boucle Autonome monClair ({providerLabel})
                 </option>
                 <option value="gateway" disabled={!statusData?.gateway_reachable && statusData?.mode !== "demo"}>
                   Gateway Docker Hermes (optionnel{statusData?.gateway_reachable ? " · actif" : " · non démarré"})
@@ -778,7 +778,7 @@ export function HermesAgentModal({
 
             <div>
               <div className={styles.sectionLabel}>
-                <span>Outils &amp; Studios cLAIr ({enabledTools.length})</span>
+                <span>Outils &amp; Studios monClair ({enabledTools.length})</span>
               </div>
               <div className={styles.toolQuickBar}>
                 <button
@@ -1032,7 +1032,7 @@ export function HermesAgentModal({
                     <div key={page.id} className={styles.artifactCard}>
                       <div className={styles.artifactTitle}>
                         <FileText size={14} color="#2563eb" />
-                        <span>Brouillon cLAIr Page créé · {page.title}</span>
+                        <span>Brouillon monClair Page créé · {page.title}</span>
                       </div>
                       <p className={styles.artifactBody}>
                         Slug : <code>{page.slug}</code> · Statut :{" "}
@@ -1103,7 +1103,7 @@ export function HermesAgentModal({
               <span className={styles.headerSubtitle}>
                 {statusData?.gateway_reachable
                   ? `Connecté à ${statusData.gateway_url}`
-                  : "Exécution sécurisée via cLAIr"}
+                  : "Exécution sécurisée via monClair"}
               </span>
               <div className={styles.footerActions}>
                 <button

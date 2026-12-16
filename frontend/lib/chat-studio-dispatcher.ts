@@ -70,7 +70,7 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
   {
     command: "pages",
     studio: "pages",
-    label: "cLAIr Pages",
+    label: "monClair Pages",
     description: "Générer une page Web autonome, fiche A4 ou antisèche HTML5",
     placeholderHint: "Sujet de la page Web ou fiche A4",
     keywords: ["page", "html", "a4", "cheatsheet", "site"],
@@ -399,7 +399,7 @@ export function studioLabel(studio: StudioToolId): string {
     case "presentations":
       return "Studio Présentations";
     case "pages":
-      return "cLAIr Pages";
+      return "monClair Pages";
     case "components":
       return "Mes Composants";
     case "finance":

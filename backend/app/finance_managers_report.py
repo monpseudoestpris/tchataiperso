@@ -32,7 +32,7 @@ from .finance_warehouse import _connect, init_warehouse
 _logger = logging.getLogger("uvicorn.error")
 
 _SEC_ALLOWED_HOSTS = frozenset({"data.sec.gov", "www.sec.gov"})
-_SEC_USER_AGENT = "cLAIrPersonalFinance/1.0 (contact@clair.local)"
+_SEC_USER_AGENT = "monClairPersonalFinance/1.0 (contact@clair.local)"
 _SYNC_COOLDOWN_S = 60.0
 _LAST_13F_SYNC_MONO: dict[str, float] = {}
 

@@ -22,7 +22,7 @@ export function errorMessage(error: unknown): string {
   if (error instanceof Error) {
     const trimmed = error.message.trim();
     if (RAW_NETWORK_ERROR_PATTERNS.some((rx) => rx.test(trimmed))) {
-      return "Connexion au serveur cLAIr interrompue — vos saisies locales sont préservées. Vérifiez que le service est démarré puis réessayez.";
+      return "Connexion au serveur monClair interrompue — vos saisies locales sont préservées. Vérifiez que le service est démarré puis réessayez.";
     }
     return trimmed || "Une erreur inattendue est survenue.";
   }

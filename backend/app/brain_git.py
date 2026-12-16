@@ -47,7 +47,7 @@ def ensure_git_repo(vault_root: Path, *, enabled: bool = True) -> bool:
     res = _run_git(vault_root, ["init", "-q"])
     if not res or res.returncode != 0:
         return False
-    _run_git(vault_root, ["config", "user.name", "cLAIr Brain"])
+    _run_git(vault_root, ["config", "user.name", "monClair Brain"])
     _run_git(vault_root, ["config", "user.email", "brain@clair.local"])
     _run_git(vault_root, ["config", "core.quotepath", "false"])
     gitignore = vault_root / ".gitignore"

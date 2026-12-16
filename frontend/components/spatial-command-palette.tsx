@@ -355,7 +355,7 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
         ? [
             {
               value: "studio:pages",
-              label: "cLAIr Pages",
+              label: "monClair Pages",
               description: "Pages web interactives autonomes",
               group: "Studios IA",
               icon: Globe,
@@ -434,7 +434,7 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
       open={open}
       onOpenChange={onOpenChange}
       shortcut="mod+k"
-      title="Palette de commandes cLAIr"
+      title="Palette de commandes monClair"
       description="Rechercher un studio, un modèle, une action ou un thème"
       className={styles.dialogShell}
     >

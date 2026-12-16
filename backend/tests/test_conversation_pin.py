@@ -63,7 +63,7 @@ def test_migration_0046_upgrade_downgrade_upgrade(tmp_path, monkeypatch):
     cfg = AlembicConfig("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", db_url)
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0046_add_conversation_pinned")
     engine = create_engine(db_url)
     cols = {c["name"] for c in inspect(engine).get_columns("conversations")}
     assert "is_pinned" in cols

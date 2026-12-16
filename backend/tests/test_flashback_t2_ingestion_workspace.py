@@ -629,6 +629,63 @@ def test_5_course_builder_flow_and_html_export(fb_harness: _FlashbackTestHarness
     assert client_b.get(f"/api/flashback/courses/{course_id}/export-html").status_code == 404
 
 
+def test_5b_course_builder_accepts_long_topic_and_short_topic(
+    fb_harness: _FlashbackTestHarness,
+) -> None:
+    """Régression 422 : un sujet > 240 car. (avec theme_title hérité) ou 1 car. doit être accepté sans 422."""
+    client_a = fb_harness.authenticated_client("alice_fb", "alice-strong-pass-1")
+    long_topic = (
+        "Les intervalles dans R, valeur absolue, encadrements, inéquations du premier et "
+        "du second degré, tableaux de signes, intersections et réunions d'intervalles, "
+        "distance entre deux réels et résolution graphique et algébrique complète avec "
+        "exercices progressifs corrigés niveau Seconde générale et technologique."
+    )
+    assert len(long_topic) > 240
+
+    res_long = client_a.post(
+        "/api/flashback/course-builder/sessions",
+        json={
+            "mode": "new_course",
+            "subject_name": "Mathématiques",
+            "theme_title": long_topic,
+            "topic": long_topic,
+            "expertise_level": "lycee",
+            "expertise_detail": "Seconde",
+            "format_depth": "essentiel",
+            "course_mode": "standard",
+            "native_language": "fr",
+            "custom_instruction": "Mettre des exercices progressifs.",
+            "generate_illustrations": False,
+            "include_youtube_videos": False,
+        },
+    )
+    assert res_long.status_code == 201, res_long.text
+    sess_long = res_long.json()["session"]
+    assert len(sess_long["topic"]) <= 240
+    assert len(sess_long["theme_title"]) <= 200
+    assert long_topic in sess_long["custom_instruction"]
+    assert "Mettre des exercices progressifs." in sess_long["custom_instruction"]
+
+    # Sujet d'un seul caractère (ex. langage "C" ou "R")
+    res_short = client_a.post(
+        "/api/flashback/course-builder/sessions",
+        json={
+            "mode": "new_course",
+            "subject_name": "Informatique",
+            "theme_title": "Langages",
+            "topic": "C",
+            "expertise_level": "superieur",
+            "format_depth": "essentiel",
+            "course_mode": "standard",
+            "native_language": "fr",
+            "generate_illustrations": False,
+            "include_youtube_videos": False,
+        },
+    )
+    assert res_short.status_code == 201, res_short.text
+    assert res_short.json()["session"]["topic"] == "C"
+
+
 def test_6_audio_lecture_recording_and_safe_extractors(
     fb_harness: _FlashbackTestHarness,
 ) -> None:
@@ -714,7 +771,7 @@ def test_6_audio_lecture_recording_and_safe_extractors(
 
 
 def test_7_lifespan_worker_wakeup_processes_uploaded_job(tmp_path: Path) -> None:
-    """Vérifie que `wake_flashback_worker()` réveille bien la boucle async `lifespan` de clAIr."""
+    """Vérifie que `wake_flashback_worker()` réveille bien la boucle async `lifespan` de monClair."""
     reset_migrator_cache_for_tests()
     register_default_flashback_job_handlers()
 

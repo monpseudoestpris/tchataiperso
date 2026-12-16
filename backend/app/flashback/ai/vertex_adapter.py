@@ -1,4 +1,4 @@
-"""Ré-export de l'adaptateur Vertex unifié sur clAIr."""
+"""Ré-export de l'adaptateur Vertex unifié sur monClair."""
 
 from .clair_adapter import (
     ClairAiAdapter,

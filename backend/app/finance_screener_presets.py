@@ -6,7 +6,7 @@ Organise les stratégies en 6 familles :
   3. `growth_garp`         : Croissance & GARP (#9 à #12)
   4. `dividend_cashflow`   : Dividendes & Rendement du Cash-Flow (#13 à #16)
   5. `quant_momentum`      : Quant Hybride, Momentum & Situations Spéciales (#17 à #20)
-  6. `clair_technical`     : Technique & Intrinsèque cLAIr (IsoPressure, MoS, RSI, Supertrend)
+  6. `clair_technical`     : Technique & Intrinsèque monClair (IsoPressure, MoS, RSI, Supertrend)
 
 Fournit également :
   - Les clauses SQL des pré-filtres transversaux d'hygiène (liquidité 3M EUR, exclusions
@@ -69,7 +69,7 @@ SCREENER_PRESET_FAMILIES: tuple[dict[str, Any], ...] = (
     {
         "id": "clair_technical",
         "order": 6,
-        "label": "6. Technique & Intrinsèque cLAIr",
+        "label": "6. Technique & Intrinsèque monClair",
         "short_label": "Technique & IV",
         "description": "Signaux propriétaires IsoPressure multi-unités, décote sur Valeur Intrinsèque et tendances.",
     },
@@ -982,7 +982,7 @@ SCREENER_PRESETS: tuple[dict[str, Any], ...] = (
         ],
     },
     # ------------------------------------------------------------------
-    # 6. Technique & Intrinsèque cLAIr
+    # 6. Technique & Intrinsèque monClair
     # ------------------------------------------------------------------
     {
         "id": "isopressure_20_50",

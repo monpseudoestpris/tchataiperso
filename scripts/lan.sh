@@ -59,7 +59,7 @@ ensure_lan_tls_certs() {
       san_ext="${san_ext},DNS:${short_host}.local"
     fi
     openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
-      -subj "/CN=cLAIr LAN (${LAN_IP})" \
+      -subj "/CN=monClair LAN (${LAN_IP})" \
       -addext "subjectAltName=${san_ext}" \
       -keyout "$key_file" \
       -out "$cert_file" >/dev/null 2>&1

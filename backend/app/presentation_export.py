@@ -442,6 +442,6 @@ def build_presentation_pdf_bytes(presentation: Presentation, upload_dir: Path) -
         save_all=True,
         append_images=pages[1:],
         resolution=150.0,
-        title=presentation.title or "Presentation cLAIr",
+        title=presentation.title or "Presentation monClair",
     )
     return buf.getvalue()

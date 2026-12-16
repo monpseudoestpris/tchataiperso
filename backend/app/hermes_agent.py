@@ -100,7 +100,7 @@ HERMES_TOOLS_CATALOG: list[dict[str, str]] = [
     {
         "id": "create_page",
         "name": "Création de Page (Brouillon)",
-        "description": "Crée un brouillon cLAIr Page (non publié) à partir d'un titre, contenu structuré et sources.",
+        "description": "Crée un brouillon monClair Page (non publié) à partir d'un titre, contenu structuré et sources.",
         "hermes_ref": "clair_create_page (MCP)",
         "category": "studio",
     },
@@ -189,10 +189,10 @@ HERMES_MISSION_PRESETS: list[dict[str, Any]] = [
     {
         "id": "research_to_brain_page",
         "title": "Veille → Note 2ᵉ Cerveau + Page",
-        "description": "Recherche multi-sources, sauvegarde dans le Deuxième Cerveau et génération d'une fiche cLAIr Page.",
+        "description": "Recherche multi-sources, sauvegarde dans le Deuxième Cerveau et génération d'une fiche monClair Page.",
         "prompt": (
             "Réalise une veille sourcée sur un sujet clé, synthétise les enseignements principaux dans une note "
-            "du Deuxième Cerveau et crée un brouillon cLAIr Page structuré avec les sources vérifiées."
+            "du Deuxième Cerveau et crée un brouillon monClair Page structuré avec les sources vérifiées."
         ),
         "tools": ["web_search", "notes", "create_page", "memory", "skills"],
     },
@@ -357,7 +357,7 @@ def _build_hermes_system_prompt(
             if s.get("name")
         )
         if skill_lines:
-            sections.append(f"# Compétences déjà disponibles dans cLAIr\n{skill_lines}")
+            sections.append(f"# Compétences déjà disponibles dans monClair\n{skill_lines}")
     if sources:
         src_lines = "\n".join(
             f"[{idx}] {s.get('title', 'Source')} ({s.get('url', '')})\n{s.get('snippet', '')}"
@@ -374,7 +374,7 @@ def _build_hermes_system_prompt(
     ]
     if "create_page" in enabled_tools:
         instructions.append(
-            "- Lorsque tu dois rédiger ou synthétiser une page web pérenne sous forme de brouillon cLAIr Pages, "
+            "- Lorsque tu dois rédiger ou synthétiser une page web pérenne sous forme de brouillon monClair Pages, "
             "appelle l'outil `clair_create_page` (ou `mcp__clair__clair_create_page`). Si tu as déjà rédigé le code HTML "
             "complet ou généré une fiche A4, transmets-le directement dans l'argument `html_content` avec `layout_style` "
             "(ex: 'a4_1p') en plus de `title` et `content` pour un enregistrement immédiat sans attente de régénération."
@@ -384,7 +384,7 @@ def _build_hermes_system_prompt(
             [
                 "",
                 "# Mode Finance Complet — Workflow Recommandé",
-                "- Tu as accès à l'entrepôt boursier local cLAIr (0 crédit réseau) et aux outils d'écriture Finance :",
+                "- Tu as accès à l'entrepôt boursier local monClair (0 crédit réseau) et aux outils d'écriture Finance :",
                 "  1. Si tu dois vérifier les pays, indices, champs techniques/fondamentaux ou listes disponibles, appelle `finance_get_warehouse_overview` ou `finance_list_saved_screeners`.",
                 "  2. Pour créer un screener sur mesure (critères fondamentaux et/ou filtres techniques multi-unités : `rsi_14`, `sma20`, `sma50`, `sma200`, `ema20`, `ema50`, `dist_sma50_pct`, `dist_sma200_pct`, `macd_hist`, `macd_cross`, `sma_golden_cross`, `supertrend_dir`, `boll_pct_b`, `adx_14`, `stoch_k`, `atr_pct`, `isopressure_p20`, `isopressure_p50`, `isopressure_20_50_dir`, `isopressure_20_50_cross`, `piotroski_f`, `ih_score`, `roic_pct`, `pe_ttm`, `mos_intrinsic_pct`...), appelle `finance_save_screener` avec `run_immediately=true` pour sauvegarder le filtre dans « Filtres persos » ET obtenir immédiatement la liste des actions correspondantes.",
                 "  3. Sur la shortlist d'actions trouvées (jusqu'à 10 tickers par appel), appelle `finance_compute_buy_levels` pour calculer de façon déterministe supports/résistances, retracements Fibonacci, moyennes mobiles, 3 zones d'achat hiérarchisées, Stop-Loss ATR(14), objectifs et ratio R/R, et `finance_get_stock_dossier` si une analyse fondamentale approfondie est utile.",
@@ -409,7 +409,7 @@ def _build_hermes_system_prompt(
         studio_hints.append("`studio_workspace` / `studio_pages` (Cours, Langues, Code, Révision, Blog, Espaces, Souvenirs, Mini-Apps)")
     if studio_hints:
         instructions.append(
-            "- Studios cLAIr connectés : tu peux orchestrer directement " + ", ".join(studio_hints) + "."
+            "- Studios monClair connectés : tu peux orchestrer directement " + ", ".join(studio_hints) + "."
         )
     instructions.extend(
         [
@@ -747,7 +747,7 @@ async def _stream_gateway_mission(
                                         yield {"type": "delta", "text": clean_c}
                         current_event = "message"
 
-        # Adaptateur backend : exécution des outils cLAIr demandés dans la mission
+        # Adaptateur backend : exécution des outils monClair demandés dans la mission
         if user_id and sessions:
             lease = resolve_gateway_mission_lease(session_id)
             current_pages = lease.created_pages if lease else []
@@ -801,7 +801,7 @@ async def _stream_gateway_mission(
                             "type": "step",
                             "id": f"gw_txt_{uuid4().hex[:6]}",
                             "tool": "clair_create_page",
-                            "title": f"Brouillon cLAIr Page · {res.title or 'clair_create_page'}",
+                            "title": f"Brouillon monClair Page · {res.title or 'clair_create_page'}",
                             "status": "done" if res.success else "error",
                             "detail": f"Brouillon créé ({res.slug})" if res.success else (res.error or "Échec"),
                         }
@@ -1296,7 +1296,7 @@ async def stream_hermes_mission(
             yield ev
         return
 
-    # Mode local_autonomous : boucle ReAct multi-outils cLAIr (Mémoire + SearXNG/URL/GitHub + OpenRouter + Auto-Skill)
+    # Mode local_autonomous : boucle ReAct multi-outils monClair (Mémoire + SearXNG/URL/GitHub + OpenRouter + Auto-Skill)
     started_at = time.monotonic()
     if "memory" in active_tools:
         yield {

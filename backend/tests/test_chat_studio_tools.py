@@ -23,9 +23,9 @@ def test_detect_studio_tool_domains_and_slash_commands():
     # Langage naturel couvrant tous les Studios
     assert "presentations" in detect_studio_tool_domains("Fais-moi une présentation sur l'histoire de l'aviation")
     assert "presentations" in detect_studio_tool_domains("Présentation sur les énergies renouvelables")
-    assert "pages" in detect_studio_tool_domains("Crée une page cLAIr sur les commandes Linux")
+    assert "pages" in detect_studio_tool_domains("Crée une page monClair sur les commandes Linux")
     assert "pages" in detect_studio_tool_domains("Fais-moi une fiche A4 de révision sur les dérivées")
-    assert "pages" in detect_studio_tool_domains("Crée une mini-app interactive dans cLAIr Pages")
+    assert "pages" in detect_studio_tool_domains("Crée une mini-app interactive dans monClair Pages")
     assert "finance" in detect_studio_tool_domains("Ouvre l'outil finances sur l'Or")
     assert "finance" in detect_studio_tool_domains("Montre-moi le screener boursier")
     assert "finance" in detect_studio_tool_domains("Ouvre la synchro EODHD")

@@ -491,7 +491,7 @@ def _demo_fallback_plan(
     )
     return {
         "title": base_title,
-        "subtitle": "Synthèse multi-sources cLAIr",
+        "subtitle": "Synthèse multi-sources monClair",
         "visual_bible": {
             "palette": list(preset["colors"].values()),
             "typography": "Éditoriale nette à fort contraste",

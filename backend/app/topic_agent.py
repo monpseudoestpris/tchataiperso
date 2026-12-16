@@ -195,7 +195,7 @@ async def process_topic_turn(
                     client=client,
                     extra_headers={
                         "HTTP-Referer": "https://clair.local",
-                        "X-Title": "cLAIr Topic Memory Agent",
+                        "X-Title": "monClair Topic Memory Agent",
                     },
                 )
                 if res.status_code == 200:

@@ -47,15 +47,15 @@ test("T5: errorMessage translates raw browser network failures into actionable F
 
   assert.match(
     errorMessage(new TypeError("Failed to fetch")),
-    /Connexion au serveur cLAIr interrompue/,
+    /Connexion au serveur monClair interrompue/,
   );
   assert.match(
     errorMessage(new TypeError("Load failed")),
-    /Connexion au serveur cLAIr interrompue/,
+    /Connexion au serveur monClair interrompue/,
   );
   assert.match(
     errorMessage(new Error("NetworkError when attempting to fetch resource.")),
-    /Connexion au serveur cLAIr interrompue/,
+    /Connexion au serveur monClair interrompue/,
   );
   assert.equal(errorMessage(new Error("Quota dépassé")), "Quota dépassé");
 

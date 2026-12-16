@@ -16,7 +16,7 @@ ni aux lockfiles applicatifs (requirements.lock.txt / package-lock.json).
 
 Cibles (défaut : all) :
   all            Met à jour Hermes, les images tierces et les images de base app
-  hermes         Met à jour nousresearch/hermes-agent (digest SHA-256 + patch cLAIr)
+  hermes         Met à jour nousresearch/hermes-agent (digest SHA-256 + patch monClair)
   images         Met à jour les images tierces (SearXNG, PostgreSQL 17.x, Caddy 2.x)
   app            Reconstruit clair-api et clair-web avec --pull (sécurité Python/Node)
 

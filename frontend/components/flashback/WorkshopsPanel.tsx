@@ -5,9 +5,12 @@ import {
   AlertOctagon,
   Brain,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  Compass,
   Cpu,
   FileText,
+  Sigma,
   Flame,
   Layers,
   Mic,
@@ -26,17 +29,19 @@ import {
 } from "@/lib/flashback/backgroundJobsStore";
 import { BlankPageLab, QuickDrillLab, SaboteurLab } from "./ActiveRecallLabs";
 import { CommentaryLab } from "./CommentaryLab";
+import { DifficultySlider10, difficultyTierFromLevel10 } from "./DifficultySlider10";
 import { FlashcardDeck3D } from "./FlashcardDeck3D";
 import { GenerationHistoryPicker, formatHistoryDate } from "./GenerationHistoryPicker";
+import { MethodoAutomatismesPanel } from "./MethodoAutomatismesPanel";
 import { QuizStepViewer } from "./QuizStepViewer";
 import { RecitationLab } from "./RecitationLab";
-import { MathText } from "./RichMarkdownMath";
+import { StemExerciseLab } from "./StemExerciseLab";
+import { MathText, SmartMathContent } from "./RichMarkdownMath";
 import { SessionCelebration } from "./SessionCelebration";
 import styles from "./StudioShell.module.css";
 import { WorkshopFocusModal } from "./WorkshopFocusModal";
 import wStyles from "./WorkshopsPanel.module.css";
 
-type DifficultyOption = "easy" | "medium" | "hard";
 type ActiveSubWorkshop =
   | "flashcards"
   | "quiz"
@@ -45,7 +50,49 @@ type ActiveSubWorkshop =
   | "blank_page"
   | "saboteur"
   | "drill"
-  | "commentary";
+  | "commentary"
+  | "methodo"
+  | "stem_exercises";
+
+const ACTIVE_LAB_SUBTABS: ReadonlyArray<{ id: ActiveSubWorkshop; label: string }> = [
+  { id: "recitation", label: "Réciter 10×10" },
+  { id: "blank_page", label: "Page Blanche" },
+  { id: "saboteur", label: "Trouver l'Erreur" },
+  { id: "drill", label: "Drill Rapide" },
+];
+
+const VALID_SUBTABS = new Set<ActiveSubWorkshop>([
+  "flashcards",
+  "quiz",
+  "failed",
+  "recitation",
+  "blank_page",
+  "saboteur",
+  "drill",
+  "commentary",
+  "methodo",
+  "stem_exercises",
+]);
+
+function readStoredSubTab(themeId: string): ActiveSubWorkshop {
+  try {
+    const raw = window.localStorage.getItem(`clair_fb_subtab_${themeId}`) as ActiveSubWorkshop | null;
+    if (raw && VALID_SUBTABS.has(raw)) return raw;
+  } catch {
+    // ignore CSP sandbox
+  }
+  return "flashcards";
+}
+
+function readStoredDifficulty(themeId: string): number {
+  try {
+    const raw = Number(window.localStorage.getItem(`clair_fb_diff_${themeId}`));
+    if (Number.isFinite(raw) && raw >= 1 && raw <= 10) return Math.round(raw);
+  } catch {
+    // ignore CSP sandbox
+  }
+  return 5;
+}
 
 interface FlashcardDto {
   id: string;
@@ -111,6 +158,9 @@ interface FailedQuestionDto {
 export interface WorkshopsPanelProps {
   themeId: string;
   themeTitle?: string;
+  subjectName?: string;
+  courseMode?: string;
+  targetLanguage?: string | null;
   courses?: ReadonlyArray<{ id: string; title: string }>;
   nativeLanguage?: string;
   sttEnabled?: boolean;
@@ -172,14 +222,45 @@ export function WorkshopsPanel(props: WorkshopsPanelProps) {
 function WorkshopsPanelScoped({
   themeId,
   themeTitle,
+  subjectName,
+  courseMode,
+  targetLanguage,
   courses,
   nativeLanguage,
   sttEnabled,
   onError,
 }: WorkshopsPanelProps) {
-  const [subTab, setSubTab] = useState<ActiveSubWorkshop>("flashcards");
-  const [difficulty, setDifficulty] = useState<DifficultyOption>("medium");
+  const [subTab, setSubTabState] = useState<ActiveSubWorkshop>(() => readStoredSubTab(themeId));
+  const [difficultyLevel, setDifficultyLevelState] = useState<number>(() =>
+    readStoredDifficulty(themeId),
+  );
+  const [labsMenuOpen, setLabsMenuOpen] = useState(false);
   const [targetCount, setTargetCount] = useState<number>(10);
+
+  const setSubTab = useCallback(
+    (next: ActiveSubWorkshop) => {
+      setSubTabState(next);
+      setLabsMenuOpen(false);
+      try {
+        window.localStorage.setItem(`clair_fb_subtab_${themeId}`, next);
+      } catch {
+        // ignore CSP sandbox
+      }
+    },
+    [themeId],
+  );
+
+  const setDifficultyLevel = useCallback(
+    (next: number) => {
+      setDifficultyLevelState(next);
+      try {
+        window.localStorage.setItem(`clair_fb_diff_${themeId}`, String(next));
+      } catch {
+        // ignore CSP sandbox
+      }
+    },
+    [themeId],
+  );
   const [focusPrompt, setFocusPrompt] = useState<string>("");
   const [focusModalMode, setFocusModalMode] = useState<"flashcards" | "quiz" | "exam" | null>(null);
 
@@ -492,7 +573,8 @@ function WorkshopsPanelScoped({
     }
     const targetThemeId = themeId;
     const batchStart = fcBatchIdx;
-    const diff = difficulty;
+    const diffLevel = difficultyLevel;
+    const diff = difficultyTierFromLevel10(diffLevel);
     const desiredTotal = Math.max(WORKSHOP_BATCH_SIZE, Math.min(30, targetCount));
     const totalWaves = Math.ceil(desiredTotal / WORKSHOP_BATCH_SIZE);
     const activeFocus = (overrideFocusPrompt !== undefined ? overrideFocusPrompt : focusPrompt).trim();
@@ -517,6 +599,7 @@ function WorkshopsPanelScoped({
             signal,
             body: JSON.stringify({
               difficulty: diff,
+              difficulty_level: diffLevel,
               batch_index: waveIdx,
               total_batches: totalWaves,
               focus_prompt: activeFocus || null,
@@ -768,7 +851,8 @@ function WorkshopsPanelScoped({
     const targetThemeId = themeId;
     const targetSessionId = quizSessionId;
     const batchIdx = quizBatchIdx;
-    const diff = difficulty;
+    const diffLevel = difficultyLevel;
+    const diff = difficultyTierFromLevel10(diffLevel);
     void backgroundJobsStore.runTask(
       quizTaskKey,
       async () => {
@@ -777,6 +861,7 @@ function WorkshopsPanelScoped({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             difficulty: diff,
+            difficulty_level: diffLevel,
             batch_index: batchIdx,
             exam_mode: false,
             session_id: targetSessionId,
@@ -806,7 +891,8 @@ function WorkshopsPanelScoped({
       return;
     }
     const targetThemeId = themeId;
-    const diff = difficulty;
+    const diffLevel = difficultyLevel;
+    const diff = difficultyTierFromLevel10(diffLevel);
     const desiredTotal = Math.max(WORKSHOP_BATCH_SIZE, Math.min(30, targetCount));
     const totalWaves = Math.ceil(desiredTotal / WORKSHOP_BATCH_SIZE);
     const activeFocus = (overrideFocusPrompt !== undefined ? overrideFocusPrompt : focusPrompt).trim();
@@ -832,6 +918,7 @@ function WorkshopsPanelScoped({
             signal,
             body: JSON.stringify({
               difficulty: diff,
+              difficulty_level: diffLevel,
               batch_index: waveIdx,
               total_batches: totalWaves,
               exam_mode: examMode,
@@ -999,59 +1086,23 @@ function WorkshopsPanelScoped({
           <button
             type="button"
             role="tab"
-            aria-selected={subTab === "failed"}
-            className={`${styles.tabBtn} ${subTab === "failed" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("failed")}
+            aria-selected={subTab === "stem_exercises"}
+            className={`${styles.tabBtn} ${subTab === "stem_exercises" ? styles.tabBtnActive : ""}`}
+            onClick={() => setSubTab("stem_exercises")}
           >
-            <AlertOctagon size={14} strokeWidth={1.75} aria-hidden="true" />
-            Questions Ratées ({failedItems.length})
+            <Sigma size={14} strokeWidth={1.75} aria-hidden="true" />
+            Exercices
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={subTab === "recitation"}
-            className={`${styles.tabBtn} ${subTab === "recitation" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("recitation")}
+            aria-selected={subTab === "methodo"}
+            className={`${styles.tabBtn} ${subTab === "methodo" ? styles.tabBtnActive : ""}`}
+            onClick={() => setSubTab("methodo")}
           >
-            <Mic size={14} strokeWidth={1.75} aria-hidden="true" />
-            Réciter 10×10
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "blank_page"}
-            className={`${styles.tabBtn} ${subTab === "blank_page" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("blank_page")}
-          >
-            <Brain size={14} strokeWidth={1.75} aria-hidden="true" />
-            Page Blanche
-            {runningKeys.has(taskKeys.blankPage(themeId)) && (
-              <span className={styles.livePulseDot} aria-label="Analyse en cours" />
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "saboteur"}
-            className={`${styles.tabBtn} ${subTab === "saboteur" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("saboteur")}
-          >
-            <Flame size={14} strokeWidth={1.75} aria-hidden="true" />
-            Trouver l&apos;Erreur
-            {runningKeys.has(taskKeys.saboteur(themeId)) && (
-              <span className={styles.livePulseDot} aria-label="Génération en cours" />
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "drill"}
-            className={`${styles.tabBtn} ${subTab === "drill" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("drill")}
-          >
-            <Zap size={14} strokeWidth={1.75} aria-hidden="true" />
-            Drill Rapide
-            {runningKeys.has(taskKeys.drill(themeId)) && (
+            <Compass size={14} strokeWidth={1.75} aria-hidden="true" />
+            Méthodo
+            {runningKeys.has(`methodo:cards:${themeId}`) && (
               <span className={styles.livePulseDot} aria-label="Génération en cours" />
             )}
           </button>
@@ -1063,12 +1114,90 @@ function WorkshopsPanelScoped({
             onClick={() => setSubTab("commentary")}
           >
             <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
-            Commentaire
+            Commentaire &amp; Rédaction
             {(runningKeys.has(taskKeys.commentaryTopics(themeId)) ||
               runningKeys.has(taskKeys.commentarySession(themeId))) && (
               <span className={styles.livePulseDot} aria-label="Génération en cours" />
             )}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "failed"}
+            className={`${styles.tabBtn} ${subTab === "failed" ? styles.tabBtnActive : ""}`}
+            onClick={() => setSubTab("failed")}
+          >
+            <AlertOctagon size={14} strokeWidth={1.75} aria-hidden="true" />
+            Ratées ({failedItems.length})
+          </button>
+
+          <div className={wStyles.labsMenuWrap}>
+            {(() => {
+              const activeLab = ACTIVE_LAB_SUBTABS.find((l) => l.id === subTab);
+              const anyLabBusy =
+                runningKeys.has(taskKeys.blankPage(themeId)) ||
+                runningKeys.has(taskKeys.saboteur(themeId)) ||
+                runningKeys.has(taskKeys.drill(themeId));
+              return (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={labsMenuOpen}
+                    aria-haspopup="menu"
+                    className={`${styles.tabBtn} ${activeLab ? styles.tabBtnActive : ""}`}
+                    onClick={() => setLabsMenuOpen((prev) => !prev)}
+                  >
+                    <Brain size={14} strokeWidth={1.75} aria-hidden="true" />
+                    {activeLab ? activeLab.label : "Labos actifs"}
+                    {anyLabBusy && (
+                      <span className={styles.livePulseDot} aria-label="Labo en cours" />
+                    )}
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </button>
+                  {labsMenuOpen && (
+                    <div className={wStyles.labsMenuDropdown} role="menu" aria-label="Labos actifs">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${wStyles.labsMenuItem} ${subTab === "recitation" ? wStyles.labsMenuItemActive : ""}`}
+                        onClick={() => setSubTab("recitation")}
+                      >
+                        <Mic size={14} aria-hidden="true" />
+                        <span>Réciter 10×10</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${wStyles.labsMenuItem} ${subTab === "blank_page" ? wStyles.labsMenuItemActive : ""}`}
+                        onClick={() => setSubTab("blank_page")}
+                      >
+                        <Brain size={14} aria-hidden="true" />
+                        <span>Page Blanche</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${wStyles.labsMenuItem} ${subTab === "saboteur" ? wStyles.labsMenuItemActive : ""}`}
+                        onClick={() => setSubTab("saboteur")}
+                      >
+                        <Flame size={14} aria-hidden="true" />
+                        <span>Trouver l&apos;Erreur</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${wStyles.labsMenuItem} ${subTab === "drill" ? wStyles.labsMenuItemActive : ""}`}
+                        onClick={() => setSubTab("drill")}
+                      >
+                        <Zap size={14} aria-hidden="true" />
+                        <span>Drill Rapide</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
         </div>
 
         {(subTab === "flashcards" || subTab === "quiz") && (
@@ -1088,17 +1217,12 @@ function WorkshopsPanelScoped({
               ))}
             </select>
 
-            <select
-              className={styles.selectInput}
-              style={{ width: "auto", padding: "0.4rem 0.7rem", fontSize: "0.83rem" }}
-              value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value as DifficultyOption)}
-              aria-label="Niveau de difficulté"
-            >
-              <option value="easy">Découverte (Facile)</option>
-              <option value="medium">Maîtrise (Moyen)</option>
-              <option value="hard">Concours / Expert</option>
-            </select>
+            <DifficultySlider10
+              id={`workshop-difficulty-${themeId}`}
+              value={difficultyLevel}
+              onChange={setDifficultyLevel}
+              compact
+            />
           </div>
         )}
       </div>
@@ -1542,7 +1666,7 @@ function WorkshopsPanelScoped({
                     <div className={wStyles.quizStemRow}>
                       <span className={wStyles.quizNumBadge}>{idx + 1}</span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <MathText text={q.stem} />
+                        <SmartMathContent text={q.stem} />
                       </div>
                     </div>
                     <div className={wStyles.choiceGrid} role="radiogroup" aria-label={`Question ${idx + 1}`}>
@@ -1570,7 +1694,7 @@ function WorkshopsPanelScoped({
                           >
                             <span className={wStyles.choiceLetter}>{letters[cIdx] ?? cIdx + 1}</span>
                             <span style={{ flex: 1, minWidth: 0 }}>
-                              <MathText text={ch} />
+                              <SmartMathContent text={ch} />
                             </span>
                           </button>
                         );
@@ -1578,7 +1702,7 @@ function WorkshopsPanelScoped({
                     </div>
                     {quizScore !== null && (
                       <div className={wStyles.explanationBox}>
-                        <strong>Explication :</strong> <MathText text={q.explanation} />
+                        <strong>Explication :</strong> <SmartMathContent text={q.explanation} />
                       </div>
                     )}
                   </div>
@@ -1633,7 +1757,7 @@ function WorkshopsPanelScoped({
               >
                 <div>
                   <strong>
-                    <MathText text={f.question_stem} />
+                    <SmartMathContent text={f.question_stem} />
                   </strong>
                 </div>
                 <div style={{ fontSize: "0.86rem", marginTop: "0.3rem" }}>
@@ -1653,7 +1777,7 @@ function WorkshopsPanelScoped({
                       color: "var(--ink-primary)",
                     }}
                   >
-                    <strong>Explication :</strong> <MathText text={f.explanation_markdown} />
+                    <strong>Explication :</strong> <SmartMathContent text={f.explanation_markdown} />
                   </div>
                 )}
                 <div className={styles.topbarActions} style={{ marginTop: "0.5rem" }}>
@@ -1708,6 +1832,38 @@ function WorkshopsPanelScoped({
       {subTab === "commentary" && (
         <div className={wStyles.workshopStageFill}>
           <CommentaryLab themeId={themeId} onError={onError} />
+        </div>
+      )}
+      {subTab === "methodo" && (
+        <div className={wStyles.workshopStageFill}>
+          <MethodoAutomatismesPanel
+            themeId={themeId}
+            difficultyLevel={difficultyLevel}
+            onDifficultyChange={setDifficultyLevel}
+            onError={onError}
+            onFlashcardsExported={() => {
+              void fetchThemeFlashcardsPayload(themeId).then((payload) => {
+                if (payload) {
+                  setCards(payload.cards ?? []);
+                  setCardSets(payload.sets ?? []);
+                  setLegacyCardCount(payload.legacy_count ?? 0);
+                }
+              });
+            }}
+          />
+        </div>
+      )}
+      {subTab === "stem_exercises" && (
+        <div className={wStyles.workshopStageFill}>
+          <StemExerciseLab
+            themeId={themeId}
+            subjectName={subjectName}
+            themeTitle={themeTitle}
+            courseMode={courseMode}
+            targetLanguage={targetLanguage}
+            onError={onError}
+            onOpenCommentary={() => setSubTab("commentary")}
+          />
         </div>
       )}
 

@@ -1,4 +1,4 @@
-"""Adaptateurs IA Flashback branchés sur les transports canoniques de clAIr (`google_cloud`, `voice`, `ApiKeyVault`)."""
+"""Adaptateurs IA Flashback branchés sur les transports canoniques de monClair (`google_cloud`, `voice`, `ApiKeyVault`)."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ _PDF_OCR_BATCH_PAGES = 8
 
 
 def _run_coro_sync(coro: Coroutine[Any, Any, _T]) -> _T:
-    """Exécute proprement une coroutine clAIr depuis un worker synchrone ou un thread FastAPI."""
+    """Exécute proprement une coroutine monClair depuis un worker synchrone ou un thread FastAPI."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -271,7 +271,7 @@ def _compute_attempt_http_timeout(
 
 
 class ClairAiAdapter:
-    """Adaptateur unifié implémentant le contrat `VertexGenAiAdapter` via l'infrastructure de clAIr."""
+    """Adaptateur unifié implémentant le contrat `VertexGenAiAdapter` via l'infrastructure de monClair."""
 
     def __init__(
         self,
@@ -986,7 +986,7 @@ class ClairAiAdapter:
 
 
 class ClairMistralOcrSttAdapter:
-    """Adaptateur Mistral OCR & STT branché sur la clé Mistral gérée par `ApiKeyVault` de clAIr."""
+    """Adaptateur Mistral OCR & STT branché sur la clé Mistral gérée par `ApiKeyVault` de monClair."""
 
     def __init__(
         self,
@@ -1001,7 +1001,7 @@ class ClairMistralOcrSttAdapter:
         token = clean_secret(getattr(self._settings.clair_settings, "mistral_api_key", None))
         if not token:
             raise AiConfigurationError(
-                "Clé MISTRAL_API_KEY absente dans clAIr.",
+                "Clé MISTRAL_API_KEY absente dans monClair.",
                 provider="mistral",
                 operation=operation,
             )

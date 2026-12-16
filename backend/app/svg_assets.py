@@ -1,5 +1,5 @@
 """
-Curated local SVG asset bank for cLAIr Pages.
+Curated local SVG asset bank for monClair Pages.
 Contains high-quality, self-contained SVG vectors inspired by:
 - unDraw: Conceptual thematic didactic scenes with customizable dynamic tinting
 - Haikei: Wave section dividers and organic background blobs
@@ -401,7 +401,7 @@ def ensure_svg_assets(force: bool = False) -> tuple[int, int]:
         logger.info("Téléchargement de la bibliothèque Tabler Icons en local...")
         url = "https://registry.npmjs.org/@tabler/icons/-/icons-3.50.0.tgz"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "cLAIr-Setup"})
+            req = urllib.request.Request(url, headers={"User-Agent": "monClair-Setup"})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
@@ -420,7 +420,7 @@ def ensure_svg_assets(force: bool = False) -> tuple[int, int]:
         logger.info("Téléchargement de la bibliothèque unDraw en local...")
         url = "https://registry.npmjs.org/undraw-svg/-/undraw-svg-2.0.0.tgz"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "cLAIr-Setup"})
+            req = urllib.request.Request(url, headers={"User-Agent": "monClair-Setup"})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:

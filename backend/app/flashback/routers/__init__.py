@@ -16,6 +16,7 @@ from .mastery_router import router as _mastery_api_router
 from .notes_router import router as _notes_api_router
 from .profile_router import router as _profile_api_router
 from .recitation_router import router as _recitation_api_router
+from .stem_router import router as _stem_api_router
 from .studio_router import router as _studio_api_router
 from .video_router import router as _video_api_router
 from .workshops_router import router as _workshops_api_router
@@ -33,6 +34,7 @@ ALL_FLASHBACK_ROUTERS = (
     _workshops_api_router,
     _commentary_api_router,
     _recitation_api_router,
+    _stem_api_router,
     _studio_api_router,
     _video_api_router,
     _mastery_api_router,

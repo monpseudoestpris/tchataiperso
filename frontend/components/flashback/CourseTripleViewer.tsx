@@ -496,11 +496,11 @@ export function CourseTripleViewer({
                   className={styles.btnGhost}
                   style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
                   onClick={() => onSendCourseToChat(activeCourse)}
-                  title="Ouvrir une conversation clAIr ancrée sur ce cours"
-                  aria-label={`Discuter dans clAIr à propos de ${activeCourse.title}`}
+                  title="Ouvrir une conversation monClair ancrée sur ce cours"
+                  aria-label={`Discuter dans monClair à propos de ${activeCourse.title}`}
                 >
                   <MessageSquarePlus size={13} strokeWidth={1.85} aria-hidden="true" />
-                  <span>Discuter dans clAIr</span>
+                  <span>Discuter dans monClair</span>
                 </button>
               )}
               {onExportCourseToBrain && (

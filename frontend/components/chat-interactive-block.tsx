@@ -2,21 +2,27 @@
 
 import { useState, type ReactNode } from "react";
 import type { ClozeTestItem, Flashcard, QuizQuestion } from "@/lib/api";
+import { ChatExerciseBlock } from "@/components/diagrams/ChatExerciseBlock";
 import { LearnCloze } from "@/components/learn-cloze";
 import { LearnFlashcards } from "@/components/learn-flashcards";
 import { LearnQuiz } from "@/components/learn-quiz";
 
-export type InteractiveKind = "quiz" | "flashcards" | "cloze";
+export type InteractiveKind = "quiz" | "flashcards" | "cloze" | "exercise";
 
 const MAX_ITEMS = 50;
 const MIN_COUNT = 3;
 const MAX_COUNT = 30;
 const DIFFICULTIES = ["facile", "moyenne", "difficile"] as const;
-const KIND_LABEL: Record<InteractiveKind, string> = { quiz: "quizz (QCM)", flashcards: "flashcards", cloze: "textes à trous" };
+const KIND_LABEL: Record<InteractiveKind, string> = {
+  quiz: "quizz (QCM)",
+  flashcards: "flashcards",
+  cloze: "textes à trous",
+  exercise: "exercice Maths & Physique",
+};
 
 /** Retourne le type d'exercice si le bloc de code Markdown est un bloc `clair-*`. */
 export function interactiveKindFromClass(className?: string): InteractiveKind | null {
-  const match = /(?:^|\s)language-clair-(quiz|flashcards|cloze)(?:\s|$)/.exec(className ?? "");
+  const match = /(?:^|\s)language-clair-(quiz|flashcards|cloze|exercise)(?:\s|$)/.exec(className ?? "");
   return match ? (match[1] as InteractiveKind) : null;
 }
 
@@ -97,6 +103,9 @@ export function ChatInteractiveBlock({ kind, source, streaming, onRegenerate }: 
   const withControls = (node: ReactNode, count: number) => (
     <>{node}{onRegenerate && !streaming && <ExerciseControls kind={kind} count={count} onRegenerate={onRegenerate} />}</>
   );
+  if (kind === "exercise") {
+    return <ChatExerciseBlock data={data} onRegenerate={streaming ? undefined : onRegenerate} />;
+  }
   const list = (Array.isArray(data) ? data : []).slice(0, MAX_ITEMS);
   if (kind === "quiz") {
     const questions = parseQuiz(list);

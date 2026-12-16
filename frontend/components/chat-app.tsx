@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  ArrowDown, ArrowRightLeft, ArrowUp, AudioLines, Bookmark, BookmarkCheck, BookOpen, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight,
+  ArrowDown, ArrowRightLeft, ArrowUp, AudioLines, Bookmark, BookOpen, Brain, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleAlert, Code2, Compass, Copy, Download, ExternalLink, Eye, FileCode2, FileText, FolderArchive, FolderKanban,
   Globe, Globe2, GraduationCap, ImagePlus, LayoutGrid, LineChart, Link2, LoaderCircle, LogOut, Maximize2, Menu, MessageCircle, Newspaper, PanelLeftClose, Paperclip,
-  Pause, Pencil, Pin, Play, Plus, Power, Presentation, Search, Settings, Share2, Shield, Sliders, SlidersHorizontal, Sparkles, Square, SquarePlay, Star, Target, Trash2, TrendingUp, Trophy, Unlink, Users, UsersRound, Volume2, WandSparkles, X,
+  Pause, Pencil, Pin, Play, Plus, Power, Presentation, Search, Settings, Share2, Shield, Sliders, SlidersHorizontal, Sparkles, Square, SquarePlay, Star, Target, Trash2, TrendingUp, Trophy, Unlink, Users, Volume2, WandSparkles, X,
 } from "lucide-react";
 import { isValidElement, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
@@ -61,7 +61,6 @@ import { SettingsModal } from "@/components/settings-modal";
 import { SkillsPanel } from "@/components/skills-panel";
 import { ToolsModal } from "@/components/tools-modal";
 import { isModuleEnabled, normalizeDisabledModules } from "@/lib/user-modules";
-import { StageModelsModal } from "@/components/stage-models-modal";
 import { SpatialThoughtPanel, SpatialThinkingLive } from "@/components/spatial-thinking-card";
 import { SpatialComposerBeam } from "@/components/spatial-composer-beam";
 import { TopicModal } from "@/components/topic-modal";
@@ -95,7 +94,7 @@ import { ComposerCollapseHandle, ComposerCollapsedDock } from "@/components/comp
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { synthesizeSpeech } from "@/lib/voice-api";
 import { PipelinedTtsPlayer } from "@/lib/streaming-tts-queue";
-import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchDynamicComponents, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type DynamicComponentSummary, type FamilyGroupInfo, type FinancialDashboardData, type GeneratedSound, type ImageModel, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
+import { ApiError, api, attachUrl, attachVisualDocToConversation, createLearnReportFromMessage, createReportFromMessage, detachVisualDocFromConversation, ensureVisualDocFromFinanceReport, errorMessage, fetchDynamicComponents, fetchSavedVideos, fetchTopics, linkConversationToTopic, unlinkConversationFromTopic, updateSavedVideo, skillToSlug, streamMessage, type Attachment, type AuthUser, type Config, type Conversation, type DynamicComponentSummary, type FamilyGroupInfo, type FinancialDashboardData, type ImageModel, type Memory, type Message, type Model, type MultiAgentConfig, type PageBrick, type QuarterlyReport, type SamplingParameters, type Skill, type Source, type StageModelsConfig, type TopicSpace, type VisualDocSummary, type WebPage } from "@/lib/api";
 import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import { extractDocMetaFromImageSrc, isIncompleteLocalDocImage, isLocalVisualDocImage, linkifyPageCitations, parseAssetCitationHref, parsePageCitationHref, prepareStreamingVisualMarkdown } from "@/lib/visual-doc-markdown";
 import { collectConversationCanvasFiles, createZipBlob, extractCanvasFiles, hasExplicitCanvasFiles, triggerBlobDownload, type CanvasFile } from "@/lib/code-canvas";
@@ -341,7 +340,6 @@ function MarkdownInlineImage({
           }
         }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={activeSrc}
           alt={caption || (isLocalDoc ? "Illustration de la règle" : "Illustration web")}
@@ -438,7 +436,6 @@ function SourceImageThumb({
       title={`${source.title || "Image Web"}${domain ? ` (${domain})` : ""}`}
     >
       <span className="source-image-thumb-wrap">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={activeSrc}
           alt={source.title || "Image web"}
@@ -570,7 +567,7 @@ const MessageView = memo(function MessageView({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [exportOpen]);
   const isUser = message.role === "user";
-  const sources = message.sources ?? [];
+  const sources = useMemo(() => message.sources ?? [], [message.sources]);
   const studioActions = useMemo(
     () =>
       sources
@@ -675,7 +672,7 @@ const MessageView = memo(function MessageView({
   }
 
   return <article className={`message ${isUser ? "from-user" : "from-assistant"}`} aria-label={isUser ? "Votre message" : "Réponse de l’assistant"}>
-    {!isUser && <div className="message-author"><BrandMark small /><span>cLAIr</span>{isDeepSearchResult && !streaming && <span className="deepsearch-badge"><Compass size={11} />DeepSearch</span>}{isExplicitCanvas && <span className="codecanvas-badge"><Code2 size={11} />Canvas Code</span>}{hasFinance && <span className="finance-badge" title="Cours et données financières téléchargés en direct"><TrendingUp size={11} />Finances & Bourse</span>}{streaming && <span className="streaming-label">en train d’écrire</span>}</div>}
+    {!isUser && <div className="message-author"><BrandMark small /><span>monClair</span>{isDeepSearchResult && !streaming && <span className="deepsearch-badge"><Compass size={11} />DeepSearch</span>}{isExplicitCanvas && <span className="codecanvas-badge"><Code2 size={11} />Canvas Code</span>}{hasFinance && <span className="finance-badge" title="Cours et données financières téléchargés en direct"><TrendingUp size={11} />Finances & Bourse</span>}{streaming && <span className="streaming-label">en train d’écrire</span>}</div>}
     {!isUser && (researchActivity || message.deep_search_report_id) && <button type="button" className="tool-button" onClick={() => onOpenResearchActivity?.(message.id)}><Compass size={14} />{researchActivity?.state === "running" ? "Voir l’activité en direct" : "Voir l’activité DeepSearch"}</button>}
     {!isUser && financeSources.length > 0 && <div className="finance-live-banner" role="note" aria-label="Données financières consultées">
       <span className="finance-live-icon"><TrendingUp size={18} /></span>
@@ -1110,7 +1107,6 @@ const MessageView = memo(function MessageView({
             </div>
           </div>
           <div className={`web-image-lightbox-body ${lightboxZoomed ? "is-zoomed" : ""}`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={lightboxImage.src}
               alt={lightboxImage.title}
@@ -1407,25 +1403,12 @@ export function ChatApp() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [webSearchMode, setWebSearchMode] = useState<"auto" | "always" | "off">("auto");
   const [deepSearch, setDeepSearch] = useState(false);
-  const [deepSearchStageModels, setDeepSearchStageModels] = useState<StageModelsConfig>(() => {
-    try {
-      const stored = localStorage.getItem("clair_stage_models_deep_search");
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return {
-      plan_model: "google/gemini-4-argon",
-      search_model: "google/gemini-3.8-flash",
-      expert_model: "google/gemini-3.8-flash",
-      synthesis_model: "google/gemini-3.8-flash",
-      audit_model: "openai/gpt-6-astra",
-    };
-  });
   const [deepSearchModalOpen, setDeepSearchModalOpen] = useState(false);
   const [deepSearchModalQuestion, setDeepSearchModalQuestion] = useState("");
   const [deepSearchModalTab, setDeepSearchModalTab] = useState<"plan" | "reports">("plan");
   const [deepSearchModalReportId, setDeepSearchModalReportId] = useState<string | null>(null);
   const [learnMode, setLearnMode] = useState(false);
-  const [learnModeStageModels, setLearnModeStageModels] = useState<StageModelsConfig>(() => {
+  const [learnModeStageModels] = useState<StageModelsConfig>(() => {
     try {
       const stored = localStorage.getItem("clair_stage_models_learn_mode");
       if (stored) return JSON.parse(stored);
@@ -2082,6 +2065,7 @@ export function ChatApp() {
   useEffect(() => {
     let active = true;
     let timedOut = false;
+    const streamControllers = streamControllersRef.current;
     const controller = new AbortController();
     const sessionTimeoutId = window.setTimeout(() => {
       timedOut = true;
@@ -2117,7 +2101,7 @@ export function ChatApp() {
       active = false;
       window.clearTimeout(sessionTimeoutId);
       controller.abort();
-      streamControllersRef.current.forEach(c => c.abort());
+      streamControllers.forEach(c => c.abort());
     };
   }, []);
 
@@ -2165,7 +2149,6 @@ export function ChatApp() {
   const researchActivityMessage = messages.find(message => message.id === researchActivityMessageId);
   const isCurrentStreaming = Boolean(conversation?.id && streamingConversationIds.includes(conversation.id));
   const working = busy !== null && busy !== "send";
-  const sending = isCurrentStreaming || busy === "send";
   const needsVision = attachments.some(file => file.mime_type.startsWith("image/") && !file.has_extraction) && !config?.demo_mode && !config?.models.find(item => item.id === model)?.vision;
   const canSend = !!config && !working && !isCurrentStreaming && config.features.chat && !needsVision && (!!draft.trim() || attachments.length > 0);
 
@@ -2528,7 +2511,7 @@ export function ChatApp() {
     setSidebarOpen(false);
   }
 
-  function openStudyModal(_initialKind: "flashcards" | "quiz" | "cloze" | "all" = "all", customCourseText = "") {
+  function openStudyModal(customCourseText = "") {
     setStudyModalCourseText(customCourseText);
     setStudyModalOpen(true);
     setSidebarOpen(false);
@@ -2684,11 +2667,7 @@ export function ChatApp() {
         break;
       }
       case "study": {
-        const sKind =
-          action.kind === "flashcards" || action.kind === "quiz" || action.kind === "cloze"
-            ? action.kind
-            : "all";
-        openStudyModal(sKind, action.prompt ?? "");
+        openStudyModal(action.prompt ?? "");
         break;
       }
       case "canvas": {
@@ -3850,7 +3829,7 @@ export function ChatApp() {
     <a className="skip-link" href="#composer" onClick={() => expandComposer(true)}>Aller au message</a>
     {sidebarOpen && <button className="sidebar-overlay" type="button" aria-label="Fermer le menu" onClick={() => setSidebarOpen(false)} />}
     <aside className={`sidebar ${sidebarOpen ? "is-open" : ""}`} aria-label="Conversations">
-      <div className="brand"><BrandMark small /><span>cLAIr<span className="brand-dot">.</span></span><IconButton label="Fermer le menu" className="mobile-only" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={18} /></IconButton></div>
+      <div className="brand"><BrandMark small /><span>monClair<span className="brand-dot">.</span></span><IconButton label="Fermer le menu" className="mobile-only" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={18} /></IconButton></div>
       <button type="button" className="new-chat" onClick={() => void newConversation()} disabled={working}><Plus size={18} /><span>Nouvelle conversation</span><kbd>+</kbd></button>
       <label className="search-field">
         <Search size={16} />
@@ -4410,7 +4389,7 @@ export function ChatApp() {
                     <span className="dropdown-export-icon"><Share2 size={13} /></span>
                     <div>
                       <strong>Sortie de la discussion</strong>
-                      <small>{conversation.title || "Discussion cLAIr"}</small>
+                      <small>{conversation.title || "Discussion monClair"}</small>
                     </div>
                   </div>
                   <div className="topbar-export-options">
@@ -4786,7 +4765,7 @@ export function ChatApp() {
                   disabledModules={userDisabledModules}
                 />
               )
-            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className={`conversation-meta-btn ${conversation.is_pinned ? "is-pinned" : ""}`} disabled={working} onClick={() => void togglePinConversation(conversation)} title={conversation.is_pinned ? "Désépingler cette discussion" : "Épingler cette discussion en haut de la liste"}><Pin size={12} /><span>{conversation.is_pinned ? "Épinglé" : "Épingler"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn" onClick={() => setFocusDiscussionOpen(true)} title="Mode Discussion plein écran : texte en grand format + micro animé pour répondre à la voix"><Maximize2 size={12} /><span>Plein écran</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && pagesModuleEnabled && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && learnModuleEnabled && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal("all")} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onTriggerToolAction={executeChatToolAction} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} onCrystallize={msg => { const idx = messages.findIndex(m => m.id === msg.id); const prevUser = idx > 0 ? [...messages.slice(0, idx)].reverse().find(m => m.role === "user") : undefined; setCrystallizeSource({ content: msg.content, question: prevUser?.content, conversationId: conversation?.id, conversationTitle: conversation?.title, messageId: msg.id, modelName: conversation?.model }); }} artifactVersionByMsgAndId={artifactVersionByMsgAndId} conversationId={conversation?.id} currentModel={model} onOpenedInPages={createdPage => { setWebPagesModalTab("pages"); setWebPagesInitialPageId(createdPage.id); setWebPagesModalOpen(true); }} />)}<div ref={bottomRef} /></div>}
+            ) : busy === "switch" ? <div className="loading-conversation"><LoaderCircle size={23} className="spin" />Ouverture de votre conversation…</div> : <div className="messages"><div className="conversation-heading"><div className="conversation-heading-top"><span>CONVERSATION</span>{conversation?.topic_space_id && (() => { const curTopic = topics.find(t => t.id === conversation.topic_space_id); if (!curTopic) return null; return <button type="button" className="conversation-topic-badge" onClick={() => { setTopicModalId(curTopic.id); setTopicModalOpen(true); }} title={`Espace : ${curTopic.title} (cliquer pour voir la synthèse et mémoire)`}><span>{curTopic.icon || "📌"}</span><span>{curTopic.title}</span></button>; })()}{conversation?.theme && <button type="button" className={`conversation-theme-badge tone-${themeTone(conversation.theme)}`} onClick={() => { setGroupMode("theme"); setSelectedTheme(old => (old === conversation.theme ? "" : (conversation.theme ?? ""))); setSidebarOpen(true); }} title={`Voir toutes les discussions du thème « ${conversation.theme} »`}>{conversation.theme}</button>}<div className="conversation-heading-actions">{conversation && <button type="button" className={`conversation-meta-btn ${conversation.is_pinned ? "is-pinned" : ""}`} disabled={working} onClick={() => void togglePinConversation(conversation)} title={conversation.is_pinned ? "Désépingler cette discussion" : "Épingler cette discussion en haut de la liste"}><Pin size={12} /><span>{conversation.is_pinned ? "Épinglé" : "Épingler"}</span></button>}{conversation && <button type="button" className="conversation-meta-btn" onClick={() => setFocusDiscussionOpen(true)} title="Mode Discussion plein écran : texte en grand format + micro animé pour répondre à la voix"><Maximize2 size={12} /><span>Plein écran</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => setLinkTopicDialogOpen(true)} title="Associer ou détacher cette discussion d'un espace thématique"><FolderKanban size={12} /><span>{conversation.topic_space_id ? "Espace lié" : "Lier à un espace"}</span></button>}{conversation && pagesModuleEnabled && <button type="button" className="conversation-meta-btn conversation-page-btn" disabled={working} onClick={() => openWebPagesModal()} title="Générer une page web autonome (HTML5 + SVG + JS) à partir de cette conversation"><Globe size={12} /><span>Page Web</span></button>}{conversation && learnModuleEnabled && <button type="button" className="conversation-meta-btn conversation-study-btn" disabled={working} onClick={() => openStudyModal()} title="Réviser les notions de cette discussion : Flashcards 3D, Quizz QCM et Phrases à trous"><GraduationCap size={12} /><span>Réviser</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => openEditDialog(conversation)} title="Modifier le titre, le thème et les mots-clés"><Pencil size={12} /><span>Éditer</span></button>}{conversation && <button type="button" className="conversation-meta-btn" disabled={working} onClick={() => void classifyConversation(conversation.id, true)} title="Régénérer le titre, le thème et les mots-clés automatiquement (Mistral Small)">{busy === "classify" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}<span>Auto-tags IA</span></button>}</div></div><h1>{conversation?.title}</h1>{!!conversation?.keywords?.length && <div className="conversation-keywords-row" aria-label="Mots-clés de la discussion">{conversation.keywords.map(kw => <button key={kw} type="button" className={`conversation-keyword-chip ${selectedKeyword.toLocaleLowerCase("fr") === kw.toLocaleLowerCase("fr") ? "is-active" : ""}`} onClick={() => { toggleKeywordFilter(kw); setSidebarOpen(true); }} title={`Filtrer les discussions avec #${kw}`}>#{kw}</button>)}</div>}</div>{conversation && <ChatAttachedSites key={conversation.id} conversationId={conversation.id} />}{messages.map(message => <MessageView key={message.id} message={message} streaming={streamingId === message.id} visualDocs={activeVisualDocs} onOpenCanvas={openCanvasForMessage} onOpenDeepSearchReport={handleOpenDeepSearchReport} researchActivity={researchRuns[message.id]} onOpenResearchActivity={setResearchActivityMessageId} onOpenLearnReport={handleOpenLearnReport} onOpenFinanceModal={openFinanceModal} onTriggerToolAction={executeChatToolAction} onYoutubeAction={handleYoutubeTranscriptAction} actionDisabled={working || isCurrentStreaming} onRegenerateExercise={prompt => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, prompt)} onSelectFollowUp={q => void send(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, q)} ttsEnabled={Boolean(config?.features?.tts)} isSpeaking={speakingMessageId === message.id} isSpeechPaused={speakingMessageId === message.id && isSpeechPaused} isLoadingTts={loadingTtsMessageId === message.id} onToggleSpeak={handleToggleSpeakMessage} onStopSpeak={stopSpeech} onCrystallize={msg => { const idx = messages.findIndex(m => m.id === msg.id); const prevUser = idx > 0 ? [...messages.slice(0, idx)].reverse().find(m => m.role === "user") : undefined; setCrystallizeSource({ content: msg.content, question: prevUser?.content, conversationId: conversation?.id, conversationTitle: conversation?.title, messageId: msg.id, modelName: conversation?.model }); }} artifactVersionByMsgAndId={artifactVersionByMsgAndId} conversationId={conversation?.id} currentModel={model} onOpenedInPages={createdPage => { setWebPagesModalTab("pages"); setWebPagesInitialPageId(createdPage.id); setWebPagesModalOpen(true); }} />)}<div ref={bottomRef} /></div>}
           </div>
           {!atBottom && !!messages.length && <IconButton className="scroll-bottom" label="Aller aux derniers messages" onClick={() => { atBottomRef.current = true; setAtBottom(true); messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "smooth" }); }}><ArrowDown size={18} /></IconButton>}
 
@@ -5207,7 +5186,7 @@ export function ChatApp() {
               )}
               <div className="composer-toolbar"><div className="composer-tools"><div className="composer-attach-wrapper" ref={attachMenuRef}><input className="sr-only" type="file" ref={docInputRef} multiple accept=".txt,.md,.csv,.json,.pdf,.docx,image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "ocr")} tabIndex={-1} /><input className="sr-only" type="file" ref={visionInputRef} multiple accept="image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "vision")} tabIndex={-1} /><IconButton label="Joindre un document ou analyser une image" aria-expanded={attachMenuOpen} aria-haspopup="menu" disabled={working || !config} onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(prev => !prev); }}><Paperclip size={19} /></IconButton>{attachMenuOpen && <div className="composer-attach-popover" role="menu" onMouseDown={e => e.stopPropagation()}><div className="attach-popover-header"><span className="attach-popover-title">Joindre une pièce</span></div><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); docInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-doc"><FileText size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document (Mistral OCR)</span><span className="attach-item-desc">PDF, Word, scans, tableaux — extraction structurée & fidèle</span></div></button><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); visionInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-vision"><Eye size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Image (Vision IA détaillée)</span><span className="attach-item-desc">Photos, infographies, schémas — analyse visuelle exhaustive</span></div></button>{visualDocsModuleEnabled && <button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(false); setVisualDocModalInitialId(null); setVisualDocModalTab("ingest"); setVisualDocModalOpen(true); }}><span className="attach-popover-icon is-doc"><BookOpen size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document illustré (Règle / Manuel)</span><span className="attach-item-desc">PDF ou photos — Mistral OCR + schémas WebP &amp; citations [p. X]</span></div></button>}</div>}</div><IconButton label="Analyser un lien web ou vidéo YouTube (URL)" disabled={working || !config} onClick={() => { setUrlError(""); setUrlInputValue(""); setShowUrlModal(true); }}><Link2 size={19} /></IconButton><span className="tool-divider" /><GoogleQuickModelsBar models={config?.models ?? []} currentModel={model} serverDefaultModel={config?.default_model} reasoningEffort={effectiveReasoningEffort} inheritedReasoningEffort={inheritedReasoningEffort} disabled={!config || working} onSelectModel={(selectedId) => { void changeModel(selectedId); }} onChangeReasoningEffort={commitReasoningEffort} onOpenAllModels={() => setModelModalOpen(true)} /><span className="tool-divider" /><button type="button" className={`tool-button web-trigger ${effectiveWebMode !== "off" && !deepSearch && !learnMode ? "active" : ""} ${effectiveWebMode === "auto" && !deepSearch && !learnMode ? "web-auto" : ""} ${effectiveWebMode === "always" && !deepSearch && !learnMode ? "web-always" : ""} ${effectiveWebMode === "off" && !deepSearch && !learnMode ? "web-off" : ""}`} disabled={working || !isWebSearchAvailable} aria-pressed={effectiveWebMode !== "off" && !deepSearch && !learnMode} title={webSearchTooltip} aria-describedby={showDuckDuckGoNotice ? "web-search-hint" : undefined} onClick={() => { if (deepSearch || learnMode) { setDeepSearch(false); setLearnMode(false); setWebSearchMode("auto"); return; } setWebSearchMode(current => { if (current === "auto") return "always"; if (current === "always") return "off"; return "auto"; }); }}><Globe2 size={16} /><span>Web</span>{effectiveWebMode === "auto" && !deepSearch && !learnMode && <span className="auto-badge" title="Décision automatique par agent rapide">Auto</span>}{effectiveWebMode === "always" && !deepSearch && !learnMode && <Check size={12} />}</button>{deepSearchModuleEnabled && <button type="button" className={`tool-button deepsearch-trigger ${deepSearch ? "active" : ""}`} disabled={working || !isWebSearchAvailable} aria-pressed={deepSearch} title={isWebSearchAvailable ? "DeepSearch : recherche large multi-requêtes via SearXNG et grand rapport d’analyse approfondi" : webSearchTooltip} onClick={() => { setDeepSearch(old => { if (!old) setLearnMode(false); return !old; }); }}><Compass size={16} /><span>DeepSearch</span>{deepSearch && <Check size={12} />}</button>}<button type="button" className={`tool-button codecanvas-trigger ${codeMode ? "active" : ""}`} disabled={working || !config} aria-pressed={codeMode} title="Mode Code Canvas : générer une application ou un projet multi-fichiers dans l’éditeur interactif avec téléchargement .zip" onClick={toggleCodeMode}><Code2 size={16} /><span>Code · Canvas</span>{codeMode && <Check size={12} />}</button>{financeModuleEnabled && <button type="button" className={`tool-button finance-trigger ${financeMode ? "active" : ""}`} disabled={working || !config} aria-pressed={financeMode} title="Mode Finances & Screener : forcer l'accès direct à tout votre entrepôt boursier (Screener, Piotroski, RSI, IsoPressure, dossiers, watchlists, MOAT, rapports)" onClick={() => setFinanceMode(old => !old)}><TrendingUp size={16} /><span>Finance</span>{financeMode && <Check size={12} />}</button>}<button type="button" className={`tool-button followup-trigger ${followupQuestionsEnabled ? "active" : ""}`} disabled={working || !config} aria-pressed={followupQuestionsEnabled} title="Relances auto : proposer en fin de message au moins 5 questions, affirmations ou réponses pour continuer (désactivé par défaut)" onClick={() => setFollowupQuestionsEnabled(old => !old)}><Sparkles size={16} /><span>Relances</span>{followupQuestionsEnabled && <Check size={12} />}</button></div><div className="composer-submit"><VoiceSettingsMenu disabled={!config} ttsEnabled={Boolean(config?.features?.tts)} voices={config?.voice?.voices ?? []} tones={config?.voice?.tones} selectedVoice={ttsVoice} selectedTone={ttsTone} playbackSpeed={ttsSpeed} autoReadEnabled={autoReadEnabled} isSpeaking={Boolean(speakingMessageId)} isPaused={isSpeechPaused} onSelectVoice={handleSelectVoice} onSelectTone={handleSelectTone} onSelectSpeed={handleSelectSpeed} onToggleAutoRead={handleToggleAutoRead} onTogglePause={togglePauseSpeech} onStopSpeaking={stopSpeech} /><VoiceRecorderButton disabled={working || !config} sttEnabled={Boolean(config?.features?.stt)} sttProvider={config?.voice?.stt_provider} onTranscribed={handleVoiceTranscript} onError={setError} /><button type="button" className="voice-icon-btn" disabled={!config} onClick={() => setFocusDiscussionOpen(true)} title="Mode Discussion plein écran (texte en grand format + micro animé)" aria-label="Activer le Mode Discussion plein écran"><Maximize2 size={16} /></button><button type="button" className="voice-icon-btn" disabled={!config} onClick={() => setVoiceFullscreenOpen(true)} title="Mode Jarvis (assistant vocal temps réel mains-libres)" aria-label="Activer le Mode Jarvis"><AudioLines size={17} /></button><span className="enter-hint">↵ pour envoyer</span>{isCurrentStreaming ? <button className="send-button stop-button" type="button" onClick={stopCurrentStream} aria-label="Interrompre la génération" title="Interrompre la génération"><Square size={14} fill="currentColor" /></button> : <button className="send-button" type="submit" disabled={!canSend} aria-label="Envoyer le message">{busy === "upload" ? <LoaderCircle size={19} className="spin" /> : <ArrowUp size={20} />}</button>}</div></div>
             </form>
-            <div className="composer-footnote" id="composer-hint"><span>cLAIr peut se tromper. Gardez un regard critique sur les réponses.</span><span>Maj + Entrée pour un saut de ligne</span></div>
+            <div className="composer-footnote" id="composer-hint"><span>monClair peut se tromper. Gardez un regard critique sur les réponses.</span><span>Maj + Entrée pour un saut de ligne</span></div>
             </>
             )}
           </div>
@@ -5732,9 +5711,9 @@ export function ChatApp() {
         setDraft(promptText);
         textareaRef.current?.focus();
       }}
-      onOpenStudyModal={(tId, initialKind, courseText) => {
+      onOpenStudyModal={(_tId, _initialKind, courseText) => {
         setTopicModalOpen(false);
-        openStudyModal(initialKind, courseText);
+        openStudyModal(courseText);
       }}
       onTopicsChanged={() => {
         void refreshTopics();

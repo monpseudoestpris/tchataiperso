@@ -2,6 +2,8 @@
 
 import {
   Atom,
+  BarChart3,
+  Box,
   Compass,
   Cpu,
   Download,
@@ -10,8 +12,13 @@ import {
   LineChart,
   LoaderCircle,
   Maximize2,
+  MoveHorizontal,
+  MoveUpRight,
+  Network,
   Shapes,
   Sparkles,
+  Sun,
+  Table2,
   X,
 } from "lucide-react";
 import {
@@ -27,16 +34,24 @@ import {
 import {
   diagramKindFromClass,
   diagramKindFromLang,
+  resolveEffectiveDiagramKind,
   type DiagramKind,
 } from "@/lib/diagrams/diagram-registry";
 import styles from "./ChatDiagramBlock.module.css";
 import { CircuitDiagramView } from "./CircuitDiagramView";
+import { Geo3dDiagramView } from "./Geo3dDiagramView";
 import { GeometryDiagramView } from "./GeometryDiagramView";
+import { GraphDiagramView } from "./GraphDiagramView";
 import { InlineSvgDiagramView } from "./InlineSvgDiagramView";
+import { IntervalDiagramView } from "./IntervalDiagramView";
 import { LewisDiagramView } from "./LewisDiagramView";
 import { MathPlotView } from "./MathPlotView";
+import { MechanicsDiagramView } from "./MechanicsDiagramView";
 import { MermaidDiagramView } from "./MermaidDiagramView";
 import { MoleculeSmilesView, parseMoleculeSpec } from "./MoleculeSmilesView";
+import { OpticsDiagramView } from "./OpticsDiagramView";
+import { StatsDiagramView } from "./StatsDiagramView";
+import { VariationTableView } from "./VariationTableView";
 
 export { diagramKindFromClass, diagramKindFromLang, type DiagramKind };
 
@@ -65,6 +80,13 @@ const KIND_META: Record<DiagramKind, { label: string; Icon: typeof Atom }> = {
   plot: { label: "Courbe Math", Icon: LineChart },
   circuit: { label: "Circuit Électrique", Icon: Cpu },
   geometry: { label: "Géométrie Plane", Icon: Compass },
+  variation: { label: "Tableau Variations", Icon: Table2 },
+  graph: { label: "Graphe Pondéré", Icon: Network },
+  geo3d: { label: "Géométrie 3D", Icon: Box },
+  mechanics: { label: "Mécanique & Forces", Icon: MoveUpRight },
+  optics: { label: "Optique Géométrique", Icon: Sun },
+  stats: { label: "Statistiques & Lois", Icon: BarChart3 },
+  interval: { label: "Intervalles (ℝ)", Icon: MoveHorizontal },
   mermaid: { label: "Diagramme", Icon: GitBranch },
   svg: { label: "Schéma SVG", Icon: Shapes },
 };
@@ -82,7 +104,19 @@ function extractTitleAndFormula(
       return { title: "Structure moléculaire" };
     }
   }
-  if (kind === "lewis" || kind === "plot" || kind === "circuit" || kind === "geometry") {
+  if (
+    kind === "lewis" ||
+    kind === "plot" ||
+    kind === "circuit" ||
+    kind === "geometry" ||
+    kind === "variation" ||
+    kind === "graph" ||
+    kind === "geo3d" ||
+    kind === "mechanics" ||
+    kind === "optics" ||
+    kind === "stats" ||
+    kind === "interval"
+  ) {
     try {
       const obj = JSON.parse(trimmed) as Record<string, unknown>;
       const title =
@@ -185,12 +219,13 @@ class DiagramErrorBoundary extends Component<
 }
 
 export function ChatDiagramBlock({
-  kind,
+  kind: rawKind,
   source,
   streaming = false,
   compact = false,
   onSendPrompt,
 }: ChatDiagramBlockProps) {
+  const kind = resolveEffectiveDiagramKind(rawKind, source);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [renderedSvgString, setRenderedSvgString] = useState<string | null>(null);
   const inlineSvgRef = useRef<SVGSVGElement | null>(null);
@@ -250,6 +285,20 @@ export function ChatDiagramBlock({
         return <CircuitDiagramView source={source} svgRef={targetRef} idSuffix={suffix} />;
       case "geometry":
         return <GeometryDiagramView source={source} svgRef={targetRef} idSuffix={suffix} />;
+      case "variation":
+        return <VariationTableView source={source} svgRef={targetRef} idSuffix={suffix} />;
+      case "graph":
+        return <GraphDiagramView source={source} svgRef={targetRef} idSuffix={suffix} />;
+      case "geo3d":
+        return <Geo3dDiagramView source={source} svgRef={targetRef} idSuffix={suffix} />;
+      case "mechanics":
+        return <MechanicsDiagramView source={source} svgRef={targetRef} idSuffix={suffix} />;
+      case "optics":
+        return <OpticsDiagramView source={source} svgRef={targetRef} idSuffix={suffix} />;
+      case "stats":
+        return <StatsDiagramView source={source} svgRef={targetRef} />;
+      case "interval":
+        return <IntervalDiagramView source={source} svgRef={targetRef} idSuffix={suffix} />;
       case "molecule":
         return <MoleculeSmilesView source={source} streaming={false} svgRef={targetRef} />;
       case "mermaid":
@@ -276,6 +325,13 @@ export function ChatDiagramBlock({
       kind === "plot" ||
       kind === "circuit" ||
       kind === "geometry" ||
+      kind === "variation" ||
+      kind === "graph" ||
+      kind === "geo3d" ||
+      kind === "mechanics" ||
+      kind === "optics" ||
+      kind === "stats" ||
+      kind === "interval" ||
       kind === "molecule" ||
       Boolean(renderedSvgString));
 

@@ -1,5 +1,5 @@
 """
-Motion and scroll choreography module for cLAIr Pages.
+Motion and scroll choreography module for monClair Pages.
 Integrates techniques inspired by:
 - AOS (Animate On Scroll): Declarative scroll-triggered animations via data-aos attributes
 - GSAP & ScrollTrigger: Tweens, timelines, counters, SVG stroke animations.
@@ -9,7 +9,7 @@ Integrates techniques inspired by:
 import re
 
 MOTION_FX_CSS = """
-/* === cLAIr Pages: AOS (Animate On Scroll) Core Styles === */
+/* === monClair Pages: AOS (Animate On Scroll) Core Styles === */
 [data-aos] {
   pointer-events: auto;
   transition-property: transform, opacity;
@@ -56,7 +56,7 @@ MOTION_FX_CSS = """
 """
 
 MOTION_FX_JS = """
-// === cLAIr Pages - Moteur Autonome AOS & GSAP (Zéro CDN, 100% Hors-Ligne) ===
+// === monClair Pages - Moteur Autonome AOS & GSAP (Zéro CDN, 100% Hors-Ligne) ===
 (function(window, document) {
   'use strict';
   if (typeof window === 'undefined') return;

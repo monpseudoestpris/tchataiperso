@@ -466,7 +466,7 @@ async def create_course(
     source_text = (payload.source_text or "").strip()
     title = payload.title.strip()
 
-    # Passerelles natives cLAIr : Mes Vidéos YouTube / Document Illustré / Conversation
+    # Passerelles natives monClair : Mes Vidéos YouTube / Document Illustré / Conversation
     if payload.saved_video_id:
         vid = db.scalar(select(SavedVideo).where(SavedVideo.id == payload.saved_video_id, SavedVideo.user_id == user.id))
         if vid is None:

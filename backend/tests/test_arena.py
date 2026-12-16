@@ -638,7 +638,7 @@ def test_arena_0045_migration_roundtrip_and_legacy_verdict_compat(tmp_path: Path
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", db_url)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0045_add_arena_verdicts")
     eng = create_engine(db_url)
     assert "arena_verdicts" in inspect(eng).get_table_names()
     command.downgrade(cfg, "0044_add_reasoning_arena")

@@ -285,7 +285,7 @@ async def run_flashback_worker_loop(
     sessions: sessionmaker,
     clair_settings: Settings,
 ) -> None:
-    """Boucle asynchrone coopérative exécutée dans `lifespan` de clAIr."""
+    """Boucle asynchrone coopérative exécutée dans `lifespan` de monClair."""
     global _WAKE_State
     loop = asyncio.get_running_loop()
     wake_evt = asyncio.Event()

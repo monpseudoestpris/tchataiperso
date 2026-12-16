@@ -955,7 +955,7 @@ export function injectBrickIntoCanvasHtml(
   <main class="clair-app-shell">
     <header class="clair-app-hero">
       <h1>${safeTitle}</h1>
-      <p>Application propulsée par les briques IA cLAIr — prête à l'emploi et intégrable dans Mes Apps.</p>
+      <p>Application propulsée par les briques IA monClair — prête à l'emploi et intégrable dans Mes Apps.</p>
     </header>
     <section data-clair-brick="${safeId}" aria-label="${safeName}"></section>
   </main>
@@ -982,7 +982,7 @@ export function injectBrickIntoCanvasHtml(
 /**
  * Generates the runtime script tag for CodeCanvas previews so `window.clair.runBrick(...)`
  * and turnkey specialized widgets (`chatbot`, `quiz`, `rewriter`, `scorecard`, `cards`)
- * work immediately before saving to cLAIr Pages.
+ * work immediately before saving to monClair Pages.
  */
 export function buildBricksClientRuntimeScript(bricks: PageBrick[]): string {
   const serialized = JSON.stringify(bricks || []).replace(/<\//g, "<\\/");
@@ -1024,7 +1024,7 @@ export function buildBricksClientRuntimeScript(bricks: PageBrick[]): string {
   function runBrick(brickId, inputs) {
     return new Promise(function(resolve, reject) {
       if (window.parent === window) {
-        reject(new Error("Pont cLAIr indisponible hors iframe."));
+        reject(new Error("Pont monClair indisponible hors iframe."));
         return;
       }
       var resolved = resolveBrick(brickId);

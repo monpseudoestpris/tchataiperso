@@ -11,12 +11,151 @@ export type MathSegment =
   | { kind: "inline_math"; latex: string }
   | { kind: "display_math"; latex: string };
 
+const HTML_ENTITY_TO_LATEX: Readonly<Record<string, string>> = {
+  infin: "\\infty",
+  le: "\\le",
+  leq: "\\leq",
+  ge: "\\ge",
+  geq: "\\geq",
+  ne: "\\ne",
+  neq: "\\neq",
+  lt: "<",
+  gt: ">",
+  minus: "-",
+  times: "\\times",
+  divide: "\\div",
+  plusmn: "\\pm",
+  middot: "\\cdot",
+  sdot: "\\cdot",
+  asymp: "\\approx",
+  equiv: "\\equiv",
+  rarr: "\\rightarrow",
+  larr: "\\leftarrow",
+  harr: "\\leftrightarrow",
+  rArr: "\\Rightarrow",
+  lArr: "\\Leftarrow",
+  hArr: "\\Leftrightarrow",
+  isin: "\\in",
+  notin: "\\notin",
+  cup: "\\cup",
+  cap: "\\cap",
+  sub: "\\subset",
+  sube: "\\subseteq",
+  empty: "\\emptyset",
+  forall: "\\forall",
+  exist: "\\exists",
+  nabla: "\\nabla",
+  part: "\\partial",
+  sum: "\\sum",
+  prod: "\\prod",
+  int: "\\int",
+  deg: "^{\\circ}",
+  nbsp: " ",
+  thinsp: " ",
+  ensp: " ",
+  emsp: " ",
+  alpha: "\\alpha",
+  beta: "\\beta",
+  gamma: "\\gamma",
+  Gamma: "\\Gamma",
+  delta: "\\delta",
+  Delta: "\\Delta",
+  epsilon: "\\epsilon",
+  zeta: "\\zeta",
+  eta: "\\eta",
+  theta: "\\theta",
+  Theta: "\\Theta",
+  iota: "\\iota",
+  kappa: "\\kappa",
+  lambda: "\\lambda",
+  Lambda: "\\Lambda",
+  mu: "\\mu",
+  nu: "\\nu",
+  xi: "\\xi",
+  Xi: "\\Xi",
+  pi: "\\pi",
+  Pi: "\\Pi",
+  rho: "\\rho",
+  sigma: "\\sigma",
+  Sigma: "\\Sigma",
+  tau: "\\tau",
+  upsilon: "\\upsilon",
+  phi: "\\phi",
+  Phi: "\\Phi",
+  chi: "\\chi",
+  psi: "\\psi",
+  Psi: "\\Psi",
+  omega: "\\omega",
+  Omega: "\\Omega",
+};
+
+const UNICODE_TO_LATEX: Readonly<Record<string, string>> = {
+  "∞": "\\infty",
+  "≤": "\\le",
+  "≥": "\\ge",
+  "≠": "\\ne",
+  "×": "\\times",
+  "÷": "\\div",
+  "±": "\\pm",
+  "−": "-",
+  "·": "\\cdot",
+  "≈": "\\approx",
+  "≡": "\\equiv",
+  "→": "\\rightarrow",
+  "←": "\\leftarrow",
+  "↔": "\\leftrightarrow",
+  "⇒": "\\Rightarrow",
+  "⇐": "\\Leftarrow",
+  "⇔": "\\Leftrightarrow",
+  "∈": "\\in",
+  "∉": "\\notin",
+  "∪": "\\cup",
+  "∩": "\\cap",
+  "∅": "\\emptyset",
+  "∀": "\\forall",
+  "∃": "\\exists",
+  "\u00a0": " ",
+};
+
+/**
+ * Convertit les entités HTML égarées dans une formule LaTeX (ex. `&infin;`, `&le;`, `&#8734;`)
+ * en commandes LaTeX valides, sans jamais altérer les `&` d'alignement (`aligned`, `cases`, `matrix`).
+ */
+export function normalizeLatexForKatex(expr: string): string {
+  if (!expr || !expr.includes("&")) {
+    return expr;
+  }
+  return expr.replace(
+    /&(?:#x([0-9a-fA-F]{1,6})|#(\d{1,7})|([A-Za-z][A-Za-z0-9]{1,15}));/g,
+    (fullMatch, hexCode: string | undefined, decCode: string | undefined, named: string | undefined, offset: number, source: string) => {
+      let replacement: string | undefined;
+      if (named) {
+        replacement = HTML_ENTITY_TO_LATEX[named];
+      } else {
+        const codePoint = hexCode ? Number.parseInt(hexCode, 16) : Number.parseInt(decCode ?? "", 10);
+        if (Number.isFinite(codePoint) && codePoint > 0 && codePoint <= 0x10ffff) {
+          const ch = String.fromCodePoint(codePoint);
+          replacement = UNICODE_TO_LATEX[ch] ?? (ch === "&" ? "\\&" : ch);
+        }
+      }
+      if (replacement === undefined) {
+        return fullMatch;
+      }
+      const nextChar = source[offset + fullMatch.length] ?? "";
+      if (replacement.startsWith("\\") && /[A-Za-z]$/.test(replacement) && /[A-Za-z]/.test(nextChar)) {
+        return `${replacement} `;
+      }
+      return replacement;
+    },
+  );
+}
+
 /**
  * Rend une expression LaTeX en HTML + MathML sûr via KaTeX.
  * `trust: false` bloque strictement toute commande dangereuse (\href, \url, \htmlClass, etc.).
  */
 export function renderLatexToHtml(expr: string, displayMode: boolean): string {
-  const cleaned = expr.trim();
+  const cleaned = normalizeLatexForKatex(expr.trim());
   if (!cleaned) {
     return "";
   }
@@ -41,7 +180,11 @@ export function fixBrokenMath(text: string): string {
   if (!text) {
     return "";
   }
-  const normalized = text.replace(/\\cdotp\b/g, "\\cdot ");
+  const normalized = text
+    .replace(/\\cdotp\b/g, "\\cdot ")
+    // Répare un saut de ligne parasite juste après un `$` ouvrant (ex. "Soient $\mathcal{C}_f$ et $\n\mathcal{C}_g$")
+    // sans toucher aux blocs `$$...$$` ni aux montants isolés ("10 $\n20 $").
+    .replace(/(?<!\$)\$(?!\$)[ \t]*\r?\n[ \t]*((?=[^\n$]*[\\_^=<>])[^\n$]{1,120}\$)/g, "$$$1");
   const parts = normalized.split(
     /(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))/,
   );

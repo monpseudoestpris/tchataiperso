@@ -1,4 +1,4 @@
-"""Service des 4 ponts inter-studios clAIr <-> Flashback (Tchat, Famille, Deuxième Cerveau, Documents Illustrés)."""
+"""Service des 4 ponts inter-studios monClair <-> Flashback (Tchat, Famille, Deuxième Cerveau, Documents Illustrés)."""
 
 from __future__ import annotations
 
@@ -238,7 +238,7 @@ def _create_or_append_markdown_course(
 
 
 # ---------------------------------------------------------------------------
-# PONT 1 — Conversation Tchat clAIr -> Cours Flashback
+# PONT 1 — Conversation Tchat monClair -> Cours Flashback
 # ---------------------------------------------------------------------------
 
 def create_course_from_clair_conversation(
@@ -261,7 +261,7 @@ def create_course_from_clair_conversation(
         )
     )
     if conv is None:
-        raise HTTPException(404, "Conversation clAIr introuvable.")
+        raise HTTPException(404, "Conversation monClair introuvable.")
 
     msgs = list(
         db.scalars(
@@ -330,7 +330,7 @@ def _resolve_verified_family_recipients(
 ) -> list[User]:
     sender = db.get(User, sender_user_id)
     if sender is None or not sender.family_group_id:
-        raise HTTPException(400, "Vous n'appartenez à aucun groupe familial clAIr.")
+        raise HTTPException(400, "Vous n'appartenez à aucun groupe familial monClair.")
 
     family_peers = list(
         db.scalars(

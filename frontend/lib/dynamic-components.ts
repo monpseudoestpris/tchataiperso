@@ -670,7 +670,7 @@ export const INPUT_BRICK_SPECS: {
 export const CAPABILITY_BRICK_SPECS: {
   id: ComponentCapabilityId;
   label: string;
-  group: "Recherche & Données" | "Bibliothèques cLAIr" | "Médias Génératifs";
+  group: "Recherche & Données" | "Bibliothèques monClair" | "Médias Génératifs";
   description: string;
 }[] = [
   {
@@ -688,31 +688,31 @@ export const CAPABILITY_BRICK_SPECS: {
   {
     id: "visual_docs",
     label: "Documents Illustrés",
-    group: "Bibliothèques cLAIr",
+    group: "Bibliothèques monClair",
     description: "Consulte vos livrets, rapports et manuels compilés.",
   },
   {
     id: "saved_videos",
     label: "Mes Vidéos YouTube",
-    group: "Bibliothèques cLAIr",
+    group: "Bibliothèques monClair",
     description: "Exploite les transcriptions et résumés de votre vidéothèque.",
   },
   {
     id: "memories",
     label: "Mémoire Personnelle",
-    group: "Bibliothèques cLAIr",
+    group: "Bibliothèques monClair",
     description: "Personnalise selon vos préférences et faits mémorisés.",
   },
   {
     id: "topics",
     label: "Espaces Thématiques",
-    group: "Bibliothèques cLAIr",
+    group: "Bibliothèques monClair",
     description: "Relie l'analyse à vos projets et jalons en cours.",
   },
   {
     id: "skills",
     label: "Compétences Métier",
-    group: "Bibliothèques cLAIr",
+    group: "Bibliothèques monClair",
     description: "Injecte vos prompts experts réutilisables.",
   },
   {

@@ -107,7 +107,7 @@ export function SpatialWelcomeStage({
   ];
 
   return (
-    <section className={styles.stage} aria-label="Accueil cLAIr">
+    <section className={styles.stage} aria-label="Accueil monClair">
       <BlurFade delay={0.02} duration={0.34} offset={8} className={styles.headerBlock}>
         <div className={styles.emblemHalo} aria-hidden="true">
           <div className={styles.emblemCore}>{brandMark}</div>

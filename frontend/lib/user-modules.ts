@@ -72,7 +72,7 @@ export const USER_MODULE_SPECS: readonly UserModuleSpec[] = [
   },
   {
     id: "pages",
-    title: "cLAIr Pages",
+    title: "monClair Pages",
     description: "Création et hébergement de pages web interactives.",
     category: "creation",
   },

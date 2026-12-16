@@ -61,7 +61,7 @@ def require_current_user(
     settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
     db_adapter: FlashbackDbAdapter = Depends(get_fb_db_adapter),
 ) -> CurrentUser:
-    """Authentifie via le cookie de session clAIr et assure l'initialisation profil + migration idempotente."""
+    """Authentifie via le cookie de session monClair et assure l'initialisation profil + migration idempotente."""
     raw_vault = RawVault(settings.raw_vault_dir, max_upload_bytes=settings.max_upload_bytes)
     with db_adapter.session_scope() as s:
         profile = s.get(FbStudentProfile, user.id)

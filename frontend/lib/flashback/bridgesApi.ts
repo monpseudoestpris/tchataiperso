@@ -88,7 +88,7 @@ async function readBridgeError(resp: Response, fallback: string): Promise<string
 export async function fetchClairBridgesCatalog(): Promise<ClairBridgesCatalogDto> {
   const resp = await fetch("/api/flashback/bridges/clair-catalog");
   if (!resp.ok) {
-    throw new Error(await readBridgeError(resp, "Impossible de charger le catalogue clAIr"));
+    throw new Error(await readBridgeError(resp, "Impossible de charger le catalogue monClair"));
   }
   return (await resp.json()) as ClairBridgesCatalogDto;
 }

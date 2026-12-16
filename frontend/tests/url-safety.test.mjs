@@ -49,7 +49,7 @@ test("sanitizeSafeVideoEmbedUrl autorise YouTube/Vimeo et bloque javascript:/dat
   assert.equal(sanitizeSafeVideoEmbedUrl("https://evil.example/embed/dQw4w9WgXcQ"), null);
 });
 
-test("safeChatUrlTransform conserve les schémas internes cLAIr et bloque javascript:/data:", () => {
+test("safeChatUrlTransform conserve les schémas internes monClair et bloque javascript:/data:", () => {
   assert.equal(safeChatUrlTransform("https://example.org/doc"), "https://example.org/doc");
   assert.equal(safeChatUrlTransform("clair-finance://ticker/AAPL.US"), "clair-finance://ticker/AAPL.US");
   assert.equal(safeChatUrlTransform("clair-studio://notes"), "clair-studio://notes");

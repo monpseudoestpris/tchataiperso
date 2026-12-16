@@ -3,10 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   Brain,
-  Check,
   Cpu,
-  Eye,
-  Layers,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -14,7 +11,6 @@ import {
   Star,
   Workflow,
   X,
-  Zap,
 } from "lucide-react";
 import type { Model, StageModelsConfig } from "@/lib/api";
 import { ModelModal } from "@/components/model-modal";
@@ -260,7 +256,7 @@ export function StageModelsModal({
 
           {/* Stages List */}
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            {STAGES_DEFINITIONS.map((stage, idx) => {
+            {STAGES_DEFINITIONS.map((stage) => {
               const currentModelId = config[stage.id] || stage.defaultModel;
               const modelData = modelMap.get(currentModelId);
               const Icon = stage.icon;

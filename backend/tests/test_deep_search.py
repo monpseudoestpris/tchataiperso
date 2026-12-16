@@ -296,7 +296,7 @@ def test_get_message_html_endpoint(tmp_path):
         resp_turn = client.get(f"/api/messages/{msg_id}/html?scope=turn&pdf=1")
         assert resp_turn.status_code == 200
         assert "Question de l'utilisateur" in resp_turn.text
-        assert "Réponse de l'assistant cLAIr" in resp_turn.text
+        assert "Réponse de l'assistant monClair" in resp_turn.text
         assert "Comment fabriquer du verre teinté ?" in resp_turn.text
 
         # Conversation scope printable export (Synthèse des messages)

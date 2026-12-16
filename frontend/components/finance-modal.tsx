@@ -121,7 +121,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Target,
-  TrendingDown,
   TrendingUp,
   UserCheck,
   Trophy,
@@ -165,7 +164,6 @@ import {
   type FinanceWatchlistMeta,
   type FinancialDashboardData,
   type FinancialStatements,
-  type FinancialStats,
   type IndexCompositionResponse,
   type IndexConstituent,
   type IndexPerformancesResponse,
@@ -4084,7 +4082,6 @@ export function FinanceModal({
  */
 function InteractivePriceChart({
   bars,
-  currency,
   hoveredIndex,
   onHover,
   dividendsByBarIndex,

@@ -183,7 +183,7 @@ async def stream_component_artifact_ui_events(
                 ],
                 target_model,
                 enable_cache=False,
-                sampling_params={"temperature": 0.3, "max_tokens": 12000},
+                sampling_params={"temperature": 0.3, "max_tokens": 65536},
             ):
                 if delta:
                     accumulated.append(delta)

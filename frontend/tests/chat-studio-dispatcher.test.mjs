@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 
-test("ChatStudioDispatcher covers all cLAIr studios, slash commands and clair-studio:// protocol", () => {
+test("ChatStudioDispatcher covers all monClair studios, slash commands and clair-studio:// protocol", () => {
   const dispatcherSrc = fs.readFileSync(
     path.join(rootDir, "lib", "chat-studio-dispatcher.ts"),
     "utf8",

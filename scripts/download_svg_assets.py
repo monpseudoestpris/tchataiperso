@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Script autonome de téléchargement et d'initialisation des banques vectorielles locales
-pour cLAIr Pages (Tabler Icons & unDraw).
+pour monClair Pages (Tabler Icons & unDraw).
 Peut être exécuté en standalone ou appelé par scripts/install.sh.
 """
 import sys

@@ -15,7 +15,7 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
 fi
 if [[ "$docker_ready" == true ]]; then
   # Libère les ports 8001/3001 si la stack Docker complète tournait, puis démarre DB + SearXNG.
-  # clair-hermes est démarré après uvicorn + le pont MCP afin qu'il découvre les outils MCP cLAIr dès le boot.
+  # clair-hermes est démarré après uvicorn + le pont MCP afin qu'il découvre les outils MCP monClair dès le boot.
   ./scripts/compose.sh stop clair-api clair-web >/dev/null 2>&1 || true
   ./scripts/compose.sh up --detach --wait --wait-timeout 120 clair-db clair-searxng
 fi

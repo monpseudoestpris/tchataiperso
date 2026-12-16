@@ -950,7 +950,7 @@ def test_hermes_mcp_adapter_gateway_draft_and_permissions(tmp_path, monkeypatch)
                     "arguments": {
                         "title": "Page Gateway MCP",
                         "content": "Synthèse générée depuis le conteneur Hermes Gateway via MCP.",
-                        "sources": [{"title": "cLAIr", "url": "https://example.org/clair"}],
+                        "sources": [{"title": "monClair", "url": "https://example.org/clair"}],
                     },
                 },
             },
@@ -1362,7 +1362,7 @@ def test_hermes_gateway_integration_creates_unpublished_draft(tmp_path, monkeypa
                 "choices": [
                     {
                         "delta": {
-                            "content": "J'ai créé le brouillon cLAIr Page pour documenter l'architecture.",
+                            "content": "J'ai créé le brouillon monClair Page pour documenter l'architecture.",
                         }
                     }
                 ],

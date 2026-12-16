@@ -1,4 +1,4 @@
-"""Adaptateur de configuration reliant Settings (clAIr) aux paramètres du domaine Flashback."""
+"""Adaptateur de configuration reliant Settings (monClair) aux paramètres du domaine Flashback."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ class FlashbackSettingsAdapter:
     def stt_google_model(self) -> str:
         return "google/gemini-4-neon"
 
-    # Modèles canoniques Vertex AI alignés sur la migration Vertex par défaut de clAIr
+    # Modèles canoniques Vertex AI alignés sur la migration Vertex par défaut de monClair
     @property
     def fast_lite_model(self) -> str:
         return "google/gemini-4-hydrogen"

@@ -99,7 +99,7 @@ def migrate_legacy(settings: Settings, username: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Administration de l'authentification cLAIr")
+    parser = argparse.ArgumentParser(description="Administration de l'authentification monClair")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("migrate-schema", help="ajouter les tables d'authentification et les colonnes de propriétaire")
     create_parser = commands.add_parser("create-admin", help="créer le premier administrateur")

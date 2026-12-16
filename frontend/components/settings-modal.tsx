@@ -182,7 +182,7 @@ export function SettingsModal({
     const controller = new AbortController();
     previewAbortRef.current = controller;
     try {
-      const sampleText = `Bonjour ! Je suis ${defaultVoice}, votre voix par défaut sur cLAIr.`;
+      const sampleText = `Bonjour ! Je suis ${defaultVoice}, votre voix par défaut sur monClair.`;
       const blob = await synthesizeSpeech(sampleText, defaultVoice, "natural", controller.signal);
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(blob);
@@ -486,7 +486,7 @@ export function SettingsModal({
                         type="button"
                         className="settings-link-btn"
                         onClick={handleResetToDefault}
-                        title="Réinitialiser pour utiliser uniquement les règles de base cLAIr"
+                        title="Réinitialiser pour utiliser uniquement les règles de base monClair"
                       >
                         <RotateCcw size={13} />
                         <span>Prompt par défaut</span>
@@ -677,10 +677,10 @@ export function SettingsModal({
                     <div className="cache-explainer-item">
                       <div className="explainer-item-header">
                         <Info size={14} />
-                        <strong>Gestion automatique par cLAIr</strong>
+                        <strong>Gestion automatique par monClair</strong>
                       </div>
                       <p>
-                        cLAIr structure automatiquement le préfixe immuable et injecte les balises de cache éphémère (<code>cache_control: ephemeral</code>) pour garantir la persistance du cache sur OpenRouter et Anthropic.
+                        monClair structure automatiquement le préfixe immuable et injecte les balises de cache éphémère (<code>cache_control: ephemeral</code>) pour garantir la persistance du cache sur OpenRouter et Anthropic.
                       </p>
                     </div>
                   </div>

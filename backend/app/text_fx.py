@@ -1,5 +1,5 @@
 """
-Typography and text-shaping module for cLAIr Pages.
+Typography and text-shaping module for monClair Pages.
 Integrates techniques and concepts inspired by:
 - Charming.js: letter-by-letter splitting, accessible aria-labels, kinetic wave and gradient animations.
 - Pretext: high-speed geometric canvas measurement to auto-fit titles and headings perfectly without reflow.

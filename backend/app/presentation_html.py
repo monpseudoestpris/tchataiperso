@@ -85,14 +85,14 @@ def fallback_ai_slides(
     sources = sources or []
     slides: list[dict[str, Any]] = []
 
-    clean_title = (default_title or "").strip() or "Présentation cLAIr"
+    clean_title = (default_title or "").strip() or "Présentation monClair"
 
     # 1. Slide de couverture
     slides.append({
         "slide_type": "cover",
         "title": clean_title,
         "subtitle": topic or "Synthèse Exécutive & Perspectives Stratégiques",
-        "category": "cLAIr Diaporama",
+        "category": "monClair Diaporama",
         "model": model,
         "created_at_str": created_at_str,
     })
@@ -249,7 +249,7 @@ def fallback_ai_slides(
             "slide_type": "sources",
             "title": "Sources vérifiées & Références",
             "subtitle": f"{len(valid_sources)} documents documentaires certifiés",
-            "category": "Grounding cLAIr",
+            "category": "Grounding monClair",
             "sources": valid_sources[:12],
         })
 
@@ -274,12 +274,12 @@ async def generate_ai_presentation_slides(
     Enforce la consigne utilisateur : MOINS DE TEXTE PAR SLIDE, MAIS PLUS DE SLIDES (10 à 18 slides).
     """
     sources = sources or []
-    clean_title = (title or "").strip() or "Présentation cLAIr"
+    clean_title = (title or "").strip() or "Présentation monClair"
     clean_topic = (topic or "").strip() or clean_title
 
     configured_pres_model = getattr(settings, "presentation_model", "").strip() if settings else ""
     default_model = getattr(settings, "default_model", "google/gemini-4-neon") if settings else "google/gemini-4-neon"
-    is_virtual_label = model in ("DeepSearch", "cLAIr Apprendre", "Sonar Deep Research", "")
+    is_virtual_label = model in ("DeepSearch", "monClair Apprendre", "Sonar Deep Research", "")
 
     if configured_pres_model:
         chosen_model = configured_pres_model
@@ -358,7 +358,7 @@ async def generate_ai_presentation_slides(
         '      "title": "Enseignement majeur",\n'
         '      "category": "Vision",\n'
         '      "quote": "Phrase directrice à retenir.",\n'
-        '      "author": "Analyse cLAIr"\n'
+        '      "author": "Analyse monClair"\n'
         '    },\n'
         '    {\n'
         '      "slide_type": "conclusion",\n'
@@ -436,7 +436,7 @@ async def generate_ai_presentation_slides(
                             "slide_type": "sources",
                             "title": "Sources vérifiées & Références",
                             "subtitle": f"{len(valid_sources)} documents documentaires certifiés",
-                            "category": "Grounding cLAIr",
+                            "category": "Grounding monClair",
                             "sources": valid_sources[:12],
                         })
                     _logger.info("Présentation IA générée avec succès (%d slides reçues via %s)", len(validated_slides), chosen_model)
@@ -455,15 +455,15 @@ def render_slide_inner_html(slide: dict[str, Any], index: int, total_slides: int
     stype = slide.get("slide_type", "bullets")
     stitle = _escape(slide.get("title") or f"Diapositive {index}")
     ssub = _escape(slide.get("subtitle") or "")
-    scat = _escape(slide.get("category") or "cLAIr")
+    scat = _escape(slide.get("category") or "monClair")
 
     if stype == "cover":
-        model_display = _escape(slide.get("model") or "Assistant cLAIr")
+        model_display = _escape(slide.get("model") or "Assistant monClair")
         date_display = _escape(slide.get("created_at_str") or "Session récente")
         return f"""
         <div class="slide-cover-inner">
             <div class="cover-badge-row">
-                <span class="cover-pill-brand">cLAIr · Présentation Exécutive</span>
+                <span class="cover-pill-brand">monClair · Présentation Exécutive</span>
                 <span class="cover-pill-model">{model_display}</span>
                 <span class="cover-pill-date">{date_display}</span>
             </div>
@@ -545,7 +545,7 @@ def render_slide_inner_html(slide: dict[str, Any], index: int, total_slides: int
 
     elif stype == "quote":
         q_text = _escape(slide.get("quote") or "")
-        author = _escape(slide.get("author") or "cLAIr Synthèse")
+        author = _escape(slide.get("author") or "monClair Synthèse")
         body_content = f"""
         <div class="quote-slide-wrapper">
             <span class="quote-big-mark">“</span>
@@ -609,7 +609,7 @@ def render_slide_inner_html(slide: dict[str, Any], index: int, total_slides: int
 
     footer_html = f"""
     <footer class="slide-footer">
-        <span class="slide-footer-left">cLAIr · Diaporama Exécutif</span>
+        <span class="slide-footer-left">monClair · Diaporama Exécutif</span>
         <span class="slide-footer-center">{stitle}</span>
         <span class="slide-footer-right">{index} / {total_slides}</span>
     </footer>
@@ -632,7 +632,7 @@ def generate_presentation_html(
     created_at_str: str = "",
 ) -> str:
     """Assemble le document HTML complet et autonome avec styles et scripts PowerPoint."""
-    clean_title = (title or "").strip() or "Présentation cLAIr"
+    clean_title = (title or "").strip() or "Présentation monClair"
     escaped_title = _escape(clean_title)
     total_slides = max(1, len(slides))
 
@@ -666,7 +666,7 @@ def generate_presentation_html(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{escaped_title} — Présentation PowerPoint cLAIr</title>
+    <title>{escaped_title} — Présentation PowerPoint monClair</title>
     <style>
         :root {{
             --bg-stage: #0a0f1d;
@@ -1727,7 +1727,7 @@ async def generate_chat_presentation_html(
 ) -> str:
     """Génère la présentation PowerPoint par IA pour un échange ciblé ou une discussion."""
     messages = messages or []
-    clean_title = (title or "").strip() or "Présentation cLAIr"
+    clean_title = (title or "").strip() or "Présentation monClair"
     is_turn_scope = scope == "turn"
 
     all_sources: list[dict[str, Any]] = []
@@ -1801,7 +1801,7 @@ async def generate_report_presentation_html(
     sources: list[dict[str, Any]] | None = None,
 ) -> str:
     """Génère la présentation PowerPoint par IA pour un rapport DeepSearch ou Learn."""
-    clean_title = (title or "").strip() or "Rapport d'analyse cLAIr"
+    clean_title = (title or "").strip() or "Rapport d'analyse monClair"
 
     slides = await generate_ai_presentation_slides(
         settings=settings,

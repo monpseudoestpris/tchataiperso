@@ -24,7 +24,7 @@ def test_page_generator_helpers():
     assert slugify("") == "page-web"
 
     # 2. extract_title_from_html
-    sample_html = "<html><head><title>Système Solaire - cLAIr</title></head><body><h1>Le Système Solaire</h1></body></html>"
+    sample_html = "<html><head><title>Système Solaire - monClair</title></head><body><h1>Le Système Solaire</h1></body></html>"
     assert extract_title_from_html(sample_html) == "Système Solaire"
 
     sample_no_title = "<html><body><h1>Guide de Securite</h1></body></html>"
@@ -577,7 +577,7 @@ def test_canvas_app_integration_and_ai_bricks(client):
         },
     ]
 
-    # 1. Create a Canvas app inside cLAIr Pages ("Mes Apps")
+    # 1. Create a Canvas app inside monClair Pages ("Mes Apps")
     res = client.post(
         "/api/pages",
         json={
@@ -985,7 +985,7 @@ def test_pages_searxng_web_search_enabled_by_default_and_non_silent_errors(tmp_p
     from app.providers import ProviderError
     from app.schemas import CreateWebPage, ProposePageTopicsRequest, RefineWebPage
 
-    # 1. Vérifier que web_search est activé par défaut dans les schémas cLAIr Pages
+    # 1. Vérifier que web_search est activé par défaut dans les schémas monClair Pages
     assert CreateWebPage(prompt="Sujet test").web_search is True
     assert ProposePageTopicsRequest(prompt="Sujet test").web_search is True
     assert RefineWebPage(instruction="Ajoute une section").web_search is True

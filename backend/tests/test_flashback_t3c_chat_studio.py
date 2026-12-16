@@ -362,7 +362,7 @@ def test_t3c_studio_podcast_slides_exports_rehearsal_and_clair_bridge(tmp_path: 
         assert deck["pdf_url"] == f"/api/flashback/studio/slides/{deck_id}/export.pdf"
         assert len(deck["slides"]) == 5
 
-        # Simule aussi une image 16:9 générée sur la slide 1 dans derived_storage_dir pour tester l'export et le pont clAIr
+        # Simule aussi une image 16:9 générée sur la slide 1 dans derived_storage_dir pour tester l'export et le pont monClair
         img_buf = io.BytesIO()
         Image.new("RGB", (640, 360), "#182232").save(img_buf, format="PNG")
         png_bytes = img_buf.getvalue()
@@ -420,7 +420,7 @@ def test_t3c_studio_podcast_slides_exports_rehearsal_and_clair_bridge(tmp_path: 
         assert reh_body["evaluation"]["timing_score"] == 95
         assert len(reh_body["jury_questions"]) == 3
 
-        # 4. Pont vers Studio Présentations de clAIr
+        # 4. Pont vers Studio Présentations de monClair
         bridge_res = client.post(
             f"/api/flashback/studio/slides/{deck_id}/export-to-clair-presentations"
         )
