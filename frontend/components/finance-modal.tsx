@@ -57,6 +57,8 @@ import { FinanceSlidesPanel } from "@/components/finance-slides-panel";
 import { FinancePeersPanel } from "@/components/finance-peers-panel";
 import { FinanceNewsPanel } from "@/components/finance-news-panel";
 import { FinanceJournalPanel } from "@/components/finance-journal-panel";
+import { FinanceCockpitPanel } from "@/components/finance-cockpit-panel";
+import { FinanceMetricsExplorer } from "@/components/finance-metrics-explorer";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
 import { FinancePortfolioGenerator } from "@/components/finance-portfolio-generator";
 import { FinancePortfolioPanel } from "@/components/finance-portfolio-panel";
@@ -107,6 +109,7 @@ import {
   Globe2,
   HelpCircle,
   History,
+  LayoutDashboard,
   LineChart,
   LoaderCircle,
   Maximize2,
@@ -186,6 +189,7 @@ export type FinanceMainTab =
   | "sectors"
   | "search_indices"
   | "journal"
+  | "cockpit"
   | "fundamentals"
   | "chart_tech"
   | "screener"
@@ -218,6 +222,7 @@ type MainTab = FinanceMainTab;
 type ActiveTab =
   | "dossier"
   | "stock_key"
+  | "metrics_us"
   | "valuation"
   | "profitability"
   | "balance_sheet"
@@ -2419,6 +2424,17 @@ export function FinanceModal({
               <button
                 type="button"
                 role="tab"
+                aria-selected={mainTab === "cockpit"}
+                className={`finance-main-tab-btn ${mainTab === "cockpit" ? "active" : ""}`}
+                onClick={() => switchMainTab("cockpit")}
+                title="Cockpit Pro (Vue Uncle Stock Classic) : Tableau multi-vues + 4 colonnes Scores, Ratios, Graphiques & News"
+              >
+                <LayoutDashboard size={15} />
+                <span className="finance-main-tab-label">Cockpit Pro</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={mainTab === "fundamentals"}
                 className={`finance-main-tab-btn ${mainTab === "fundamentals" ? "active" : ""}`}
                 onClick={() => switchMainTab("fundamentals")}
@@ -2731,7 +2747,7 @@ export function FinanceModal({
               </div>
             )}
 
-            {mainTab !== "sectors" && mainTab !== "search_indices" && mainTab !== "journal" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "earnings" && mainTab !== "insiders" && mainTab !== "thematic_reports" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
+            {mainTab !== "sectors" && mainTab !== "search_indices" && mainTab !== "journal" && mainTab !== "cockpit" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "earnings" && mainTab !== "insiders" && mainTab !== "thematic_reports" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
               <div className="finance-modal-loading">
                 <LoaderCircle size={36} className="spin text-emerald" />
                 <p>Téléchargement des cours live et des états financiers (EOD Historical Data)…</p>
@@ -2742,6 +2758,25 @@ export function FinanceModal({
             {(mainTab === "journal" || mountedMainTabs.journal) && (
               <div hidden={mainTab !== "journal"}>
                 <FinanceJournalPanel
+                  onOpenStock={async (target, displayName, openTab) => {
+                    setQuery(displayName || target);
+                    setMainTab(openTab);
+                    await loadDetails(target);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                />
+              </div>
+            )}
+
+            {/* ONGLET : Cockpit Pro (Vue Uncle Stock Classic) */}
+            {(mainTab === "cockpit" || mountedMainTabs.cockpit) && (
+              <div hidden={mainTab !== "cockpit"}>
+                <FinanceCockpitPanel
+                  watchlists={watchlists}
+                  activeListId={activeListId}
+                  initialSymbol={data?.symbol || null}
                   onOpenStock={async (target, displayName, openTab) => {
                     setQuery(displayName || target);
                     setMainTab(openTab);
@@ -3391,6 +3426,15 @@ export function FinanceModal({
                     </button>
                     <button
                       type="button"
+                      className={`finance-tab-btn ${activeTab === "metrics_us" ? "active" : ""}`}
+                      onClick={() => setActiveTab("metrics_us")}
+                      title="Matrice historique des métriques par catégorie (style Uncle Stock Metrics)"
+                    >
+                      <SlidersHorizontal size={15} />
+                      <span>Métriques (Hist.)</span>
+                    </button>
+                    <button
+                      type="button"
                       className={`finance-tab-btn ${activeTab === "valuation" ? "active" : ""}`}
                       onClick={() => setActiveTab("valuation")}
                     >
@@ -3783,6 +3827,15 @@ export function FinanceModal({
                       defaultSection="summary"
                       syncVersion={tickerSyncVersion}
                       onBackgroundSyncDetected={handleBackgroundSyncDetected}
+                    />
+                  </div>
+                )}
+
+                {/* Tab 3d: Matrice Historique Métriques (style Uncle Stock Metrics) */}
+                {(activeTab === "metrics_us" || mountedSubTabs.metrics_us) && (
+                  <div className="finance-tab-content" hidden={activeTab !== "metrics_us"}>
+                    <FinanceMetricsExplorer
+                      symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
                     />
                   </div>
                 )}

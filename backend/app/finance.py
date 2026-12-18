@@ -1944,7 +1944,10 @@ async def get_financial_dashboard_data(
             )
         )
         bg_yahoo_any = (
-            get_snapshot(db_path, local_canonical, "quote_summary", provider="yahoo_finance", max_age_seconds=None, include_raw=True)
+            (
+                get_snapshot(db_path, local_canonical, "quote_summary_ext", provider="yahoo_finance", max_age_seconds=None, include_raw=True)
+                or get_snapshot(db_path, local_canonical, "quote_summary", provider="yahoo_finance", max_age_seconds=None, include_raw=True)
+            )
             if local_canonical
             else None
         )
@@ -2044,20 +2047,34 @@ async def get_financial_dashboard_data(
             str((eod_item or {}).get("Exchange") or "").upper() == "FOREX"
         )
 
+        eod_has_analyst_rec = bool(
+            isinstance(eod_fund, dict)
+            and _safe_float((eod_fund.get("AnalystRatings") or {}).get("Rating")) is not None
+        )
         need_yahoo_summary = (
             (not is_eufund)
             and not (is_forex_spot and (eod_rt is not None or bool(eod_bars)))
-            and (eod_fund is None or (eod_rt is None and eod_fund is None))
+            and (eod_fund is None or not eod_has_analyst_rec)
         )
         if need_yahoo_summary and use_warehouse and not refresh:
             y_canonical = resolve_canonical_symbol(db_path, eod_resolved_sym or clean_target)
-            y_snap = get_snapshot(
-                db_path,
-                y_canonical,
-                "quote_summary",
-                provider="yahoo_finance",
-                max_age_seconds=fund_ttl,
-                include_raw=True,
+            y_snap = (
+                get_snapshot(
+                    db_path,
+                    y_canonical,
+                    "quote_summary_ext",
+                    provider="yahoo_finance",
+                    max_age_seconds=fund_ttl,
+                    include_raw=True,
+                )
+                or get_snapshot(
+                    db_path,
+                    y_canonical,
+                    "quote_summary",
+                    provider="yahoo_finance",
+                    max_age_seconds=fund_ttl,
+                    include_raw=True,
+                )
             )
             if y_snap and isinstance(y_snap.get("raw"), dict):
                 yahoo_sum = y_snap["raw"]
@@ -2100,6 +2117,26 @@ async def get_financial_dashboard_data(
         or ""
     )
     display_symbol = eod_ticker or yahoo_sym or clean_target.upper().strip("$")
+
+    # Complément consensus analystes Yahoo (actions européennes où EODHD omet AnalystRatings.Rating)
+    if (
+        not offline
+        and not settings.demo_mode
+        and yahoo_sum is None
+        and isinstance(eod_fund, dict)
+        and _safe_float((eod_fund.get("AnalystRatings") or {}).get("Rating")) is None
+        and display_symbol
+        and not display_symbol.upper().endswith((".EUFUND", ".FOREX", ".INDX"))
+    ):
+        from .finance_dossier import _fetch_yahoo_extended_summary
+
+        y_sym_lookup = display_symbol[:-3] if display_symbol.upper().endswith(".US") else display_symbol
+        fetched_ext = await _fetch_yahoo_extended_summary(y_sym_lookup)
+        if isinstance(fetched_ext, dict) and fetched_ext:
+            yahoo_sum = fetched_ext
+            if use_warehouse:
+                y_canon = resolve_canonical_symbol(db_path, display_symbol)
+                save_snapshot(db_path, y_canon, "yahoo_finance", "quote_summary_ext", fetched_ext, None)
 
     eod_stats = extract_eodhd_financial_stats(eod_fund, eod_rt) if eod_fund else None
     yahoo_stats = extract_structured_financial_stats(yahoo_sum, yahoo_chart) if yahoo_sum else None

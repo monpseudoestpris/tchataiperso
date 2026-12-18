@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BarChart3,
+  BookOpen,
   Building2,
   ExternalLink,
   Globe2,
@@ -20,13 +22,15 @@ import {
   refreshFinanceJournal,
   type FinanceJournalResponse,
   type JournalArticle,
+  type JournalCompanyDigest,
+  type JournalCompanyTrend,
   type JournalSentimentLabel,
 } from "@/lib/finance-journal-api";
 import { useOfflineMode } from "@/lib/offline-mode";
 
 import styles from "./finance-journal-panel.module.css";
 
-type SectionTab = "all" | "press" | "companies" | "indices";
+type SectionTab = "all" | "by_stock" | "press" | "companies" | "indices" | "advisory";
 type SentimentFilter = "all" | JournalSentimentLabel;
 
 type Props = {
@@ -155,19 +159,162 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
     () => filterList(data?.sections.indices_news || []),
     [data, filterList],
   );
+  const filteredAdvisory = useMemo(
+    () => filterList(data?.sections.advisory_news || []),
+    [data, filterList],
+  );
+  const filteredDigests = useMemo((): JournalCompanyDigest[] => {
+    const raw = data?.company_digests || [];
+    const q = searchQuery.trim().toLowerCase();
+    return raw.filter(d => {
+      if (selectedEntity !== "all" && d.symbol !== selectedEntity) return false;
+      if (sentimentFilter === "positive" && d.trend_label !== "bullish") return false;
+      if (sentimentFilter === "negative" && d.trend_label !== "bearish") return false;
+      if (sentimentFilter === "neutral" && d.trend_label !== "neutral" && d.trend_label !== "mixed") return false;
+      if (q) {
+        const hay = [
+          d.symbol,
+          d.name,
+          d.trend_summary,
+          ...d.watchlists,
+          ...d.articles.map(a => `${a.title} ${a.snippet}`),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [data, searchQuery, selectedEntity, sentimentFilter]);
+
+  const trendBadgeMeta = (trend: JournalCompanyTrend): { label: string; cls: string } => {
+    if (trend === "bullish") return { label: "Tendance positive", cls: styles.trendBullish };
+    if (trend === "bearish") return { label: "Tendance prudente", cls: styles.trendBearish };
+    if (trend === "mixed") return { label: "Tendance mitigée", cls: styles.trendMixed };
+    return { label: "Tendance neutre", cls: styles.trendNeutral };
+  };
+
+  const renderCompanyDigestCard = (d: JournalCompanyDigest) => {
+    const badge = trendBadgeMeta(d.trend_label);
+    return (
+      <article key={d.symbol} className={styles.digestCard}>
+        <div className={styles.digestHeader}>
+          <div className={styles.digestIdentity}>
+            <div className={styles.digestNameRow}>
+              <button
+                type="button"
+                className={styles.tickerPill}
+                onClick={() => void onOpenStock(d.symbol, d.name, "fundamentals")}
+                title={`Ouvrir le dossier complet ${d.name} (${d.symbol})`}
+              >
+                {d.symbol}
+              </button>
+              <span className={styles.digestName}>{d.name}</span>
+            </div>
+            <span className={styles.digestProvenance}>
+              {d.in_portfolio ? "Portefeuille" : "Watchlist"}
+              {d.watchlists.length > 0 ? ` · ${d.watchlists.join(", ")}` : ""}
+              {` · ${d.article_count} news`}
+            </span>
+          </div>
+          <span className={`${styles.trendBadge} ${badge.cls}`}>
+            {d.trend_label === "bullish" && <TrendingUp size={12} />}
+            {d.trend_label === "bearish" && <TrendingDown size={12} />}
+            {badge.label}
+          </span>
+        </div>
+
+        <div className={styles.trendBox}>
+          <div className={styles.trendBoxMeta}>
+            <span>Tendance générale des dernières news {d.ai_analyzed ? "· Synthèse IA" : ""}</span>
+            <span>
+              +{d.positive_count} / ={d.neutral_count} / -{d.negative_count}
+            </span>
+          </div>
+          <div>{d.trend_summary}</div>
+        </div>
+
+        {d.articles.length > 0 && (
+          <ul className={styles.digestNewsList}>
+            {d.articles.map(art => {
+              const safeUrl = isSafeHttpUrl(art.url) ? art.url : "";
+              return (
+                <li key={art.id} className={styles.digestNewsItem}>
+                  {safeUrl ? (
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.digestNewsLink}
+                    >
+                      <span>{art.title}</span>
+                      <ExternalLink size={12} style={{ flexShrink: 0, marginTop: 3 }} />
+                    </a>
+                  ) : (
+                    <span className={styles.digestNewsLink}>{art.title}</span>
+                  )}
+                  <div className={styles.digestNewsMeta}>
+                    <span>{art.source}</span>
+                    {art.published_at && <span>· {formatArticleDate(art.published_at)}</span>}
+                    {art.translated && <span className={styles.translatedBadge}>FR</span>}
+                    {art.sentiment && (
+                      <span
+                        className={`${styles.sentBadge} ${
+                          art.sentiment_label === "positive"
+                            ? styles.sentPos
+                            : art.sentiment_label === "negative"
+                              ? styles.sentNeg
+                              : styles.sentNeu
+                        }`}
+                      >
+                        {art.sentiment_label === "positive"
+                          ? "Positif"
+                          : art.sentiment_label === "negative"
+                            ? "Négatif"
+                            : "Neutre"}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </article>
+    );
+  };
 
   const renderArticleCard = (art: JournalArticle) => {
     const safeUrl = isSafeHttpUrl(art.url) ? art.url : "";
-    const isPress = art.origin === "searxng";
+    const isPress = art.origin === "searxng" && art.category !== "advisory";
+    const isAdvisory = art.category === "advisory";
     return (
       <article key={`${art.category}-${art.id}`} className={styles.articleCard}>
         <div>
           <div className={styles.cardMeta}>
             <span className={styles.cardSourceRow}>
-              <span className={`${styles.originTag} ${isPress ? styles.originTagPress : ""}`}>
-                {isPress ? "Presse" : art.origin === "yahoo_finance" ? "Yahoo" : "EODHD"}
+              <span
+                className={`${styles.originTag} ${
+                  isAdvisory ? styles.originTagAdvisory : isPress ? styles.originTagPress : ""
+                }`}
+              >
+                {isAdvisory
+                  ? "Conseils & Macro"
+                  : isPress
+                    ? "Presse"
+                    : art.origin === "yahoo_finance"
+                      ? "Yahoo"
+                      : "EODHD"}
               </span>
               <span>{art.source}</span>
+              {art.translated && (
+                <span
+                  className={styles.translatedBadge}
+                  title={art.original_title ? `Titre original : ${art.original_title}` : "Traduit en français"}
+                >
+                  Traduit FR
+                </span>
+              )}
             </span>
             {art.published_at && <span>{formatArticleDate(art.published_at)}</span>}
           </div>
@@ -212,6 +359,12 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
                 {art.index_names?.[code] || code}
               </span>
             ))}
+            {isAdvisory &&
+              (art.tags || []).map(tag => (
+                <span key={tag} className={styles.themePill}>
+                  {tag}
+                </span>
+              ))}
           </div>
 
           {art.sentiment && (
@@ -249,9 +402,11 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
   }
 
   const totalVisible =
+    (sectionTab === "all" || sectionTab === "by_stock" ? filteredDigests.length : 0) +
     (sectionTab === "all" || sectionTab === "press" ? filteredPress.length : 0) +
     (sectionTab === "all" || sectionTab === "companies" ? filteredCompanies.length : 0) +
-    (sectionTab === "all" || sectionTab === "indices" ? filteredIndices.length : 0);
+    (sectionTab === "all" || sectionTab === "indices" ? filteredIndices.length : 0) +
+    (sectionTab === "all" || sectionTab === "advisory" ? filteredAdvisory.length : 0);
 
   return (
     <div className={styles.root}>
@@ -343,6 +498,19 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
             <button
               type="button"
               role="tab"
+              aria-selected={sectionTab === "by_stock"}
+              className={`${styles.tabBtn} ${sectionTab === "by_stock" ? styles.tabBtnActive : ""}`}
+              onClick={() => {
+                setSectionTab("by_stock");
+                setSelectedEntity("all");
+              }}
+            >
+              <BarChart3 size={14} /> Mes Actions suivies
+              <span className={styles.tabCount}>{data?.company_digests?.length ?? 0}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={sectionTab === "companies"}
               className={`${styles.tabBtn} ${sectionTab === "companies" ? styles.tabBtnActive : ""}`}
               onClick={() => {
@@ -378,6 +546,19 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
             >
               <Newspaper size={14} /> Presse Financière
               <span className={styles.tabCount}>{data?.stats.press_count ?? 0}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sectionTab === "advisory"}
+              className={`${styles.tabBtn} ${sectionTab === "advisory" ? styles.tabBtnActive : ""}`}
+              onClick={() => {
+                setSectionTab("advisory");
+                setSelectedEntity("all");
+              }}
+            >
+              <BookOpen size={14} /> Conseils, Gérants &amp; Macro
+              <span className={styles.tabCount}>{data?.stats.advisory_count ?? 0}</span>
             </button>
           </div>
 
@@ -416,7 +597,7 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
           </div>
         </div>
 
-        {data && (sectionTab === "companies" || sectionTab === "all") && data.followed_companies.length > 0 && (
+        {data && (sectionTab === "companies" || sectionTab === "by_stock" || sectionTab === "all") && data.followed_companies.length > 0 && (
           <div className={styles.entityStrip}>
             <span className={styles.stripLabel}>Suivies :</span>
             <button
@@ -471,6 +652,18 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
         </div>
       )}
 
+      {(sectionTab === "all" || sectionTab === "by_stock") && filteredDigests.length > 0 && (
+        <section className={styles.sectionBlock}>
+          <div className={styles.sectionHeader}>
+            <h3 className={styles.sectionTitle}>
+              <BarChart3 size={17} /> Mes Actions suivies · Tendance générale des dernières news
+            </h3>
+            <span className={styles.sectionSub}>{filteredDigests.length} valeur(s) suivie(s)</span>
+          </div>
+          <div className={styles.digestsGrid}>{filteredDigests.map(renderCompanyDigestCard)}</div>
+        </section>
+      )}
+
       {(sectionTab === "all" || sectionTab === "companies") && filteredCompanies.length > 0 && (
         <section className={styles.sectionBlock}>
           <div className={styles.sectionHeader}>
@@ -504,6 +697,18 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
             <span className={styles.sectionSub}>{filteredPress.length} article(s) vérifiés</span>
           </div>
           <div className={styles.articlesGrid}>{filteredPress.map(renderArticleCard)}</div>
+        </section>
+      )}
+
+      {(sectionTab === "all" || sectionTab === "advisory") && filteredAdvisory.length > 0 && (
+        <section className={styles.sectionBlock}>
+          <div className={styles.sectionHeader}>
+            <h3 className={styles.sectionTitle}>
+              <BookOpen size={17} /> Conseils, Paroles de Gérants &amp; Macro (Investir · Le Revenu · Les Échos)
+            </h3>
+            <span className={styles.sectionSub}>{filteredAdvisory.length} dossier(s) &amp; analyses</span>
+          </div>
+          <div className={styles.articlesGrid}>{filteredAdvisory.map(renderArticleCard)}</div>
         </section>
       )}
     </div>

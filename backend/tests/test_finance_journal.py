@@ -9,6 +9,8 @@ from sqlalchemy import select
 from app.auth import hash_password
 from app.config import Settings
 from app.finance_journal import (
+    _looks_french,
+    _translate_articles_to_french,
     build_finance_journal,
     is_valid_journal_article,
     resolve_user_followed_universe,
@@ -120,7 +122,26 @@ async def test_build_finance_journal_aggregates_and_respects_offline(tmp_path, m
             }
         return {"provider": "eodhd", "source": "EOD Historical Data", "items": []}
 
-    async def _fake_searx(_url, query, *, time_range="week", limit=18):
+    async def _fake_searx(_url, query, *, time_range="week", categories="news", limit=18):
+        if "conseil bourse" in query or "gérant" in query or "dette souveraine" in query or "comment investir" in query:
+            return [
+                {
+                    "id": "https://lerevenu.com/placements/bourse/comment-investir-en-actions-a-dividendes-en-2026-445566",
+                    "title": "Comment investir en actions à dividendes sûrs dans un contexte de taux et dettes souveraines",
+                    "url": "https://www.lerevenu.com/placements/bourse/comment-investir-en-actions-a-dividendes-en-2026-445566",
+                    "source": "lerevenu.com",
+                    "published_at": "2026-12-18 07:30",
+                    "snippet": "Les gérants privilégient les bilans solides face aux déficits publics.",
+                    "origin": "searxng",
+                    "category": "press",
+                    "preferred_domain": True,
+                    "sentiment": None,
+                    "sentiment_label": "neutral",
+                    "tags": [],
+                    "symbols": [],
+                    "indices": [],
+                }
+            ]
         return [
             {
                 "id": "https://lesechos.fr/finance-marches/marches-financiers/les-marches-europeens-saluent-la-bce-2149000",
@@ -150,6 +171,12 @@ async def test_build_finance_journal_aggregates_and_respects_offline(tmp_path, m
     assert edition["sections"]["companies_news"][0]["symbols"] == ["AI.PA"]
     assert edition["stats"]["indices_count"] >= 1
     assert edition["stats"]["press_count"] >= 1
+    assert edition["stats"]["advisory_count"] >= 1
+    assert edition["sections"]["advisory_news"][0]["category"] == "advisory"
+    assert len(edition["company_digests"]) == 1
+    assert edition["company_digests"][0]["symbol"] == "AI.PA"
+    assert edition["company_digests"][0]["trend_label"] == "bullish"
+    assert edition["company_digests"][0]["article_count"] == 1
 
     # Passage en Mode Hors-Ligne : doit lire le cache local sans aucun appel réseau
     def _boom(*_args, **_kwargs):
@@ -232,3 +259,40 @@ def test_finance_journal_api_offline_guard(tmp_path) -> None:
             assert r_ref.status_code == 503
         finally:
             set_offline_mode(settings, False)
+
+
+@pytest.mark.anyio
+async def test_journal_french_detection_and_translation(tmp_path, monkeypatch) -> None:
+    assert _looks_french("Le CAC 40 progresse grâce aux valeurs industrielles") is True
+    assert _looks_french("Apple shares rise after strong quarterly earnings beat Wall Street expectations") is False
+
+    settings = Settings(_env_file=None, demo_mode=False, data_dir=tmp_path)
+    monkeypatch.setattr("app.finance_journal.has_llm_access", lambda *_a, **_kw: True)
+
+    async def _fake_batch(_settings, _model, batch):
+        return {
+            idx: (
+                "Les actions Apple progressent après des résultats trimestriels solides",
+                "Le groupe dépasse les attentes de Wall Street sur le chiffre d'affaires.",
+            )
+            for idx, _ in batch
+        }
+
+    monkeypatch.setattr("app.finance_journal._translate_batch_to_french", _fake_batch)
+
+    articles = [
+        {
+            "title": "Le CAC 40 progresse grâce aux valeurs industrielles",
+            "snippet": "La Bourse de Paris termine la séance en hausse.",
+        },
+        {
+            "title": "Apple shares rise after strong quarterly earnings beat Wall Street expectations",
+            "snippet": "The company reported higher revenue and strong services growth.",
+        },
+    ]
+    count = await _translate_articles_to_french(settings, articles)
+    assert count == 1
+    assert articles[0].get("translated") is None
+    assert articles[1]["translated"] is True
+    assert articles[1]["original_title"].startswith("Apple shares rise")
+    assert "Apple progressent" in articles[1]["title"]

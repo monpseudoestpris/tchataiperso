@@ -3,7 +3,8 @@
 import { api } from "./api-client";
 
 export type JournalSentimentLabel = "positive" | "neutral" | "negative";
-export type JournalArticleCategory = "companies" | "indices" | "press";
+export type JournalArticleCategory = "companies" | "indices" | "press" | "advisory";
+export type JournalCompanyTrend = "bullish" | "mixed" | "bearish" | "neutral";
 
 export type JournalSentiment = {
   polarity?: number;
@@ -47,6 +48,24 @@ export type JournalArticle = {
   index_names?: Record<string, string>;
   in_portfolio?: boolean;
   watchlists?: string[];
+  translated?: boolean;
+  original_title?: string;
+};
+
+export type JournalCompanyDigest = {
+  symbol: string;
+  name: string;
+  in_portfolio: boolean;
+  watchlists: string[];
+  article_count: number;
+  positive_count: number;
+  neutral_count: number;
+  negative_count: number;
+  avg_polarity: number | null;
+  trend_label: JournalCompanyTrend;
+  trend_summary: string;
+  ai_analyzed?: boolean;
+  articles: JournalArticle[];
 };
 
 export type FinanceJournalResponse = {
@@ -55,15 +74,18 @@ export type FinanceJournalResponse = {
   offline: boolean;
   followed_companies: JournalFollowedCompany[];
   followed_indices: JournalFollowedIndex[];
+  company_digests?: JournalCompanyDigest[];
   sections: {
     companies_news: JournalArticle[];
     indices_news: JournalArticle[];
     press_news: JournalArticle[];
+    advisory_news?: JournalArticle[];
   };
   stats: {
     companies_count: number;
     indices_count: number;
     press_count: number;
+    advisory_count?: number;
     total_articles: number;
     tracked_companies: number;
     tracked_indices: number;
@@ -72,11 +94,11 @@ export type FinanceJournalResponse = {
 };
 
 export async function fetchFinanceJournal(): Promise<FinanceJournalResponse> {
-  return api<FinanceJournalResponse>("/api/finance/journal");
+  return api<FinanceJournalResponse>("/finance/journal");
 }
 
 export async function refreshFinanceJournal(): Promise<FinanceJournalResponse> {
-  return api<FinanceJournalResponse>("/api/finance/journal/refresh", {
+  return api<FinanceJournalResponse>("/finance/journal/refresh", {
     method: "POST",
   });
 }

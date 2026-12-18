@@ -1244,7 +1244,7 @@ def _extract_stakeholders(
     eod = eod_fund or {}
     yah = yahoo_sum or {}
 
-    # 1. Analystes
+    # 1. Analystes (EODHD + enrichissement Yahoo recommendationTrend -3m/-2m/-1m/Actuel)
     ratings = eod.get("AnalystRatings") or {}
     sb = int(_num(ratings.get("StrongBuy")) or 0)
     b = int(_num(ratings.get("Buy")) or 0)
@@ -1253,18 +1253,71 @@ def _extract_stakeholders(
     ss = int(_num(ratings.get("StrongSell")) or 0)
     tot_a = sb + b + h + s + ss
     target_a = _num(ratings.get("TargetPrice")) or _num((eod.get("Highlights") or {}).get("WallStreetTargetPrice"))
-    if tot_a == 0 and yah:
-        trend = (yah.get("recommendationTrend") or {}).get("trend") or []
-        if trend:
-            cur = trend[0]
-            sb = int(cur.get("strongBuy") or 0)
-            b = int(cur.get("buy") or 0)
-            h = int(cur.get("hold") or 0)
-            s = int(cur.get("sell") or 0)
-            ss = int(cur.get("strongSell") or 0)
-            tot_a = sb + b + h + s + ss
+    rating_a = _num(ratings.get("Rating"))
+    trend_history: list[dict[str, Any]] = []
+    rec_label: str | None = None
+
+    if yah:
+        raw_trend = (yah.get("recommendationTrend") or {}).get("trend") or []
+        if isinstance(raw_trend, list) and raw_trend:
+            period_order = {"-3m": 0, "-2m": 1, "-1m": 2, "0m": 3}
+            for item in raw_trend[:4]:
+                if not isinstance(item, dict):
+                    continue
+                per = str(item.get("period") or "").strip()
+                p_sb = int(item.get("strongBuy") or 0)
+                p_b = int(item.get("buy") or 0)
+                p_h = int(item.get("hold") or 0)
+                p_s = int(item.get("sell") or 0)
+                p_ss = int(item.get("strongSell") or 0)
+                p_tot = p_sb + p_b + p_h + p_s + p_ss
+                p_avg = round((1 * p_sb + 2 * p_b + 3 * p_h + 4 * p_s + 5 * p_ss) / p_tot, 2) if p_tot > 0 else None
+                trend_history.append(
+                    {
+                        "period": "Actuel" if per == "0m" else per,
+                        "sort_ord": period_order.get(per, 9),
+                        "strong_buy": p_sb,
+                        "buy": p_b,
+                        "hold": p_h,
+                        "sell": p_s,
+                        "strong_sell": p_ss,
+                        "total": p_tot,
+                        "avg_reco": p_avg,
+                    }
+                )
+            trend_history.sort(key=lambda x: x["sort_ord"])
+            for x in trend_history:
+                x.pop("sort_ord", None)
+            if tot_a == 0:
+                cur = raw_trend[0]
+                sb = int(cur.get("strongBuy") or 0)
+                b = int(cur.get("buy") or 0)
+                h = int(cur.get("hold") or 0)
+                s = int(cur.get("sell") or 0)
+                ss = int(cur.get("strongSell") or 0)
+                tot_a = sb + b + h + s + ss
+        fin_d = yah.get("financialData") or {}
         if target_a is None:
-            target_a = _num((yah.get("financialData") or {}).get("targetMeanPrice"))
+            target_a = _num(fin_d.get("targetMeanPrice"))
+        if rating_a is None:
+            rating_a = _num(fin_d.get("recommendationMean"))
+        raw_rec = fin_d.get("recommendationKey")
+        if isinstance(raw_rec, str) and raw_rec.strip():
+            rec_label = raw_rec.strip().lower()
+
+    if rating_a is None and tot_a > 0:
+        rating_a = round((1 * sb + 2 * b + 3 * h + 4 * s + 5 * ss) / tot_a, 2)
+    if rec_label is None and rating_a is not None:
+        if rating_a <= 1.75:
+            rec_label = "strong_buy"
+        elif rating_a <= 2.5:
+            rec_label = "buy"
+        elif rating_a <= 3.35:
+            rec_label = "hold"
+        elif rating_a <= 4.25:
+            rec_label = "sell"
+        else:
+            rec_label = "strong_sell"
 
     # 2. Direction
     officers: list[dict[str, Any]] = []
@@ -1391,7 +1444,9 @@ def _extract_stakeholders(
             "sell": s,
             "strong_sell": ss,
             "target_price": target_a,
-            "rating": _num(ratings.get("Rating")),
+            "rating": rating_a,
+            "recommendation": rec_label,
+            "trend_history": trend_history,
         },
         "officers": officers[:16],
         "insiders": insiders,
@@ -1720,8 +1775,12 @@ async def get_financial_dossier(
                     break
 
     yahoo_lookup = canonical[:-3] if canonical.endswith(".US") else canonical
-    if not is_eufund and yahoo_sum is None and eod_fund is None:
-        if non_blocking:
+    eod_ratings_dict = (eod_fund.get("AnalystRatings") or {}) if isinstance(eod_fund, dict) else {}
+    eod_has_analyst_counts = (
+        sum(int(_num(eod_ratings_dict.get(k)) or 0) for k in ("StrongBuy", "Buy", "Hold", "Sell", "StrongSell")) > 0
+    )
+    if not is_eufund and not offline and yahoo_sum is None and (eod_fund is None or not eod_has_analyst_counts):
+        if non_blocking and eod_fund is None:
             bg_stale_parts.add("fundamentals")
         else:
             yahoo_sum = await _fetch_yahoo_extended_summary(yahoo_lookup)

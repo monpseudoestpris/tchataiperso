@@ -2318,6 +2318,17 @@ export type FinancialDossier = {
       strong_sell: number;
       target_price: number | null;
       rating: number | null;
+      recommendation?: string | null;
+      trend_history?: {
+        period: string;
+        strong_buy: number;
+        buy: number;
+        hold: number;
+        sell: number;
+        strong_sell: number;
+        total: number;
+        avg_reco: number | null;
+      }[];
     };
     officers: { name: string; title: string; age: number | null }[];
     insiders: {
