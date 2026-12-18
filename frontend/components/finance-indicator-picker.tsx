@@ -16,7 +16,10 @@ import {
 import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
 import type { IndicatorFillConfig } from "@/lib/chart-zone-fills";
 import type { CustomIndicator } from "@/lib/api";
-import { buildCustomIndicatorHelpDefinition } from "@/lib/finance-technical-indicators-help";
+import {
+  buildCustomIndicatorHelpDefinition,
+  TECHNICAL_INDICATORS_ALIASES,
+} from "@/lib/finance-technical-indicators-help";
 import {
   formatIndicatorLabel,
   INDICATOR_PARAM_DEFS,
@@ -56,6 +59,7 @@ const OVERLAY_GROUPS: GroupDef[] = [
     id: "trend_pro",
     label: "Tendances, S/R & Signaux Pro",
     items: [
+      "ichimoku",
       "supertrend",
       "supertrend_plus",
       "sr_channels",
@@ -86,6 +90,13 @@ function normalizeSearch(s: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
+}
+
+const ALIASES_BY_INDICATOR: Record<string, string[]> = {};
+for (const [alias, targetKey] of Object.entries(TECHNICAL_INDICATORS_ALIASES)) {
+  const normAlias = normalizeSearch(alias);
+  if (!normAlias) continue;
+  (ALIASES_BY_INDICATOR[targetKey] ??= []).push(normAlias);
 }
 
 export type FinanceIndicatorPickerProps = {
@@ -175,6 +186,8 @@ export function FinanceIndicatorPicker({
     if (!normQuery) return true;
     const label = formatIndicatorLabel(indId, params);
     const title = isConfigurableIndicator(indId) ? INDICATOR_PARAM_DEFS[indId].title : label;
+    const aliases = ALIASES_BY_INDICATOR[indId];
+    if (aliases && aliases.some(a => a.includes(normQuery))) return true;
     return (
       normalizeSearch(label).includes(normQuery) ||
       normalizeSearch(title).includes(normQuery) ||

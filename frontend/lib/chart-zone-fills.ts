@@ -104,6 +104,10 @@ const CANDLE_PATTERNS_REF_OPTIONS: FillReferenceOption[] = [
   { value: "auto", label: "Couleurs flèches Haussier / Baissier" },
 ];
 
+const ICHIMOKU_REF_OPTIONS: FillReferenceOption[] = [
+  { value: "auto", label: "Nuage Kumo (SSA ↔ SSB)" },
+];
+
 const OSCILLATOR_SIGNAL_REF_OPTIONS: FillReferenceOption[] = [
   { value: "auto", label: "Signal / Bandes auto" },
   { value: "threshold", label: "Seuils fixes (Haut / Bas)" },
@@ -128,6 +132,7 @@ export function getFillReferenceOptions(key: string): FillReferenceOption[] {
   if (key === "smc_luxalgo") return SMC_REF_OPTIONS;
   if (key === "acp_trendoscope") return ACP_REF_OPTIONS;
   if (key === "candlestick_patterns") return CANDLE_PATTERNS_REF_OPTIONS;
+  if (key === "ichimoku") return ICHIMOKU_REF_OPTIONS;
   if (
     key === "sma20" ||
     key === "sma50" ||

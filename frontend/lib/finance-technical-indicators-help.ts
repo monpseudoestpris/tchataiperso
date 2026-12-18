@@ -179,6 +179,22 @@ export const TECHNICAL_INDICATORS_GLOSSARY: Record<string, FinanceTermDefinition
       "Une entreprise mature dont la croissance ralentit structurellement peut casser durablement sa trajectoire exponentielle passée ; validez toujours avec l'analyse fondamentale et le coefficient `R`.",
   },
 
+  ichimoku: {
+    title: "Ichimoku Kinko Hyo — Équilibre en un coup d'œil (9, 26, 52)",
+    summary:
+      "Système d'analyse complet créé par le journaliste japonais Goichi Hosoda : 5 lignes et un nuage (Kumo) projeté 26 séances dans le futur pour lire instantanément la tendance, le momentum, les supports/résistances dynamiques et la validation par le passé (Chikou).",
+    why:
+      "Plutôt que d'empiler 4 indicateurs décorrélés, Ichimoku réunit dans une même lecture visuelle l'équilibre court terme (Tenkan), l'équilibre moyen terme (Kijun), la zone de consensus futur (Kumo) et la mémoire du marché (Chikou Span). Chaque plat horizontal de Kijun ou de SSB matérialise un véritable aimant / niveau institutionnel.",
+    how:
+      "Chaque ligne repose sur le point médian (Plus Haut + Plus Bas) / 2 d'une fenêtre (et non une moyenne des clôtures) :\n• Tenkan-sen (bleu) : point médian sur 9 périodes (momentum court terme).\n• Kijun-sen (rouge) : point médian sur 26 périodes (ligne d'équilibre et stop suiveur).\n• Senkou Span A (vert) : moyenne (Tenkan + Kijun) / 2 projetée +26 périodes dans le futur.\n• Senkou Span B (rouge rosé) : point médian sur 52 périodes projeté +26 périodes dans le futur.\n• Kumo (Nuage) : zone entre SSA et SSB (vert si SSA ≥ SSB, rouge si SSA < SSB).\n• Chikou Span (violet pointillé) : cours de clôture décalé de −26 périodes dans le passé.",
+    formula:
+      "Tenkan = Mid(9) · Kijun = Mid(26) · SSA(+26) = (Tenkan+Kijun)/2 · SSB(+26) = Mid(52) · Chikou(−26) = Clôture",
+    interpretation:
+      "• Signal roi haussier (San-Yaku Koten) : Cours > Kumo + Tenkan > Kijun + Chikou libre au-dessus des prix et du nuage d'il y a 26 séances.\n• Cours dans le Kumo : zone neutre / turbulences — évitez les entrées agressives et attendez la sortie en clôture.\n• Croisement Tenkan > Kijun : Fort au-dessus du nuage, Neutre dans le nuage, Faible sous le nuage.\n• Plats de Kijun / SSB : supports et résistances horizontaux majeurs.\n• Ouvrez le bouton « Guide complet Ichimoku » dans le bandeau du graphique pour la lecture en direct du titre, le schéma annoté et la checklist complète.",
+    pitfalls:
+      "• Ne tradez pas à l'intérieur d'un nuage épais (faux signaux fréquents).\n• Vérifiez toujours que la Chikou Span n'est pas bloquée par une bougie ou le nuage d'il y a 26 périodes.\n• Un cours très éloigné de la Kijun (> 8–10 %) subit souvent un « effet élastique » (retour sur Kijun) avant de repartir.",
+  },
+
   supertrend: {
     title: "Supertrend (ATR 10, Multiplicateur ×3)",
     summary:
@@ -1311,6 +1327,17 @@ export const TECHNICAL_INDICATORS_ALIASES: Record<string, string> = {
   "log regression channel": "log_reg_channel",
   "logarithmic regression channel": "log_reg_channel",
   "canal de régression logarithmique": "log_reg_channel",
+
+  // Ichimoku Kinko Hyo
+  ichimoku: "ichimoku",
+  ishimoku: "ichimoku",
+  "ichimoku kinko hyo": "ichimoku",
+  "nuage ichimoku": "ichimoku",
+  kumo: "ichimoku",
+  tenkan: "ichimoku",
+  kijun: "ichimoku",
+  chikou: "ichimoku",
+  "senkou span": "ichimoku",
 };
 
 /**

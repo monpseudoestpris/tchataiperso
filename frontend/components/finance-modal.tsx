@@ -96,6 +96,7 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronUp,
   ChevronRight,
   ClipboardList,
   Coins,
@@ -150,6 +151,7 @@ import {
   fetchIndexComposition,
   fetchPrincipalIndices,
   fetchFinanceAnnualHistory,
+  fetchFinanceDossier,
   fetchFinanceStatements,
   fetchTickerSyncStatus,
   fetchWatchlistState,
@@ -515,6 +517,7 @@ export function FinanceModal({
   const [renamingChartTabValue, setRenamingChartTabValue] = useState<string>("");
   const [rangeLoading, setRangeLoading] = useState(false);
   const [chartFullscreen, setChartFullscreen] = useState(false);
+  const [chartHeaderCollapsed, setChartHeaderCollapsed] = useState(false);
   const [adjustPrices, setAdjustPrices] = useState(true);
   const [fullscreenTickerOpen, setFullscreenTickerOpen] = useState(false);
   const {
@@ -641,6 +644,23 @@ export function FinanceModal({
   const [minorQuotesLoaded, setMinorQuotesLoaded] = useState(false);
   const [tickerSyncStatus, setTickerSyncStatus] = useState<TickerSyncStatus | null>(null);
   const [tickerSyncVersion, setTickerSyncVersion] = useState(0);
+  const [fullReloading, setFullReloading] = useState(false);
+
+  async function handleFullReloadSymbol() {
+    if (!data || fullReloading || isOffline) return;
+    const sym = (data.eod_ticker || data.yahoo_symbol || data.symbol || "").trim();
+    if (!sym) return;
+    setFullReloading(true);
+    try {
+      await fetchFinanceDossier(sym, true, false);
+      await loadDetails(sym, { silent: true, backgroundSync: false });
+      setTickerSyncVersion(v => v + 1);
+    } catch {
+      // Erreur silencieuse : l'utilisateur reste sur les données courantes sans casser la vue
+    } finally {
+      setFullReloading(false);
+    }
+  }
   const tickerRequestSeqRef = useRef(0);
   const tickerAbortRef = useRef<AbortController | null>(null);
   const chartSectionRef = useRef<HTMLDivElement | null>(null);
@@ -2035,6 +2055,21 @@ export function FinanceModal({
                     </span>
                   );
                 })()}
+                <button
+                  type="button"
+                  className="finance-hero-follow-btn"
+                  onClick={() => void handleFullReloadSymbol()}
+                  disabled={fullReloading || isOffline}
+                  title={
+                    isOffline
+                      ? OFFLINE_DISABLED_REASON
+                      : "Tout recharger pour ce titre (cours, fondamentaux, valorisations intrinsèques, scores et historique)"
+                  }
+                  aria-label="Tout recharger pour ce titre"
+                >
+                  <RefreshCw size={13} className={fullReloading ? "spin" : ""} />
+                  <span>{fullReloading ? "Rechargement…" : "Tout recharger"}</span>
+                </button>
               </div>
             </div>
             {data.short_name && data.long_name && data.short_name !== data.long_name && (
@@ -2978,11 +3013,54 @@ export function FinanceModal({
             {/* ONGLET 3 : Cours & Indicateurs techniques */}
             {mainTab === "chart_tech" && data && (
               <>
-                {renderHeroBanner(false)}
+                {!chartHeaderCollapsed && renderHeroBanner(false)}
                 <div
                   className={`finance-chart-section${chartFullscreen ? " is-fullscreen" : ""}`}
                   ref={chartSectionRef}
                 >
+                {chartHeaderCollapsed ? (
+                  <div
+                    className="finance-chart-header"
+                    style={{ padding: "4px 8px", marginBottom: 4, minHeight: 0 }}
+                  >
+                    <div className="finance-chart-title" style={{ gap: 8 }}>
+                      <strong style={{ fontSize: 12.5 }}>
+                        {data.symbol} · {data.long_name || data.short_name || data.symbol}
+                      </strong>
+                      <small>
+                        {data.price != null ? `${data.price.toFixed(2)} ${data.currency}` : ""} ·{" "}
+                        {activeChartTab.name} ({BAR_INTERVAL_LABELS[activeChartTab.barInterval]} ·{" "}
+                        {TIMEFRAME_LABELS[activeChartTab.timeframe]})
+                      </small>
+                    </div>
+                    <div className="finance-chart-header-controls" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="finance-tf-btn"
+                        onClick={() => setChartHeaderCollapsed(false)}
+                        title="Afficher les onglets, le sélecteur de titre et les périodes"
+                      >
+                        <ChevronDown size={13} />
+                        <span>Afficher l&apos;en-tête</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`finance-chart-fullscreen-btn${chartFullscreen ? " active" : ""}`}
+                        onClick={() => {
+                          setChartFullscreen(prev => {
+                            if (prev) setFullscreenTickerOpen(false);
+                            return !prev;
+                          });
+                        }}
+                        aria-label={chartFullscreen ? "Revenir au mode réduit" : "Passer en plein écran"}
+                      >
+                        {chartFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                        <span>{chartFullscreen ? "Mode réduit" : "Plein écran"}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                <>
                 <div className="finance-chart-tabs-bar" role="tablist" aria-label="Onglets graphiques personnalisés">
                   <div className="finance-chart-tabs-list">
                     {chartTabs.map(tab => {
@@ -3229,6 +3307,16 @@ export function FinanceModal({
 
                     <button
                       type="button"
+                      className="finance-tf-btn"
+                      onClick={() => setChartHeaderCollapsed(true)}
+                      title="Réduire l'en-tête (onglets, titre et périodes) pour agrandir les courbes"
+                    >
+                      <ChevronUp size={13} />
+                      <span>Réduire l&apos;en-tête</span>
+                    </button>
+
+                    <button
+                      type="button"
                       className={`finance-chart-fullscreen-btn${chartFullscreen ? " active" : ""}`}
                       onClick={() => {
                         setChartFullscreen(prev => {
@@ -3248,6 +3336,8 @@ export function FinanceModal({
                     </button>
                   </div>
                 </div>
+                </>
+                )}
 
                 {chartFullscreen && error && (
                   <div className="finance-modal-error" role="alert">

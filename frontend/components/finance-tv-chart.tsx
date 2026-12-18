@@ -16,10 +16,14 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { ChevronDown, ChevronUp, Eraser, Minus, MousePointer, RotateCcw, Square, Trash2, TrendingUp, X } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronUp, Eraser, Minus, MousePointer, RotateCcw, Square, Trash2, TrendingUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FinanceFundamentalPicker } from "@/components/finance-fundamental-picker";
+import {
+  FinanceIchimokuGuideModal,
+  FinanceIchimokuLiveBanner,
+} from "@/components/finance-ichimoku-guide-modal";
 import { FinanceIndicatorPicker } from "@/components/finance-indicator-picker";
 import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
 import { buildCustomIndicatorHelpDefinition } from "@/lib/finance-technical-indicators-help";
@@ -91,7 +95,9 @@ import {
   renderProOverlays,
 } from "@/lib/finance-tv-pro-series";
 import { renderChannelOverlays } from "@/lib/finance-tv-channel-series";
+import { renderIchimokuOverlay } from "@/lib/finance-tv-ichimoku-series";
 import { renderPatternOverlays } from "@/lib/finance-tv-patterns-series";
+import { analyzeIchimokuState, computeIchimoku } from "@/lib/indicators-ichimoku";
 import { attachBuyLevelsOverlay } from "@/lib/finance-tv-buy-levels-series";
 import { renderSmcOverlay } from "@/lib/finance-tv-smc-series";
 import {
@@ -130,6 +136,7 @@ const OVERLAY_KEYS: IndicatorKey[] = [
   "acp_trendoscope",
   "candlestick_patterns",
   "buy_levels",
+  "ichimoku",
   "supertrend",
   "supertrend_plus",
   "sr_channels",
@@ -442,6 +449,26 @@ export function FinanceTvChart({
       }
     }
   }
+
+  const [ichimokuGuideOpen, setIchimokuGuideOpen] = useState(false);
+
+  const ichimokuDiagnostic = useMemo(() => {
+    if (!active.has("ichimoku")) return null;
+    const validRows = bars.filter(
+      b => b.close != null && b.open != null && b.high != null && b.low != null,
+    );
+    const highs = validRows.map(b => b.high as number);
+    const lows = validRows.map(b => b.low as number);
+    const closes = validRows.map(b => b.close as number);
+    const cfg = params.ichimoku;
+    const res = computeIchimoku(highs, lows, closes, {
+      tenkanPeriod: cfg.tenkanPeriod,
+      kijunPeriod: cfg.kijunPeriod,
+      senkouBPeriod: cfg.senkouBPeriod,
+      displacement: cfg.displacement,
+    });
+    return analyzeIchimokuState(highs, lows, closes, res);
+  }, [active, bars, params.ichimoku]);
 
   const customResults = useMemo(() => {
     const rows = bars.filter(
@@ -768,6 +795,17 @@ export function FinanceTvChart({
       lows,
       closes,
     });
+    const ichimokuMarkers = renderIchimokuOverlay({
+      chart,
+      active,
+      params,
+      times,
+      dates: datesStr,
+      highs,
+      lows,
+      closes,
+      barInterval,
+    });
     renderSmcOverlay({
       candles,
       active,
@@ -800,7 +838,7 @@ export function FinanceTvChart({
       dark,
     });
 
-    const combinedRawMarkers = [...(markers ?? []), ...quantMarkers, ...proMarkers, ...channelMarkers];
+    const combinedRawMarkers = [...(markers ?? []), ...quantMarkers, ...proMarkers, ...channelMarkers, ...ichimokuMarkers];
 
     if (active.has("volume")) {
       const vol = chart.addSeries(
@@ -1471,7 +1509,7 @@ export function FinanceTvChart({
     .filter(ind => activeCustom.has(ind.id) && customResults[ind.id]?.error)
     .map(ind => `${ind.name} : ${customResults[ind.id]?.error}`);
 
-  const showToolbars = !fullscreen || !toolbarsCollapsed;
+  const showToolbars = !toolbarsCollapsed;
 
   const editingMeta = editingParamKey ? INDICATOR_PARAM_DEFS[editingParamKey] : null;
   const editingValues = editingParamKey
@@ -1528,22 +1566,35 @@ export function FinanceTvChart({
 
   return (
     <div className={`finance-tv-wrap${fullscreen ? " is-fullscreen" : ""}`}>
-      {fullscreen && (
-        <div className="finance-tv-collapse-row">
+      <div className="finance-tv-collapse-row">
+        <button
+          type="button"
+          className="finance-tv-collapse-btn"
+          onClick={() => setToolbarsCollapsed(prev => !prev)}
+          aria-expanded={showToolbars}
+        >
+          {toolbarsCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          <span>
+            {toolbarsCollapsed
+              ? `Afficher légendes & outils (${active.size + activeCustom.size} ind.${fundamentals.length > 0 ? ` · ${fundamentals.length} fond.` : ""})`
+              : "Masquer légendes & outils"}
+          </span>
+        </button>
+        {toolbarsCollapsed && active.has("ichimoku") && ichimokuDiagnostic && (
           <button
             type="button"
             className="finance-tv-collapse-btn"
-            onClick={() => setToolbarsCollapsed(prev => !prev)}
+            onClick={() => setIchimokuGuideOpen(true)}
+            title={ichimokuDiagnostic.summaryText}
           >
-            {toolbarsCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            <BookOpen size={12} />
             <span>
-              {toolbarsCollapsed
-                ? `Afficher les indicateurs (${active.size + activeCustom.size} actifs)`
-                : "Masquer la barre d'indicateurs"}
+              Ichimoku : {ichimokuDiagnostic.verdictLabel}
+              {!ichimokuDiagnostic.insufficientData ? ` (${ichimokuDiagnostic.bullCount}/5)` : ""} · Guide
             </span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {showToolbars && (
         <>
@@ -1578,6 +1629,15 @@ export function FinanceTvChart({
             />
           )}
 
+          {active.has("ichimoku") && ichimokuDiagnostic && (
+            <FinanceIchimokuLiveBanner
+              symbol={symbol}
+              diagnostic={ichimokuDiagnostic}
+              dark={dark}
+              onOpenGuide={() => setIchimokuGuideOpen(true)}
+            />
+          )}
+
           {((editingParamKey && editingMeta && editingValues) || editingCustomInd) && editingFill && (
             <div className="finance-ind-params-panel">
               <strong className="finance-ind-params-title">
@@ -1587,6 +1647,17 @@ export function FinanceTvChart({
                 termKey={editingParamKey ?? undefined}
                 definition={editingCustomInd ? buildCustomIndicatorHelpDefinition(editingCustomInd) : undefined}
               />
+              {editingParamKey === "ichimoku" && (
+                <button
+                  type="button"
+                  className="finance-tf-btn finance-draw-btn"
+                  onClick={() => setIchimokuGuideOpen(true)}
+                  title="Ouvrir le grand guide interactif d'interprétation Ichimoku"
+                >
+                  <BookOpen size={11} />
+                  <span>Guide complet</span>
+                </button>
+              )}
               <div className="finance-ind-params-fields">
                 {editingParamKey &&
                   editingMeta &&
@@ -1879,14 +1950,11 @@ export function FinanceTvChart({
               </div>
             </div>
           )}
-        </>
-      )}
+          {customFormulaErrors.length > 0 && (
+            <div className="finance-watchlist-error">⚠️ {customFormulaErrors.join(" · ")}</div>
+          )}
 
-      {customFormulaErrors.length > 0 && (
-        <div className="finance-watchlist-error">⚠️ {customFormulaErrors.join(" · ")}</div>
-      )}
-
-      <div className="finance-tv-draw-toolbar">
+          <div className="finance-tv-draw-toolbar">
         <small>Dessin</small>
         <button
           type="button"
@@ -1984,6 +2052,8 @@ export function FinanceTvChart({
           </button>
         )}
       </div>
+        </>
+      )}
 
       {bars.length < 2 ? (
         <div className="finance-chart-empty">Pas assez de données pour cette durée.</div>
@@ -1993,7 +2063,7 @@ export function FinanceTvChart({
           style={
             fullscreen
               ? { flex: 1, minHeight: 0, height: "100%" }
-              : { height: 300 + (panes - 1) * 140 }
+              : { height: (toolbarsCollapsed ? 420 : 300) + (panes - 1) * (toolbarsCollapsed ? 150 : 140) }
           }
         >
           <div ref={containerRef} className="finance-tv-chart" style={{ height: "100%" }} />
@@ -2275,6 +2345,31 @@ export function FinanceTvChart({
             </svg>
           )}
         </div>
+      )}
+
+      {ichimokuDiagnostic && (
+        <FinanceIchimokuGuideModal
+          open={ichimokuGuideOpen}
+          onClose={() => setIchimokuGuideOpen(false)}
+          symbol={symbol}
+          diagnostic={ichimokuDiagnostic}
+          currentParams={{
+            tenkanPeriod: params.ichimoku.tenkanPeriod,
+            kijunPeriod: params.ichimoku.kijunPeriod,
+            senkouBPeriod: params.ichimoku.senkouBPeriod,
+            displacement: params.ichimoku.displacement,
+          }}
+          onApplyPreset={preset =>
+            updateParams(prev => ({
+              ...prev,
+              ichimoku: {
+                ...prev.ichimoku,
+                ...preset,
+              },
+            }))
+          }
+          dark={dark}
+        />
       )}
     </div>
   );

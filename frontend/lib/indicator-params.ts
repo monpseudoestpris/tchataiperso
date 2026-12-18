@@ -28,6 +28,7 @@ export type IndicatorKey =
   | "acp_trendoscope"
   | "candlestick_patterns"
   | "buy_levels"
+  | "ichimoku"
   | "supertrend"
   | "supertrend_plus"
   | "sr_channels"
@@ -207,6 +208,19 @@ export type IndicatorParamsMap = {
     showFib: boolean;
     showPivots: boolean;
     showTargets: boolean;
+    fill: IndicatorFillConfig;
+  };
+  ichimoku: {
+    tenkanPeriod: number;
+    kijunPeriod: number;
+    senkouBPeriod: number;
+    displacement: number;
+    showTenkan: boolean;
+    showKijun: boolean;
+    showChikou: boolean;
+    showCloud: boolean;
+    showFutureCloud: boolean;
+    showSignals: boolean;
     fill: IndicatorFillConfig;
   };
   supertrend: { period: number; multiplier: number; fill: IndicatorFillConfig };
@@ -417,6 +431,19 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     showPivots: true,
     showTargets: true,
     fill: baseFill("#059669", "#dc2626", "auto", { enabled: true, opacity: 0.14 }),
+  },
+  ichimoku: {
+    tenkanPeriod: 9,
+    kijunPeriod: 26,
+    senkouBPeriod: 52,
+    displacement: 26,
+    showTenkan: true,
+    showKijun: true,
+    showChikou: true,
+    showCloud: true,
+    showFutureCloud: true,
+    showSignals: true,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { enabled: true, opacity: 0.18 }),
   },
   supertrend: {
     period: 10,
@@ -755,6 +782,21 @@ export const INDICATOR_PARAM_DEFS: Record<
       { type: "boolean", field: "showTargets", label: "Afficher Objectifs TP 2R / 3R" },
     ],
   },
+  ichimoku: {
+    title: "Ichimoku Kinko Hyo (Nuage Kumo, Tenkan, Kijun, Chikou)",
+    fields: [
+      { field: "tenkanPeriod", label: "Tenkan-sen", min: 2, max: 100, step: 1 },
+      { field: "kijunPeriod", label: "Kijun-sen", min: 5, max: 200, step: 1 },
+      { field: "senkouBPeriod", label: "Senkou Span B", min: 10, max: 300, step: 1 },
+      { field: "displacement", label: "Décalage (Kumo/Chikou)", min: 1, max: 100, step: 1 },
+      { type: "boolean", field: "showTenkan", label: "Tenkan (bleu)" },
+      { type: "boolean", field: "showKijun", label: "Kijun (rouge)" },
+      { type: "boolean", field: "showChikou", label: "Chikou (-26)" },
+      { type: "boolean", field: "showCloud", label: "Nuage Kumo" },
+      { type: "boolean", field: "showFutureCloud", label: "Projeter Kumo (+26)" },
+      { type: "boolean", field: "showSignals", label: "Signaux Kumo/TK" },
+    ],
+  },
   supertrend: {
     title: "Supertrend",
     fields: [
@@ -989,6 +1031,8 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `Chandeliers (${params.candlestick_patterns.engine === "Hybrid" ? "Hybride" : params.candlestick_patterns.engine === "Pine (repo32)" ? "Pine" : "TI"})`;
     case "buy_levels":
       return `Zones d'achat & Stop ATR (${params.buy_levels.atrStopMult}×)`;
+    case "ichimoku":
+      return `Ichimoku (${params.ichimoku.tenkanPeriod},${params.ichimoku.kijunPeriod},${params.ichimoku.senkouBPeriod})`;
     case "supertrend":
       return `Supertrend (${params.supertrend.period}, ${params.supertrend.multiplier})`;
     case "supertrend_plus":
