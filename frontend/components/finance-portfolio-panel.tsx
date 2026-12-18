@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Scale,
   Sparkles,
   Trash2,
   Upload,
@@ -23,8 +24,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import { FinancePortfolioArchitect } from "@/components/finance-portfolio-architect";
 import { FinancePortfolioGenerator } from "@/components/finance-portfolio-generator";
+import { FinancePortfolioOptimizer } from "@/components/finance-portfolio-optimizer";
 import { FinancePortfolioScreenshotImportModal } from "@/components/finance-portfolio-screenshot-import-modal";
 import { FinanceInteractiveDataTable, type FinanceInteractiveCol } from "@/components/finance-reorderable-th";
 import {
@@ -63,10 +66,11 @@ import {
 } from "@/lib/finance-portfolio-import-helpers";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
-type SubView = "my_portfolio" | "generator" | "architect";
+type SubView = "my_portfolio" | "generator" | "architect" | "optimizer";
 type PortfolioLens = "overview" | "dividends" | "valuation";
 
 type FinancePortfolioPanelProps = {
+  initialSubView?: SubView;
   models?: Model[];
   onRefreshModels?: () => Promise<void>;
   selectedModel?: string;
@@ -87,13 +91,19 @@ function fmtPct(v: number | null | undefined, digits = 2, signed = false): strin
 }
 
 export function FinancePortfolioPanel({
+  initialSubView,
   models = [],
   onRefreshModels,
   onOpenStock,
 }: FinancePortfolioPanelProps) {
   const [selectedPocketId, setSelectedPocketId] = useState<string>("all");
   const [rangeKey, setRangeKey] = useState<string>("1y");
-  const [subView, setSubView] = useState<SubView>("my_portfolio");
+  const [subView, setSubView] = useState<SubView>(initialSubView ?? "my_portfolio");
+  const [syncedInitialSubView, setSyncedInitialSubView] = useState<SubView | undefined>(initialSubView);
+  if (initialSubView && initialSubView !== syncedInitialSubView) {
+    setSyncedInitialSubView(initialSubView);
+    setSubView(initialSubView);
+  }
   const [tableLens, setTableLens] = useState<PortfolioLens>("overview");
 
   const [snapshot, setSnapshot] = useState<PortfolioSnapshotResponse | null>(null);
@@ -1190,7 +1200,7 @@ export function FinancePortfolioPanel({
             onClick={() => setSubView("my_portfolio")}
           >
             <Briefcase size={14} />
-            Mon Portefeuille ({holdings.length})
+            Mes Positions ({holdings.length})
           </button>
           <button
             type="button"
@@ -1200,7 +1210,7 @@ export function FinancePortfolioPanel({
             onClick={() => setSubView("generator")}
           >
             <Compass size={14} />
-            Générateur de portefeuilles
+            Créer un portefeuille
           </button>
           <button
             type="button"
@@ -1210,21 +1220,21 @@ export function FinancePortfolioPanel({
             onClick={() => setSubView("architect")}
           >
             <Sparkles size={14} />
-            Architecte &amp; Croissance IA
+            Stratège IA
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "optimizer"}
+            className={`${styles.subTabBtn} ${subView === "optimizer" ? styles.subTabBtnActive : ""}`}
+            onClick={() => setSubView("optimizer")}
+          >
+            <Scale size={14} />
+            Optimiseur Quant
           </button>
         </div>
 
         <div className={styles.rowActions}>
-          {subView === "my_portfolio" && (
-            <button
-              type="button"
-              className={`${styles.btn} ${styles.btnPrimary}`}
-              onClick={() => setSubView("architect")}
-            >
-              <Compass size={14} />
-              Agrandir &amp; Optimiser (Stratège IA)
-            </button>
-          )}
           {selectedPocketObj &&
             (confirmDeletePocketId === selectedPocketObj.id ? (
               <>
@@ -1269,6 +1279,8 @@ export function FinancePortfolioPanel({
           }}
           onOpenStock={onOpenStock}
         />
+      ) : subView === "optimizer" ? (
+        <FinancePortfolioOptimizer portfolioId={selectedPocketId} holdings={holdings} />
       ) : subView === "architect" ? (
         <FinancePortfolioArchitect
           portfolioId={selectedPocketId}
@@ -1682,15 +1694,11 @@ export function FinancePortfolioPanel({
                             >
                               <LineChart size={13} />
                             </button>
-                            <button
-                              type="button"
-                              className={styles.iconBtn}
-                              title="Supprimer la ligne"
-                              aria-label={`Supprimer ${h.symbol}`}
-                              onClick={() => void handleDeleteHolding(h.id)}
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                            <FinanceConfirmDeleteButton
+                              label={`Supprimer la position ${h.symbol}`}
+                              confirmLabel="Supprimer ?"
+                              onConfirm={() => handleDeleteHolding(h.id)}
+                            />
                           </div>
                         ),
                       },

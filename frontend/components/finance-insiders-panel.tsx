@@ -23,6 +23,7 @@ import {
   type InsiderTransactionScope,
   type InsiderTransactionsResponse,
 } from "@/lib/finance-api";
+import { FinanceHelpBanner } from "@/components/finance-help-banner";
 import {
   FinanceInteractiveDataTable,
   type FinanceInteractiveCol,
@@ -647,6 +648,23 @@ export function FinanceInsidersPanel({
 
       {notice && <div className={styles.noticeBanner}>{notice}</div>}
       {error && <div className={styles.errorBanner}>{error}</div>}
+
+      <FinanceHelpBanner
+        storageId="insiders"
+        title="Lire les mouvements d'initiés (SEC Form 4)"
+        summary="Pourquoi un achat groupé (Cluster Buy) vaut bien plus qu'une vente de dirigeant"
+        points={[
+          {
+            label: "Hiérarchie des signaux",
+            text: "Achat groupé (Cluster Buy) > Achat marché libre (P) du CEO/CFO > Vente (S, souvent bruitée par fiscalité ou plan automatique 10b5-1).",
+            termKey: "insider_form4_codes",
+          },
+          {
+            label: "Filtre Marché ouvert (P / S)",
+            text: "Gardez cette option cochée pour exclure les exercices d'options (M) et attributions gratuites (A) qui ne reflètent pas un achat volontaire.",
+          },
+        ]}
+      />
 
       {/* Cartes KPI */}
       {summary && (

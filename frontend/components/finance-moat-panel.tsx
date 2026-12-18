@@ -10,9 +10,9 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
-  Trash2,
 } from "lucide-react";
 
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import { FinanceMetricLabel } from "@/components/finance-info-tip";
 import { FinanceRichReport } from "@/components/finance-rich-report";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
@@ -378,14 +378,11 @@ export function FinanceMoatPanel({
                         <span>Discuter</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="finance-wl-remove-btn"
-                      onClick={() => void handleDelete(entry.id)}
-                      title="Supprimer cette analyse MOAT"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <FinanceConfirmDeleteButton
+                      label="Supprimer cette analyse MOAT"
+                      confirmLabel="Supprimer ?"
+                      onConfirm={() => handleDelete(entry.id)}
+                    />
                   </div>
                 </div>
 

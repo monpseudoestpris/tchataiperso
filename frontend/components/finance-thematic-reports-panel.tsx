@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 
+import { FinanceHelpBanner } from "@/components/finance-help-banner";
 import {
   FinanceInteractiveDataTable,
   type FinanceInteractiveCol,
@@ -911,6 +912,28 @@ export function FinanceThematicReportsPanel({
       </div>
 
       {syncMsg && <div className={styles.noticeBanner}>{syncMsg}</div>}
+
+      <FinanceHelpBanner
+        storageId="thematic"
+        title="Comprendre les Rapports Thématiques (REITs, Holdings & 13F)"
+        summary="Ratios immobiliers (FFO, LTV, ICR) et délais réglementaires des déclarations SEC 13F"
+        points={[
+          {
+            label: "REITs : FFO, LTV & ICR",
+            text: "Le P/FFO remplace le PER pour les foncières ; visez LTV < 45 % et ICR > 3,0× pour sécuriser le dividende.",
+            termKey: "reit_ffo",
+          },
+          {
+            label: "Holdings & Décote ANR",
+            text: "Un P/B faible signale souvent une décote de holding par rapport à la valeur liquidative (ANR) de ses participations.",
+          },
+          {
+            label: "Convictions Gérants (SEC 13F)",
+            text: "Positions US > 100 M$ publiées avec jusqu'à 45 jours de délai légal, sans les positions courtes ni actions hors-US.",
+            termKey: "sec_13f_lag",
+          },
+        ]}
+      />
 
       {error && (
         <div className={`${styles.stateBox} ${styles.errorBox}`} role="alert">

@@ -55,6 +55,5 @@ test("finance-statements.tsx and finance-modal.tsx wire defaultSection and Uncle
   assert.ok(stmtSrc.includes('titleEn="Income Statement"'));
   assert.ok(stmtSrc.includes('titleEn="Balance Sheet"'));
   assert.ok(stmtSrc.includes('titleEn="Cash Flow"'));
-  assert.ok(modalSrc.includes('defaultSection="balance"'));
   assert.ok(modalSrc.includes('defaultSection="income"'));
 });

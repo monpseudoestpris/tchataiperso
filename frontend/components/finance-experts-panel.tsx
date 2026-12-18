@@ -8,10 +8,10 @@ import {
   Send,
   Sparkles,
   Star,
-  Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import { FinanceRichReport } from "@/components/finance-rich-report";
 import {
   deleteFinanceAiHistoryItem,
@@ -360,15 +360,11 @@ export function FinanceExpertsPanel({
                         {item.model && <small>{item.model.split("/").pop()}</small>}
                       </button>
                       {item.id && (
-                        <button
-                          type="button"
-                          className="finance-ai-hist-del"
-                          onClick={() => void handleDeleteHistoryItem(item)}
-                          title="Supprimer cet avis archivé"
-                          aria-label="Supprimer cet avis"
-                        >
-                          <Trash2 size={10} />
-                        </button>
+                        <FinanceConfirmDeleteButton
+                          label="Supprimer cet avis archivé"
+                          confirmLabel="Supprimer ?"
+                          onConfirm={() => handleDeleteHistoryItem(item)}
+                        />
                       )}
                     </div>
                   );

@@ -109,7 +109,7 @@ function FinanceTooltipPortal({
         <>
           <div className={styles.richHead}>
             <div className={styles.richTitleWrap}>
-              <span className={styles.richKicker}>Guide indicateur technique</span>
+              <span className={styles.richKicker}>{term.category || "Fiche pédagogique Finance"}</span>
               <div className="finance-info-popover-title">{term.title}</div>
             </div>
             {pinned && onClose && (

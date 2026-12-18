@@ -88,6 +88,8 @@ export interface StudioStandaloneShellProps {
 const VALID_FINANCE_TABS: readonly FinanceMainTab[] = [
   "sectors",
   "search_indices",
+  "journal",
+  "cockpit",
   "fundamentals",
   "chart_tech",
   "screener",
@@ -441,7 +443,14 @@ export function StudioStandaloneShell({
 
   const models = config.models ?? [];
   const defaultModel = config.default_model || models[0]?.id || "";
-  const normalizedInitialTab = initialTab === "dividends" ? "portfolio" : initialTab;
+  const normalizedInitialTab =
+    initialTab === "dividends"
+      ? "portfolio"
+      : initialTab === "chart"
+        ? "chart_tech"
+        : initialTab === "watchlist"
+          ? "search_indices"
+          : initialTab;
   const financeTab: FinanceMainTab | null =
     normalizedInitialTab && (VALID_FINANCE_TABS as readonly string[]).includes(normalizedInitialTab)
       ? (normalizedInitialTab as FinanceMainTab)

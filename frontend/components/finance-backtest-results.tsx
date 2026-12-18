@@ -340,7 +340,11 @@ export function FinanceBacktestResults({
                 {result.trades.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ textAlign: "center", padding: 18 }}>
-                      Aucun trade enregistré sur cette période.
+                      <strong>Aucun trade enregistré sur cette période.</strong>
+                      <div style={{ marginTop: 6, fontSize: "0.8rem", opacity: 0.8 }}>
+                        Pistes : assouplissez une règle d&apos;entrée trop stricte, vérifiez que l&apos;univers choisi possède
+                        des cours/fondamentaux chargés dans Données &amp; Sécurité, ou désactivez temporairement le filtre de régime de marché.
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -383,11 +387,25 @@ export function FinanceBacktestResults({
       {sweepResult && activeTab === "sweep" && (
         <div className={styles.fieldGroup} style={{ gap: 10 }}>
           {sweepResult.best_cell && (
-            <div className={styles.metaPill}>
-              Meilleur couple Sharpe : <strong>{sweepResult.param_x} = {sweepResult.best_cell.x}</strong> ×{" "}
-              <strong>{sweepResult.param_y} = {sweepResult.best_cell.y}</strong> → Sharpe{" "}
-              <strong>{sweepResult.best_cell.sharpe_ratio.toFixed(2)}</strong> (CAGR{" "}
-              {fmtSigned(sweepResult.best_cell.cagr_pct)}, MaxDD -{sweepResult.best_cell.max_drawdown_pct.toFixed(1)}%)
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className={styles.metaPill}>
+                Meilleur couple Sharpe : <strong>{sweepResult.param_x} = {sweepResult.best_cell.x}</strong> ×{" "}
+                <strong>{sweepResult.param_y} = {sweepResult.best_cell.y}</strong> → Sharpe{" "}
+                <strong>{sweepResult.best_cell.sharpe_ratio.toFixed(2)}</strong> (CAGR{" "}
+                {fmtSigned(sweepResult.best_cell.cagr_pct)}, MaxDD -{sweepResult.best_cell.max_drawdown_pct.toFixed(1)}%)
+              </div>
+              <div
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  fontSize: "0.79rem",
+                  background: "color-mix(in srgb, var(--warning, #d97706) 12%, transparent)",
+                  border: "1px solid color-mix(in srgb, var(--warning, #d97706) 35%, transparent)",
+                }}
+              >
+                <strong>Garde-fou anti-surapprentissage (Overfitting) :</strong> ne retenez pas un pic isolé entouré de
+                cases faibles. Une stratégie robuste forme un <strong>plateau stable</strong> sur plusieurs couples voisins.
+              </div>
             </div>
           )}
           <div className={styles.tableScroll}>

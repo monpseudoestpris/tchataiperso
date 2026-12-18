@@ -3,12 +3,14 @@
 import {
   CalendarClock,
   Check,
+  Database,
   Download,
   LoaderCircle,
   Play,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   TrendingUp,
   X,
@@ -37,7 +39,9 @@ import {
   type SupportedExchangeInfo,
 } from "@/lib/api";
 
+import { FinanceBackupsPanel } from "./finance-backups-panel";
 import { FinanceExchangePicker, type ExchangePickerItem } from "./finance-exchange-picker";
+import { FinanceHelpBanner } from "./finance-help-banner";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { FinanceFundamentalsPlanCard } from "./finance-fundamentals-plan-card";
 import { FinanceSyncFooter } from "./finance-sync-footer";
@@ -154,6 +158,7 @@ function SyncSourceRow({
  * 3. Pied de page — calls API EODHD, état de la base synchronisée et migration / réindexation.
  */
 export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: FinanceSyncPanelProps) {
+  const [sectionTab, setSectionTab] = useState<"sync" | "backups">("sync");
   const [prefs, setPrefs] = useState<FinanceSyncPreferences | null>(null);
   const [indices, setIndices] = useState<FinanceSyncAvailableIndex[]>([]);
   const [exchanges, setExchanges] = useState<SupportedExchangeInfo[]>([]);
@@ -801,12 +806,12 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
               <CalendarClock size={18} />
             </span>
             <div className={styles.titleText}>
-              <h3>Données &amp; Synchronisation</h3>
+              <h3>Données, Synchronisation &amp; Sécurité</h3>
               <p className={styles.subtitle}>
-                Choisissez simplement quelles données garder à jour tous les jours (les <strong>cours</strong>) et
-                laissez les <strong>fondamentaux</strong> se charger petit à petit.
+                Pilotez vos sources de données boursières et protégez tout votre espace Finance (sauvegardes
+                SHA-256, export `.zip`, intégrité SQLite et restauration).
                 {prefs?.last_run_at
-                  ? ` · Dernier passage : ${new Date(prefs.last_run_at).toLocaleString("fr-FR", {
+                  ? ` · Dernière synchro : ${new Date(prefs.last_run_at).toLocaleString("fr-FR", {
                       day: "2-digit",
                       month: "2-digit",
                       hour: "2-digit",
@@ -891,15 +896,64 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
             {savedBanner}
           </div>
         )}
+
+        <div
+          role="tablist"
+          aria-label="Sections Données et Sécurité"
+          style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === "sync"}
+            className={sectionTab === "sync" ? styles.primaryBtn : styles.ghostBtn}
+            onClick={() => setSectionTab("sync")}
+          >
+            <Database size={13} />
+            <span>Synchronisation &amp; Sources</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === "backups"}
+            className={sectionTab === "backups" ? styles.primaryBtn : styles.ghostBtn}
+            onClick={() => setSectionTab("backups")}
+          >
+            <ShieldCheck size={13} />
+            <span>Sauvegardes &amp; Intégrité</span>
+          </button>
+        </div>
       </div>
 
-      {loading && !prefs ? (
+      {sectionTab === "backups" ? (
+        <FinanceBackupsPanel onRestored={onSynced} />
+      ) : loading && !prefs ? (
         <div className="finance-index-drawer-loading">
           <LoaderCircle size={18} className="spin text-emerald" />
           <span>Chargement de vos sources de données…</span>
         </div>
       ) : prefs ? (
         <>
+          <FinanceHelpBanner
+            storageId="data_sync"
+            title="Comprendre les crédits EODHD & bien démarrer"
+            summary="Barème exact des appels réseau (1 / 5 / 10 / 100 crédits) et réglages recommandés"
+            points={[
+              {
+                label: "Barème des crédits EODHD",
+                text: "Cours EOD / Calendrier = 1 crédit · News = 5 · Fondamentaux / Insiders = 10 · Bulk 1 bourse = 100 · Consultations locales = 0.",
+                termKey: "eodhd_credits_scale",
+              },
+              {
+                label: "Réglage recommandé",
+                text: "Activez vos Watchlists + 2 à 3 grands indices (CAC 40, S&P 500, EuroStoxx 50) et laissez la file des fondamentaux tourner à 10 % du quota.",
+              },
+              {
+                label: "Sécurité des données",
+                text: "Vos sauvegardes automatiques (onglet Sauvegardes & Intégrité) tournent chaque nuit à 04h même hors-ligne ou synchro en pause.",
+              },
+            ]}
+          />
           {/* Bloc 1 : Les Cours (tous les jours) */}
           <section className={styles.card} aria-label="Les cours et historiques quotidiens">
             <div className={styles.cardHead}>

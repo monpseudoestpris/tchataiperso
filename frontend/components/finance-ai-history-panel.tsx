@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowUpRight, History, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ArrowUpRight, History, RefreshCw, Search } from "lucide-react";
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import { useEffect, useMemo, useState } from "react";
 
 import { FinanceRichReport } from "@/components/finance-rich-report";
@@ -225,15 +226,11 @@ export function FinanceAiHistoryPanel({
                     )}
                   </button>
                   {item.id && (
-                    <button
-                      type="button"
-                      className="finance-ai-archive-row-del"
-                      onClick={() => void handleDelete(item)}
-                      title="Supprimer cette archive"
-                      aria-label="Supprimer"
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                    <FinanceConfirmDeleteButton
+                      label="Supprimer cette archive IA"
+                      confirmLabel="Supprimer ?"
+                      onConfirm={() => handleDelete(item)}
+                    />
                   )}
                 </div>
               );

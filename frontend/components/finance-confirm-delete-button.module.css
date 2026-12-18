@@ -1,0 +1,79 @@
+.confirmGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.triggerCompact,
+.triggerBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted, var(--muted-foreground));
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.triggerCompact:hover:not(:disabled),
+.triggerBtn:hover:not(:disabled) {
+  color: var(--danger, #dc2626);
+  background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent);
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 28%, transparent);
+}
+
+.confirmBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--danger, #dc2626) 45%, transparent);
+  background: var(--danger, #dc2626);
+  color: var(--accent-contrast, #ffffff);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 140ms ease;
+}
+
+.cancelBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, var(--border));
+  background: var(--bg-surface, var(--card));
+  color: var(--ink-secondary, var(--foreground));
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.confirmBtn:disabled,
+.cancelBtn:disabled,
+.triggerCompact:disabled,
+.triggerBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .triggerCompact,
+  .triggerBtn,
+  .confirmBtn,
+  .cancelBtn {
+    transition: none;
+  }
+}

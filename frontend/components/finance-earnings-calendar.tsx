@@ -20,6 +20,7 @@ import {
   type EarningsCalendarStatus,
 } from "@/lib/finance-api";
 import styles from "./finance-earnings-calendar.module.css";
+import { FinanceHelpBanner } from "@/components/finance-help-banner";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type HorizonKey = "7d" | "30d" | "90d" | "1y" | "reported_14d" | "reported_1y" | "pm_1y" | "custom";
@@ -443,6 +444,23 @@ export function FinanceEarningsCalendarPanel({
           <span>{notice}</span>
         </div>
       )}
+
+      <FinanceHelpBanner
+        storageId="earnings"
+        title="Lire le calendrier des résultats"
+        summary="BMO/AMC, Surprise BPA % et pourquoi une bonne publication peut faire baisser le titre"
+        points={[
+          {
+            label: "BMO vs AMC",
+            text: "BMO = publication avant l'ouverture de la bourse ; AMC = après la clôture (réaction visible dès l'ouverture suivante).",
+            termKey: "earnings_bmo_amc",
+          },
+          {
+            label: "Surprise BPA & Guidance",
+            text: "Le marché réagit surtout aux perspectives futures (guidance) : un BPA supérieur aux attentes peut baisser si les prévisions déçoivent.",
+          },
+        ]}
+      />
 
       {error && (
         <div className={`${styles.noticeBanner} ${styles.errorBanner}`} role="alert">

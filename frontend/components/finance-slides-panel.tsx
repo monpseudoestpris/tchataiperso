@@ -15,7 +15,6 @@ import {
   Presentation,
   RefreshCw,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -32,6 +31,7 @@ import {
   type FinanceSlideStyleId,
   type FinanceSlideStylePreset,
 } from "@/lib/finance-slides-api";
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import styles from "@/components/finance-slides-panel.module.css";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
@@ -632,15 +632,14 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
                 <span>Télécharger PDF</span>
               </a>
             )}
-            <button
-              type="button"
-              className={`${styles.actionBtn} ${styles.actionBtnDanger}`}
-              onClick={() => void handleDeleteDeck(activeDeck.id)}
+            <FinanceConfirmDeleteButton
+              label="Supprimer cette Fiche Slides"
+              confirmLabel="Supprimer ?"
+              buttonText="Supprimer"
+              compact={false}
               disabled={deletingId === activeDeck.id}
-            >
-              <Trash2 size={14} />
-              <span>Supprimer</span>
-            </button>
+              onConfirm={() => handleDeleteDeck(activeDeck.id)}
+            />
           </div>
         </div>
       )}

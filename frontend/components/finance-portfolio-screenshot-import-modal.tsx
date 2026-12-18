@@ -410,6 +410,19 @@ export function FinancePortfolioScreenshotImportModal({
         </div>
 
         <div className={styles.body}>
+          <div
+            style={{
+              padding: "8px 12px",
+              borderRadius: 8,
+              fontSize: "0.78rem",
+              marginBottom: 10,
+              background: "color-mix(in srgb, var(--warning, #d97706) 10%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--warning, #d97706) 30%, transparent)",
+            }}
+          >
+            <strong>Vigilance devises Londres (.LSE) :</strong> vérifiez que vos actions britanniques ne mélangent pas{" "}
+            <strong>GBX (pence)</strong> et <strong>GBP (livres sterling = 100 GBX)</strong> avant de valider le PRU.
+          </div>
           {hasAnalyzed && rows.length > 0 && !showAddSources ? (
             <button
               type="button"

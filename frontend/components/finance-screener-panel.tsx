@@ -1449,7 +1449,7 @@ export function FinanceScreenerPanel({
                 type="button"
                 className={styles.secondaryBtn}
                 onClick={() => onBacktestFilter(capturedFilterConfig, activePreset?.name || "Filtre Screener")}
-                title="Transférer les règles de ce filtre dans l'onglet 7 · Backtest (VectorBT PRO Point-in-Time)"
+                title="Transférer les règles de ce filtre dans Backtest (VectorBT PRO Point-in-Time)"
               >
                 <FlaskConical size={13} />
                 <span>Backtester ce filtre</span>
@@ -1460,10 +1460,10 @@ export function FinanceScreenerPanel({
                 type="button"
                 className={styles.secondaryBtn}
                 onClick={onOpenDataSync}
-                title="Ouvrir l'onglet 5 · Données & Synchro (Cours quotidiens, ETFs, Fondamentaux)"
+                title="Ouvrir Données & Sécurité (Cours quotidiens, ETFs, Fondamentaux, Sauvegardes)"
               >
                 <Database size={13} />
-                <span>Données &amp; Synchro</span>
+                <span>Données &amp; Sécurité</span>
               </button>
             )}
           </div>
@@ -2029,10 +2029,10 @@ export function FinanceScreenerPanel({
                     type="button"
                     className={styles.secondaryBtn}
                     onClick={onOpenDataSync}
-                    title="Ouvrir l'onglet 5 · Données & Synchro pour charger les cours des ETFs"
+                    title="Ouvrir Données & Sécurité pour charger les cours des ETFs"
                   >
                     <Database size={13} />
-                    <span>Charger dans Données &amp; Synchro</span>
+                    <span>Charger dans Données &amp; Sécurité</span>
                   </button>
                 )}
               </div>

@@ -1,10 +1,13 @@
+import { FINANCE_GLOSSARY_ENRICHMENT } from "./finance-glossary-enrichment";
 import {
   TECHNICAL_INDICATORS_ALIASES,
   TECHNICAL_INDICATORS_GLOSSARY,
 } from "./finance-technical-indicators-help";
+import { UNCLE_STOCK_TERM_GUIDES } from "./finance-unclestock-glossary";
 
 export type FinanceTermDefinition = {
   title: string;
+  category?: string;
   summary: string;
   why?: string;
   how?: string;
@@ -1420,25 +1423,116 @@ function normalizeLookup(raw: string): string {
     .replace(/\s+/g, " ");
 }
 
-/** Recherche tolérante d'une définition dans le glossaire (clé technique ou libellé UI). */
+function formatUncleStockTitle(code: string): string {
+  return code
+    .replace(/^us_(inc|bs|cf|key|stock|rat)_/i, "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function uncleStockToTerm(code: string): FinanceTermDefinition | null {
+  const guide = UNCLE_STOCK_TERM_GUIDES[code];
+  if (!guide) return null;
+  return {
+    title: formatUncleStockTitle(code),
+    category: "États Financiers & Ratios",
+    summary: guide.what,
+    formula: guide.formula,
+    interpretation: guide.interpret,
+    why: guide.masters,
+    pitfalls: guide.watch,
+  };
+}
+
+/** Recherche tolérante d'une définition dans les 3 glossaires unifiés (clé technique ou libellé UI). */
 export function findFinanceTerm(keyOrLabel?: string | null): FinanceTermDefinition | null {
   if (!keyOrLabel) return null;
   const trimmed = keyOrLabel.trim();
   if (!trimmed) return null;
 
+  if (FINANCE_GLOSSARY_ENRICHMENT[trimmed]) return FINANCE_GLOSSARY_ENRICHMENT[trimmed];
   if (FINANCE_GLOSSARY[trimmed]) return FINANCE_GLOSSARY[trimmed];
 
   const lower = trimmed.toLowerCase();
+  if (FINANCE_GLOSSARY_ENRICHMENT[lower]) return FINANCE_GLOSSARY_ENRICHMENT[lower];
   if (FINANCE_GLOSSARY[lower]) return FINANCE_GLOSSARY[lower];
-  if (ALIAS_MAP[lower] && FINANCE_GLOSSARY[ALIAS_MAP[lower]]) {
-    return FINANCE_GLOSSARY[ALIAS_MAP[lower]];
+  if (ALIAS_MAP[lower]) {
+    const target = ALIAS_MAP[lower];
+    if (FINANCE_GLOSSARY_ENRICHMENT[target]) return FINANCE_GLOSSARY_ENRICHMENT[target];
+    if (FINANCE_GLOSSARY[target]) return FINANCE_GLOSSARY[target];
   }
 
   const normalized = normalizeLookup(trimmed);
+  if (FINANCE_GLOSSARY_ENRICHMENT[normalized]) return FINANCE_GLOSSARY_ENRICHMENT[normalized];
   if (FINANCE_GLOSSARY[normalized]) return FINANCE_GLOSSARY[normalized];
-  if (ALIAS_MAP[normalized] && FINANCE_GLOSSARY[ALIAS_MAP[normalized]]) {
-    return FINANCE_GLOSSARY[ALIAS_MAP[normalized]];
+  if (ALIAS_MAP[normalized]) {
+    const target = ALIAS_MAP[normalized];
+    if (FINANCE_GLOSSARY_ENRICHMENT[target]) return FINANCE_GLOSSARY_ENRICHMENT[target];
+    if (FINANCE_GLOSSARY[target]) return FINANCE_GLOSSARY[target];
   }
 
+  const usExact = uncleStockToTerm(trimmed) || uncleStockToTerm(lower) || uncleStockToTerm(normalized);
+  if (usExact) return usExact;
+
   return null;
+}
+
+export type UnifiedGlossaryItem = FinanceTermDefinition & {
+  id: string;
+  category: string;
+};
+
+function stripAccents(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+let _cachedUnifiedList: UnifiedGlossaryItem[] | null = null;
+
+/** Retourne le catalogue unifié (460+ notions) pour le Centre d'Aide & Glossaire searchable. */
+export function getAllUnifiedFinanceGlossaryItems(): UnifiedGlossaryItem[] {
+  if (_cachedUnifiedList) return _cachedUnifiedList;
+  const seen = new Set<string>();
+  const items: UnifiedGlossaryItem[] = [];
+
+  const pushEntry = (id: string, def: FinanceTermDefinition, fallbackCategory: string) => {
+    const normTitle = stripAccents(def.title);
+    if (seen.has(id) || seen.has(`t:${normTitle}`)) return;
+    seen.add(id);
+    seen.add(`t:${normTitle}`);
+    items.push({ ...def, id, category: def.category || fallbackCategory });
+  };
+
+  for (const [id, def] of Object.entries(FINANCE_GLOSSARY_ENRICHMENT)) {
+    pushEntry(id, def, "Quant & Pratique");
+  }
+  for (const [id, def] of Object.entries(TECHNICAL_INDICATORS_GLOSSARY)) {
+    pushEntry(id, def, "Indicateurs Techniques");
+  }
+  for (const [id, def] of Object.entries(FINANCE_GLOSSARY)) {
+    pushEntry(id, def, "Fondamentaux & Valorisation");
+  }
+  for (const [id] of Object.entries(UNCLE_STOCK_TERM_GUIDES)) {
+    const converted = uncleStockToTerm(id);
+    if (converted) pushEntry(`us:${id}`, converted, "États Financiers & Ratios");
+  }
+
+  items.sort((a, b) => a.title.localeCompare(b.title, "fr"));
+  _cachedUnifiedList = items;
+  return items;
+}
+
+export function searchUnifiedFinanceGlossary(
+  query: string,
+  category = "all",
+): UnifiedGlossaryItem[] {
+  const all = getAllUnifiedFinanceGlossaryItems();
+  const q = stripAccents(query.trim());
+  return all.filter((item) => {
+    if (category !== "all" && item.category !== category) return false;
+    if (!q) return true;
+    const hay = stripAccents(
+      `${item.id} ${item.title} ${item.category} ${item.summary} ${item.formula || ""} ${item.interpretation || ""}`,
+    );
+    return hay.includes(q);
+  });
 }

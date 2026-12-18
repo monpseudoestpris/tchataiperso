@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import { FinanceIndicatorHelpButton } from "@/components/finance-info-tip";
 import { reorderColumnList } from "@/components/finance-reorderable-th";
 import { FinanceWatchlistColumnPicker } from "@/components/finance-watchlist-column-picker";
@@ -681,16 +682,12 @@ export function FinanceWatchlistTable({
                       <Pencil size={11} />
                     </button>
                     {lists.length > 1 && (
-                      <button
-                        type="button"
-                        className="finance-wl-tab-icon-btn is-del"
-                        onClick={() => void handleDeleteActiveList()}
+                      <FinanceConfirmDeleteButton
+                        label={`Supprimer la liste « ${wl.name} »`}
+                        confirmLabel="Supprimer ?"
                         disabled={listBusy}
-                        title="Supprimer cette liste"
-                        aria-label={`Supprimer ${wl.name}`}
-                      >
-                        <Trash2 size={11} />
-                      </button>
+                        onConfirm={handleDeleteActiveList}
+                      />
                     )}
                   </div>
                 )}

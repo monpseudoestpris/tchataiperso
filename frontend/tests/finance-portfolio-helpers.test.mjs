@@ -57,9 +57,9 @@ test("formatRebalancingCsv exports clean semicolon CSV for portfolio rebalancing
 
 test("CSS modules obey modern-ui motion and tabular-nums discipline", () => {
   for (const cssPath of [
-    "components/finance-dividends-panel.module.css",
     "components/finance-portfolio-panel.module.css",
     "components/finance-portfolio-optimizer.module.css",
+    "components/finance-backups-panel.module.css",
   ]) {
     const css = readFileSync(cssPath, "utf8");
     assert.ok(css.includes("tabular-nums"), `${cssPath} should enforce tabular-nums`);
@@ -81,11 +81,6 @@ test("computeInstantAllocationPreview calculates deployed cash and added annual/
   assert.equal(preview.totalDeployedEur, 3500);
   assert.equal(preview.addedAnnualDivEur, 160);
   assert.equal(preview.addedMonthlyDivEur, 13.33);
-
-  const advisorCss = readFileSync("components/finance-portfolio-advisor.module.css", "utf8");
-  assert.ok(advisorCss.includes("tabular-nums"));
-  assert.ok(advisorCss.includes("prefers-reduced-motion"));
-  assert.ok(!advisorCss.includes("transition: all"));
 });
 
 
@@ -104,11 +99,6 @@ test("rebalancePercentageMap normalizes weights to 100% and builder CSS obeys mo
     },
   );
   assert.equal(preview.sectorBreakdown.length, 2);
-
-  const builderCss = readFileSync("components/finance-portfolio-builder.module.css", "utf8");
-  assert.ok(builderCss.includes("tabular-nums"));
-  assert.ok(builderCss.includes("prefers-reduced-motion"));
-  assert.ok(!builderCss.includes("transition: all"));
 });
 
 

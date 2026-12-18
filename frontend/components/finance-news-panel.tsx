@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, LoaderCircle, MessageSquarePlus, Newspaper, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ExternalLink, LoaderCircle, MessageSquarePlus, Newspaper, RefreshCw, Search } from "lucide-react";
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 
 import { FinanceRichReport } from "@/components/finance-rich-report";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
@@ -253,15 +254,11 @@ export function FinanceNewsPanel({ symbol, companyName, onInsertIntoChat }: Fina
                       <span>Discuter</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="finance-wl-remove-btn"
-                    onClick={() => void handleDelete(entry.id)}
-                    title="Supprimer cette veille"
-                    aria-label="Supprimer cette veille"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <FinanceConfirmDeleteButton
+                    label="Supprimer cette veille d'actualités"
+                    confirmLabel="Supprimer ?"
+                    onConfirm={() => handleDelete(entry.id)}
+                  />
                 </div>
               </header>
 

@@ -3,9 +3,13 @@
 import { BookOpen, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { FinanceHelpGlossaryPanel } from "@/components/finance-help-glossary-panel";
+import { FinanceHelpStartPanel } from "@/components/finance-help-start-panel";
 import { FinanceThemeSwitcher, useInterfaceTheme } from "@/components/finance-theme-switcher";
 
 export type FinanceHelpGuideId =
+  | "start"
+  | "glossary"
   | "intrinsic"
   | "scores"
   | "ratios"
@@ -14,7 +18,21 @@ export type FinanceHelpGuideId =
   | "course_technical"
   | "course_trading";
 
-const GUIDES: Record<FinanceHelpGuideId, { num: string; tabLabel: string; shortDesc: string; title: string; src: string }> = {
+const GUIDES: Record<FinanceHelpGuideId, { num: string; tabLabel: string; shortDesc: string; title: string; src: string | null }> = {
+  start: {
+    num: "0",
+    tabLabel: "Par où commencer ?",
+    shortDesc: "Parcours guidé en 4 étapes, accès aux 3 cours et 5 pièges à connaître",
+    title: "Centre d'Aide & Académie Finance — Par où commencer ?",
+    src: null,
+  },
+  glossary: {
+    num: "G",
+    tabLabel: "Glossaire (460+)",
+    shortDesc: "Recherche instantanée sur tous les ratios, scores, indicateurs techniques & quant",
+    title: "Glossaire Universel Finance (460+ notions)",
+    src: null,
+  },
   intrinsic: {
     num: "1",
     tabLabel: "1 · Valeurs intrinsèques (20 chap.)",
@@ -67,13 +85,15 @@ const GUIDES: Record<FinanceHelpGuideId, { num: string; tabLabel: string; shortD
 };
 
 const GUIDE_ORDER: FinanceHelpGuideId[] = [
+  "start",
+  "glossary",
+  "course_fundamental",
+  "course_technical",
+  "course_trading",
   "intrinsic",
   "scores",
   "ratios",
   "quant_algos",
-  "course_fundamental",
-  "course_technical",
-  "course_trading",
 ];
 
 type FinanceHelpModalProps = {
@@ -164,15 +184,17 @@ export function FinanceHelpModal({ isOpen, initialGuide = "intrinsic", onClose }
           </div>
           <div className="finance-help-submodal-actions">
             <FinanceThemeSwitcher compact />
-            <a
-              href={meta.src}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="finance-help-ext-link"
-            >
-              <span>Ouvrir dans un onglet</span>
-              <ExternalLink size={13} />
-            </a>
+            {meta.src && (
+              <a
+                href={meta.src}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="finance-help-ext-link"
+              >
+                <span>Ouvrir dans un onglet</span>
+                <ExternalLink size={13} />
+              </a>
+            )}
             <button
               type="button"
               className="finance-modal-close-btn"
@@ -184,14 +206,20 @@ export function FinanceHelpModal({ isOpen, initialGuide = "intrinsic", onClose }
             </button>
           </div>
         </div>
-        <iframe
-          ref={iframeRef}
-          key={meta.src}
-          src={meta.src}
-          title={meta.title}
-          className="finance-help-iframe"
-          onLoad={() => syncIframeTheme(theme.mode)}
-        />
+        {selectedGuide === "start" ? (
+          <FinanceHelpStartPanel onOpenGuide={(gid) => setTabState({ initial: initialGuide, current: gid })} />
+        ) : selectedGuide === "glossary" ? (
+          <FinanceHelpGlossaryPanel />
+        ) : (
+          <iframe
+            ref={iframeRef}
+            key={meta.src || selectedGuide}
+            src={meta.src || ""}
+            title={meta.title}
+            className="finance-help-iframe"
+            onLoad={() => syncIframeTheme(theme.mode)}
+          />
+        )}
       </div>
     </div>
   );

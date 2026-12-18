@@ -9,11 +9,12 @@ import {
   LoaderCircle,
   RefreshCw,
   Sparkles,
-  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FinanceBacktestBuilder } from "@/components/finance-backtest-builder";
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
+import { FinanceHelpBanner } from "@/components/finance-help-banner";
 import { FinanceBacktestResults } from "@/components/finance-backtest-results";
 import {
   buildBacktestChatSummaryMarkdown,
@@ -368,6 +369,30 @@ export function FinanceBacktestPanel({
           </div>
         </div>
 
+        <FinanceHelpBanner
+          storageId="backtest"
+          title="Comprendre le Backtesting PIT"
+          summary="Comment lire les résultats sans tomber dans le biais d'anticipation ni le surapprentissage"
+          points={[
+            {
+              label: "Point-in-Time (filing_date)",
+              text: "Les chiffres comptables ne sont connus qu'après leur publication officielle (+45j à +90j), jamais le jour de clôture fiscale.",
+              termKey: "pit_filing_date",
+            },
+            {
+              label: "Exécution Open J+1",
+              text: "Un signal détecté à la clôture du jour t est exécuté à l'ouverture du jour t+1 pour refléter les vrais gaps de marché.",
+              termKey: "next_open_execution",
+            },
+            {
+              label: "Sharpe, Sortino, MaxDD",
+              text: "Visez un Sharpe > 1,0, un Profit Factor > 1,3 et vérifiez si le Max Drawdown est psychologiquement tenable.",
+              termKey: "sharpe_ratio",
+            },
+          ]}
+          warning="Attention au Sweep 2D : choisissez toujours un plateau vert stable de paramètres plutôt qu'une case isolée très brillante (signe d'overfitting)."
+        />
+
         {/* Barre Nom de stratégie + Presets + Mes Stratégies + Historique */}
         <div className={styles.toolbarRow}>
           <input
@@ -386,15 +411,11 @@ export function FinanceBacktestPanel({
           </button>
 
           {activeSavedId && (
-            <button
-              type="button"
-              className={styles.iconBtn}
-              onClick={handleDeleteActiveStrategy}
-              title="Supprimer cette stratégie personnelle"
-              aria-label="Supprimer cette stratégie personnelle"
-            >
-              <Trash2 size={13} />
-            </button>
+            <FinanceConfirmDeleteButton
+              label="Supprimer cette stratégie personnelle"
+              confirmLabel="Supprimer ?"
+              onConfirm={handleDeleteActiveStrategy}
+            />
           )}
 
           {meta && meta.saved_strategies.length > 0 && (

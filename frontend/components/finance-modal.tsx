@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FinanceAiHistoryPanel } from "@/components/finance-ai-history-panel";
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import { FinanceCustomIndicatorModal } from "@/components/finance-custom-indicator-modal";
 import { FinanceDebugPanel } from "@/components/finance-debug-panel";
 import { FinanceDossierPanel } from "@/components/finance-dossier-panel";
@@ -12,7 +13,10 @@ import {
   FinanceGlobalTickerSearch,
   FinanceHeaderSyncPill,
 } from "@/components/finance-global-ticker-search";
-import { resolveMainTabAfterGlobalTickerSelect } from "@/lib/finance-global-ticker-helpers";
+import {
+  resolveMainTabAfterGlobalTickerSelect,
+  resolveMainTabAfterWatchlistSelect,
+} from "@/lib/finance-global-ticker-helpers";
 import {
   FinanceBacktestPanel,
   type PendingScreenerBacktestImport,
@@ -27,7 +31,6 @@ import {
   FinanceIndexCompositionDrawer,
   FinanceIndicesStrip,
 } from "@/components/finance-indices-panel";
-import { FinanceMetricLabel } from "@/components/finance-info-tip";
 import {
   aggregateBars,
   BAR_INTERVAL_LABELS,
@@ -60,7 +63,6 @@ import { FinanceJournalPanel } from "@/components/finance-journal-panel";
 import { FinanceCockpitPanel } from "@/components/finance-cockpit-panel";
 import { FinanceMetricsExplorer } from "@/components/finance-metrics-explorer";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
-import { FinancePortfolioGenerator } from "@/components/finance-portfolio-generator";
 import { FinancePortfolioPanel } from "@/components/finance-portfolio-panel";
 import { FinanceEarningsCalendarPanel } from "@/components/finance-earnings-calendar";
 import { FinanceInsidersPanel } from "@/components/finance-insiders-panel";
@@ -91,7 +93,6 @@ import {
   BarChart3,
   Briefcase,
   Bug,
-  Building2,
   Calendar,
   CalendarDays,
   Check,
@@ -128,11 +129,9 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  Target,
   TrendingUp,
   UserCheck,
   Trophy,
-  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -606,8 +605,11 @@ export function FinanceModal({
   const [eufundCatalogOpen, setEufundCatalogOpen] = useState(false);
   const [syncProgress, setSyncProgress] = useState<FinanceSyncProgress | null>(null);
   const [watchlistSidebarOpen, setWatchlistSidebarOpen] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    return window.localStorage.getItem(WATCHLIST_SIDEBAR_OPEN_KEY) !== "0";
+    if (typeof window === "undefined") return false;
+    const saved = window.localStorage.getItem(WATCHLIST_SIDEBAR_OPEN_KEY);
+    if (saved === "1") return true;
+    if (saved === "0") return false;
+    return window.innerWidth >= 1600;
   });
   const [watchlistSidebarWide, setWatchlistSidebarWide] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -694,11 +696,16 @@ export function FinanceModal({
     }
   }
 
+  const [portfolioInitialSubView, setPortfolioInitialSubView] = useState<"my_portfolio" | "generator" | undefined>(undefined);
+
   const currentOpenSessionKey = isOpen ? `${initialQuery ?? ""}::${initialData?.symbol ?? ""}::${initialMainTab ?? ""}` : null;
   if (currentOpenSessionKey !== prevOpenSessionKey) {
     setPrevOpenSessionKey(currentOpenSessionKey);
     if (isOpen) {
-      if (initialMainTab) {
+      if (initialMainTab === "portfolio_generator") {
+        setPortfolioInitialSubView("generator");
+        setMainTab("portfolio");
+      } else if (initialMainTab) {
         setMainTab(initialMainTab);
       } else if (initialData || (initialQuery || "").trim()) {
         setMainTab("fundamentals");
@@ -709,7 +716,12 @@ export function FinanceModal({
   }
 
   function switchMainTab(next: MainTab) {
-    setMainTab(next);
+    if (next === "portfolio_generator") {
+      setPortfolioInitialSubView("generator");
+      setMainTab("portfolio");
+    } else {
+      setMainTab(next);
+    }
     if (next === "chart_tech" && data) {
       void ensureBarsForTab(activeChartTab, data);
     }
@@ -1381,8 +1393,9 @@ export function FinanceModal({
     const target = item.eod_ticker || item.yahoo_symbol || item.symbol;
     setWatchlistFullscreen(false);
     setQuery(item.name || item.symbol);
-    if (mainTab === "search_indices") {
-      setMainTab("fundamentals");
+    const nextMainTab = resolveMainTabAfterWatchlistSelect(mainTab) as MainTab;
+    if (nextMainTab !== mainTab) {
+      setMainTab(nextMainTab);
     }
     await loadDetails(target);
     window.requestAnimationFrame(() => {
@@ -2247,14 +2260,6 @@ export function FinanceModal({
                 <div className="finance-modal-title-row">
                   <h2>{data?.short_name || "Analyse Boursière"}</h2>
                   {data?.symbol && <span className="finance-symbol-tag">{data.symbol}</span>}
-                  <div className="finance-source-pills">
-                    <span className="finance-live-pill is-eod" title="Cotations en direct et historique de marché">
-                      EOD Historical Data
-                    </span>
-                    <span className="finance-live-pill is-yahoo" title="États financiers, valorisation et consensus">
-                      Yahoo Finance
-                    </span>
-                  </div>
                 </div>
                 <p className="finance-modal-sub">
                   {data?.long_name
@@ -2305,7 +2310,7 @@ export function FinanceModal({
                   onClick={() => setGuidesMenuOpen(prev => !prev)}
                   aria-expanded={guidesMenuOpen}
                   aria-haspopup="menu"
-                  title="Ouvrir les 4 guides méthodologiques et référentiels Finance"
+                  title="Ouvrir le Centre d'Aide : Parcours débutant, Glossaire 460+, 3 Cours complets et 4 Référentiels"
                 >
                   <HelpCircle size={14} />
                   <span>Guides &amp; Référentiels</span>
@@ -2315,8 +2320,53 @@ export function FinanceModal({
                   <div
                     className="finance-guides-dropdown"
                     role="menu"
-                    aria-label="Guides et référentiels Finance"
+                    aria-label="Guides, Cours et Référentiels Finance"
                   >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("start")}
+                    >
+                      <strong>Par où commencer ?</strong>
+                      <small>Parcours 4 étapes &amp; 5 pièges classiques à éviter</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("glossary")}
+                    >
+                      <strong>Glossaire Universel (460+ notions)</strong>
+                      <small>Recherche instantanée ratios, scores, technique &amp; quant</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("course_fundamental")}
+                    >
+                      <strong>Cours 1 · Analyse Fondamentale (12 chap.)</strong>
+                      <small>États financiers, ROCE/ROIC, MOAT, DCF &amp; Value Traps</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("course_technical")}
+                    >
+                      <strong>Cours 2 · Analyse Technique (12 chap.)</strong>
+                      <small>Chandeliers, Weinstein, VCP, Ichimoku, RSI, MACD &amp; SMC</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("course_trading")}
+                    >
+                      <strong>Cours 3 · Trading &amp; Gestion du Risque (12 chap.)</strong>
+                      <small>Position sizing, Stop-Loss, espérance, backtest &amp; psychologie</small>
+                    </button>
                     <button
                       type="button"
                       role="menuitem"
@@ -2476,7 +2526,7 @@ export function FinanceModal({
                 title="Fondamentaux & Ratios"
               >
                 <ClipboardList size={15} />
-                <span className="finance-main-tab-label">Fondamentaux</span>
+                <span className="finance-main-tab-label">Fiche Valeur</span>
                 {!navCollapsed && data?.symbol && (
                   <span className="finance-main-tab-meta">{data.symbol}</span>
                 )}
@@ -2524,21 +2574,10 @@ export function FinanceModal({
                 aria-selected={mainTab === "portfolio"}
                 className={`finance-main-tab-btn ${mainTab === "portfolio" ? "active" : ""}`}
                 onClick={() => switchMainTab("portfolio")}
-                title="Portefeuille unifié, Dividendes & Architecte IA (Gemini 4 Neon)"
+                title="Portefeuille unifié : Mes Positions, Générateur 14 critères, Stratège IA & Optimiseur Quant"
               >
                 <Briefcase size={15} />
                 <span className="finance-main-tab-label">Portefeuille</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "portfolio_generator"}
-                className={`finance-main-tab-btn ${mainTab === "portfolio_generator" ? "active" : ""}`}
-                onClick={() => switchMainTab("portfolio_generator")}
-                title="Générateur de portefeuilles sur mesure : Géographie %, Secteurs, Uncle/IH/Piotroski & Dividendes"
-              >
-                <Sparkles size={15} />
-                <span className="finance-main-tab-label">Générateur</span>
               </button>
               <button
                 type="button"
@@ -2572,10 +2611,10 @@ export function FinanceModal({
                 aria-selected={mainTab === "data_sync"}
                 className={`finance-main-tab-btn ${mainTab === "data_sync" ? "active" : ""}`}
                 onClick={() => switchMainTab("data_sync")}
-                title="Données EODHD & Synchronisations"
+                title="Données EODHD, Synchronisations, Sauvegardes & Intégrité"
               >
                 <Database size={15} />
-                <span className="finance-main-tab-label">Synchro</span>
+                <span className="finance-main-tab-label">Données &amp; Sécurité</span>
                 {!navCollapsed && syncProgress?.is_running && (
                   <span className="finance-main-tab-meta">{syncProgress.percent}%</span>
                 )}
@@ -2782,10 +2821,34 @@ export function FinanceModal({
               </div>
             )}
 
-            {mainTab !== "sectors" && mainTab !== "search_indices" && mainTab !== "journal" && mainTab !== "cockpit" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "earnings" && mainTab !== "insiders" && mainTab !== "thematic_reports" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
+            {(mainTab === "fundamentals" || mainTab === "chart_tech") && loading && !data && (
               <div className="finance-modal-loading">
                 <LoaderCircle size={36} className="spin text-emerald" />
                 <p>Téléchargement des cours live et des états financiers (EOD Historical Data)…</p>
+              </div>
+            )}
+
+            {(mainTab === "fundamentals" || mainTab === "chart_tech") && !loading && !data && (
+              <div className="finance-search-tab-hint" style={{ margin: "24px 0" }}>
+                <Search size={18} />
+                <div>
+                  <strong>Aucune valeur sélectionnée pour le moment</strong>
+                  <p style={{ margin: "4px 0 10px" }}>
+                    Utilisez la barre de recherche en haut (<code>Ctrl+K</code>) ou choisissez une action dans vos
+                    listes de suivi ou dans le Screener pour afficher sa Fiche Valeur et son graphique.
+                  </p>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" className="finance-tf-btn active" onClick={() => switchMainTab("screener")}>
+                      Ouvrir le Screener
+                    </button>
+                    <button type="button" className="finance-tf-btn" onClick={() => switchMainTab("search_indices")}>
+                      Explorer Marchés &amp; Indices
+                    </button>
+                    <button type="button" className="finance-tf-btn" onClick={() => openHelpGuide("start")}>
+                      Par où commencer ?
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -2858,30 +2921,12 @@ export function FinanceModal({
             {(mainTab === "portfolio" || mountedMainTabs.portfolio) && (
               <div hidden={mainTab !== "portfolio"}>
                 <FinancePortfolioPanel
+                  initialSubView={portfolioInitialSubView}
                   models={availableModels}
                   onRefreshModels={refreshModelsForFinance}
                   selectedModel={resolvedExpertModel}
                   selectedModelInfo={resolvedExpertModelInfo}
                   onOpenModelModal={() => setModelModalOpen(true)}
-                  onOpenStock={async (target, displayName, openTab) => {
-                    setQuery(displayName || target);
-                    setMainTab(openTab);
-                    await loadDetails(target);
-                    window.requestAnimationFrame(() => {
-                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-                    });
-                  }}
-                />
-              </div>
-            )}
-
-            {/* ONGLET 5bis : Générateur de Portefeuilles sur Mesure */}
-            {(mainTab === "portfolio_generator" || mountedMainTabs.portfolio_generator) && (
-              <div hidden={mainTab !== "portfolio_generator"}>
-                <FinancePortfolioGenerator
-                  onCreatedPocket={() => {
-                    switchMainTab("portfolio");
-                  }}
                   onOpenStock={async (target, displayName, openTab) => {
                     setQuery(displayName || target);
                     setMainTab(openTab);
@@ -3137,15 +3182,11 @@ export function FinanceModal({
                               <Copy size={11} />
                             </button>
                             {chartTabs.length > 1 && (
-                              <button
-                                type="button"
-                                className="finance-chart-tab-icon-btn is-danger"
-                                onClick={() => handleDeleteChartTab(tab.id)}
-                                title="Supprimer cet onglet"
-                                aria-label={`Supprimer ${tab.name}`}
-                              >
-                                <X size={11} />
-                              </button>
+                              <FinanceConfirmDeleteButton
+                                label={`Supprimer l'onglet « ${tab.name} »`}
+                                confirmLabel="Supprimer ?"
+                                onConfirm={() => handleDeleteChartTab(tab.id)}
+                              />
                             )}
                           </span>
                         </div>
@@ -3496,9 +3537,15 @@ export function FinanceModal({
               <div hidden={mainTab !== "fundamentals"}>
                 {renderHeroBanner(false)}
                 <div className="finance-stats-section">
-                  <div className="finance-tabs-nav">
+                  <div
+                    className="finance-tabs-nav"
+                    role="tablist"
+                    aria-label="Sections de la Fiche Valeur"
+                  >
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={activeTab === "dossier"}
                       className={`finance-tab-btn ${activeTab === "dossier" ? "active" : ""}`}
                       onClick={() => setActiveTab("dossier")}
                     >
@@ -3507,80 +3554,40 @@ export function FinanceModal({
                     </button>
                     <button
                       type="button"
-                      className={`finance-tab-btn ${activeTab === "stock_key" ? "active" : ""}`}
-                      onClick={() => setActiveTab("stock_key")}
-                      title="Synthèse compacte Stock & Key Fundamentals"
+                      role="tab"
+                      aria-selected={
+                        activeTab === "fundamentals" ||
+                        activeTab === "stock_key" ||
+                        activeTab === "balance_sheet"
+                      }
+                      className={`finance-tab-btn ${
+                        activeTab === "fundamentals" ||
+                        activeTab === "stock_key" ||
+                        activeTab === "balance_sheet"
+                          ? "active"
+                          : ""
+                      }`}
+                      onClick={() => setActiveTab("fundamentals")}
+                      title="États financiers complets (Stock & Key, Compte de résultat, Bilan, Cash Flow, BPA)"
                     >
                       <BarChart3 size={15} />
-                      <span>Stock &amp; Key</span>
+                      <span>États Financiers</span>
                     </button>
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={activeTab === "metrics_us"}
                       className={`finance-tab-btn ${activeTab === "metrics_us" ? "active" : ""}`}
                       onClick={() => setActiveTab("metrics_us")}
-                      title="Matrice historique des métriques par catégorie (style Uncle Stock Metrics)"
+                      title="Matrice historique des métriques par catégorie"
                     >
                       <SlidersHorizontal size={15} />
                       <span>Métriques (Hist.)</span>
                     </button>
                     <button
                       type="button"
-                      className={`finance-tab-btn ${activeTab === "valuation" ? "active" : ""}`}
-                      onClick={() => setActiveTab("valuation")}
-                    >
-                      <Target size={15} />
-                      <span>Valorisation &amp; Multiples</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "profitability" ? "active" : ""}`}
-                      onClick={() => setActiveTab("profitability")}
-                    >
-                      <TrendingUp size={15} />
-                      <span>Rentabilité &amp; CA</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "balance_sheet" ? "active" : ""}`}
-                      onClick={() => setActiveTab("balance_sheet")}
-                    >
-                      <Wallet size={15} />
-                      <span>Bilan &amp; Trésorerie</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "fundamentals" ? "active" : ""}`}
-                      onClick={() => setActiveTab("fundamentals")}
-                    >
-                      <BarChart3 size={15} />
-                      <span>Fondamentaux (Historique)</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "analysts" ? "active" : ""}`}
-                      onClick={() => setActiveTab("analysts")}
-                    >
-                      <Sparkles size={15} />
-                      <span>Consensus Analystes</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "profile" ? "active" : ""}`}
-                      onClick={() => setActiveTab("profile")}
-                    >
-                      <Building2 size={15} />
-                      <span>Profil Entreprise</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "moat" ? "active" : ""}`}
-                      onClick={() => setActiveTab("moat")}
-                    >
-                      <ShieldCheck size={15} />
-                      <span>MOAT</span>
-                    </button>
-                    <button
-                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "peers"}
                       className={`finance-tab-btn ${activeTab === "peers" ? "active" : ""}`}
                       onClick={() => setActiveTab("peers")}
                       title="Concurrents directs (même industrie) et sociétés du même secteur"
@@ -3590,22 +3597,8 @@ export function FinanceModal({
                     </button>
                     <button
                       type="button"
-                      className={`finance-tab-btn ${activeTab === "experts" ? "active" : ""}`}
-                      onClick={() => setActiveTab("experts")}
-                    >
-                      <Award size={15} />
-                      <span>Avis de l&apos;expert</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "ai_history" ? "active" : ""}`}
-                      onClick={() => setActiveTab("ai_history")}
-                    >
-                      <History size={15} />
-                      <span>Archives IA</span>
-                    </button>
-                    <button
-                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "news"}
                       className={`finance-tab-btn ${activeTab === "news" ? "active" : ""}`}
                       onClick={() => setActiveTab("news")}
                     >
@@ -3614,31 +3607,122 @@ export function FinanceModal({
                     </button>
                     <button
                       type="button"
-                      className={`finance-tab-btn ${activeTab === "reports" ? "active" : ""}`}
-                      onClick={() => setActiveTab("reports")}
-                    >
-                      <FileText size={15} />
-                      <span>Rapports trimestriels</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`finance-tab-btn ${activeTab === "slides" ? "active" : ""}`}
-                      onClick={() => setActiveTab("slides")}
-                      title="Générer 1 à 2 slides fun condensées (Gemini 4 Neon + Nano Banana 3)"
+                      role="tab"
+                      aria-selected={
+                        activeTab === "moat" ||
+                        activeTab === "experts" ||
+                        activeTab === "reports" ||
+                        activeTab === "slides" ||
+                        activeTab === "ai_history"
+                      }
+                      className={`finance-tab-btn ${
+                        activeTab === "moat" ||
+                        activeTab === "experts" ||
+                        activeTab === "reports" ||
+                        activeTab === "slides" ||
+                        activeTab === "ai_history"
+                          ? "active"
+                          : ""
+                      }`}
+                      onClick={() => {
+                        if (
+                          activeTab !== "moat" &&
+                          activeTab !== "experts" &&
+                          activeTab !== "reports" &&
+                          activeTab !== "slides" &&
+                          activeTab !== "ai_history"
+                        ) {
+                          setActiveTab("moat");
+                        }
+                      }}
+                      title="Analyses IA & Documents : MOAT, Avis d'experts, Rapports PDF, Fiche Slides & Archives"
                     >
                       <Sparkles size={15} />
-                      <span>Fiche Slides</span>
+                      <span>Studio IA</span>
                     </button>
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={activeTab === "debug"}
                       className={`finance-tab-btn ${activeTab === "debug" ? "active" : ""}`}
                       onClick={() => setActiveTab("debug")}
                       title="Audit complet : toutes les métriques fondamentales, formules et détails de calcul"
                     >
                       <Bug size={15} />
-                      <span>Debug</span>
+                      <span>Vérif. Calculs</span>
                     </button>
                   </div>
+
+                  {(activeTab === "moat" ||
+                    activeTab === "experts" ||
+                    activeTab === "reports" ||
+                    activeTab === "slides" ||
+                    activeTab === "ai_history") && (
+                    <div
+                      role="tablist"
+                      aria-label="Outils Studio IA de la valeur"
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        padding: "8px 0 12px",
+                        borderBottom: "1px solid var(--border-subtle, var(--border))",
+                        marginBottom: 12,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === "moat"}
+                        className={`finance-tab-btn ${activeTab === "moat" ? "active" : ""}`}
+                        onClick={() => setActiveTab("moat")}
+                      >
+                        <ShieldCheck size={14} />
+                        <span>MOAT</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === "experts"}
+                        className={`finance-tab-btn ${activeTab === "experts" ? "active" : ""}`}
+                        onClick={() => setActiveTab("experts")}
+                      >
+                        <Award size={14} />
+                        <span>Avis de l&apos;expert</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === "reports"}
+                        className={`finance-tab-btn ${activeTab === "reports" ? "active" : ""}`}
+                        onClick={() => setActiveTab("reports")}
+                      >
+                        <FileText size={14} />
+                        <span>Rapports trimestriels</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === "slides"}
+                        className={`finance-tab-btn ${activeTab === "slides" ? "active" : ""}`}
+                        onClick={() => setActiveTab("slides")}
+                        title="Générer 1 à 5 slides condensées (Gemini 4 Neon + Nano Banana 3)"
+                      >
+                        <Sparkles size={14} />
+                        <span>Fiche Slides</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === "ai_history"}
+                        className={`finance-tab-btn ${activeTab === "ai_history" ? "active" : ""}`}
+                        onClick={() => setActiveTab("ai_history")}
+                      >
+                        <History size={14} />
+                        <span>Archives IA</span>
+                      </button>
+                    </div>
+                  )}
 
                 {/* Tab 0: Fiche Complète (Investisseur Institutionnel) */}
                 {(activeTab === "dossier" || mountedSubTabs.dossier) && (
@@ -3688,233 +3772,25 @@ export function FinanceModal({
                   </div>
                 )}
 
-                {/* Tab 1: Valorisation & Multiples */}
-                {activeTab === "valuation" && (
-                  <div className="finance-tab-content">
-                    <div className="finance-table-wrapper">
-                      <table className="finance-data-table">
-                        <thead>
-                          <tr>
-                            <th>Indicateur boursier</th>
-                            <th>Valeur déclarée</th>
-                            <th>Explication / Rôle</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="market_cap" label="Capitalisation boursière" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.market_cap || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Valeur totale de l&apos;entreprise sur les marchés d&apos;actions</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="pe_ttm" label="Ratio C/B actuel (Trailing P/E)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.pe_trailing || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Cours rapporté au bénéfice net par action des 12 derniers mois</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="pe_forward" label="Ratio C/B prévisionnel (Forward P/E)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.pe_forward || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Cours rapporté aux bénéfices futurs estimés par le consensus</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="peg" label="Ratio PEG (Price/Earnings-to-Growth)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.peg_ratio || "N/A"}</span></td>
-                            <td className="finance-metric-desc">P/E pondéré par la croissance attendue (&lt; 1 indique une sous-évaluation)</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="pb" label="Price-to-Book (P/B)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.price_to_book || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Rapport entre le cours et la valeur comptable nette par action</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="ev_ebitda" label="Valeur d'Entreprise / EBITDA (EV/EBITDA)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.ev_to_ebitda || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Multiple d&apos;acquisition opérationnel, indépendant de la structure de dette</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="beta" label="Bêta (volatilité)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.beta || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Sensibilité aux mouvements du marché (1.0 = identique à l&apos;indice)</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="eps" label="Bénéfice par action (BPA Trailing / Forward)" strong /></td>
-                            <td>
-                              <span className="finance-metric-val">
-                                {data.financial_stats.valuation.trailing_eps || "N/A"}{" "}
-                                <small>({data.financial_stats.valuation.forward_eps ? `futur : ${data.financial_stats.valuation.forward_eps}` : ""})</small>
-                              </span>
-                            </td>
-                            <td className="finance-metric-desc">Quote-part de bénéfice net revenant à chaque action ordinaire</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="dividend_yield" label="Rendement du dividende" strong /></td>
-                            <td>
-                              <span className="finance-metric-val text-emerald">
-                                {data.financial_stats.valuation.dividend_yield || "N/A"}{" "}
-                                {data.financial_stats.valuation.dividend_rate ? `(${data.financial_stats.valuation.dividend_rate} ${data.currency})` : ""}
-                              </span>
-                            </td>
-                            <td className="finance-metric-desc">Rémunération annuelle de l&apos;actionnaire en dividende</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="payout_ni" label="Taux de distribution (Payout Ratio)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.valuation.payout_ratio || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Part des bénéfices nets redistribuée aux actionnaires</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="w52_range" label="Fourchette 52 semaines" strong /></td>
-                            <td>
-                              <span className="finance-metric-val">
-                                {data.financial_stats.valuation.w52_low || "N/A"} - {data.financial_stats.valuation.w52_high || "N/A"} {data.currency}
-                              </span>
-                            </td>
-                            <td className="finance-metric-desc">Plus bas et plus haut cours enregistrés sur un an glissant</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* Tab 2: Rentabilité & CA */}
-                {activeTab === "profitability" && (
-                  <div className="finance-tab-content">
-                    <div className="finance-table-wrapper">
-                      <table className="finance-data-table">
-                        <thead>
-                          <tr>
-                            <th>Indicateur financier</th>
-                            <th>Montant / Ratio déclaré</th>
-                            <th>Signification</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="rev" label="Chiffre d'affaires (Total Revenue)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.total_revenue || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Revenus globaux déclarés sur l&apos;exercice</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="rev_growth" label="Croissance du chiffre d'affaires" strong /></td>
-                            <td>
-                              <span className={`finance-metric-val ${data.financial_stats.profitability.revenue_growth?.startsWith("+") ? "text-emerald" : ""}`}>
-                                {data.financial_stats.profitability.revenue_growth || "N/A"}
-                              </span>
-                            </td>
-                            <td className="finance-metric-desc">Progression annuelle des ventes en rythme annuel</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="gross_m" label="Marge brute (Gross Margin)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.gross_margin || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Revenus déduits du coût direct des ventes</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="op_m" label="Marge opérationnelle (Operating Margin)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.operating_margin || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Résultat d&apos;exploitation rapporté au chiffre d&apos;affaires</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="net_m" label="Marge nette (Profit Margin)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.profit_margin || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Rentabilité finale après impôts, intérêts et charges</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="ebitda" label="EBITDA (Résultat opérationnel brut)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.ebitda || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Bénéfice avant intérêts, impôts, dépréciations et amortissements</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="ni" label="Bénéfice net attribuable (Net Income)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.net_income || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Bénéfice net consolidé part du groupe</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="roe" label="Rentabilité des capitaux propres (ROE)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.roe || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Efficacité avec laquelle la société réinvestit les capitaux actionnaires</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* Tab 3: Bilan & Trésorerie */}
-                {activeTab === "balance_sheet" && (
-                  <div className="finance-tab-content">
-                    <div className="finance-table-wrapper">
-                      <table className="finance-data-table">
-                        <thead>
-                          <tr>
-                            <th>Poste de Bilan / Flux</th>
-                            <th>Montant</th>
-                            <th>Analyse</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="fcf" label="Flux de trésorerie disponible (Free Cash Flow)" strong /></td>
-                            <td><span className="finance-metric-val text-emerald">{data.financial_stats.balance_sheet.total_cash || data.financial_stats.profitability.free_cashflow || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Trésorerie nette générée après investissements matériels (CAPEX)</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="ocf" label="Flux de trésorerie d'exploitation" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.profitability.operating_cashflow || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Trésorerie opérationnelle tirée de l&apos;activité courante</td>
-                          </tr>
-                          <tr>
-                            <td><strong>Trésorerie totale disponible (Cash)</strong></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.balance_sheet.total_cash || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Liquidités et équivalents de trésorerie au bilan</td>
-                          </tr>
-                          <tr>
-                            <td><strong>Dette totale déclarée</strong></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.balance_sheet.total_debt || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Ensemble des dettes financières à court et long terme</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="debt_eq" label="Ratio Dette / Fonds propres (Debt-to-Equity)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.balance_sheet.debt_to_equity || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Niveau d&apos;endettement par rapport aux capitaux propres de la société</td>
-                          </tr>
-                          <tr>
-                            <td><FinanceMetricLabel termKey="curr_r" label="Ratio de liquidité générale (Current Ratio)" strong /></td>
-                            <td><span className="finance-metric-val">{data.financial_stats.balance_sheet.current_ratio || "N/A"}</span></td>
-                            <td className="finance-metric-desc">Capacité à rembourser les dettes à court terme (&gt; 1.0 est sain)</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  <FinanceStatements
-                    symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
-                    currency={data.currency}
-                    defaultSection="balance"
-                    syncVersion={tickerSyncVersion}
-                    onBackgroundSyncDetected={handleBackgroundSyncDetected}
-                  />
-                  </div>
-                  )}
-
-                {/* Tab 3b: Historique complet des données fondamentales */}
-                {(activeTab === "fundamentals" || mountedSubTabs.fundamentals) && (
-                  <div className="finance-tab-content" hidden={activeTab !== "fundamentals"}>
+                {/* Tab 1: États Financiers Unifiés (1 seule instance : Stock & Key, Résultat, Bilan, Cash Flow, BPA) */}
+                {(activeTab === "fundamentals" ||
+                  activeTab === "stock_key" ||
+                  activeTab === "balance_sheet" ||
+                  mountedSubTabs.fundamentals ||
+                  mountedSubTabs.stock_key ||
+                  mountedSubTabs.balance_sheet) && (
+                  <div
+                    className="finance-tab-content"
+                    hidden={
+                      activeTab !== "fundamentals" &&
+                      activeTab !== "stock_key" &&
+                      activeTab !== "balance_sheet"
+                    }
+                  >
                     <FinanceStatements
                       symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
                       currency={data.currency}
                       defaultSection="income"
-                      syncVersion={tickerSyncVersion}
-                      onBackgroundSyncDetected={handleBackgroundSyncDetected}
-                    />
-                  </div>
-                )}
-
-                {/* Tab 3c: Synthèse dédiée Stock & Key Fundamentals (Uncle Stock) */}
-                {(activeTab === "stock_key" || mountedSubTabs.stock_key) && (
-                  <div className="finance-tab-content" hidden={activeTab !== "stock_key"}>
-                    <FinanceStatements
-                      symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
-                      currency={data.currency}
-                      defaultSection="summary"
                       syncVersion={tickerSyncVersion}
                       onBackgroundSyncDetected={handleBackgroundSyncDetected}
                     />
@@ -3927,106 +3803,6 @@ export function FinanceModal({
                     <FinanceMetricsExplorer
                       symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
                     />
-                  </div>
-                )}
-
-                {/* Tab 4: Consensus Analystes */}
-                {activeTab === "analysts" && (
-                  <div className="finance-tab-content">
-                    <div className="finance-analyst-cards-grid">
-                      <div className="finance-analyst-card-highlight">
-                        <span className="card-kpi-label">Recommandation du Marché</span>
-                        <div className="card-kpi-badge-row">
-                          {(() => {
-                            const recInfo = formatAnalystRecommendation(data.financial_stats.analysts.recommendation);
-                            return (
-                              <span className={`recommendation-badge tone-${recInfo.tone}`}>
-                                {recInfo.label}
-                              </span>
-                            );
-                          })()}
-                          {data.financial_stats.analysts.opinions_count && (
-                            <small className="analysts-count-tag">{data.financial_stats.analysts.opinions_count} analystes suivis</small>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="finance-analyst-card">
-                        <span className="card-kpi-label">Objectif Moyen</span>
-                        <strong className="card-kpi-value text-emerald">
-                          {data.financial_stats.analysts.target_mean ? `${data.financial_stats.analysts.target_mean} ${data.currency}` : "N/A"}
-                        </strong>
-                        {data.financial_stats.analysts.upside_potential_pct != null && (
-                          <span className={`kpi-upside-badge ${data.financial_stats.analysts.upside_potential_pct >= 0 ? "is-up" : "is-down"}`}>
-                            Potentiel : {data.financial_stats.analysts.upside_potential_pct >= 0 ? "+" : ""}{data.financial_stats.analysts.upside_potential_pct.toFixed(2)}%
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="finance-analyst-card">
-                        <span className="card-kpi-label">Objectif le plus haut</span>
-                        <strong className="card-kpi-value">
-                          {data.financial_stats.analysts.target_high ? `${data.financial_stats.analysts.target_high} ${data.currency}` : "N/A"}
-                        </strong>
-                        <small className="card-kpi-hint">Hypothèse haussière maximale</small>
-                      </div>
-
-                      <div className="finance-analyst-card">
-                        <span className="card-kpi-label">Objectif le plus bas</span>
-                        <strong className="card-kpi-value">
-                          {data.financial_stats.analysts.target_low ? `${data.financial_stats.analysts.target_low} ${data.currency}` : "N/A"}
-                        </strong>
-                        <small className="card-kpi-hint">Hypothèse baissière minimale</small>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Tab 6: Profil de l'entreprise */}
-                {activeTab === "profile" && (
-                  <div className="finance-tab-content">
-                    <div className="finance-profile-card">
-                      <div className="finance-profile-grid">
-                        <div>
-                          <span className="profile-label">Secteur d&apos;activité</span>
-                          <strong>{data.financial_stats.profile.sector || "N/A"}</strong>
-                        </div>
-                        <div>
-                          <span className="profile-label">Industrie</span>
-                          <strong>{data.financial_stats.profile.industry || "N/A"}</strong>
-                        </div>
-                        <div>
-                          <span className="profile-label">Siège social / Pays</span>
-                          <strong>{data.financial_stats.profile.country || "N/A"}</strong>
-                        </div>
-                        <div>
-                          <span className="profile-label">Effectif déclaré</span>
-                          <strong>{data.financial_stats.profile.employees || "Non communiqué"}</strong>
-                        </div>
-                      </div>
-
-                      {data.financial_stats.profile.website && (
-                        <div className="finance-profile-site">
-                          <span className="profile-label">Site officiel :</span>
-                          <a
-                            href={data.financial_stats.profile.website}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="site-link"
-                          >
-                            <span>{data.financial_stats.profile.website}</span>
-                            <ExternalLink size={12} />
-                          </a>
-                        </div>
-                      )}
-
-                      {data.financial_stats.profile.summary && (
-                        <div className="finance-profile-desc">
-                          <span className="profile-label">Activité & Positionnement stratégique :</span>
-                          <p>{data.financial_stats.profile.summary}</p>
-                        </div>
-                      )}
-                    </div>
                   </div>
                 )}
 

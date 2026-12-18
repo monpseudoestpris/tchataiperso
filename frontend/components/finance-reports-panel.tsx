@@ -15,11 +15,11 @@ import {
   MessageSquarePlus,
   Search,
   Table2,
-  Trash2,
 } from "lucide-react";
 
 import { FinanceRichReport } from "@/components/finance-rich-report";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
+import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import {
   deleteQuarterlyReport,
   fetchQuarterlyReport,
@@ -424,15 +424,11 @@ export function FinanceReportsPanel({
                         </button>
                       </>
                     )}
-                    <button
-                      type="button"
-                      className="finance-wl-remove-btn"
-                      onClick={() => void handleDelete(report.id)}
-                      title="Supprimer ce rapport"
-                      aria-label="Supprimer ce rapport"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    <FinanceConfirmDeleteButton
+                      label="Supprimer ce rapport trimestriel"
+                      confirmLabel="Supprimer ?"
+                      onConfirm={() => handleDelete(report.id)}
+                    />
                   </div>
                 </header>
 

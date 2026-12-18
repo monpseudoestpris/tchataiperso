@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { FinanceHelpBanner } from "@/components/finance-help-banner";
 import {
   FinanceInteractiveDataTable,
   type FinanceInteractiveCol,
@@ -198,6 +199,50 @@ export function FinancePortfolioOptimizer({
           </button>
         </div>
 
+        <FinanceHelpBanner
+          storageId="portfolio_optimizer"
+          title="Comprendre les 6 méthodes d'optimisation quantitative"
+          summary="Quelle méthode choisir entre Markowitz, Black-Litterman, Kelly, GMV, Risk Parity et HRP ?"
+          points={[
+            {
+              label: "HRP (Recommandé)",
+              text: "Regroupe les titres corrélés en arbre hiérarchique : la plus robuste hors échantillon pour 8+ lignes.",
+              termKey: "hrp_clustering",
+            },
+            {
+              label: "Risk Parity (ERC) & GMV",
+              text: "ERC égalise la contribution au risque de chaque titre ; GMV minimise la volatilité totale.",
+              termKey: "erc_risk_parity",
+            },
+            {
+              label: "Markowitz & Black-Litterman",
+              text: "Markowitz maximise le Sharpe passé (sensible au bruit) ; Black-Litterman y injecte vos vues personnelles.",
+              termKey: "black_litterman",
+            },
+            {
+              label: "Critère de Kelly",
+              text: "Maximise la croissance géométrique : préférez Quarter (0,25×) ou Half Kelly (0,5×) pour limiter les drawdowns.",
+              termKey: "kelly_criterion",
+            },
+          ]}
+        />
+
+        {uniqueSymbols.length < 2 && (
+          <div
+            style={{
+              padding: "9px 12px",
+              borderRadius: 8,
+              fontSize: "0.82rem",
+              marginBottom: 10,
+              background: "var(--bg-subtle, var(--muted))",
+              border: "1px solid var(--border-subtle, var(--border))",
+            }}
+          >
+            Ajoutez au moins <strong>2 titres distincts</strong> avec historique de cours dans la poche sélectionnée pour
+            calculer la matrice de corrélation et lancer les 6 optimisations.
+          </div>
+        )}
+
         <div className={styles.paramsGrid}>
           <label className={styles.field}>
             <span className={styles.label}>Historique</span>
@@ -294,7 +339,51 @@ export function FinancePortfolioOptimizer({
             <div className={styles.subtitle}>
               <strong>Convictions Black-Litterman (optionnel)</strong> : injectez vos vues absolues ou relatives avec un niveau de confiance.
             </div>
-            <div className={styles.paramsGrid}>
+            <FinanceHelpBanner
+          storageId="portfolio_optimizer"
+          title="Comprendre les 6 méthodes d'optimisation quantitative"
+          summary="Quelle méthode choisir entre Markowitz, Black-Litterman, Kelly, GMV, Risk Parity et HRP ?"
+          points={[
+            {
+              label: "HRP (Recommandé)",
+              text: "Regroupe les titres corrélés en arbre hiérarchique : la plus robuste hors échantillon pour 8+ lignes.",
+              termKey: "hrp_clustering",
+            },
+            {
+              label: "Risk Parity (ERC) & GMV",
+              text: "ERC égalise la contribution au risque de chaque titre ; GMV minimise la volatilité totale.",
+              termKey: "erc_risk_parity",
+            },
+            {
+              label: "Markowitz & Black-Litterman",
+              text: "Markowitz maximise le Sharpe passé (sensible au bruit) ; Black-Litterman y injecte vos vues personnelles.",
+              termKey: "black_litterman",
+            },
+            {
+              label: "Critère de Kelly",
+              text: "Maximise la croissance géométrique : préférez Quarter (0,25×) ou Half Kelly (0,5×) pour limiter les drawdowns.",
+              termKey: "kelly_criterion",
+            },
+          ]}
+        />
+
+        {uniqueSymbols.length < 2 && (
+          <div
+            style={{
+              padding: "9px 12px",
+              borderRadius: 8,
+              fontSize: "0.82rem",
+              marginBottom: 10,
+              background: "var(--bg-subtle, var(--muted))",
+              border: "1px solid var(--border-subtle, var(--border))",
+            }}
+          >
+            Ajoutez au moins <strong>2 titres distincts</strong> avec historique de cours dans la poche sélectionnée pour
+            calculer la matrice de corrélation et lancer les 6 optimisations.
+          </div>
+        )}
+
+        <div className={styles.paramsGrid}>
               <label className={styles.field}>
                 <span className={styles.label}>Type de vue</span>
                 <select

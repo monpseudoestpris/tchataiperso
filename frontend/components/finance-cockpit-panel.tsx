@@ -31,6 +31,7 @@ import {
 import { useOfflineMode } from "@/lib/offline-mode";
 
 import { FinanceCockpitCharts } from "./finance-cockpit-charts";
+import { FinanceHelpBanner } from "./finance-help-banner";
 import { FinanceMetricsExplorer } from "./finance-metrics-explorer";
 import {
   FinanceCockpitTopTable,
@@ -103,6 +104,14 @@ export function FinanceCockpitPanel({
   const [selectedSymbol, setSelectedSymbol] = useState<string>(
     (initialSymbol || "AI.PA").trim().toUpperCase(),
   );
+  const [syncedExternalSymbol, setSyncedExternalSymbol] = useState<string>(
+    (initialSymbol || "").trim().toUpperCase(),
+  );
+  const extSym = (initialSymbol || "").trim().toUpperCase();
+  if (extSym && extSym !== syncedExternalSymbol) {
+    setSyncedExternalSymbol(extSym);
+    setSelectedSymbol(extSym);
+  }
 
   const [dossier, setDossier] = useState<FinancialDossier | null>(null);
   const [annualHistory, setAnnualHistory] = useState<AnnualComputedHistoryResponse | null>(null);
@@ -325,6 +334,26 @@ export function FinanceCockpitPanel({
 
   return (
     <div className={styles.root}>
+      <FinanceHelpBanner
+        storageId="cockpit"
+        title="Comprendre le Cockpit Pro"
+        summary="Tableau libre (Whiteboard), codes couleurs vert/rouge et navigation clavier ↑/↓"
+        points={[
+          {
+            label: "Tableau libre (Whiteboard)",
+            text: "Liste rapide enregistrée dans votre navigateur (incluse dans l'export .zip) pour comparer jusqu'à 30 titres sans toucher vos Watchlists.",
+            termKey: "cockpit_whiteboard",
+          },
+          {
+            label: "Codes couleurs",
+            text: "Vert = score élevé (≥ 65/100) ou décote attractive ; Rouge = score faible (≤ 35/100) ou prime/vigilance.",
+          },
+          {
+            label: "0 crédit API",
+            text: "100 % alimenté par l'entrepôt local : utilisez ↑/↓ au clavier pour enchaîner instantanément vos valeurs.",
+          },
+        ]}
+      />
       <FinanceCockpitTopTable
         watchlists={watchlists}
         savedScreeners={savedScreeners}
@@ -365,7 +394,7 @@ export function FinanceCockpitPanel({
                 className={`${styles.sourceTab} ${cockpitSubTab === "overview" ? styles.sourceTabActive : ""}`}
                 onClick={() => setCockpitSubTab("overview")}
               >
-                Overview
+                Vue d&apos;ensemble
               </button>
               <button
                 type="button"
@@ -374,7 +403,7 @@ export function FinanceCockpitPanel({
                 className={`${styles.sourceTab} ${cockpitSubTab === "metrics" ? styles.sourceTabActive : ""}`}
                 onClick={() => setCockpitSubTab("metrics")}
               >
-                Metrics
+                Métriques
               </button>
             </div>
 
@@ -384,7 +413,7 @@ export function FinanceCockpitPanel({
                 type="search"
                 value={metricQuery}
                 onChange={ev => setMetricQuery(ev.target.value)}
-                placeholder="Search metric… (ROIC, P/E, Piotroski)"
+                placeholder="Rechercher une métrique… (ROIC, P/E, Piotroski)"
                 className={styles.metricSearchInput}
                 aria-label="Filtrer les scores et ratios"
               />

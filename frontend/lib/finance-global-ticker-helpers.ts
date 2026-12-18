@@ -27,6 +27,13 @@ export function resolveMainTabAfterGlobalTickerSelect(currentMainTab: string): s
   return isTickerScopedMainTab(currentMainTab) ? currentMainTab : "fundamentals";
 }
 
+export function resolveMainTabAfterWatchlistSelect(currentMainTab: string): string {
+  if (currentMainTab === "fundamentals" || currentMainTab === "chart_tech" || currentMainTab === "cockpit") {
+    return currentMainTab;
+  }
+  return "fundamentals";
+}
+
 export function buildCurrentTickerKeys(
   currentSymbol?: string | null,
   currentEodTicker?: string | null,
