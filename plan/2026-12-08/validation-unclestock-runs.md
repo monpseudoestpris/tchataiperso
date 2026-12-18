@@ -406,3 +406,33 @@ Validation complète sur les **4 couches** (Bilans + Ratios + Scores + 7 Valoris
 4. **7 Valorisations Intrinsèques (`Price / IV`)** : accord directionnel global **`35 / 40` (`87.5%`)** — Composite `8/9`, DCF FCF `5/5`, Buffett `7/9`, Graham `3/4`, Peter Lynch `4/4`, RIM `4/5`, Value Driver `4/4`.
 
 **Verdict Run #11 (110 actions aléatoires + 40 CAC 40 = 150 validations)** : **0 nouvelle règle corrective.** Le moteur `v13` confirme sa robustesse sur les small/mid caps européennes et les cotations multi-devises.
+
+
+---
+
+## Run #12 — Stress-Test « Actions Rock and Roll » (12 titres pièges, `v15` / `annual v5`, 2026-12-18)
+
+- **Plan** : `plan/2026-12-18/validation-mcp-rock-and-roll.md` · **Schéma** : `METRICS_SCHEMA_VERSION = 15`, `ANNUAL_COMPUTED_SCHEMA_VERSION = 5`
+- **Univers (12/12 matchés sur Uncle Stock Gold MCP)** : `RIO.LSE` (`GBX/USD`), `PNOR.OL` (`NOK/USD`, Afrique), `ADM.LSE` (`GBX/GBP`, assureur), `KEY.US` (banque US), `MERY.PA` (REIT FR), `TKO.PA` (holding/AM FR), `NYKD.OL` (biotech `NOK/USD`), `GUBRA.CO` (biotech `DKK`), `HAFNI.OL` (shipping Bermudes `NOK/USD`), `ARP.ST` (Pologne `SEK/PLN` + CRP `+1,2 %`), `MAU.PA` (pétrole Afrique `EUR/USD`), `AAL.LSE` (minière restructuration `GBX/USD`).
+
+### Synthèse des 5 couches
+1. **Multi-devises & `GBX ÷ 100` & `SEK/PLN`** : **12 / 12 sans aucune erreur d'échelle ou de change** (`RIO.LSE`, `AAL.LSE`, `ADM.LSE`, `ARP.ST`, `PNOR.OL`, `HAFNI.OL`, `MAU.PA`, `NYKD.OL`).
+2. **Ratios de base** : **Current Ratio exact au centième sur `12 / 12`**, Debt/Equity exact sur `9 / 12`, EV/EBITDA assureur `ADM.LSE` aligné (`11.7 / 12.4`), exclusion DCF banque `KEY.US` validée (`Comp 0.66 / 0.84`).
+3. **WACC, CRP & Garde-fou quadratique (`v15`)** : WACC aligné sur `12 / 12` (ex. `MERY/TKO 6.10 / 6.08 %`, `PNOR/HAFNI/MAU 7.20 / 7.54 %`, `ARP.ST` `PL` CRP `+1.2 %` → `8.40 / 9.65 %`) ; garde-fou `dcf_oe_quadratic` activé proprement sur `5 / 12` dossiers cycliques/biotechs.
+4. **2 anomalies générales identifiées (proposées en correction)** :
+   - **Buffett sur sociétés déficitaires (`NYKD.OL` `0.44` vs `37.6`, `GUBRA.CO` `0.67` vs `11.1`)** : quand `EPS < 0`, plafonner `g_bv` à `min(0.0, g_cbv, max(-0.35, roe_curr))` pour refléter le cash-burn réel des capitaux propres.
+   - **Quality Score sur pré-revenus / pertes structurelles (`NYKD.OL` `55.6` vs `11`)** : pénaliser/plafonner le Quality Score quand `Rev ≤ 0` ou (`OpInc < 0` et `NI < 0` et `FCF < 0`).
+   - *(Note `GUBRA.CO` : écart `Quality 92.8 vs 52` dû au paiement milestone 2025 `+1 691 M DKK` vs TTM 2026 `-182 M DKK`, car `finance_scores.py` s'ancre sur l'exercice annuel clos.)*
+
+
+---
+
+## Run #13 — Contrôle Aléatoire Post-Correctifs `v16` (10 actions EU+US, 2026-12-18)
+
+- **Seed** : `2026121813` · **Schéma** : `METRICS_SCHEMA_VERSION = 16` · **Univers** : 5 Europe (`ODET.PA`, `CBSM.PA`, `SWED-A.ST`, `GABR.CO`, `LYTIX.OL`) + 5 USA (`AMAT.US`, `FDX.US`, `AVGO.US`, `VZ.US`, `VTR.US`) — 10/10 matchées sur Uncle Stock Gold MCP.
+- **Résultats clés** :
+  - **Current Ratio** : **`10 / 10` exact au centième**.
+  - **WACC** : écart absolu médian **`0,13 pt`** (`AMAT 12.72/12.40%`, `AVGO 11.63/11.50%`, `ODET/CBSM 6.10/6.08%`).
+  - **Scores `v16`** : **Quality médiane `2,2 pts`** (`LYTIX.OL` biotech pré-revenus = **`25,0 / 25,0`** exact, `USc 5,6 / 7,0`, `Buffett 810 / 3223`), Financial Health `9,6 pts`, Uncle Stock `7,6 pts`.
+  - **Valorisations Intrinsèques (`Price/IV`)** : accord directionnel **`38 / 47` (`80,9 %`)** — Graham **`5/5`**, Lynch **`7/7`**, RIM **`6/6`**, Buffett **`8/10`**, Composite `7/10`.
+- **Verdict Run #13 (132 actions + 40 CAC 40 + `EC.PA` = 173 validations)** : **0 nouvelle règle corrective.** Les correctifs `v16` (cash-burn Buffett + plafond Quality pré-revenus/triple déficit) sont validés sans aucune régression sur les valeurs rentables.

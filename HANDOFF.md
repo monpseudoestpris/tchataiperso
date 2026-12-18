@@ -6,7 +6,7 @@ Application full-stack **clAIr** (`backend/` FastAPI + PostgreSQL 17 + SQLite `f
 ## 2. Santé de Référence
 - **Tests backend vérifiés** : `37 passed` sur les suites Mode Hors-Ligne, Finance & Studio Cours (`test_offline_mode_system.py`, `test_finance_offline_reads.py`, `test_finance_offline_guards_api.py`, `test_offline_studios_and_brain.py`, `test_finance_portfolio.py`, `test_finance_screener.py`, `test_finance_backtest_api.py`, `test_flashback_foundation.py`, `test_flashback_stem_exercises.py`) ; `160 passed` sur `test_google_cloud.py` + `test_providers.py`. *(Note : `test_api.py:74` a 1 échec hors-périmètre pré-existant sur `voice_studio`).*
 - **Frontend** : `npm run typecheck` (`tsc --noEmit`) 0 erreur, `npm run lint` (`eslint . --max-warnings 0`) 0 erreur/0 warning, `npm test` (`296/296 pass`).
-- **Docker & Schémas** : 5 services (`clair-api`, `clair-web`, `clair-db`, `clair-hermes`, `clair-searxng`) ; migrations jusqu'à `0057_add_generated_sounds_metadata_json` ; `METRICS_SCHEMA_VERSION = 15`, `ANNUAL_COMPUTED_SCHEMA_VERSION = 5`.
+- **Docker & Schémas** : 5 services (`clair-api`, `clair-web`, `clair-db`, `clair-hermes`, `clair-searxng`) ; migrations jusqu'à `0057_add_generated_sounds_metadata_json` ; `METRICS_SCHEMA_VERSION = 16`, `ANNUAL_COMPUTED_SCHEMA_VERSION = 5`.
 - **Spécifications** : `specs/00-architecture.md` à `specs/09-hermes-mcp-integrations.md`, `ADR-0018` et `GLOSSARY.md` synchronisés.
 
 ## 3. Plan Actif

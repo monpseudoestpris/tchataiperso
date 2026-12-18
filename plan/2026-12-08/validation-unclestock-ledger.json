@@ -1606,7 +1606,156 @@
           "verdict": "PASS_FX_EODHD_DEBT_NULL"
         }
       ]
+    },
+    {
+      "run_id": 12,
+      "date": "2026-12-18",
+      "phase": "Stress-Test Rock and Roll — 12 actions pièges (v15 / annual v5)",
+      "schema_version": 15,
+      "count": 12,
+      "summary": {
+        "fx_and_gbx_scale_errors": 0,
+        "current_ratio_exact": "12/12",
+        "quadratic_guard_triggered": 5,
+        "general_fixes_proposed": [
+          "Buffett cash-burn g_bv <= max(-35%, roe_curr) when EPS < 0 (NYKD.OL, GUBRA.CO)",
+          "Quality score cap/penalty when pre-revenue or triple-negative (OpInc<0, NI<0, FCF<0)"
+        ]
+      },
+      "stocks": [
+        {
+          "symbol": "RIO.LSE",
+          "currency": "GBX/USD",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "PNOR.OL",
+          "currency": "NOK/USD",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "ADM.LSE",
+          "currency": "GBX/GBP",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "KEY.US",
+          "currency": "USD/USD",
+          "verdict": "PASS_BANK_DCF_EXCL"
+        },
+        {
+          "symbol": "MERY.PA",
+          "currency": "EUR/EUR",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "TKO.PA",
+          "currency": "EUR/EUR",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "NYKD.OL",
+          "currency": "NOK/USD",
+          "verdict": "FIX_PROPOSED_BUFFETT_QUALITY"
+        },
+        {
+          "symbol": "GUBRA.CO",
+          "currency": "DKK/DKK",
+          "verdict": "FIX_PROPOSED_BUFFETT_TTM_MILESTONE"
+        },
+        {
+          "symbol": "HAFNI.OL",
+          "currency": "NOK/USD",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "ARP.ST",
+          "currency": "SEK/PLN",
+          "verdict": "PASS_FX_PLN_CRP"
+        },
+        {
+          "symbol": "MAU.PA",
+          "currency": "EUR/USD",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "AAL.LSE",
+          "currency": "GBX/USD",
+          "verdict": "PASS"
+        }
+      ]
+    },
+    {
+      "run_id": 13,
+      "date": "2026-12-18",
+      "phase": "Contrôle Aléatoire Post-Correctifs v16 (5 EU + 5 US)",
+      "seed": 2026121813,
+      "schema_version": 16,
+      "count": 10,
+      "summary": {
+        "current_ratio_exact": "10/10",
+        "median_abs_diff": {
+          "wacc_pt": 0.13,
+          "quality_pt": 2.2,
+          "fin_health_pt": 9.6,
+          "uncle_stock_pt": 7.6
+        },
+        "piv_direction_agreement": "38/47 (80.9%)",
+        "new_general_rules": 0
+      },
+      "stocks": [
+        {
+          "symbol": "ODET.PA",
+          "region": "EU",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "CBSM.PA",
+          "region": "EU",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "SWED-A.ST",
+          "region": "EU",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "GABR.CO",
+          "region": "EU",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "LYTIX.OL",
+          "region": "EU",
+          "verdict": "PASS_V16_BIOTECH_EXACT"
+        },
+        {
+          "symbol": "AMAT.US",
+          "region": "US",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "FDX.US",
+          "region": "US",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "AVGO.US",
+          "region": "US",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "VZ.US",
+          "region": "US",
+          "verdict": "PASS"
+        },
+        {
+          "symbol": "VTR.US",
+          "region": "US",
+          "verdict": "PASS"
+        }
+      ]
     }
   ],
-  "total_stocks_validated": 110
+  "total_stocks_validated": 132
 }

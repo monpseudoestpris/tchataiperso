@@ -788,6 +788,7 @@ def _extract_fundamental_bundle(
         "cur_eq": cur_eq,
         "cur_ni": cur_ni,
         "cur_cfo": cur_cfo,
+        "cur_fcf": cur_fcf,
         "cur_ebit": cur_ebit,
         "cur_rev": cur_rev,
         "cur_ret_earn": _latest(ret_earn),
@@ -1160,6 +1161,20 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
     q_clamped = _clamp(q_raw, -47.0, 45.0)
     q_norm = (q_clamped + 47.0) / 92.0
     q_final = _sigmoid_stretch(q_norm) if verified else q_norm
+    q_warnings: list[str] = [] if verified else ["Paramètres sigmoïde finale absents de la source : affichage avant étirement."]
+    _q_rev, _q_ebit, _q_ni, _q_fcf = d.get("cur_rev"), d.get("cur_ebit"), d.get("cur_ni"), d.get("cur_fcf")
+    if _q_rev is not None and _q_rev <= 0 and _q_ni is not None and _q_ni < 0:
+        q_final = min(q_final, 0.25)
+        q_warnings.append("Plafond qualité (25%) appliqué : société pré-revenus déficitaire.")
+    elif (
+        _q_ebit is not None and _q_ebit < 0
+        and _q_ni is not None and _q_ni < 0
+        and _q_fcf is not None and _q_fcf < 0
+        and _q_rev is not None and _q_rev > 0
+        and (_q_ebit / _q_rev) < -0.25
+    ):
+        q_final = min(q_final, 0.35)
+        q_warnings.append("Plafond qualité (35%) appliqué : triple déficit sévère (EBIT, RN, FCF < 0).")
     results["quality_score"] = _score_result(
         score_id="quality_score",
         name="Quality score",
@@ -1172,7 +1187,7 @@ def _compute_for_mode(d: dict[str, Any], mode: str) -> dict[str, Any]:
         final_score=q_final * 100.0,
         display_value=f"{q_final * 100.0:.1f}%" if q_used >= 3 else "—",
         components=q_comps,
-        warnings=([] if verified else ["Paramètres sigmoïde finale absents de la source : affichage avant étirement."]),
+        warnings=q_warnings,
     )
 
     # 10. Financial Health Score

@@ -1025,8 +1025,10 @@ def compute_intrinsic_valuations(
         g_b = g_cbv if g_cbv is not None else 0.04
         g_div_eff = g_div
         if latest_eps is not None and latest_eps <= 0:
-            # Une société déficitaire détruit ses fonds propres courants : pas de capitalisation positive à 10 ans
-            g_b = min(0.0, g_b)
+            # Une société déficitaire détruit ses fonds propres courants :
+            # intégrer le taux de cash-burn courant (EPS / BVPS, borné à -35%/an) en plus du rCAGR BVPS.
+            roe_burn = max(-0.35, latest_eps / latest_cbv_ps) if latest_cbv_ps > 0 else 0.0
+            g_b = min(0.0, g_b, roe_burn)
             g_div_eff = min(0.0, g_div_eff)
         res_b = _buffett_ddm_bv(latest_div_ps, g_div_eff, latest_cbv_ps, g_b, ke_capm)
         if res_b:

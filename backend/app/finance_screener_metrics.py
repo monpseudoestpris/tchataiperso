@@ -61,7 +61,7 @@ from .finance_statements import (
 )
 from .finance_technicals import normalize_split_adjusted_bars
 
-METRICS_SCHEMA_VERSION = 15
+METRICS_SCHEMA_VERSION = 16
 _logger = logging.getLogger("uvicorn.error")
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_RUNNING_PATHS: set[str] = set()

@@ -480,3 +480,51 @@ def test_domicile_country_crp_ke_floor_and_quadratic_guard():
     dcf_fr = next(m for m in res_fr["methods"] if m["id"] == "dcf_fcf")
     dcf_ga = next(m for m in res_ga["methods"] if m["id"] == "dcf_fcf")
     assert dcf_ga["corrected_value"] < dcf_fr["corrected_value"]
+
+
+def test_buffett_cash_burn_and_quality_prerevenue_cap():
+    from app.finance_scores import compute_uncle_stock_scores
+
+    dates = ["2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    shares = 100_000_000.0
+    # Biotech pré-revenus brûlant -35% de ses capitaux propres par an mais avec BVPS historique stable (AK)
+    series = {
+        "TotalRevenue": {"2022-12-31": 5e6, "2023-12-31": 4e6, "2024-12-31": 2e6, "2025-12-31": 0.0},
+        "GrossProfit": {d: 0.0 for d in dates},
+        "OperatingIncome": {d: -40e6 for d in dates},
+        "EBIT": {d: -40e6 for d in dates},
+        "EBITDA": {d: -38e6 for d in dates},
+        "DepreciationAndAmortization": {d: 2e6 for d in dates},
+        "InterestExpense": {d: 0.5e6 for d in dates},
+        "PretaxIncome": {d: -40e6 for d in dates},
+        "TaxProvision": {d: 0.0 for d in dates},
+        "NetIncome": {d: -40e6 for d in dates},
+        "DilutedEPS": {d: -0.40 for d in dates},
+        "CommonStockSharesOutstanding": {d: shares for d in dates},
+        "StockholdersEquity": {d: 100e6 for d in dates},  # BVPS = 1.00, EPS/BVPS = -40%
+        "TotalAssets": {d: 110e6 for d in dates},
+        "CurrentAssets": {d: 100e6 for d in dates},
+        "CurrentLiabilities": {d: 10e6 for d in dates},
+        "TotalLiabilitiesNetMinorityInterest": {d: 10e6 for d in dates},
+        "TotalDebt": {d: 2e6 for d in dates},
+        "CashCashEquivalentsAndShortTermInvestments": {d: 95e6 for d in dates},
+        "OperatingCashFlow": {d: -35e6 for d in dates},
+        "CapitalExpenditure": {d: -2e6 for d in dates},
+        "FreeCashFlow": {d: -37e6 for d in dates},
+        "CashDividendsPaid": {d: 0.0 for d in dates},
+    }
+    iv = compute_intrinsic_valuations(
+        ann_series=series, dates=dates, current_price=1.20, currency="USD", country_iso3="NOR", beta=1.0
+    )
+    buf = next(m for m in iv["methods"] if m["id"] == "buffett")
+    # Avec cash-burn -35%/an, l'IV Buffett chute très largement sous le cours (P/IV >> 1, plus de faux "sous-évalué")
+    assert buf["corrected_value"] is not None and buf["corrected_value"] < 0.05
+    assert buf["price_to_iv_corrected"] is not None and buf["price_to_iv_corrected"] > 10.0
+
+    # Quality Score sur pré-revenus déficitaire doit être plafonné <= 25%
+    sc = compute_uncle_stock_scores(
+        ann_series=series, dates=dates, current_price=1.20, shares_override=shares,
+    )
+    by_id = {s["id"]: s for s in (sc.get("items") or []) if isinstance(s, dict) and s.get("id")}
+    q_val = (by_id.get("quality_score") or {}).get("verified", {}).get("final_score")
+    assert q_val is not None and q_val <= 25.0
