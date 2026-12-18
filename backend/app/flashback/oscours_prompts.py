@@ -74,8 +74,36 @@ def build_oscours_path_prompt(
     )
     ctx_block = ""
     if source_context:
-        safe_ctx = json.dumps(source_context, ensure_ascii=False)[:1800]
-        ctx_block = f"CONTEXTE EXACT OÙ L'ÉLÈVE A BLOQUÉ :\n{safe_ctx}\n\n"
+        diag_verdict = str(source_context.get("diagnostic_verdict") or "").strip()
+        if diag_verdict:
+            mastered = [str(c).strip() for c in (source_context.get("mastered_concepts") or []) if str(c).strip()]
+            weak = [str(c).strip() for c in (source_context.get("weak_concepts") or []) if str(c).strip()]
+            missed = source_context.get("missed_questions") or []
+            diag_lines = [
+                f"BILAN DU MINI-QUIZ DIAGNOSTIC D'ENTRÉE (verdict : {diag_verdict}, score : "
+                f"{source_context.get('score', '?')}/{source_context.get('total', '?')}) :",
+            ]
+            if mastered:
+                diag_lines.append(
+                    "- Notions DÉJÀ ACQUISES (NE PAS perdre de briques à les réexpliquer) : "
+                    + ", ".join(mastered[:6])
+                )
+            if weak:
+                diag_lines.append(
+                    "- Lacunes / points bloquants À DÉMINER EN PRIORITÉ dans les 4 briques : "
+                    + ", ".join(weak[:6])
+                )
+            if diag_verdict == "from_scratch":
+                diag_lines.append(
+                    "- L'élève bloque dès les bases : commence vraiment au niveau zéro avec des prérequis très concrets."
+                )
+            if isinstance(missed, list) and missed:
+                safe_missed = json.dumps(missed[:4], ensure_ascii=False)[:1000]
+                diag_lines.append(f"- Questions ratées ou « Je ne sais pas » : {safe_missed}")
+            ctx_block = "\n".join(diag_lines) + "\n\n"
+        else:
+            safe_ctx = json.dumps(source_context, ensure_ascii=False)[:1800]
+            ctx_block = f"CONTEXTE EXACT OÙ L'ÉLÈVE A BLOQUÉ :\n{safe_ctx}\n\n"
 
     diagrams_block = (
         "### SCHÉMAS VECTORIELS `clair-*` (FORTEMENT RECOMMANDÉS)\n"

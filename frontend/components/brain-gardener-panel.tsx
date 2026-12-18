@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { BrainRichText } from "@/lib/brain-rich-text";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   applyBrainPatch,
   dismissBrainPatch,
@@ -35,6 +36,7 @@ export function BrainGardenerPanel({ notes, onOpenNote, onMutated }: BrainGarden
   const [state, setState] = useState<BrainGardenerState | null>(null);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const { isOffline } = useOfflineMode();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [customTargetByOrphan, setCustomTargetByOrphan] = useState<Record<string, string>>({});
@@ -183,7 +185,8 @@ export function BrainGardenerPanel({ notes, onOpenNote, onMutated }: BrainGarden
           type="button"
           className={`${styles.iconBtn} ${styles.iconBtnPrimary}`}
           onClick={() => void handleScan()}
-          disabled={scanning}
+          disabled={scanning || isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
         >
           <RefreshCw size={14} aria-hidden="true" />
           <span>{scanning ? "Inspection en cours…" : "Lancer l'inspection"}</span>

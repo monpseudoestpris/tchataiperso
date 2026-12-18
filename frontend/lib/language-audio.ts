@@ -93,9 +93,11 @@ export class SpeechPlayer {
 
   /** Joue un texte court (mot, phrase) ; interrompt la lecture en cours. */
   async speak(text: string, opts: SpeakOptions): Promise<void> {
+    const clean = text.trim();
+    if (!clean) return;
     this.stop();
     const generation = this.generation;
-    const url = await this.load(text.trim(), opts);
+    const url = await this.load(clean, opts);
     await this.playUrl(url, opts.rate ?? 1, generation);
   }
 

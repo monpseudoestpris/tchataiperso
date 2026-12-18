@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   errorMessage,
   fetchShutdownStatus,
@@ -19,6 +20,7 @@ import {
   type PrepareShutdownResult,
   type ShutdownStatus,
 } from "@/lib/api";
+import btnStyles from "./quit-app-button.module.css";
 
 export function QuitAppModal({
   open,
@@ -198,6 +200,15 @@ export function QuitAppModal({
               <CheckCircle2 size={16} />
               <span>Toutes les écritures sont terminées et les BDDs sont sauvegardées.</span>
             </div>
+            {result?.finance_backup_ok && result.finance_backup_counts && (
+              <div style={{ fontSize: 12, fontWeight: 600 }}>
+                Sauvegarde JSON Finance confirmée :{" "}
+                {result.finance_backup_counts.finance_user_portfolios ?? 0} portefeuille(s) (
+                {result.finance_backup_counts.finance_user_portfolio_holdings ?? 0} position(s)),{" "}
+                {result.finance_backup_counts.finance_user_watchlists ?? 0} liste(s) de suivi (
+                {result.finance_backup_counts.finance_user_watchlist_items ?? 0} titres).
+              </div>
+            )}
             <div>
               <Database size={13} style={{ display: "inline", marginRight: 6 }} />
               {result?.process_stopping
@@ -276,5 +287,50 @@ export function QuitAppModal({
         </div>
       </section>
     </div>
+  );
+}
+
+export function QuitAppButton({
+  variant = "topbar",
+  onClick,
+  className = "",
+}: {
+  variant?: "topbar" | "compact" | "icon";
+  onClick?: () => void;
+  className?: string;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const cls = [
+    btnStyles.quitBtn,
+    variant === "compact" ? btnStyles.compact : "",
+    variant === "icon" ? btnStyles.iconOnly : "",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <>
+      <button
+        type="button"
+        className={cls}
+        onClick={() => {
+          if (onClick) {
+            onClick();
+          } else {
+            setModalOpen(true);
+          }
+        }}
+        title="Quitter proprement monClair (sauvegarder portefeuilles, watchlists et bases SQLite)"
+        aria-label="Quitter proprement"
+      >
+        <Power size={variant === "icon" ? 14 : 13} />
+        {variant !== "icon" && <span className={btnStyles.labelText}>Quitter proprement</span>}
+      </button>
+      {!onClick && modalOpen && typeof document !== "undefined"
+        ? createPortal(<QuitAppModal open={modalOpen} onClose={() => setModalOpen(false)} />, document.body)
+        : null}
+    </>
   );
 }

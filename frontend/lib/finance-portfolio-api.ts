@@ -3,7 +3,14 @@
 import { api } from "./api-client";
 import type { NextEarningsInfo } from "./api";
 
-export type PortfolioAccountType = "pea" | "cto" | "assurance_vie" | "per" | "pee" | "autre";
+export type PortfolioAccountType =
+  | "pea"
+  | "cto"
+  | "assurance_vie"
+  | "per"
+  | "pee"
+  | "compte_bancaire"
+  | "autre";
 export type PortfolioAssetType = "stock" | "etf" | "fund" | "other";
 
 export const ACCOUNT_TYPE_LABELS: Record<PortfolioAccountType, string> = {
@@ -12,7 +19,8 @@ export const ACCOUNT_TYPE_LABELS: Record<PortfolioAccountType, string> = {
   assurance_vie: "Assurance Vie",
   per: "PER",
   pee: "PEE",
-  autre: "Autre",
+  compte_bancaire: "Compte bancaire",
+  autre: "Autres",
 };
 
 export const MONTH_LABELS_FR: readonly string[] = [
@@ -224,9 +232,20 @@ export type PortfolioOptimizeResponse = {
 export async function fetchPortfolioSnapshot(
   portfolioId = "all",
   range = "1y",
+  options?: { seedExample?: boolean; signal?: AbortSignal },
 ): Promise<PortfolioSnapshotResponse> {
   const qs = new URLSearchParams({ portfolio_id: portfolioId, range });
-  return api<PortfolioSnapshotResponse>(`/finance/portfolios/snapshot?${qs.toString()}`);
+  if (options?.seedExample) qs.set("seed_example", "true");
+  return api<PortfolioSnapshotResponse>(`/finance/portfolios/snapshot?${qs.toString()}`, {
+    signal: options?.signal,
+  });
+}
+
+export async function seedExamplePortfolio(): Promise<{
+  portfolio?: PortfolioMeta;
+  holdings?: PortfolioHoldingRow[];
+}> {
+  return api("/finance/portfolios/seed-example", { method: "POST" });
 }
 
 export async function createPortfolio(payload: {
@@ -871,4 +890,161 @@ export function rebalancePercentageMap(weights: Record<string, number>): Record<
     next[k] = v > 0 ? Math.round((v / sum) * 1000) / 10 : 0;
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Import de portefeuille par captures d'écran (Vision IA)
+// ---------------------------------------------------------------------------
+
+export type ScreenshotResolutionStatus = "matched" | "ambiguous" | "unresolved";
+
+export type ScreenshotExtractedHolding = {
+  symbol: string;
+  isin: string;
+  name: string;
+  asset_type: PortfolioAssetType | "crypto";
+  quantity: number;
+  avg_cost: number | null;
+  cost_currency: string;
+  exchange: string;
+  resolution_status: ScreenshotResolutionStatus;
+  confidence: "high" | "medium" | "low";
+  already_in_pocket: boolean;
+  estimated_avg_cost: boolean;
+  eod_current_price?: number | null;
+  detected_market_price?: number | null;
+  price_gap_pct?: number | null;
+  price_warning?: string | null;
+  raw_label: string;
+  note: string;
+};
+
+export type PortfolioImportSourceSummary = {
+  label: string;
+  kind: string;
+  holdings_count: number;
+};
+
+export type ScreenshotAnalyzeResponse = {
+  items: ScreenshotExtractedHolding[];
+  detected_account_type: PortfolioAccountType | null;
+  detected_account_name: string | null;
+  detected_cash_balance: number | null;
+  detected_cash_currency: string;
+  warnings: string[];
+  files_analyzed: number;
+  sources_summary?: PortfolioImportSourceSummary[];
+};
+
+export type BulkHoldingImportItem = {
+  symbol: string;
+  isin: string;
+  name: string;
+  asset_type: string;
+  quantity: number;
+  avg_cost: number | null;
+  cost_currency: string;
+  manual_price?: number | null;
+  note?: string;
+};
+
+export async function analyzePortfolioScreenshots(
+  files: File[],
+  portfolioId = "",
+  signal?: AbortSignal,
+  rawText = "",
+): Promise<ScreenshotAnalyzeResponse> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append("files", file, file.name || "fichier");
+  }
+  const cleanText = rawText.trim();
+  if (cleanText) {
+    form.append("raw_text", cleanText);
+  }
+  if (portfolioId && portfolioId !== "all") {
+    form.append("portfolio_id", portfolioId);
+  }
+  return api<ScreenshotAnalyzeResponse>("/finance/portfolios/import-screenshot/analyze", {
+    method: "POST",
+    body: form,
+    signal,
+  });
+}
+
+export async function bulkImportPortfolioHoldings(
+  portfolioId: string,
+  payload: {
+    mode: "merge" | "replace";
+    update_cash_balance?: number | null;
+    items: BulkHoldingImportItem[];
+  },
+): Promise<{
+  portfolio_id: string;
+  mode: string;
+  imported_count: number;
+  updated_count: number;
+}> {
+  return api(`/finance/portfolios/${encodeURIComponent(portfolioId)}/holdings/bulk`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sauvegarde (Export JSON) & Restauration complète des portefeuilles (hors-ligne)
+// ---------------------------------------------------------------------------
+
+export type PortfolioJsonImportResult = {
+  mode: "merge" | "replace";
+  portfolios_created: number;
+  portfolios_updated: number;
+  holdings_created: number;
+  holdings_updated: number;
+  first_portfolio_id: string;
+};
+
+export async function downloadPortfoliosJson(portfolioId = "all"): Promise<{ filename: string }> {
+  const qs = new URLSearchParams({ portfolio_id: portfolioId || "all" });
+  const res = await fetch(`/api/finance/portfolios/export?${qs.toString()}`, {
+    method: "GET",
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let detail = `Échec du téléchargement de la sauvegarde (${res.status}).`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail);
+  }
+  const cd = res.headers.get("content-disposition") || "";
+  const match = cd.match(/filename="?([^";]+)"?/i);
+  const today = new Date().toISOString().slice(0, 10);
+  const filename = match?.[1] || `clair-portefeuilles-${today}.json`;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return { filename };
+}
+
+export async function importPortfoliosJson(
+  data: Record<string, unknown> | Array<Record<string, unknown>>,
+  mode: "merge" | "replace" = "merge",
+): Promise<PortfolioJsonImportResult> {
+  return api<PortfolioJsonImportResult>("/finance/portfolios/import-json", {
+    method: "POST",
+    body: JSON.stringify({ mode, data }),
+  });
 }

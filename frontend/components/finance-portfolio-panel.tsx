@@ -3,8 +3,10 @@
 import {
   BarChart3,
   Briefcase,
+  Camera,
   Coins,
   Compass,
+  Download,
   FileText,
   FolderPlus,
   Layers,
@@ -16,12 +18,14 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FinancePortfolioArchitect } from "@/components/finance-portfolio-architect";
 import { FinancePortfolioGenerator } from "@/components/finance-portfolio-generator";
+import { FinancePortfolioScreenshotImportModal } from "@/components/finance-portfolio-screenshot-import-modal";
 import { FinanceInteractiveDataTable, type FinanceInteractiveCol } from "@/components/finance-reorderable-th";
 import {
   formatEarningsCountdown,
@@ -34,7 +38,9 @@ import {
   createPortfolio,
   deletePortfolio,
   deletePortfolioHolding,
+  downloadPortfoliosJson,
   fetchPortfolioSnapshot,
+  importPortfoliosJson,
   MONTH_LABELS_FR,
   parseFrenchNumber,
   searchFinanceCatalog,
@@ -51,6 +57,11 @@ import {
 } from "@/lib/api";
 
 import styles from "./finance-portfolio-panel.module.css";
+import {
+  inspectPortfolioJsonBackup,
+  type PortfolioJsonBackupPreview,
+} from "@/lib/finance-portfolio-import-helpers";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type SubView = "my_portfolio" | "generator" | "architect";
 type PortfolioLens = "overview" | "dividends" | "valuation";
@@ -98,6 +109,17 @@ export function FinancePortfolioPanel({
   const [confirmDeletePocketId, setConfirmDeletePocketId] = useState<string | null>(null);
 
   const [showAddHolding, setShowAddHolding] = useState<boolean>(false);
+  const [showScreenshotImport, setShowScreenshotImport] = useState<boolean>(false);
+  const [exportingJson, setExportingJson] = useState<boolean>(false);
+  const [pendingJsonRestore, setPendingJsonRestore] = useState<{
+    filename: string;
+    data: Record<string, unknown> | Array<Record<string, unknown>>;
+    preview: PortfolioJsonBackupPreview;
+    mode: "merge" | "replace";
+  } | null>(null);
+  const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
+  const { isOffline } = useOfflineMode();
+  const initialSeedRequestedRef = useRef<boolean>(false);
   const [targetPocketId, setTargetPocketId] = useState<string>("");
   const [searchInput, setSearchInput] = useState<string>("");
   const [suggestions, setSuggestions] = useState<CatalogSearchItem[]>([]);
@@ -135,14 +157,31 @@ export function FinancePortfolioPanel({
   const [editHoldingNote, setEditHoldingNote] = useState<string>("");
 
   const reqIdRef = useRef(0);
+  const snapshotCacheRef = useRef<Map<string, PortfolioSnapshotResponse>>(new Map());
+
+  const handleSelectPocket = useCallback(
+    (nextPocketId: string) => {
+      setEditingHoldingId(null);
+      setEditingPocketId(null);
+      setConfirmDeletePocketId(null);
+      setSelectedPocketId(nextPocketId);
+      const cached = snapshotCacheRef.current.get(`${nextPocketId}:${rangeKey}`);
+      if (cached) {
+        setSnapshot(cached);
+      }
+    },
+    [rangeKey],
+  );
 
   const reloadSnapshot = useCallback(async (pocketId: string, range: string) => {
     const rid = ++reqIdRef.current;
+    snapshotCacheRef.current.clear();
     setLoading(true);
     setError(null);
     try {
       const res = await fetchPortfolioSnapshot(pocketId, range);
       if (rid !== reqIdRef.current) return;
+      snapshotCacheRef.current.set(`${pocketId}:${range}`, res);
       setSnapshot(res);
     } catch (err) {
       if (rid !== reqIdRef.current) return;
@@ -153,16 +192,35 @@ export function FinancePortfolioPanel({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    fetchPortfolioSnapshot(selectedPocketId, rangeKey)
+    const rid = ++reqIdRef.current;
+    const ctrl = new AbortController();
+    const cacheSlot = `${selectedPocketId}:${rangeKey}`;
+    const cached = snapshotCacheRef.current.get(cacheSlot);
+    if (cached) {
+      setSnapshot(cached);
+    } else {
+      setLoading(true);
+    }
+    const askSeed = !initialSeedRequestedRef.current && selectedPocketId === "all";
+    initialSeedRequestedRef.current = true;
+    fetchPortfolioSnapshot(selectedPocketId, rangeKey, {
+      seedExample: askSeed || undefined,
+      signal: ctrl.signal,
+    })
       .then(res => {
-        if (!cancelled) setSnapshot(res);
+        if (ctrl.signal.aborted || rid !== reqIdRef.current) return;
+        snapshotCacheRef.current.set(cacheSlot, res);
+        setSnapshot(res);
       })
       .catch(err => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Impossible de charger le portefeuille.");
+        if (ctrl.signal.aborted || rid !== reqIdRef.current) return;
+        setError(err instanceof Error ? err.message : "Impossible de charger le portefeuille.");
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted && rid === reqIdRef.current) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      ctrl.abort();
     };
   }, [selectedPocketId, rangeKey]);
 
@@ -186,8 +244,14 @@ export function FinancePortfolioPanel({
   }, [searchInput, showAddHolding]);
 
   const portfolios = useMemo(() => snapshot?.portfolios || [], [snapshot]);
-  const holdings = useMemo(() => snapshot?.holdings || [], [snapshot]);
-  const summary = snapshot?.summary;
+  const isSnapshotStale = Boolean(snapshot && snapshot.portfolio_id !== selectedPocketId);
+  const activeSnapshot = isSnapshotStale ? null : snapshot;
+  const holdings = useMemo(() => {
+    if (!activeSnapshot) return [];
+    const list = activeSnapshot.holdings || [];
+    return selectedPocketId === "all" ? list : list.filter(h => h.portfolio_id === selectedPocketId);
+  }, [activeSnapshot, selectedPocketId]);
+  const summary = activeSnapshot?.summary;
 
   const effectiveTargetPocketId =
     targetPocketId && portfolios.some(p => p.id === targetPocketId)
@@ -195,6 +259,61 @@ export function FinancePortfolioPanel({
       : selectedPocketId !== "all" && portfolios.some(p => p.id === selectedPocketId)
         ? selectedPocketId
         : portfolios[0]?.id || "";
+
+  async function handleExportJson() {
+    if (exportingJson) return;
+    setExportingJson(true);
+    setError(null);
+    try {
+      const { filename } = await downloadPortfoliosJson(selectedPocketId);
+      setInfoMsg(`Sauvegarde téléchargée : ${filename}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Échec de la sauvegarde JSON.");
+    } finally {
+      setExportingJson(false);
+    }
+  }
+
+  async function handlePickJsonBackupFile(file: File) {
+    setError(null);
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      const preview = inspectPortfolioJsonBackup(parsed);
+      if (!preview) {
+        setError("Ce fichier JSON ne correspond pas à une sauvegarde de portefeuille clAIr valide.");
+        return;
+      }
+      setPendingJsonRestore({
+        filename: file.name,
+        data: parsed as Record<string, unknown> | Array<Record<string, unknown>>,
+        preview,
+        mode: "merge",
+      });
+    } catch {
+      setError("Impossible de lire ce fichier JSON (syntaxe invalide).");
+    }
+  }
+
+  async function handleConfirmJsonRestore() {
+    if (!pendingJsonRestore) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await importPortfoliosJson(pendingJsonRestore.data, pendingJsonRestore.mode);
+      setPendingJsonRestore(null);
+      const targetId = res.first_portfolio_id || "all";
+      setSelectedPocketId(targetId);
+      setInfoMsg(
+        `Restauration terminée : ${res.portfolios_created} poche(s) créée(s), ${res.portfolios_updated} mise(s) à jour, ${res.holdings_created} position(s) ajoutée(s), ${res.holdings_updated} mise(s) à jour.`,
+      );
+      await reloadSnapshot(targetId, rangeKey);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Échec de la restauration JSON.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleCreatePocket() {
     if (!pocketName.trim()) return;
@@ -452,60 +571,176 @@ export function FinancePortfolioPanel({
   return (
     <div className={styles.root}>
       {/* Barre des poches (AV1, AV2, PEA, CTO...) */}
-      <div className={styles.pocketsBar} role="tablist" aria-label="Poches du portefeuille">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={selectedPocketId === "all"}
-          className={`${styles.pocketPill} ${selectedPocketId === "all" ? styles.pocketPillActive : ""}`}
-          onClick={() => setSelectedPocketId("all")}
-        >
-          <Layers size={14} />
-          <span>Tout le portefeuille</span>
-          {summary && <span className={styles.pocketMeta}>{fmtEur(summary.all_portfolios_total_eur ?? summary.total_value_eur)}</span>}
-        </button>
-
-        {portfolios.map(p => (
+      <div className={styles.pocketsHeaderStack}>
+        <div className={styles.pocketsBar} role="tablist" aria-label="Poches du portefeuille">
+          <span className={styles.barSectionLabel}>Poches</span>
           <button
-            key={p.id}
             type="button"
             role="tab"
-            aria-selected={selectedPocketId === p.id}
-            className={`${styles.pocketPill} ${selectedPocketId === p.id ? styles.pocketPillActive : ""}`}
-            onClick={() => setSelectedPocketId(p.id)}
+            aria-selected={selectedPocketId === "all"}
+            className={`${styles.pocketPill} ${selectedPocketId === "all" ? styles.pocketPillActive : ""}`}
+            onClick={() => handleSelectPocket("all")}
           >
-            <span className={styles.pocketTypeTag}>{ACCOUNT_TYPE_LABELS[p.account_type] || p.account_type}</span>
-            <span>{p.name}</span>
-            <span className={styles.pocketMeta}>{fmtEur(p.value_eur ?? p.cash_balance)}</span>
+            <Layers size={14} />
+            <span>Tout le portefeuille</span>
+            {summary && <span className={styles.pocketMeta}>{fmtEur(summary.all_portfolios_total_eur ?? summary.total_value_eur)}</span>}
           </button>
-        ))}
 
-        <div className={styles.spacer} />
+          {portfolios.map(p => (
+            <button
+              key={p.id}
+              type="button"
+              role="tab"
+              aria-selected={selectedPocketId === p.id}
+              className={`${styles.pocketPill} ${selectedPocketId === p.id ? styles.pocketPillActive : ""}`}
+              onClick={() => handleSelectPocket(p.id)}
+            >
+              <span className={styles.pocketTypeTag}>{ACCOUNT_TYPE_LABELS[p.account_type] || p.account_type}</span>
+              <span>{p.name}</span>
+              <span className={styles.pocketMeta}>{fmtEur(p.value_eur ?? p.cash_balance)}</span>
+            </button>
+          ))}
+        </div>
 
-        <button type="button" className={styles.btn} onClick={() => setShowNewPocket(v => !v)}>
-          <FolderPlus size={14} />
-          Nouvelle poche
-        </button>
-        <button
-          type="button"
-          className={`${styles.btn} ${styles.btnPrimary}`}
-          disabled={portfolios.length === 0}
-          onClick={() => setShowAddHolding(v => !v)}
-        >
-          <Plus size={14} />
-          Ajouter une ligne
-        </button>
-        <button
-          type="button"
-          className={styles.btn}
-          disabled={syncing || holdings.length === 0}
-          onClick={() => void handleSyncPrices()}
-          title="Synchronise les cours EOD et historiques de dividendes des actifs détenus"
-        >
-          {syncing ? <LoaderCircle size={14} className={styles.spin} /> : <RefreshCw size={14} />}
-          Rafraîchir cours
-        </button>
+        <div className={styles.actionsBar} role="toolbar" aria-label="Actions du portefeuille">
+          <span className={styles.barSectionLabel}>Actions</span>
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${styles.actionBtnAccent}`}
+            disabled={isOffline}
+            onClick={() => setShowScreenshotImport(true)}
+            title={
+              isOffline
+                ? OFFLINE_DISABLED_REASON
+                : "Importer ou compléter un portefeuille depuis des captures d'écran (Ctrl+V), Excel, PDF, Word (.doc/.docx) ou texte collé"
+            }
+          >
+            <Camera size={14} />
+            Importer
+          </button>
+          <button type="button" className={styles.actionBtn} onClick={() => setShowNewPocket(v => !v)}>
+            <FolderPlus size={14} />
+            Nouvelle poche
+          </button>
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${styles.btnPrimary}`}
+            disabled={portfolios.length === 0}
+            onClick={() => setShowAddHolding(v => !v)}
+          >
+            <Plus size={14} />
+            Ajouter une ligne
+          </button>
+          <button
+            type="button"
+            className={styles.actionBtn}
+            disabled={syncing || holdings.length === 0 || isOffline}
+            onClick={() => void handleSyncPrices()}
+            title={isOffline ? OFFLINE_DISABLED_REASON : "Synchronise les cours EOD et historiques de dividendes des actifs détenus"}
+          >
+            {syncing ? <LoaderCircle size={14} className={styles.spin} /> : <RefreshCw size={14} />}
+            Rafraîchir cours
+          </button>
+
+          <div className={styles.spacer} />
+
+          <button
+            type="button"
+            className={styles.actionBtn}
+            disabled={exportingJson || portfolios.length === 0}
+            onClick={() => void handleExportJson()}
+            title="Télécharger une sauvegarde JSON complète de vos portefeuilles et positions (fonctionne hors-ligne)"
+          >
+            {exportingJson ? <LoaderCircle size={14} className={styles.spin} /> : <Download size={14} />}
+            Sauvegarder
+          </button>
+          <button
+            type="button"
+            className={styles.actionBtn}
+            disabled={submitting}
+            onClick={() => jsonFileInputRef.current?.click()}
+            title="Réimporter un fichier JSON sauvegardé (ou data/finance_backups/latest.json) — fonctionne hors-ligne"
+          >
+            <Upload size={14} />
+            Restaurer JSON
+          </button>
+          <input
+            ref={jsonFileInputRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={ev => {
+              const picked = ev.target.files?.[0];
+              ev.target.value = "";
+              if (picked) void handlePickJsonBackupFile(picked);
+            }}
+          />
+        </div>
       </div>
+
+      {pendingJsonRestore && (
+        <div className={styles.inlineFormCard}>
+          <div className={styles.chartHeader}>
+            <h3 className={styles.sectionTitle}>
+              Restaurer la sauvegarde JSON : {pendingJsonRestore.filename}
+            </h3>
+            <button
+              type="button"
+              className={styles.iconBtn}
+              onClick={() => setPendingJsonRestore(null)}
+              aria-label="Fermer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className={styles.formRow}>
+            <div className={styles.field} style={{ flex: "1 1 240px" }}>
+              <span className={styles.fieldLabel}>Contenu détecté</span>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>
+                {pendingJsonRestore.preview.portfoliosCount} poche(s) ·{" "}
+                {pendingJsonRestore.preview.holdingsCount} position(s)
+                {pendingJsonRestore.preview.exportedAt
+                  ? ` (export du ${pendingJsonRestore.preview.exportedAt.slice(0, 10)})`
+                  : ""}
+              </span>
+            </div>
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Mode d&apos;import</span>
+              <select
+                className={styles.select}
+                value={pendingJsonRestore.mode}
+                onChange={ev =>
+                  setPendingJsonRestore(prev =>
+                    prev ? { ...prev, mode: ev.target.value === "replace" ? "replace" : "merge" } : null,
+                  )
+                }
+              >
+                <option value="merge">Fusionner / compléter (sans supprimer)</option>
+                <option value="replace">Remplacer tous mes portefeuilles</option>
+              </select>
+            </label>
+          </div>
+          <div className={styles.formActions}>
+            <button
+              type="button"
+              className={styles.btn}
+              disabled={submitting}
+              onClick={() => setPendingJsonRestore(null)}
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnPrimary}`}
+              disabled={submitting}
+              onClick={() => void handleConfirmJsonRestore()}
+            >
+              {submitting ? <LoaderCircle size={14} className={styles.spin} /> : <Upload size={14} />}
+              {pendingJsonRestore.mode === "replace" ? "Remplacer maintenant" : "Restaurer / fusionner"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showNewPocket && (
         <div className={styles.inlineFormCard}>
@@ -538,7 +773,8 @@ export function FinancePortfolioPanel({
                 <option value="assurance_vie">Assurance Vie</option>
                 <option value="per">PER</option>
                 <option value="pee">PEE</option>
-                <option value="autre">Autre</option>
+                <option value="compte_bancaire">Compte bancaire</option>
+                <option value="autre">Autres</option>
               </select>
             </label>
             <label className={styles.field}>
@@ -725,7 +961,8 @@ export function FinancePortfolioPanel({
                 <option value="assurance_vie">Assurance Vie</option>
                 <option value="per">PER</option>
                 <option value="pee">PEE</option>
-                <option value="autre">Autre</option>
+                <option value="compte_bancaire">Compte bancaire</option>
+                <option value="autre">Autres</option>
               </select>
             </label>
             <label className={styles.field}>
@@ -1048,6 +1285,11 @@ export function FinancePortfolioPanel({
           }}
           onOpenStock={onOpenStock}
         />
+      ) : isSnapshotStale ? (
+        <div className={styles.emptyState}>
+          <LoaderCircle size={24} className={styles.spin} />
+          <strong>Chargement de la poche…</strong>
+        </div>
       ) : !loading && portfolios.length === 0 ? (
         <div className={styles.emptyState}>
           <Briefcase size={28} />
@@ -1246,7 +1488,7 @@ export function FinancePortfolioPanel({
             {holdings.length === 0 ? (
               <div className={styles.emptyState}>
                 <span>
-                  Aucune position dans cette poche. Cliquez sur « Ajouter une ligne » ou ouvrez l&apos;Architecte IA.
+                  Aucune position dans cette poche. Cliquez sur « Importer capture » (Ctrl+V), « Ajouter une ligne » ou ouvrez l&apos;Architecte IA.
                 </span>
               </div>
             ) : tableLens === "overview" ? (
@@ -1728,6 +1970,19 @@ export function FinancePortfolioPanel({
             </div>
           )}
         </>
+      )}
+
+      {showScreenshotImport && (
+        <FinancePortfolioScreenshotImportModal
+          open={showScreenshotImport}
+          portfolios={portfolios}
+          defaultPortfolioId={selectedPocketId}
+          onClose={() => setShowScreenshotImport(false)}
+          onImported={async targetId => {
+            setSelectedPocketId(targetId);
+            await reloadSnapshot(targetId, rangeKey);
+          }}
+        />
       )}
     </div>
   );

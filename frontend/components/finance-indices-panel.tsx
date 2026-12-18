@@ -11,6 +11,7 @@ import {
 } from "@/lib/finance-market-heatmap";
 
 import cardStyles from "./finance-indices-cards.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 import {
   fetchEodhdIndxCatalog,
@@ -287,6 +288,7 @@ export function FinanceEodhdIndxBrowser({
   const [meta, setMeta] = useState<{ total: number; matched: number; source: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   async function loadCatalog(q: string, refresh = false) {
     setLoading(true);
@@ -330,9 +332,9 @@ export function FinanceEodhdIndxBrowser({
           <button
             type="button"
             className="finance-tf-btn finance-stmt-refresh-btn"
-            disabled={loading}
+            disabled={loading || isOffline}
             onClick={() => void loadCatalog(query, true)}
-            title="Re-télécharger la liste complète des indices EODHD"
+            title={isOffline ? OFFLINE_DISABLED_REASON : "Re-télécharger la liste complète des indices EODHD"}
           >
             <RefreshCw size={12} className={loading ? "spin" : ""} />
             <span>Actualiser</span>
@@ -588,6 +590,7 @@ export function FinanceIndexCompositionDrawer({
   const [addedSyms, setAddedSyms] = useState<Record<string, boolean>>({});
   const [sortKey, setSortKey] = useState<PerfSortKey>("change_1d_pct");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const { isOffline } = useOfflineMode();
 
   const activeItems = useMemo<(IndexConstituent | IndexPerformanceItem)[]>(() => {
     if (effectiveViewMode === "table" && performances?.items?.length) {
@@ -668,7 +671,7 @@ export function FinanceIndexCompositionDrawer({
 
   async function handleSwitchToTable() {
     setViewMode("table");
-    if (!performances && onLoadPerformances && !performancesLoading) {
+    if (!performances && onLoadPerformances && !performancesLoading && !isOffline) {
       await onLoadPerformances(false);
     }
   }
@@ -743,7 +746,7 @@ export function FinanceIndexCompositionDrawer({
                 <button
                   type="button"
                   className="finance-tf-btn active finance-stmt-refresh-btn"
-                  disabled={performancesLoading || loading}
+                  disabled={performancesLoading || loading || isOffline}
                   onClick={() =>
                     void handleBatchLoad(
                       Boolean(
@@ -752,7 +755,7 @@ export function FinanceIndexCompositionDrawer({
                       ),
                     )
                   }
-                  title="Télécharger les actions manquantes ou recalculer toutes les performances depuis le réseau"
+                  title={isOffline ? OFFLINE_DISABLED_REASON : "Télécharger les actions manquantes ou recalculer toutes les performances depuis le réseau"}
                 >
                   {performancesLoading ? <LoaderCircle size={12} className="spin" /> : <BarChart2 size={12} />}
                   <span>
@@ -783,9 +786,9 @@ export function FinanceIndexCompositionDrawer({
           <button
             type="button"
             className="finance-tf-btn finance-stmt-refresh-btn"
-            disabled={loading}
+            disabled={loading || isOffline}
             onClick={onRefresh}
-            title="Re-synchroniser la composition depuis EODHD"
+            title={isOffline ? OFFLINE_DISABLED_REASON : "Re-synchroniser la composition depuis EODHD"}
           >
             <RefreshCw size={12} className={loading ? "spin" : ""} />
             <span>Actualiser</span>

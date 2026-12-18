@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .voice import GOOGLE_TTS_VOICES
+
 
 @dataclass(frozen=True)
 class LanguageVariant:
@@ -204,6 +206,8 @@ def catalog_payload() -> dict[str, Any]:
         ],
         "levels": [dict(lvl) for lvl in CEFR_LEVELS],
         "themes": [dict(t) for t in THEMES],
+        "voices": [{**v, "provider": "Gemini"} for v in GOOGLE_TTS_VOICES],
+        "default_voice": DEFAULT_TEACHER_VOICE,
         "scenarios": [
             {
                 "id": s.id,

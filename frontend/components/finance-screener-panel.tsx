@@ -77,6 +77,7 @@ import {
 } from "@/lib/finance-screener-columns";
 
 import styles from "./finance-screener-panel.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type FinanceScreenerPanelProps = {
   indices: PrincipalIndexInfo[];
@@ -285,6 +286,7 @@ export function FinanceScreenerPanel({
     saveTarget: "new" | "update";
   }>({ open: false, tab: "save", saveTarget: "new" });
   const [savingQuickUpdate, setSavingQuickUpdate] = useState<boolean>(false);
+  const { isOffline } = useOfflineMode();
   const [nameColWidth, setNameColWidth] = useState<number>(() => {
     if (typeof window === "undefined") return 320;
     try {
@@ -607,7 +609,7 @@ export function FinanceScreenerPanel({
   }, [queryRequest]);
 
   async function handleFillMissing() {
-    if (fillingMissing || isBgRunning || missingCount === 0 || assetType === "etf") return;
+    if (fillingMissing || isBgRunning || missingCount === 0 || assetType === "etf" || isOffline) return;
     setFillingMissing(true);
     setError(null);
     setBanner(null);
@@ -659,6 +661,7 @@ export function FinanceScreenerPanel({
 
   // Suit l'avancement en arrière-plan (survit aux changements d'onglets)
   useEffect(() => {
+    if (isOffline) return;
     let cancelled = false;
     const poll = () => {
       fetchFinanceSyncStatus()
@@ -684,7 +687,7 @@ export function FinanceScreenerPanel({
       window.clearInterval(timer);
       window.removeEventListener("finance-sync-started", poll);
     };
-  }, [isBgRunning, runQuery]);
+  }, [isBgRunning, runQuery, isOffline]);
 
   function handleApplyPreset(preset: ScreenerPreset, nextMode: "strict" | "relaxed" = presetMode) {
     setActivePresetId(preset.id);
@@ -2043,7 +2046,8 @@ export function FinanceScreenerPanel({
                   value={fillBatchSize}
                   onChange={e => setFillBatchSize(Number(e.target.value))}
                   aria-label="Nombre de titres à compléter"
-                  disabled={fillingMissing || isBgRunning}
+                  disabled={fillingMissing || isBgRunning || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   {[25, 50, 100].map(n => (
                     <option key={n} value={n}>
@@ -2055,8 +2059,12 @@ export function FinanceScreenerPanel({
                   type="button"
                   className={styles.secondaryBtn}
                   onClick={() => void handleFillMissing()}
-                  disabled={fillingMissing || isBgRunning}
-                  title={`Charge en arrière-plan les cours et fondamentaux EODHD d'un lot de titres sans données correspondant aux filtres actuels (≈ ${(Math.min(fillBatchSize, missingCount) * 11).toLocaleString("fr-FR")} calls EODHD : 1 historique + 10 fondamentaux par titre)`}
+                  disabled={fillingMissing || isBgRunning || isOffline}
+                  title={
+                    isOffline
+                      ? OFFLINE_DISABLED_REASON
+                      : `Charge en arrière-plan les cours et fondamentaux EODHD d'un lot de titres sans données correspondant aux filtres actuels (≈ ${(Math.min(fillBatchSize, missingCount) * 11).toLocaleString("fr-FR")} calls EODHD : 1 historique + 10 fondamentaux par titre)`
+                  }
                 >
                   {fillingMissing || isBgRunning ? <LoaderCircle size={13} className="spin" /> : <Database size={13} />}
                   <span>

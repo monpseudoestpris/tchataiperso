@@ -44,11 +44,14 @@ MAX_GENERATED_IMAGES = 200
 IMAGE_ASPECT_RATIOS = {"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"}
 MAX_GENERATED_SOUNDS = 200
 SOUND_OUTPUT_FORMATS = [
-    {"id": "mp3_44100_128", "name": "MP3 44.1 kHz (128 kbps — Recommandé)", "mime": "audio/mpeg", "ext": "mp3"},
+    {"id": "mp3_48000_192", "name": "MP3 48 kHz (192 kbps — Studio Vertex AI)", "mime": "audio/mpeg", "ext": "mp3"},
+    {"id": "mp3_44100_128", "name": "MP3 44.1 kHz (128 kbps — Standard)", "mime": "audio/mpeg", "ext": "mp3"},
     {"id": "mp3_44100_192", "name": "MP3 44.1 kHz (192 kbps — Haute fidélité)", "mime": "audio/mpeg", "ext": "mp3"},
     {"id": "mp3_44100_96", "name": "MP3 44.1 kHz (96 kbps — Léger)", "mime": "audio/mpeg", "ext": "mp3"},
     {"id": "mp3_44100_64", "name": "MP3 44.1 kHz (64 kbps — Ultra léger)", "mime": "audio/mpeg", "ext": "mp3"},
-    {"id": "pcm_44100", "name": "WAV / PCM 44.1 kHz (Non compressé)", "mime": "audio/wav", "ext": "wav"},
+    {"id": "wav_48000", "name": "WAV 48 kHz Stéréo (Non compressé — Lyria)", "mime": "audio/wav", "ext": "wav"},
+    {"id": "wav_24000", "name": "WAV 24 kHz (Studio Voix — Gemini TTS / Chirp 3)", "mime": "audio/wav", "ext": "wav"},
+    {"id": "pcm_44100", "name": "WAV / PCM 44.1 kHz (Non compressé — ElevenLabs)", "mime": "audio/wav", "ext": "wav"},
 ]
 
 
@@ -144,23 +147,44 @@ def generated_image_json(item: GeneratedImage) -> dict:
     }
 
 
+from .google_audio_vertex import ELEVEN_MUSIC_MODELS, GOOGLE_MUSIC_MODELS, is_google_audio_model
+
 MUSIC_MODELS = [
-    {"id": "music_v1", "name": "Eleven Music v1 (Standard — Recommandé)", "badge": "v1"},
-    {"id": "music_v2_5", "name": "Eleven Music v2.5 (Studio — Haute fidélité)", "badge": "v2.5"},
+    {"id": m["id"], "name": m["name"], "badge": m["badge"], "provider": m["provider"]}
+    for m in (*GOOGLE_MUSIC_MODELS, *ELEVEN_MUSIC_MODELS)
 ]
 
 
+def _parse_sound_metadata(raw_json: str | None) -> dict:
+    if not raw_json or not isinstance(raw_json, str):
+        return {}
+    try:
+        import json as _json_mod
+        parsed = _json_mod.loads(raw_json)
+        return parsed if isinstance(parsed, dict) else {}
+    except ValueError:
+        return {}
+
+
 def generated_sound_json(item: GeneratedSound) -> dict:
+    metadata = _parse_sound_metadata(getattr(item, "metadata_json", None))
+    model_id = getattr(item, "model_id", None)
+    sound_type = getattr(item, "sound_type", "sound_effect") or "sound_effect"
+    provider = metadata.get("provider") or (
+        "google_vertex" if (sound_type == "voice" or is_google_audio_model(model_id)) else "elevenlabs"
+    )
     return {
         "id": item.id,
-        "sound_type": getattr(item, "sound_type", "sound_effect") or "sound_effect",
+        "sound_type": sound_type,
         "prompt": item.prompt,
         "duration_seconds": item.duration_seconds,
         "prompt_influence": item.prompt_influence,
         "output_format": item.output_format,
         "loop": bool(item.loop),
         "instrumental": getattr(item, "instrumental", None),
-        "model_id": getattr(item, "model_id", None),
+        "model_id": model_id,
+        "provider": provider,
+        "metadata": metadata,
         "filename": item.filename,
         "mime_type": item.mime_type,
         "size": item.size,

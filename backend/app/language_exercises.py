@@ -87,11 +87,13 @@ def build_advanced_quiz(
             continue
 
         # Texte à trous : masquer le mot cible dans la phrase d'exemple (sinon un mot significatif)
-        bare_term = re.sub(r"^(the|a|an|le|la|les|l'|un|une|el|la|los|las|der|die|das|il|lo|i|gli)\s+", "", w["term"], flags=re.IGNORECASE).strip()
+        article_re = r"^(the|a|an|le|la|les|l'|un|une|el|la|los|las|der|die|das|il|lo|i|gli)\s+"
+        bare_term = re.sub(article_re, "", w["term"], flags=re.IGNORECASE).strip()
         target_word = ""
         masked = ""
-        if bare_term and re.search(re.escape(bare_term), example, flags=re.IGNORECASE):
-            match = re.search(re.escape(bare_term), example, flags=re.IGNORECASE)
+        if bare_term:
+            pattern = rf"(?<!\w){re.escape(bare_term)}(?!\w)"
+            match = re.search(pattern, example, flags=re.IGNORECASE)
             if match:
                 target_word = match.group(0)
                 masked = example[: match.start()] + "___" + example[match.end() :]
@@ -104,8 +106,9 @@ def build_advanced_quiz(
             target_word = re.sub(r"^[.,!?;:«»\"'()]+|[.,!?;:«»\"'()]+$", "", pick)
             masked = example.replace(target_word, "___", 1)
 
-        others = [o["term"] for o in pool if o is not w]
-        distractors = rng.sample(others, k=min(3, len(others))) if others else []
+        raw_others = [re.sub(article_re, "", o["term"], flags=re.IGNORECASE).strip() or o["term"] for o in pool if o is not w]
+        unique_others = [o for o in dict.fromkeys(raw_others) if o.casefold() != target_word.casefold()]
+        distractors = rng.sample(unique_others, k=min(3, len(unique_others))) if unique_others else []
         options = [target_word, *distractors]
         rng.shuffle(options)
         items.append(

@@ -29,6 +29,7 @@ import {
 } from "@/lib/flashback/methodoApi";
 import { DifficultySlider10 } from "./DifficultySlider10";
 import { MathText, SmartMathContent } from "./RichMarkdownMath";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import mStyles from "./MethodoAutomatismesPanel.module.css";
 import styles from "./StudioShell.module.css";
 
@@ -76,6 +77,7 @@ export function MethodoAutomatismesPanel({
   const [customPitfall, setCustomPitfall] = useState("");
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const { isOffline } = useOfflineMode();
 
   // Drill Flash Réflexe state
   const [drillQueue, setDrillQueue] = useState<string[]>([]);
@@ -274,7 +276,8 @@ export function MethodoAutomatismesPanel({
               type="button"
               className={styles.btnPrimary}
               onClick={() => handleGenerate(cards.length > 0)}
-              disabled={loading}
+              disabled={loading || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             >
               {loading ? (
                 <>
@@ -387,6 +390,8 @@ export function MethodoAutomatismesPanel({
           <button
             type="button"
             className={styles.btnPrimary}
+            disabled={isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             onClick={() => handleGenerate(false)}
           >
             <Sparkles size={15} aria-hidden="true" />

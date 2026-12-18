@@ -18,6 +18,7 @@ import { ChatDiagramBlock, diagramKindFromClass } from "@/components/diagrams/Ch
 import { formatAnchorShortLabel } from "@/lib/flashback/citationFormat";
 import { getCourseHtmlExportUrl } from "@/lib/flashback/courseDocuments";
 import { renderLatexToHtml, splitTextWithMath } from "@/lib/flashback/latexMathPreview";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { RichMarkdownMath } from "./RichMarkdownMath";
 import styles from "./PrestigeCourseHtmlView.module.css";
 
@@ -213,6 +214,7 @@ function CourseYoutubeCard({
 }) {
   const [playing, setPlaying] = useState(false);
   const [startSeconds, setStartSeconds] = useState(initialStart);
+  const { isOffline } = useOfflineMode();
 
   const safeStart = Math.max(0, Math.floor(startSeconds));
   const embedSrc = `https://www.youtube-nocookie.com/embed/${videoId}?start=${safeStart}&autoplay=1&rel=0`;
@@ -238,7 +240,7 @@ function CourseYoutubeCard({
       )}
       {summaryText && <p className={styles.youtubeSummary}>{summaryText}</p>}
 
-      {playing ? (
+      {playing && !isOffline ? (
         <div className={styles.youtubePlayerWrap}>
           <iframe
             key={`${videoId}-${safeStart}`}
@@ -274,10 +276,18 @@ function CourseYoutubeCard({
         <button
           type="button"
           className={styles.youtubePlayBtn}
+          disabled={isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
           onClick={() => setPlaying((prev) => !prev)}
         >
           <Play size={13} aria-hidden="true" />
-          <span>{playing ? "Masquer le lecteur" : "Regarder la vidéo ici"}</span>
+          <span>
+            {isOffline
+              ? "Lecteur YouTube hors-ligne (résumé ci-dessus disponible)"
+              : playing
+                ? "Masquer le lecteur"
+                : "Regarder la vidéo ici"}
+          </span>
         </button>
         <a
           href={watchUrl}

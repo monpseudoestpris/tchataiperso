@@ -33,6 +33,7 @@ import {
   type RecitationVerdict,
 } from "@/lib/flashback/recitationApi";
 import { synthesizeSpeech } from "@/lib/voice-api";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { formatHistoryDate } from "./GenerationHistoryPicker";
 import rStyles from "./RecitationLab.module.css";
 import { MathText, RichMarkdownMath } from "./RichMarkdownMath";
@@ -186,6 +187,7 @@ function RecitationLabScoped({
   const [ttsAutoEnabled, setTtsAutoEnabled] = useState<boolean>(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [ttsLoadingMsgId, setTtsLoadingMsgId] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   const draftStorageId = `clair:recite:draft:${themeId}:${activeSession?.id ?? "new"}`;
   const [draftState, setDraftState] = useState<{ scope: string; value: string }>(() => ({
@@ -584,7 +586,8 @@ function RecitationLabScoped({
             <button
               type="button"
               className={styles.btnPrimary}
-              disabled={turnBusy !== null || sessionOpening}
+              disabled={turnBusy !== null || sessionOpening || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               onClick={() => void executeTurn("start")}
             >
               {turnBusy === "start" ? (
@@ -908,20 +911,20 @@ function RecitationLabScoped({
               <textarea
                 className={rStyles.answerTextarea}
                 rows={3}
-                placeholder="Récite avec tes propres mots ou dicte au micro (Ctrl+Entrée pour envoyer)…"
+                placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Récite avec tes propres mots ou dicte au micro (Ctrl+Entrée pour envoyer)…"}
                 value={draft}
-                disabled={turnBusy !== null}
+                disabled={turnBusy !== null || isOffline}
                 onChange={(e) => updateDraft(e.target.value)}
                 onKeyDown={(ev) => {
-                  if ((ev.ctrlKey || ev.metaKey) && (ev.code === "Enter" || ev.code === "NumpadEnter")) {
+                  if ((ev.ctrlKey || ev.metaKey) && (ev.code === "Enter" || ev.code === "NumpadEnter") && !isOffline) {
                     ev.preventDefault();
                     void executeTurn("answer");
                   }
                 }}
               />
               <VoiceRecorderButton
-                disabled={turnBusy !== null}
-                sttEnabled={sttEnabled}
+                disabled={turnBusy !== null || isOffline}
+                sttEnabled={sttEnabled && !isOffline}
                 language={sttLanguage}
                 onTranscribed={(txt) =>
                   updateDraft(draft.trim() ? `${draft.trimEnd()} ${txt}` : txt)
@@ -935,9 +938,9 @@ function RecitationLabScoped({
                 <button
                   type="button"
                   className={styles.btnSecondary}
-                  disabled={turnBusy !== null}
+                  disabled={turnBusy !== null || isOffline}
                   onClick={() => void executeTurn("hint")}
-                  title="Obtenir un indice progressif sans révéler la réponse complète"
+                  title={isOffline ? OFFLINE_DISABLED_REASON : "Obtenir un indice progressif sans révéler la réponse complète"}
                 >
                   {turnBusy === "hint" ? (
                     <Loader2 size={14} className={styles.spin} aria-hidden="true" />
@@ -949,9 +952,9 @@ function RecitationLabScoped({
                 <button
                   type="button"
                   className={styles.btnSecondary}
-                  disabled={turnBusy !== null}
+                  disabled={turnBusy !== null || isOffline}
                   onClick={() => void executeTurn("skip")}
-                  title="Passer à la notion suivante du cours"
+                  title={isOffline ? OFFLINE_DISABLED_REASON : "Passer à la notion suivante du cours"}
                 >
                   {turnBusy === "skip" ? (
                     <Loader2 size={14} className={styles.spin} aria-hidden="true" />
@@ -967,7 +970,8 @@ function RecitationLabScoped({
                 <button
                   type="button"
                   className={styles.btnPrimary}
-                  disabled={!draft.trim() || turnBusy !== null}
+                  disabled={!draft.trim() || turnBusy !== null || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => void executeTurn("answer")}
                 >
                   {turnBusy === "answer" ? (

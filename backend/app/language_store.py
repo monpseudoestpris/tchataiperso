@@ -46,7 +46,15 @@ def get_owned_profile(db: Session, user_id: str, profile_id: str) -> LanguagePro
     )
 
 
-def upsert_profile(db: Session, user_id: str, *, language: str, variant: str | None, level: str) -> LanguageProfile:
+def upsert_profile(
+    db: Session,
+    user_id: str,
+    *,
+    language: str,
+    variant: str | None,
+    level: str,
+    daily_goal_xp: int | None = None,
+) -> LanguageProfile:
     lang = get_language(language)
     if lang is None:
         raise ValueError("Langue non prise en charge.")
@@ -55,11 +63,20 @@ def upsert_profile(db: Session, user_id: str, *, language: str, variant: str | N
         select(LanguageProfile).where(LanguageProfile.user_id == user_id, LanguageProfile.language == lang.code)
     )
     if profile is None:
-        profile = LanguageProfile(user_id=user_id, language=lang.code, variant=resolved.id, level=level, gamification_json={})
+        profile = LanguageProfile(
+            user_id=user_id,
+            language=lang.code,
+            variant=resolved.id,
+            level=level,
+            daily_goal_xp=max(10, min(200, int(daily_goal_xp))) if daily_goal_xp is not None else 30,
+            gamification_json={},
+        )
         db.add(profile)
     else:
         profile.variant = resolved.id
         profile.level = level
+        if daily_goal_xp is not None:
+            profile.daily_goal_xp = max(10, min(200, int(daily_goal_xp)))
     db.flush()
     return profile
 

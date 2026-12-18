@@ -56,6 +56,7 @@ import { FinanceMoatPanel } from "@/components/finance-moat-panel";
 import { FinanceSlidesPanel } from "@/components/finance-slides-panel";
 import { FinancePeersPanel } from "@/components/finance-peers-panel";
 import { FinanceNewsPanel } from "@/components/finance-news-panel";
+import { FinanceJournalPanel } from "@/components/finance-journal-panel";
 import { FinanceReportsPanel } from "@/components/finance-reports-panel";
 import { FinancePortfolioGenerator } from "@/components/finance-portfolio-generator";
 import { FinancePortfolioPanel } from "@/components/finance-portfolio-panel";
@@ -77,6 +78,9 @@ import { FinanceWatchlistTable } from "@/components/finance-watchlist-table";
 import { loadSavedWatchlistColumns, saveWatchlistColumns } from "@/lib/finance-watchlist-columns";
 import { buildStandaloneStudioHref } from "@/lib/studio-standalone-registry";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { QuitAppButton } from "@/components/quit-app-modal";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -151,6 +155,7 @@ import {
   renameWatchlist,
   reorderWatchlistItems,
   seedDefaultWatchlist,
+  searchFinanceCatalog,
   updateCustomIndicator,
   updateWatchlistItemNote,
   type AnnualComputedHistoryResponse,
@@ -180,6 +185,7 @@ import {
 export type FinanceMainTab =
   | "sectors"
   | "search_indices"
+  | "journal"
   | "fundamentals"
   | "chart_tech"
   | "screener"
@@ -512,6 +518,7 @@ export function FinanceModal({
     backdropFsAttr: modalBackdropFsAttr,
     modalFsAttr: modalContainerFsAttr,
   } = useStudioFullscreen(false);
+  const { isOffline } = useOfflineMode();
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
   const [dividendsBySymbol, setDividendsBySymbol] = useState<
     Record<string, { items: StockDividendItem[]; currency: string }>
@@ -747,15 +754,15 @@ export function FinanceModal({
     if (targetQuery) {
       void openFetchRef.current.loadDetails(targetQuery);
     } else if (!openFetchRef.current.hasData && initialMainTab !== "screener") {
-      // Default to Air Liquide if no initial query
-      void openFetchRef.current.loadDetails("Air Liquide");
+      // Default to Air Liquide if no initial query; offline fallback to first local warehouse symbol if absent
+      void openFetchRef.current.loadDetails("Air Liquide", { fallbackToFirstLocal: true });
     }
   }, [isOpen, initialQuery, initialData, initialMainTab]);
 
   // Suit l'état en direct de la synchro auto en arrière-plan tant que la modale Finances est ouverte
   const isBgSyncRunning = Boolean(syncProgress?.is_running);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isOffline) return;
     let cancelled = false;
     const poll = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
@@ -789,7 +796,7 @@ export function FinanceModal({
       document.removeEventListener("visibilitychange", handleVisibility);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, isBgSyncRunning]);
+  }, [isOpen, isBgSyncRunning, isOffline]);
 
   // Handle escape key
   useEffect(() => {
@@ -848,7 +855,7 @@ export function FinanceModal({
   // Poll léger et non bloquant de la synchro arrière-plan du titre courant
   const activeSyncSymbol = tickerSyncStatus?.syncing ? tickerSyncStatus.canonical_symbol : null;
   useEffect(() => {
-    if (!isOpen || !activeSyncSymbol) return;
+    if (!isOpen || !activeSyncSymbol || isOffline) return;
     let cancelled = false;
     let polls = 0;
     const maxPolls = 40; // ~60 s max
@@ -896,9 +903,10 @@ export function FinanceModal({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [isOpen, activeSyncSymbol]);
+  }, [isOpen, activeSyncSymbol, isOffline]);
 
   async function loadWorkspaceData(forceRefreshWatchlist = false, targetListId?: string | null) {
+    const effectiveRefreshWatchlist = isOffline ? false : forceRefreshWatchlist;
     setWatchlistLoading(true);
     try {
       const alreadySeeded =
@@ -914,11 +922,11 @@ export function FinanceModal({
         !alreadySeeded,
         true,
         listParam,
-        forceRefreshWatchlist,
+        effectiveRefreshWatchlist,
         watchlistTimeframe,
       ).catch(async () => {
         if (listParam) {
-          return fetchWatchlistState(!alreadySeeded, true, null, forceRefreshWatchlist, watchlistTimeframe);
+          return fetchWatchlistState(!alreadySeeded, true, null, effectiveRefreshWatchlist, watchlistTimeframe);
         }
         throw new Error("Impossible de charger les listes de suivi depuis la base de données.");
       });
@@ -939,7 +947,7 @@ export function FinanceModal({
 
       const [inds, idxRes] = await Promise.all([
         fetchCustomIndicators().catch(() => null),
-        fetchPrincipalIndices(true).catch(() => null),
+        fetchPrincipalIndices(!isOffline).catch(() => null),
       ]);
       if (inds) setCustomIndicators(inds);
       if (idxRes) {
@@ -1055,6 +1063,7 @@ export function FinanceModal({
         if (cachedPerfRes.warehouse) setWarehouseStats(cachedPerfRes.warehouse);
       }
       if (
+        !isOffline &&
         compRes.constituents.length > 0 &&
         compRes.constituents.length <= 120 &&
         (cachedPerfRes?.summary.loaded_count ?? 0) < compRes.constituents.length
@@ -1140,7 +1149,7 @@ export function FinanceModal({
   function handleOpenMinorTier() {
     if (minorQuotesLoaded) return;
     setMinorQuotesLoaded(true);
-    fetchPrincipalIndices(true, "all")
+    fetchPrincipalIndices(!isOffline, "all")
       .then(r => {
         setIndices(r.indices || []);
         setWarehouseStats(r.warehouse || null);
@@ -1202,7 +1211,7 @@ export function FinanceModal({
     if (!symbolTarget) return;
     const tf = tab.timeframe;
     if (tf === "1d" || tf === "1w") {
-      if (intradayBarsByRange[tf]) return;
+      if (intradayBarsByRange[tf] || isOffline) return;
       setRangeLoading(true);
       try {
         const res = await fetchFinanceDetails(symbolTarget, tf);
@@ -1236,12 +1245,12 @@ export function FinanceModal({
 
   async function loadDetails(
     searchTarget: string,
-    options?: { silent?: boolean; backgroundSync?: boolean },
+    options?: { silent?: boolean; backgroundSync?: boolean; fallbackToFirstLocal?: boolean },
   ) {
     const q = searchTarget.trim();
     if (!q) return;
     const silent = Boolean(options?.silent);
-    const useBackgroundSync = options?.backgroundSync ?? true;
+    const useBackgroundSync = !isOffline && (options?.backgroundSync ?? true);
     const seq = ++tickerRequestSeqRef.current;
 
     if (!silent) {
@@ -1254,7 +1263,7 @@ export function FinanceModal({
       try {
         const widestDaily = getWidestDailyRange(chartTabs);
         const activeTf = activeChartTab.timeframe;
-        const needsIntraday = activeTf === "1d" || activeTf === "1w";
+        const needsIntraday = !isOffline && (activeTf === "1d" || activeTf === "1w");
         const [dailyRes, intradayRes] = await Promise.all([
           fetchFinanceDetails(q, widestDaily, false, useBackgroundSync, ctrl.signal),
           needsIntraday
@@ -1276,6 +1285,21 @@ export function FinanceModal({
       } catch (err: unknown) {
         if (seq !== tickerRequestSeqRef.current) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
+        if (options?.fallbackToFirstLocal) {
+          const wlCandidate = watchlist[0]?.eod_ticker || watchlist[0]?.yahoo_symbol || watchlist[0]?.symbol;
+          if (wlCandidate && wlCandidate.toUpperCase() !== q.toUpperCase()) {
+            setQuery(watchlist[0]?.name || wlCandidate);
+            void loadDetails(wlCandidate, { backgroundSync: false });
+            return;
+          }
+          const catItems = await searchFinanceCatalog("", 5).catch(() => []);
+          const firstLocal = catItems.find(it => it.eod_ticker && it.eod_ticker.toUpperCase() !== q.toUpperCase());
+          if (firstLocal?.eod_ticker) {
+            setQuery(firstLocal.name || firstLocal.eod_ticker);
+            void loadDetails(firstLocal.eod_ticker, { backgroundSync: false });
+            return;
+          }
+        }
         setError(
           err instanceof Error
             ? err.message
@@ -1604,13 +1628,19 @@ export function FinanceModal({
   const rawTabBars = useMemo(() => {
     if (!data) return [];
     const tf = activeChartTab.timeframe;
-    if (tf === "1d" || tf === "1w") {
-      return intradayBarsByRange[tf] ?? [];
-    }
     const sourceDaily = dailyBars.length > 0 ? dailyBars : data.eod_bars || [];
+    if (tf === "1d" || tf === "1w") {
+      const cachedIntraday = intradayBarsByRange[tf];
+      if (cachedIntraday && cachedIntraday.length > 0) return cachedIntraday;
+      if (isOffline) {
+        const fallbackCount = tf === "1d" ? 5 : 10;
+        return sourceDaily.length > fallbackCount ? sourceDaily.slice(-fallbackCount) : sourceDaily;
+      }
+      return [];
+    }
     const limit = DAILY_RANGE_BAR_LIMITS[tf];
     return sourceDaily.length > limit ? sourceDaily.slice(-limit) : sourceDaily;
-  }, [data, activeChartTab.timeframe, intradayBarsByRange, dailyBars]);
+  }, [data, activeChartTab.timeframe, intradayBarsByRange, dailyBars, isOffline]);
 
   const filteredBars = useMemo(() => {
     if (rawTabBars.length === 0) return [];
@@ -2206,6 +2236,8 @@ export function FinanceModal({
             />
 
             <div className="finance-modal-header-actions">
+              <OfflineModeToggle variant="compact" />
+              <QuitAppButton variant="compact" />
               <FinanceHeaderSyncPill
                 syncProgress={syncProgress}
                 tickerSyncStatus={tickerSyncStatus}
@@ -2368,6 +2400,17 @@ export function FinanceModal({
               >
                 <Flame size={15} />
                 <span className="finance-main-tab-label">Secteurs</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === "journal"}
+                className={`finance-main-tab-btn ${mainTab === "journal" ? "active" : ""}`}
+                onClick={() => switchMainTab("journal")}
+                title="Le Journal de la Bourse : Actualités EODHD de vos entreprises & indices suivis + Presse financière SearXNG"
+              >
+                <Newspaper size={15} />
+                <span className="finance-main-tab-label">Journal Bourse</span>
               </button>
             </div>
 
@@ -2688,10 +2731,26 @@ export function FinanceModal({
               </div>
             )}
 
-            {mainTab !== "sectors" && mainTab !== "search_indices" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "earnings" && mainTab !== "insiders" && mainTab !== "thematic_reports" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
+            {mainTab !== "sectors" && mainTab !== "search_indices" && mainTab !== "journal" && mainTab !== "screener" && mainTab !== "portfolio" && mainTab !== "earnings" && mainTab !== "insiders" && mainTab !== "thematic_reports" && mainTab !== "data_sync" && mainTab !== "trading_game" && mainTab !== "backtest" && loading && !data && (
               <div className="finance-modal-loading">
                 <LoaderCircle size={36} className="spin text-emerald" />
                 <p>Téléchargement des cours live et des états financiers (EOD Historical Data)…</p>
+              </div>
+            )}
+
+            {/* ONGLET : Le Journal de la Bourse */}
+            {(mainTab === "journal" || mountedMainTabs.journal) && (
+              <div hidden={mainTab !== "journal"}>
+                <FinanceJournalPanel
+                  onOpenStock={async (target, displayName, openTab) => {
+                    setQuery(displayName || target);
+                    setMainTab(openTab);
+                    await loadDetails(target);
+                    window.requestAnimationFrame(() => {
+                      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    });
+                  }}
+                />
               </div>
             )}
 
@@ -4033,8 +4092,8 @@ export function FinanceModal({
                 type="button"
                 className="finance-insert-btn"
                 onClick={insertIntoChat}
-                disabled={!data}
-                title="Poser une question sur cette action dans la discussion courante"
+                disabled={!data || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Poser une question sur cette action dans la discussion courante"}
               >
                 <MessageSquarePlus size={14} />
                 <span>Poser une question à l&apos;IA</span>

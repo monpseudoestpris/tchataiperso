@@ -82,3 +82,145 @@ test("StudioShell, QuizStepViewer, StemExerciseLab and CourseTripleViewer wire O
   assert.match(stemLab, /onOpenOscours/);
   assert.match(courseViewer, /onOpenOscours/);
 });
+
+function loadOscoursDiagnostic() {
+  const fullPath = path.join(frontendRoot, "lib/flashback/oscoursDiagnostic.ts");
+  const src = fs.readFileSync(fullPath, "utf8");
+  const { outputText } = ts.transpileModule(src, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  });
+  const mod = { exports: {} };
+  const fn = new Function("exports", "module", outputText);
+  fn(mod.exports, mod);
+  return mod.exports;
+}
+
+const { evaluateOscoursDiagnostic, buildDiagnosticSourceContext } = loadOscoursDiagnostic();
+
+const SAMPLE_DIAG_QUESTIONS = [
+  {
+    id: "diag_1",
+    level: "base",
+    concept_tag: "Définition",
+    question: "Q1",
+    choices: ["A", "B", "C"],
+    correct_index: 0,
+    explanation: "Exp 1",
+  },
+  {
+    id: "diag_2",
+    level: "concept",
+    concept_tag: "Pente",
+    question: "Q2",
+    choices: ["A", "B", "C"],
+    correct_index: 1,
+    explanation: "Exp 2",
+  },
+  {
+    id: "diag_3",
+    level: "application",
+    concept_tag: "Calcul simple",
+    question: "Q3",
+    choices: ["A", "B", "C"],
+    correct_index: 2,
+    explanation: "Exp 3",
+  },
+  {
+    id: "diag_4",
+    level: "nuance",
+    concept_tag: "Piège signe",
+    question: "Q4",
+    choices: ["A", "B", "C"],
+    correct_index: 0,
+    explanation: "Exp 4",
+  },
+];
+
+test("evaluateOscoursDiagnostic classifies 4/4 and 3/4 (0 dont_know) as all_good", () => {
+  const perfect = evaluateOscoursDiagnostic(SAMPLE_DIAG_QUESTIONS, {
+    diag_1: 0,
+    diag_2: 1,
+    diag_3: 2,
+    diag_4: 0,
+  });
+  assert.equal(perfect.verdict, "all_good");
+  assert.equal(perfect.score, 4);
+  assert.equal(perfect.dontKnowCount, 0);
+  assert.equal(perfect.recommendedEntryMode, "course_ok_exos_hard");
+  assert.equal(perfect.masteredConcepts.length, 4);
+  assert.equal(perfect.weakConcepts.length, 0);
+
+  const almost = evaluateOscoursDiagnostic(SAMPLE_DIAG_QUESTIONS, {
+    diag_1: 0,
+    diag_2: 1,
+    diag_3: 2,
+    diag_4: 1,
+  });
+  assert.equal(almost.verdict, "all_good");
+  assert.equal(almost.score, 3);
+  assert.deepEqual(almost.weakConcepts, ["Piège signe"]);
+  assert.equal(almost.recommendedEntryMode, "specific_concept");
+});
+
+test("evaluateOscoursDiagnostic classifies 2/4 or 3/4 with dont_know as partial", () => {
+  const twoOfFour = evaluateOscoursDiagnostic(SAMPLE_DIAG_QUESTIONS, {
+    diag_1: 0,
+    diag_2: 1,
+    diag_3: 0,
+    diag_4: "dont_know",
+  });
+  assert.equal(twoOfFour.verdict, "partial");
+  assert.equal(twoOfFour.score, 2);
+  assert.equal(twoOfFour.dontKnowCount, 1);
+  assert.deepEqual(twoOfFour.masteredConcepts, ["Définition", "Pente"]);
+  assert.deepEqual(twoOfFour.weakConcepts, ["Calcul simple", "Piège signe"]);
+  assert.equal(twoOfFour.recommendedEntryMode, "specific_concept");
+
+  const threeWithDontKnow = evaluateOscoursDiagnostic(SAMPLE_DIAG_QUESTIONS, {
+    diag_1: 0,
+    diag_2: 1,
+    diag_3: 2,
+    diag_4: "dont_know",
+  });
+  assert.equal(threeWithDontKnow.verdict, "partial");
+  assert.equal(threeWithDontKnow.dontKnowCount, 1);
+
+  const ctx = buildDiagnosticSourceContext(twoOfFour);
+  assert.equal(ctx.diagnostic_verdict, "partial");
+  assert.deepEqual(ctx.weak_concepts, ["Calcul simple", "Piège signe"]);
+});
+
+test("evaluateOscoursDiagnostic classifies 0/4 or 1/4 as from_scratch", () => {
+  const zero = evaluateOscoursDiagnostic(SAMPLE_DIAG_QUESTIONS, {
+    diag_1: "dont_know",
+    diag_2: "dont_know",
+    diag_3: "dont_know",
+    diag_4: "dont_know",
+  });
+  assert.equal(zero.verdict, "from_scratch");
+  assert.equal(zero.score, 0);
+  assert.equal(zero.dontKnowCount, 4);
+  assert.equal(zero.recommendedEntryMode, "from_scratch");
+
+  const one = evaluateOscoursDiagnostic(SAMPLE_DIAG_QUESTIONS, {
+    diag_1: 0,
+    diag_2: 0,
+    diag_3: 0,
+    diag_4: 2,
+  });
+  assert.equal(one.verdict, "from_scratch");
+  assert.equal(one.score, 1);
+  assert.equal(one.recommendedEntryMode, "from_scratch");
+});
+
+test("OscoursPanel mounts OscoursDiagnosticCard at the top of the entry screen", () => {
+  const panelSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/flashback/OscoursPanel.tsx"),
+    "utf8",
+  );
+  assert.match(panelSrc, /<OscoursDiagnosticCard/);
+});

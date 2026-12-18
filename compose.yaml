@@ -33,6 +33,7 @@ services:
       DATABASE_URL: postgresql+psycopg://tchat:${POSTGRES_PASSWORD}@clair-db:5432/tchat
       APP_DATA_DIR: /app/data
       FINANCE_DATA_DIR: /app/finance_data
+      FINANCE_BACKUP_DIR: /app/finance_backups
       BRAIN_DATA_DIR: /app/brain_data
       # L'environnement du shell est prioritaire sur .env (clés cloud injectées).
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -78,6 +79,7 @@ services:
     volumes:
       - uploads_data:/app/data
       - finance_data:/app/finance_data
+      - ./data/finance_backups:/app/finance_backups
       - brain_data:/app/brain_data
       - ~/.config/gcloud/application_default_credentials.json:/run/secrets/gcp-adc.json:ro
     ports:

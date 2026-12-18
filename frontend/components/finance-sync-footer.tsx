@@ -11,6 +11,7 @@ import {
 } from "@/lib/api";
 
 import styles from "./finance-sync-panel.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 function fmt(n: number | null | undefined): string {
   return n == null ? "—" : n.toLocaleString("fr-FR");
@@ -41,6 +42,7 @@ export function FinanceSyncFooter({
   const [report, setReport] = useState<EodhdUsageReport | null>(null);
   const [loadingUsage, setLoadingUsage] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   const loadUsage = useCallback(async () => {
     setLoadingUsage(true);
@@ -242,9 +244,9 @@ export function FinanceSyncFooter({
               <button
                 type="button"
                 className={yahooRemaining > 0 ? styles.primaryBtn : styles.ghostBtn}
-                disabled={disabled || !warehouseSources.eodhd_configured}
+                disabled={disabled || isOffline || !warehouseSources.eodhd_configured}
                 onClick={() => onUpgradeWarehouse(false)}
-                title="Remplace uniquement les cours et états financiers encore issus de Yahoo Finance par des données EODHD"
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Remplace uniquement les cours et états financiers encore issus de Yahoo Finance par des données EODHD"}
               >
                 {isSyncActive ? <LoaderCircle size={12} className="spin" /> : <RefreshCw size={12} />}
                 <span>Migrer Yahoo → EODHD ({yahooRemaining})</span>
@@ -252,9 +254,9 @@ export function FinanceSyncFooter({
               <button
                 type="button"
                 className={styles.ghostBtn}
-                disabled={disabled || !warehouseSources.eodhd_configured}
+                disabled={disabled || isOffline || !warehouseSources.eodhd_configured}
                 onClick={() => onUpgradeWarehouse(true)}
-                title="Re-télécharge tous les états financiers de l'entrepôt depuis EODHD et réindexe le Screener"
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Re-télécharge tous les états financiers de l'entrepôt depuis EODHD et réindexe le Screener"}
               >
                 <Database size={12} />
                 <span>Tout réactualiser (EODHD)</span>

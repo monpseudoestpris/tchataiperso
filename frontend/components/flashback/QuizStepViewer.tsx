@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { computeCorrectStreak } from "@/lib/flashback/quizStreak";
 import { SPRING_BOUNCY, SPRING_SMOOTH, SPRING_SNAPPY, TAP_SCALE } from "@/lib/flashback/motion";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { SmartMathContent } from "./RichMarkdownMath";
 import styles from "./StudioShell.module.css";
 import wStyles from "./WorkshopsPanel.module.css";
@@ -47,27 +48,32 @@ const VISUALLY_HIDDEN: React.CSSProperties = {
 export function QuizStepViewer({
   themeId,
   sessionId,
+  replayNonce = 0,
   questions,
   answers,
   finalScore,
   onSelectAnswer,
   onSubmitAll,
+  onReplay,
   onQuestionPatched,
   onOpenOscours,
   onError,
 }: {
   themeId: string;
   sessionId: string | null;
+  replayNonce?: number;
   questions: StepQuizQuestion[];
   answers: Record<string, string>;
   finalScore: number | null;
   onSelectAnswer: (questionId: string, choice: string) => void;
   onSubmitAll: () => Promise<void>;
+  onReplay?: () => void;
   onQuestionPatched: (questionId: string, patched: StepQuizQuestion) => void;
   onOpenOscours?: (topic: string, context: Record<string, unknown>) => void;
   onError: (msg: string) => void;
 }) {
-  const sessionScope = sessionId ?? "__default__";
+  const { isOffline } = useOfflineMode();
+  const sessionScope = `${sessionId ?? "__default__"}:${replayNonce}`;
   const [stepState, setStepState] = useState<{
     scope: string;
     idx: number;
@@ -267,6 +273,8 @@ export function QuizStepViewer({
             type="button"
             className={styles.btnGhost}
             style={{ padding: "0.24rem 0.55rem", fontSize: "0.78rem" }}
+            disabled={isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             onClick={() =>
               setStepState({
                 scope: sessionScope,
@@ -402,7 +410,8 @@ export function QuizStepViewer({
                   type="button"
                   className={styles.btnPrimary}
                   style={{ padding: "0.3rem 0.75rem", fontSize: "0.8rem" }}
-                  disabled={checking}
+                  disabled={checking || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => void handleRunAiCheck()}
                 >
                   {checking ? "Vérification IA..." : "Vérifier & corriger"}
@@ -579,7 +588,19 @@ export function QuizStepViewer({
                 Enregistrer mon score ({liveCorrectCount}/{questions.length})
               </button>
             ) : (
-              <span className={styles.modeChip}>Session enregistrée ({finalScore} %)</span>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+                <span className={styles.modeChip}>Session enregistrée ({finalScore} %)</span>
+                {onReplay && (
+                  <button
+                    type="button"
+                    className={styles.btnPrimary}
+                    onClick={onReplay}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                    Rejouer ce quiz
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </motion.div>

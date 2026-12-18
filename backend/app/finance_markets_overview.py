@@ -242,7 +242,9 @@ async def hydrate_markets_history_if_needed(
     force: bool = False,
 ) -> None:
     """Hydrate sur 1 an les indices et matières premières encore absents de `finance_eod_bars`."""
-    if settings.demo_mode:
+    from .offline_mode import is_offline_mode
+
+    if settings.demo_mode or is_offline_mode(settings):
         return
     db_path = warehouse_db_path(settings)
     if not db_path.exists():

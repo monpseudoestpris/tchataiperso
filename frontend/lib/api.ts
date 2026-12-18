@@ -1,5 +1,6 @@
 import type { ResearchActivity } from "./research-activity";
 import type { ChatToolAction } from "./chat-studio-dispatcher";
+import { readOfflineMode } from "./offline-mode-store";
 
 export type { ChatToolAction };
 
@@ -101,6 +102,7 @@ export type ImageModel = {
 export type Config = {
   models: Model[];
   default_model: string;
+  offline_mode?: boolean;
   image_prompt_model?: string;
   skill_prompt_model?: string;
   image_models?: ImageModel[];
@@ -114,6 +116,7 @@ export type Config = {
     image_generation: boolean;
     sound_effects?: boolean;
     music_generation?: boolean;
+    voice_studio?: boolean;
     tts?: boolean;
     stt?: boolean;
   };
@@ -369,9 +372,25 @@ export type RenderComicPayload = {
   thinking_level?: Nb3ThinkingLevel;
   grounding_search?: boolean;
 };
+export type SoundMetadata = {
+  provider?: string;
+  model_bare?: string;
+  generated_lyrics?: string;
+  lyrics?: string;
+  negative_prompt?: string;
+  seed?: number;
+  voice_name?: string;
+  voice_name_b?: string;
+  speaker_mode?: "single" | "dialogue";
+  tone?: string;
+  language_code?: string;
+  sfx_mode?: string;
+  [key: string]: unknown;
+};
+
 export type GeneratedSound = {
   id: string;
-  sound_type?: "sound_effect" | "music";
+  sound_type?: "sound_effect" | "music" | "voice";
   prompt: string;
   english_prompt?: string;
   duration_seconds?: number | null;
@@ -380,12 +399,55 @@ export type GeneratedSound = {
   loop?: boolean;
   instrumental?: boolean | null;
   model_id?: string | null;
+  provider?: "google_vertex" | "elevenlabs" | string;
+  metadata?: SoundMetadata;
   filename: string;
   mime_type: string;
   size: number;
   url: string;
   download_url: string;
   created_at: string;
+};
+
+export type SoundModelOption = {
+  id: string;
+  name: string;
+  badge: string;
+  provider: "google_vertex" | "elevenlabs";
+  desc: string;
+  available: boolean;
+  min_duration?: number;
+  max_duration?: number;
+  default_duration?: number;
+  supports_vocals?: boolean;
+  supports_lyrics?: boolean;
+  supports_negative_prompt?: boolean;
+  supports_seed?: boolean;
+  supports_loop?: boolean;
+  supports_prompt_influence?: boolean;
+  supports_multi_speaker?: boolean;
+  supports_tone?: boolean;
+  supports_expressive_tags?: boolean;
+  default_format?: string;
+  multilingual?: boolean;
+};
+
+export type SoundModelsCatalog = {
+  music: SoundModelOption[];
+  voice: SoundModelOption[];
+  sound_effect: SoundModelOption[];
+  voices: { id: string; name: string; tone: string }[];
+  tones: { id: string; label: string }[];
+  languages: { code: string; label: string }[];
+  providers: {
+    google_vertex: boolean;
+    elevenlabs: boolean;
+  };
+  defaults: {
+    music: string;
+    voice: string;
+    sound_effect: string;
+  };
 };
 export type DocumentExtraction = {
   version: 1;
@@ -1015,8 +1077,14 @@ export async function streamMessage(
   onEvent: (event: StreamEvent) => void,
 ) {
   const response = await fetch(`/api/conversations/${conversationId}/messages`, {
-    method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify(body), signal,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      ...(readOfflineMode() ? { "X-Clair-Offline": "1" } : {}),
+    },
+    body: JSON.stringify(body),
+    signal,
   });
   if (!response.ok) throw await responseError(response);
   if (!response.body) throw new Error("Le serveur ne fournit aucun flux de réponse.");
@@ -1330,6 +1398,8 @@ export type PrepareShutdownResult = {
     log_frames: number;
     checkpointed_frames: number;
   };
+  finance_backup_ok?: boolean;
+  finance_backup_counts?: Record<string, number>;
   main_db_flushed: boolean;
   process_stopping: boolean;
 };
@@ -1726,20 +1796,32 @@ export async function createLearnReportFromMessage(messageId: string): Promise<L
   });
 }
 
-export async function fetchGeneratedSounds(type?: "sound_effect" | "music"): Promise<GeneratedSound[]> {
+export async function fetchSoundModels(): Promise<SoundModelsCatalog> {
+  return api<SoundModelsCatalog>("/sounds/models");
+}
+
+export async function fetchGeneratedSounds(type?: "sound_effect" | "music" | "voice"): Promise<GeneratedSound[]> {
   const query = type ? `?type=${type}` : "";
   return api<GeneratedSound[]>(`/sounds${query}`);
 }
 
 export async function createGeneratedSound(payload: {
   prompt: string;
-  sound_type?: "sound_effect" | "music";
+  sound_type?: "sound_effect" | "music" | "voice";
   duration_seconds?: number | null;
   prompt_influence?: number | null;
   output_format?: string;
   loop?: boolean;
   instrumental?: boolean | null;
   model_id?: string | null;
+  negative_prompt?: string | null;
+  lyrics?: string | null;
+  seed?: number | null;
+  voice_name?: string | null;
+  voice_name_b?: string | null;
+  speaker_mode?: "single" | "dialogue" | null;
+  tone?: string | null;
+  language_code?: string | null;
 }): Promise<GeneratedSound> {
   return api<GeneratedSound>("/sounds", {
     method: "POST",
@@ -1749,12 +1831,16 @@ export async function createGeneratedSound(payload: {
 
 export async function improveSoundPrompt(payload: {
   prompt: string;
-  sound_type?: "sound_effect" | "music";
+  sound_type?: "sound_effect" | "music" | "voice";
   style_keywords?: string;
   duration_hint?: number | null;
   loop?: boolean;
   instrumental?: boolean | null;
   model?: string;
+  model_id?: string | null;
+  speaker_mode?: "single" | "dialogue" | null;
+  tone?: string | null;
+  language_code?: string | null;
 }): Promise<{ prompt: string }> {
   return api<{ prompt: string }>("/sounds/improve", {
     method: "POST",
@@ -1764,9 +1850,23 @@ export async function improveSoundPrompt(payload: {
 
 export async function translateSoundPrompt(payload: {
   prompt: string;
-  sound_type?: "sound_effect" | "music";
+  sound_type?: "sound_effect" | "music" | "voice";
 }): Promise<{ prompt: string }> {
   return api<{ prompt: string }>("/sounds/translate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function generateMusicLyrics(payload: {
+  prompt: string;
+  duration_seconds?: number | null;
+  existing_lyrics?: string | null;
+  revision_note?: string | null;
+  language?: string | null;
+  model?: string;
+}): Promise<{ lyrics: string }> {
+  return api<{ lyrics: string }>("/sounds/lyrics", {
     method: "POST",
     body: JSON.stringify(payload),
   });

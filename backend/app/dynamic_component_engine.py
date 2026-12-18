@@ -32,6 +32,12 @@ from .dynamic_component_manifest import (
 )
 from .finance_commodities import resolve_commodity_alias
 from .finance_warehouse import resolve_canonical_symbol, warehouse_db_path
+from .google_audio_vertex import (
+    generate_vertex_music,
+    generate_vertex_sound_effect,
+    has_elevenlabs_audio_access,
+    has_google_audio_access,
+)
 from .google_cloud import ProviderError, has_llm_access, is_google_model, post_chat_completion
 from .models import (
     Conversation,
@@ -1097,31 +1103,58 @@ async def _generate_optional_media(
         aud_cfg = caps_by_id["audio_gen"].get("config") or {}
         is_music = aud_cfg.get("audio_kind") == "music"
         aud_prompt = str(parsed_outputs.get("media_audio_prompt") or fallback_subject).strip()[:280]
+        has_el = has_elevenlabs_audio_access(settings)
+        has_gc = has_google_audio_access(settings)
         if (
             aud_prompt
             and not settings.demo_mode
-            and settings.enabled(settings.eleven_labs_key)
+            and (has_el or has_gc)
             and upload_dir is not None
         ):
             try:
+                aud_meta: dict[str, Any] = {}
                 if is_music:
-                    content, mime = await providers.generate_music(
-                        settings,
-                        aud_prompt,
-                        duration_seconds=15.0,
-                        force_instrumental=True,
-                        model_id="music_v1",
-                        output_format="mp3_44100_128",
-                    )
+                    if has_el:
+                        chosen_model = "music_v1"
+                        content, mime = await providers.generate_music(
+                            settings,
+                            aud_prompt,
+                            duration_seconds=15.0,
+                            force_instrumental=True,
+                            model_id=chosen_model,
+                            output_format="mp3_44100_128",
+                        )
+                        aud_meta = {"provider": "elevenlabs"}
+                    else:
+                        chosen_model = "google/lyria-3-clip-preview"
+                        content, mime, aud_meta = await generate_vertex_music(
+                            settings,
+                            aud_prompt,
+                            model_id=chosen_model,
+                            duration_seconds=15.0,
+                            force_instrumental=True,
+                        )
                 else:
-                    content, mime = await providers.generate_sound_effect(
-                        settings,
-                        aud_prompt,
-                        duration_seconds=6.0,
-                        prompt_influence=0.4,
-                        output_format="mp3_44100_128",
-                        loop=False,
-                    )
+                    if has_el:
+                        chosen_model = "eleven_text_to_sound_v2"
+                        content, mime = await providers.generate_sound_effect(
+                            settings,
+                            aud_prompt,
+                            duration_seconds=6.0,
+                            prompt_influence=0.4,
+                            output_format="mp3_44100_128",
+                            loop=False,
+                        )
+                        aud_meta = {"provider": "elevenlabs"}
+                    else:
+                        chosen_model = "google/lyria-3-clip-preview"
+                        content, mime, aud_meta = await generate_vertex_sound_effect(
+                            settings,
+                            aud_prompt,
+                            model_id=chosen_model,
+                            duration_seconds=15.0,
+                        )
+                ext = "wav" if "wav" in mime.lower() else "mp3"
                 storage_name = str(uuid4())
                 (upload_dir / storage_name).write_bytes(content)
                 sound_id = str(uuid4())
@@ -1132,11 +1165,12 @@ async def _generate_optional_media(
                             user_id=user_id,
                             sound_type="music" if is_music else "sound_effect",
                             prompt=aud_prompt,
-                            duration_seconds=15.0 if is_music else 6.0,
-                            output_format="mp3_44100_128",
+                            duration_seconds=15.0 if (is_music or not has_el) else 6.0,
+                            output_format="wav_48000" if ext == "wav" else "mp3_44100_128",
                             instrumental=True if is_music else None,
-                            model_id="music_v1" if is_music else None,
-                            filename=f"comp-{sound_id[:8]}.mp3",
+                            model_id=chosen_model,
+                            metadata_json=json.dumps(aud_meta, ensure_ascii=False) if aud_meta else None,
+                            filename=f"comp-{sound_id[:8]}.{ext}",
                             mime_type=mime,
                             size=len(content),
                             storage_name=storage_name,

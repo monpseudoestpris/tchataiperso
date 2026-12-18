@@ -7,11 +7,13 @@ Requêtes contextualisées par thème (ou `image_query` visuelle générée par 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from .language_content import normalize_term
 from .providers import search_web_images
@@ -57,9 +59,22 @@ _TEXT_IMAGE_JUNK_TOKENS: tuple[str, ...] = (
 
 def _safe_http_url(url: Any) -> str:
     value = str(url or "").strip()
-    if value.startswith(("https://", "http://")) and len(value) <= 1000:
-        return value
-    return ""
+    if not value.startswith("https://") or len(value) > 1000:
+        return ""
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in {"localhost", "0.0.0.0"} or host.endswith((".local", ".internal", ".localhost")):
+        return ""
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return ""
+    except ValueError:
+        pass
+    return value
 
 
 def is_clean_photo_candidate(item: dict[str, Any]) -> bool:
@@ -156,7 +171,7 @@ async def fetch_concept_image(
     async with sem:
         results = await search_web_images(settings, query, limit=8)
     clean_results = [item for item in results if is_clean_photo_candidate(item)]
-    for item in clean_results or results:
+    for item in clean_results:
         img = _safe_http_url(item.get("img_src"))
         thumb = _safe_http_url(item.get("thumbnail_src")) or img
         if img or thumb:

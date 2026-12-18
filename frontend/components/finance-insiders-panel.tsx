@@ -28,6 +28,7 @@ import {
   type FinanceInteractiveCol,
 } from "@/components/finance-reorderable-th";
 import styles from "./finance-insiders-panel.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type PeriodKey = "30d" | "90d" | "180d" | "365d";
 type ViewMode = "feed" | "by_symbol";
@@ -91,6 +92,7 @@ export function FinanceInsidersPanel({
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   // Applique le filtre ticker si ouvert depuis la fiche Dossier d'un titre
   const [lastPropSymbol, setLastPropSymbol] = useState(initialSymbolFilter);
@@ -466,13 +468,14 @@ export function FinanceInsidersPanel({
                 value={tickerToSync}
                 onChange={e => setTickerToSync(e.target.value)}
                 placeholder="ex. AAPL.US"
+                disabled={isOffline}
                 aria-label="Synchroniser un ticker US spécifique"
               />
               <button
                 type="submit"
                 className={styles.syncBtnSecondary}
-                disabled={syncing || !tickerToSync.trim()}
-                title="Synchroniser les opérations d'initiés de ce titre (10 crédits EODHD)"
+                disabled={syncing || !tickerToSync.trim() || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Synchroniser les opérations d'initiés de ce titre (10 crédits EODHD)"}
               >
                 Synchro titre
               </button>
@@ -480,9 +483,9 @@ export function FinanceInsidersPanel({
             <button
               type="button"
               className={styles.syncBtn}
-              disabled={syncing}
+              disabled={syncing || isOffline}
               onClick={() => void handleSync()}
-              title="Synchroniser jusqu'à 1 000 transactions Form 4 récentes sur tout le marché US (10 crédits EODHD)"
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Synchroniser jusqu'à 1 000 transactions Form 4 récentes sur tout le marché US (10 crédits EODHD)"}
             >
               <RefreshCw size={13} className={syncing ? styles.spin : undefined} />
               {syncing ? "Synchronisation…" : "Synchro marché (10 crédits)"}
@@ -745,7 +748,8 @@ export function FinanceInsidersPanel({
                 <button
                   type="button"
                   className={styles.syncBtn}
-                  disabled={syncing}
+                  disabled={syncing || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => void handleSync()}
                 >
                   <RefreshCw size={13} className={syncing ? styles.spin : undefined} />

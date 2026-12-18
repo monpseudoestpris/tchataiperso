@@ -840,6 +840,95 @@ def review_flashcard_fsrs(
     return _serialize_flashcard(card)
 
 
+def create_custom_flashcard(
+    db: Session,
+    *,
+    user_id: str,
+    theme_id: str,
+    front_markdown: str,
+    back_markdown: str,
+    difficulty_tier: str = "medium",
+    set_id: str | None = None,
+) -> dict[str, Any]:
+    """Crée manuellement une carte FSRS recto/verso (100 % hors-ligne, zéro appel IA)."""
+    theme = db.execute(
+        select(Theme).where(
+            Theme.id == theme_id,
+            Theme.user_id == user_id,
+            Theme.deleted_at.is_(None),
+        )
+    ).scalar_one_or_none()
+    if theme is None:
+        raise ValueError("Thème introuvable ou non autorisé.")
+
+    front_clean = front_markdown.strip()
+    back_clean = back_markdown.strip()
+    if not front_clean or not back_clean:
+        raise ValueError("Le recto et le verso de la flashcard sont obligatoires.")
+
+    valid_set_id: str | None = None
+    if set_id:
+        owned_set = db.execute(
+            select(FlashcardSet).where(
+                FlashcardSet.id == set_id,
+                FlashcardSet.user_id == user_id,
+                FlashcardSet.theme_id == theme_id,
+                FlashcardSet.deleted_at.is_(None),
+            )
+        ).scalar_one_or_none()
+        if owned_set is not None:
+            valid_set_id = owned_set.id
+
+    tier = difficulty_tier if difficulty_tier in ("easy", "medium", "hard") else "medium"
+    card_kind = "bilingual" if theme.course_mode == CourseMode.LANGUAGE.value else "standard"
+    fc = Flashcard(
+        user_id=user_id,
+        theme_id=theme_id,
+        card_kind=card_kind,
+        difficulty_tier=tier,
+        front_markdown=front_clean,
+        back_markdown=back_clean,
+        set_id=valid_set_id,
+    )
+    db.add(fc)
+    db.flush()
+    return _serialize_flashcard(fc)
+
+
+def update_custom_flashcard(
+    db: Session,
+    *,
+    user_id: str,
+    flashcard_id: str,
+    front_markdown: str | None = None,
+    back_markdown: str | None = None,
+) -> dict[str, Any]:
+    """Modifie manuellement le recto et/ou le verso d'une flashcard FSRS existante (100 % hors-ligne)."""
+    card = db.execute(
+        select(Flashcard).where(
+            Flashcard.id == flashcard_id,
+            Flashcard.user_id == user_id,
+            Flashcard.deleted_at.is_(None),
+        )
+    ).scalar_one_or_none()
+    if card is None:
+        raise ValueError("Flashcard introuvable.")
+
+    if front_markdown is not None:
+        clean_front = front_markdown.strip()
+        if not clean_front:
+            raise ValueError("Le recto de la flashcard ne peut pas être vide.")
+        card.front_markdown = clean_front
+    if back_markdown is not None:
+        clean_back = back_markdown.strip()
+        if not clean_back:
+            raise ValueError("Le verso de la flashcard ne peut pas être vide.")
+        card.back_markdown = clean_back
+    card.updated_at = utc_now()
+    db.flush()
+    return _serialize_flashcard(card)
+
+
 def create_image_occlusion_flashcard(
     db: Session,
     *,

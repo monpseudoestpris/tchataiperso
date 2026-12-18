@@ -64,7 +64,7 @@ def shutdown_finance_worker(*, wait: bool = False) -> None:
         _POOL = None
     if pool is not None:
         try:
-            pool.shutdown(wait=wait, cancel_futures=not wait)
+            pool.shutdown(wait=wait, cancel_futures=True)
         except Exception as exc:
             _logger.debug("Arrêt du worker Finance ignoré: %s", exc)
 

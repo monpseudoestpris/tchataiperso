@@ -31,6 +31,7 @@ import { type FinanceHelpGuideId } from "@/components/finance-help-modal";
 import { FinanceMetricLabel } from "@/components/finance-info-tip";
 import { FinanceRatiosCatalogPanel } from "@/components/finance-ratios-catalog-panel";
 import { FinanceRichReport } from "@/components/finance-rich-report";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   buildStatementDeltaHeaders,
   buildStructuredStatements,
@@ -308,10 +309,11 @@ export function FinanceDossierPanel({
   const [holdersTab, setHoldersTab] = useState<"funds" | "institutions">("funds");
   const [perfChartMode, setPerfChartMode] = useState<"bars" | "curve">("bars");
   const [catalogExpanded, setCatalogExpanded] = useState(false);
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     let cancelled = false;
-    fetchFinanceDossier(symbol, false, syncVersion === 0)
+    fetchFinanceDossier(symbol, false, !isOffline && syncVersion === 0)
       .then(res => {
         if (!cancelled) {
           setAiError(null);
@@ -328,10 +330,10 @@ export function FinanceDossierPanel({
     return () => {
       cancelled = true;
     };
-  }, [symbol, syncVersion]);
+  }, [symbol, syncVersion, isOffline]);
 
   async function handleRefresh() {
-    if (refreshing) return;
+    if (refreshing || isOffline) return;
     setRefreshing(true);
     try {
       const res = await fetchFinanceDossier(symbol, true);
@@ -345,7 +347,7 @@ export function FinanceDossierPanel({
   }
 
   async function handleGenerateAi() {
-    if (analyzing || !dossier) return;
+    if (analyzing || !dossier || isOffline) return;
     setAnalyzing(true);
     setAiError(null);
     try {
@@ -436,11 +438,17 @@ export function FinanceDossierPanel({
     };
   }, [dossier, depth]);
 
-  if (error) {
+  if (error && (!dossier || !slicedAnnual)) {
     return (
       <div className="finance-dossier">
         <p className="text-rose">{error}</p>
-        <button type="button" className="finance-tf-btn" onClick={() => void handleRefresh()}>
+        <button
+          type="button"
+          className="finance-tf-btn"
+          disabled={isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+          onClick={() => void handleRefresh()}
+        >
           Réessayer
         </button>
       </div>
@@ -469,10 +477,11 @@ export function FinanceDossierPanel({
 
   return (
     <div className="finance-dossier">
+      {error && <div className="finance-modal-error">⚠️ {error}</div>}
       {/* Barre supérieure : source, profondeur & sommaire rapide */}
       <div className="finance-dossier-topbar">
         <div className="finance-dossier-topbar-left">
-          {hdr.logo_url && /^https:\/\//i.test(hdr.logo_url) && (
+          {!isOffline && hdr.logo_url && /^https:\/\//i.test(hdr.logo_url) && (
             <img
               src={hdr.logo_url}
               alt={hdr.name}
@@ -564,7 +573,8 @@ export function FinanceDossierPanel({
           <button
             type="button"
             className="finance-tf-btn finance-stmt-refresh-btn"
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : "Actualiser les données depuis EODHD / Yahoo Finance"}
             onClick={() => void handleRefresh()}
           >
             <RefreshCw size={12} className={refreshing ? "spin" : ""} />
@@ -864,7 +874,8 @@ export function FinanceDossierPanel({
                 <button
                   type="button"
                   className="finance-tf-btn active finance-stmt-refresh-btn"
-                  disabled={analyzing}
+                  disabled={analyzing || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => void handleGenerateAi()}
                 >
                   <Sparkles size={12} />

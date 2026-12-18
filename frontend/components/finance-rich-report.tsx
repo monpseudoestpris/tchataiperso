@@ -9,6 +9,7 @@ import {
   sanitizeReportHtml,
   type ReportHtmlMeta,
 } from "@/lib/safe-report-html";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type FinanceRichReportProps = {
   contentHtml?: string | null;
@@ -36,6 +37,7 @@ export function FinanceRichReport({
     () => false,
   );
   const [copied, setCopied] = useState(false);
+  const { isOffline } = useOfflineMode();
 
   const safeHtml = useMemo(() => {
     if (!isClient) return "";
@@ -97,6 +99,8 @@ export function FinanceRichReport({
               <button
                 type="button"
                 className="finance-tf-btn active"
+                disabled={isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => onInsertIntoChat(markdown)}
               >
                 <MessageSquarePlus size={12} />

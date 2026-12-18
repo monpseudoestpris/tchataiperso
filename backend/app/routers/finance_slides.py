@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings, get_upload_dir
+from ..offline_mode import require_online_mode
 from ..finance_slides import (
     FINANCE_SLIDE_STYLE_PRESETS,
     MAX_BRIEF_CHARS,
@@ -174,7 +175,7 @@ def get_finance_slide_deck(
         return _serialize_deck(deck)
 
 
-@router.post("/generate-stream")
+@router.post("/generate-stream", dependencies=[Depends(require_online_mode)])
 async def generate_finance_slides_stream(
     body: GenerateFinanceSlidesRequest,
     user: User = Depends(current_user),
@@ -347,7 +348,7 @@ async def generate_finance_slides_stream(
     )
 
 
-@router.post("/{deck_id}/slides/{slide_number}/regenerate")
+@router.post("/{deck_id}/slides/{slide_number}/regenerate", dependencies=[Depends(require_online_mode)])
 async def regenerate_single_finance_slide(
     deck_id: str,
     slide_number: int,

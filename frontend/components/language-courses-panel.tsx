@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   Plus,
   RefreshCw,
+  Trash2,
   Trophy,
   X,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   completeLesson,
   createLesson,
+  deleteLesson,
   fetchLesson,
   fetchLessons,
   formatLevelRange,
@@ -32,6 +34,7 @@ import {
 import { useSpeechPlayer } from "@/lib/language-audio";
 import { ListenButtons, RepeatAndCheck } from "./language-quiz";
 import type { LanguageContext } from "./language-studio";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./language-studio.module.css";
 
 type ContentMode = "shadowing" | "course" | "grammar" | "story";
@@ -85,7 +88,9 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
   const [error, setError] = useState<string | null>(null);
   const [completedInfo, setCompletedInfo] = useState<{ xp: number; cards: number } | null>(null);
   const [bannerBroken, setBannerBroken] = useState(false);
+  const [regenVersion, setRegenVersion] = useState(0);
   const profileId = ctx.profile.id;
+  const { isOffline } = useOfflineMode();
 
   const loadList = useCallback(
     async (targetMode: ContentMode) => {
@@ -116,7 +121,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
   }, [profileId, mode]);
 
   function maybeAutoIllustrate(lesson: LanguageLesson) {
-    if (!ctx.illustrateEnabled) return;
+    if (!ctx.illustrateEnabled || isOffline) return;
     if (!lesson.content?.banner_image_url) {
       void handleIllustrate(lesson.id);
     }
@@ -131,6 +136,8 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
       setItems((prev) => [created, ...(prev ?? []).filter((item) => item.id !== created.id)]);
       setActive(created);
       setShadowIdx(0);
+      setRegenVersion((v) => v + 1);
+      if (busyKey === "free") setFreeTopic("");
       maybeAutoIllustrate(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -161,7 +168,21 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
     setBannerBroken(false);
     try {
       const res = await illustrateLesson(lessonId, force);
-      setActive(res.lesson);
+      setActive((curr) => (curr && curr.id === lessonId ? res.lesson : curr));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleDelete(lessonId: string) {
+    setBusy(`del-${lessonId}`);
+    setError(null);
+    try {
+      await deleteLesson(lessonId);
+      setItems((prev) => (prev ?? []).filter((item) => item.id !== lessonId));
+      setActive((curr) => (curr && curr.id === lessonId ? null : curr));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -211,7 +232,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
             <button
               type="button"
               className={styles.btnGhost}
-              disabled={busy !== null}
+              disabled={busy !== null || isOffline}
               onClick={() =>
                 void generate(
                   {
@@ -222,7 +243,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
                   "regen",
                 )
               }
-              title="Générer une nouvelle version de ce contenu"
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Générer une nouvelle version de ce contenu"}
             >
               {busy === "regen" ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
               Régénérer
@@ -301,7 +322,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
                 </ul>
               </div>
             )}
-            <MiniQuiz questions={content.questions ?? []} onDone={(pct) => void markComplete(active.id, pct)} />
+            <MiniQuiz key={`${active.id}-${regenVersion}`} questions={content.questions ?? []} onDone={(pct) => void markComplete(active.id, pct)} />
           </section>
         )}
 
@@ -360,7 +381,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
                 </ul>
               </div>
             )}
-            <MiniQuiz questions={content.questions ?? []} onDone={(pct) => void markComplete(active.id, pct)} />
+            <MiniQuiz key={`${active.id}-${regenVersion}`} questions={content.questions ?? []} onDone={(pct) => void markComplete(active.id, pct)} />
           </section>
         )}
 
@@ -389,7 +410,7 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
                 </div>
               </div>
             ))}
-            <MiniQuiz questions={content.questions ?? []} onDone={(pct) => void markComplete(active.id, pct)} />
+            <MiniQuiz key={`${active.id}-${regenVersion}`} questions={content.questions ?? []} onDone={(pct) => void markComplete(active.id, pct)} />
           </section>
         )}
       </>
@@ -406,7 +427,9 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
             key={m.id}
             type="button"
             className={mode === m.id ? styles.btnPrimary : styles.btn}
+            aria-pressed={mode === m.id}
             onClick={() => {
+              if (mode !== m.id) setItems(null);
               setMode(m.id);
               setError(null);
             }}
@@ -446,7 +469,8 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
                     key={topic}
                     type="button"
                     className={styles.tile}
-                    disabled={busy !== null}
+                    disabled={busy !== null || (!saved && isOffline)}
+                    title={!saved && isOffline ? OFFLINE_DISABLED_REASON : undefined}
                     onClick={() => (saved ? void openLesson(saved) : void generate({ theme_label: topic }, topic))}
                   >
                     <span className={styles.tileTitle}>{topic}</span>
@@ -469,7 +493,8 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
                     key={t.id}
                     type="button"
                     className={styles.tile}
-                    disabled={busy !== null}
+                    disabled={busy !== null || (!saved && isOffline)}
+                    title={!saved && isOffline ? OFFLINE_DISABLED_REASON : undefined}
                     onClick={() => (saved ? void openLesson(saved) : void generate({ theme_id: t.id }, t.id))}
                   >
                     <span className={styles.tileTitle}>
@@ -500,12 +525,18 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
           <input
             className={styles.input}
             value={freeTopic}
+            disabled={isOffline}
             maxLength={160}
             onChange={(e) => setFreeTopic(e.target.value)}
-            placeholder={modeSpec.placeholder}
+            placeholder={isOffline ? OFFLINE_DISABLED_REASON : modeSpec.placeholder}
             aria-label="Sujet libre"
           />
-          <button type="submit" className={styles.btnPrimary} disabled={busy !== null || !freeTopic.trim()}>
+          <button
+            type="submit"
+            className={styles.btnPrimary}
+            disabled={busy !== null || !freeTopic.trim() || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+          >
             {busy === "free" ? <LoaderCircle size={15} className="spin" /> : <Plus size={15} />} Générer
           </button>
         </form>
@@ -526,18 +557,30 @@ export function LanguageCoursesPanel({ ctx }: { ctx: LanguageContext }) {
         {items && items.length > 0 && (
           <div className={styles.grid} style={{ marginTop: 10 }}>
             {items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={styles.tile}
-                disabled={busy !== null}
-                onClick={() => void openLesson(item)}
-              >
-                <span className={styles.tileTitle}>{item.title || item.theme_label}</span>
-                <span className={styles.tileMeta}>
-                  {item.level} · meilleur score {item.best_score_pct} %
-                </span>
-              </button>
+              <div key={item.id} className={styles.tileWithAction}>
+                <button
+                  type="button"
+                  className={styles.tile}
+                  disabled={busy !== null}
+                  title={item.title || item.theme_label}
+                  onClick={() => void openLesson(item)}
+                >
+                  <span className={styles.tileTitle}>{item.title || item.theme_label}</span>
+                  <span className={styles.tileMeta}>
+                    {item.level} · meilleur score {item.best_score_pct} %
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.tileDeleteBtn}
+                  disabled={busy !== null}
+                  onClick={() => void handleDelete(item.id)}
+                  aria-label={`Supprimer ${item.title || item.theme_label}`}
+                  title="Supprimer ce contenu"
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              </div>
             ))}
           </div>
         )}

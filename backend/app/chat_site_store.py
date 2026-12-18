@@ -28,6 +28,12 @@ async def get_or_create_chat_site(
     existing = db.scalar(query)
     if existing:
         return existing.html_content
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(settings):
+        from .chat_export_html import generate_chat_export_html
+
+        return generate_chat_export_html(title=title, messages=messages, scope=scope)
     try:
         document = await generate_chat_site(settings, title, messages, raise_on_failure=True)
     except providers.ProviderError as exc:

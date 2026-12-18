@@ -209,10 +209,13 @@ def is_google_model(model: str | None) -> bool:
         or m.startswith("gemini-")
         or m.startswith("imagen-")
         or m.startswith("gemma-")
+        or m.startswith("lyria-")
+        or m.startswith("chirp")
         or m.startswith("publishers/google/models/")
         or m.startswith("models/gemini-")
         or m.startswith("models/imagen-")
         or m.startswith("models/gemma-")
+        or m.startswith("models/lyria-")
     )
 
 
@@ -1200,6 +1203,9 @@ async def post_chat_completion(
     provider_label: str = "Fournisseur IA",
 ) -> httpx.Response:
     """Route non-streaming chat completion calls to Google Cloud or OpenRouter."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, provider_label)
     model = str(payload.get("model") or "")
     use_gc = should_route_to_google_cloud(settings, model)
     fallback_or = bool(getattr(settings, "google_cloud_fallback_openrouter", False))
@@ -1322,6 +1328,9 @@ async def open_chat_stream(
     raise_on_error: bool = True,
 ) -> AsyncIterator[tuple[httpx.Response, AsyncIterator[str], str]]:
     """Open streaming chat completion against Google Cloud or OpenRouter, yielding normalized SSE data strings."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, provider_label)
     model = str(payload.get("model") or "")
     use_gc = should_route_to_google_cloud(settings, model)
     fallback_or = bool(getattr(settings, "google_cloud_fallback_openrouter", False))
@@ -1547,6 +1556,9 @@ async def generate_google_cloud_image(
     client: httpx.AsyncClient | None = None,
 ) -> tuple[bytes, str]:
     """Generate an image via Google Cloud (Vertex AI / Gemini API) using Imagen `:predict` or Gemini `:generateContent`."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la génération d'images Google Cloud")
     from .nano_banana_3 import (
         NB3_MAX_HIGHRES_BYTES,
         build_nb3_generate_content_body,
@@ -1790,6 +1802,9 @@ def resolve_interactions_config(settings: Any) -> dict[str, Any]:
 
 async def get_interactions_request_params(settings: Any) -> tuple[str, dict[str, str], str]:
     """Return (base_interactions_url, auth_headers, mode) with fresh OAuth2 token when applicable."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "Deep Research Google")
     cfg = resolve_interactions_config(settings)
     if cfg.get("use_oauth"):
         token, project = await get_google_cloud_access_token(settings)

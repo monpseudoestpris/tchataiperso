@@ -57,6 +57,8 @@ import { VideoChannelsBar } from "./video-channels-bar";
 import { VideoSendToBrainBar } from "./video-send-to-brain-bar";
 import styles from "./video-library-modal.module.css";
 import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
+import { OfflineModeToggle } from "./offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type ImportActionOption = "none" | YoutubeTranscriptAction | "custom";
 
@@ -109,6 +111,7 @@ export function VideoLibraryModal({
   onCountChange?: (count: number) => void;
 }) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  const { isOffline } = useOfflineMode();
   const [videos, setVideos] = useState<SavedVideoSummary[]>([]);
   const [channels, setChannels] = useState<YouTubeChannelSubscription[]>([]);
   const [sidebarMode, setSidebarMode] = useState<"videos" | "channels">("videos");
@@ -565,11 +568,13 @@ export function VideoLibraryModal({
             </div>
           </div>
           <div className={styles.headerRight}>
+            <OfflineModeToggle variant="compact" />
             <button
               type="button"
               className={styles.importToggleBtn}
               onClick={() => setShowImportBar((old) => !old)}
-              disabled={importing}
+              disabled={importing || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             >
               <Plus size={15} />
               <span>Importer une vidéo</span>
@@ -937,7 +942,7 @@ export function VideoLibraryModal({
                   onClose={() => setShowBrainBar(false)}
                 />
 
-                {showEmbed && detail.video_id && (
+                {!isOffline && showEmbed && detail.video_id && (
                   <div className={styles.embedBox}>
                     <iframe
                       key={`${detail.video_id}:${embedStartSec ?? "init"}`}
@@ -983,9 +988,9 @@ export function VideoLibraryModal({
                           key={act.id}
                           type="button"
                           className={styles.genActionBtn}
-                          disabled={Boolean(generatingAction)}
+                          disabled={Boolean(generatingAction) || isOffline}
                           onClick={() => void handleGenerateAnalysis(act.id)}
-                          title={act.description}
+                          title={isOffline ? OFFLINE_DISABLED_REASON : act.description}
                         >
                           {generatingAction === act.id ? (
                             <LoaderCircle size={13} className="spin" />
@@ -998,7 +1003,8 @@ export function VideoLibraryModal({
                       <button
                         type="button"
                         className={styles.genActionBtn}
-                        disabled={Boolean(generatingAction)}
+                        disabled={Boolean(generatingAction) || isOffline}
+                        title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                         onClick={() => setShowCustomInput((old) => !old)}
                       >
                         <Pencil size={13} />

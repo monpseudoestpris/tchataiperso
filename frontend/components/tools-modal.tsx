@@ -33,7 +33,9 @@ import {
   type StandaloneStudioSlug,
 } from "@/lib/studio-standalone-registry";
 import { isModuleEnabled, standaloneSlugToUserModuleId } from "@/lib/user-modules";
+import { useOfflineMode } from "@/lib/offline-mode";
 import { ComponentIcon } from "./dynamic-component-renderer";
+import { OfflineModeToggle } from "./offline-mode-toggle";
 import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "./studio-modal-controls";
 import styles from "./tools-modal.module.css";
 
@@ -130,6 +132,7 @@ export function ToolsModal({
 }: ToolsModalProps) {
   const [activeTheme, setActiveTheme] = useState<ThemeId>("all");
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  const { isOffline } = useOfflineMode();
   useModalEscape(isOpen, onClose);
 
   if (!isOpen) return null;
@@ -260,11 +263,11 @@ export function ToolsModal({
       : []),
     {
       id: "sounds",
-      title: "Sons & Musique",
-      desc: "Création d'effets sonores immersifs et composition de pistes musicales via IA.",
+      title: "Sons, Voix & Musique",
+      desc: "Composition musicale (Google Lyria 4 & Eleven Music), voix/dialogues (Gemini TTS & Chirp 3) et effets sonores.",
       actionLabel: "Composer de l'audio",
-      tooltip: "Ouvrir le Studio Son & Musique",
-      badgeText: "ElevenLabs",
+      tooltip: "Ouvrir le Studio Son, Voix & Musique",
+      badgeText: "Vertex AI · ElevenLabs",
       icon: <Volume2 size={19} />,
       iconToneClass: styles.toneAmber,
       newTabSlug: "sounds",
@@ -475,6 +478,7 @@ export function ToolsModal({
             </div>
           </div>
           <div className={styles.headerControls}>
+            <OfflineModeToggle variant="compact" />
             <StudioFullscreenButton
               isFullscreen={isFullscreen}
               onToggle={toggleFullscreen}
@@ -503,9 +507,9 @@ export function ToolsModal({
               <div className={styles.memoryCardContent}>
                 <div className={styles.memoryCardTitleRow}>
                   <span className={styles.memoryCardTitle}>Mémorisation continue</span>
-                  <span className={`${styles.memoryStatusBadge} ${!autoMemoryEnabled ? styles.paused : ""}`}>
+                  <span className={`${styles.memoryStatusBadge} ${!autoMemoryEnabled || isOffline ? styles.paused : ""}`}>
                     <span className={styles.memoryStatusDot} />
-                    {autoMemoryEnabled ? "Active" : "En pause"}
+                    {isOffline ? "Hors-ligne (consultation locale)" : autoMemoryEnabled ? "Active" : "En pause"}
                   </span>
                 </div>
                 <p className={styles.memoryCardDesc}>

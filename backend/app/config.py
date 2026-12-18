@@ -461,6 +461,7 @@ class Settings(BaseSettings):
 
     app_data_dir: Path = Path("./data")
     finance_data_dir: Path | None = None
+    finance_backup_dir: Path | None = None
     brain_data_dir: Path | None = None
     brain_git_enabled: bool = True
     brain_embedding_model: str = "text-embedding-004"
@@ -777,15 +778,17 @@ class Settings(BaseSettings):
             raise ValueError("LLM_MODELS doit être un tableau JSON de modèles; DEFAULT_MODEL doit être présent") from exc
 
     def get_model_supported_parameters(self, model_id: str, force_refresh: bool = False) -> list[str]:
+        from .offline_mode import is_offline_mode
         from .sampling import DEFAULT_SUPPORTED_PARAMETERS
         mid = (model_id or "").strip()
         if not mid:
             return list(DEFAULT_SUPPORTED_PARAMETERS)
-        if not force_refresh:
+        offline = is_offline_mode(self)
+        if not force_refresh or offline:
             for item in self.models:
                 if item.get("id") == mid and item.get("supported_parameters") is not None:
                     return list(item["supported_parameters"])
-        if self.demo_mode or not self.enabled(self.llm_api_key):
+        if self.demo_mode or offline or not self.enabled(self.llm_api_key):
             candidates = list(self.configured_models)
             if not self.demo_mode and self.google_cloud_enabled:
                 candidates.extend(DEFAULT_GOOGLE_CLOUD_MODELS)
@@ -804,6 +807,7 @@ class Settings(BaseSettings):
 
     def get_models(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         from .model_profiles import attach_profiles_to_models
+        from .offline_mode import is_offline_mode
 
         self.refresh_from_env_file()
         fallback = self.configured_models
@@ -811,7 +815,7 @@ class Settings(BaseSettings):
             return attach_profiles_to_models(fallback, self, category="llm")
         has_openrouter = self.enabled(self.llm_api_key)
         has_gc = self.google_cloud_enabled
-        if not has_openrouter:
+        if not has_openrouter or is_offline_mode(self):
             if has_gc:
                 from .google_cloud import is_google_model
 
@@ -918,7 +922,9 @@ class Settings(BaseSettings):
             results.append({**item, "routed_via": "ideogram", "_rank": -len(IDEOGRAM_IMAGE_MODELS) + idx})
 
         # 2. Dynamic OpenRouter image models if enabled (Gemini/Google strictly routed via Google Cloud)
-        if has_openrouter:
+        from .offline_mode import is_offline_mode
+
+        if has_openrouter and not is_offline_mode(self):
             from .openrouter import fetch_openrouter_image_models
             key = _clean_api_key(self.llm_api_key)
             dynamic = fetch_openrouter_image_models(
@@ -1018,6 +1024,10 @@ class Settings(BaseSettings):
     @property
     def resolved_finance_data_dir(self) -> Path:
         return (self.finance_data_dir or (self.app_data_dir / "finance")).resolve()
+
+    @property
+    def resolved_finance_backup_dir(self) -> Path:
+        return (self.finance_backup_dir or (self.app_data_dir / "finance_backups")).resolve()
 
     @property
     def resolved_brain_data_dir(self) -> Path:

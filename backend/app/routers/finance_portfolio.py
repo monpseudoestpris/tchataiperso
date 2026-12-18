@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings
+from ..offline_mode import require_online_mode
 from ..finance_dividends import get_stock_dividends
 from ..finance_portfolio import (
     add_portfolio_holding,
@@ -17,10 +18,12 @@ from ..finance_portfolio import (
     delete_portfolio_holding,
     delete_user_portfolio,
     list_user_portfolios,
+    seed_example_pea_portfolio,
     update_portfolio_holding,
     update_user_portfolio,
 )
 from ..finance_portfolio_optimizer import run_portfolio_optimization
+from ..finance_user_backup import trigger_finance_user_backup_safe
 from ..finance_warehouse import warehouse_db_path
 from ..models import User
 
@@ -89,7 +92,7 @@ async def create_portfolio_endpoint(
 ) -> dict[str, Any]:
     db_path = warehouse_db_path(settings)
     try:
-        return create_user_portfolio(
+        res = create_user_portfolio(
             db_path,
             user.id,
             name=payload.name,
@@ -98,6 +101,8 @@ async def create_portfolio_endpoint(
             cash_balance=payload.cash_balance,
             notes=payload.notes,
         )
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -106,10 +111,15 @@ async def create_portfolio_endpoint(
 async def get_portfolio_snapshot_endpoint(
     portfolio_id: str | None = Query(default="all", max_length=64),
     range_key: str = Query(default="1y", alias="range", max_length=12),
+    seed_example: bool = Query(default=False),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     db_path = warehouse_db_path(settings)
+    if seed_example:
+        seeded = seed_example_pea_portfolio(db_path, user.id, only_if_first_time=True)
+        if seeded is not None:
+            trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
     try:
         return compute_portfolio_snapshot(
             db_path,
@@ -121,7 +131,166 @@ async def get_portfolio_snapshot_endpoint(
         raise HTTPException(404, str(exc)) from exc
 
 
-@router.post("/sync-prices")
+@router.post("/seed-example", status_code=201)
+async def seed_example_portfolio_endpoint(
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    db_path = warehouse_db_path(settings)
+    created = seed_example_pea_portfolio(db_path, user.id, only_if_first_time=False)
+    trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+    return created or {}
+
+
+class BulkHoldingItemIn(BaseModel):
+    symbol: str = Field(default="", max_length=40)
+    isin: str = Field(default="", max_length=24)
+    name: str = Field(default="", max_length=120)
+    asset_type: str = Field(default="", max_length=24)
+    quantity: float = Field(..., gt=0.0)
+    avg_cost: float | None = Field(default=None, ge=0.0)
+    cost_currency: str = Field(default="EUR", max_length=8)
+    manual_price: float | None = Field(default=None, ge=0.0)
+    note: str = Field(default="", max_length=300)
+
+
+class BulkHoldingsImportIn(BaseModel):
+    mode: str = Field(default="merge", pattern="^(merge|replace)$")
+    update_cash_balance: float | None = Field(default=None, ge=0.0)
+    items: list[BulkHoldingItemIn] = Field(default_factory=list, max_length=200)
+
+
+@router.post("/import-screenshot/analyze", dependencies=[Depends(require_online_mode)])
+async def analyze_portfolio_screenshot_endpoint(
+    files: list[UploadFile] = File(default_factory=list),
+    raw_text: str = Form(default="", max_length=120_000),
+    portfolio_id: str = Form(default="", max_length=64),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Analyse 1 à 10 sources (captures d'écran, PDF, .doc/.docx, .txt/.csv) et/ou texte collé sans modifier la base."""
+    from ..finance_portfolio_screenshot_import import (
+        MAX_IMPORT_UPLOAD_BYTES,
+        MAX_SCREENSHOT_FILES,
+        ScreenshotValidationError,
+        analyze_portfolio_screenshots,
+    )
+    from ..google_cloud import ProviderError
+
+    if not files and not (raw_text or "").strip():
+        raise HTTPException(
+            400,
+            "Veuillez fournir au moins une capture, un document (PDF/Word/CSV) ou du texte collé.",
+        )
+    if len(files) > MAX_SCREENSHOT_FILES:
+        raise HTTPException(
+            400,
+            f"Maximum {MAX_SCREENSHOT_FILES} fichiers par analyse.",
+        )
+
+    raw_files: list[tuple[str, bytes]] = []
+    for f in files:
+        chunk = await f.read(MAX_IMPORT_UPLOAD_BYTES + 1)
+        raw_files.append((f.filename or "fichier", chunk))
+
+    try:
+        return await analyze_portfolio_screenshots(
+            settings,
+            user.id,
+            raw_files,
+            raw_text=raw_text,
+            portfolio_id=portfolio_id,
+        )
+    except ScreenshotValidationError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    except ProviderError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.post("/{portfolio_id}/holdings/bulk")
+async def bulk_import_holdings_endpoint(
+    portfolio_id: str,
+    payload: BulkHoldingsImportIn,
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Importe en masse les positions validées par l'utilisateur et sauvegarde immédiatement."""
+    from ..finance_portfolio_screenshot_import import bulk_import_portfolio_holdings
+
+    db_path = warehouse_db_path(settings)
+    try:
+        res = bulk_import_portfolio_holdings(
+            db_path,
+            user.id,
+            portfolio_id,
+            items=[it.model_dump() for it in payload.items],
+            mode=payload.mode,
+            update_cash_balance=payload.update_cash_balance,
+        )
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class PortfolioJsonImportIn(BaseModel):
+    mode: str = Field(default="merge", pattern="^(merge|replace)$")
+    data: dict[str, Any] | list[dict[str, Any]]
+
+
+@router.get("/export")
+async def export_portfolios_json_endpoint(
+    portfolio_id: str | None = Query(default="all", max_length=64),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+):
+    """Télécharge un fichier JSON complet des portefeuilles et positions (actif hors-ligne)."""
+    import datetime as _dt
+    import json as _json
+    from fastapi.responses import Response
+    from ..finance_portfolio_backup_io import export_user_portfolios_json
+
+    db_path = warehouse_db_path(settings)
+    try:
+        payload = export_user_portfolios_json(db_path, user.id, portfolio_id=portfolio_id or "all")
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+    today_str = _dt.date.today().isoformat()
+    filename = f"clair-portefeuilles-{today_str}.json"
+    body = _json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    return Response(
+        content=body,
+        media_type="application/json; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/import-json")
+async def import_portfolios_json_endpoint(
+    payload: PortfolioJsonImportIn,
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Réimporte un fichier JSON sauvegardé (natif ou backup serveur) sans IA, actif hors-ligne."""
+    from ..finance_portfolio_backup_io import import_user_portfolios_json
+
+    db_path = warehouse_db_path(settings)
+    try:
+        res = import_user_portfolios_json(db_path, user.id, payload.data, mode=payload.mode)
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/sync-prices", dependencies=[Depends(require_online_mode)])
 async def sync_portfolio_prices_endpoint(
     portfolio_id: str | None = Query(default="all", max_length=64),
     settings: Settings = Depends(get_settings),
@@ -165,7 +334,7 @@ async def update_portfolio_endpoint(
 ) -> dict[str, Any]:
     db_path = warehouse_db_path(settings)
     try:
-        return update_user_portfolio(
+        res = update_user_portfolio(
             db_path,
             user.id,
             portfolio_id,
@@ -175,6 +344,8 @@ async def update_portfolio_endpoint(
             cash_balance=payload.cash_balance,
             notes=payload.notes,
         )
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
@@ -190,6 +361,11 @@ async def delete_portfolio_endpoint(
     db_path = warehouse_db_path(settings)
     try:
         delete_user_portfolio(db_path, user.id, portfolio_id)
+        trigger_finance_user_backup_safe(
+            db_path,
+            settings.resolved_finance_backup_dir,
+            allow_empty_overwrite=True,
+        )
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
 
@@ -203,7 +379,7 @@ async def add_holding_endpoint(
 ) -> dict[str, Any]:
     db_path = warehouse_db_path(settings)
     try:
-        return add_portfolio_holding(
+        res = add_portfolio_holding(
             db_path,
             user.id,
             portfolio_id,
@@ -219,6 +395,8 @@ async def add_holding_endpoint(
             manual_dividend_yield_pct=payload.manual_dividend_yield_pct,
             note=payload.note,
         )
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
@@ -235,7 +413,9 @@ async def update_holding_endpoint(
     db_path = warehouse_db_path(settings)
     updates = payload.model_dump(exclude_unset=True)
     try:
-        return update_portfolio_holding(db_path, user.id, holding_id, **updates)
+        res = update_portfolio_holding(db_path, user.id, holding_id, **updates)
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
@@ -251,6 +431,11 @@ async def delete_holding_endpoint(
     db_path = warehouse_db_path(settings)
     try:
         delete_portfolio_holding(db_path, user.id, holding_id)
+        trigger_finance_user_backup_safe(
+            db_path,
+            settings.resolved_finance_backup_dir,
+            allow_empty_overwrite=True,
+        )
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
 
@@ -396,18 +581,20 @@ async def apply_portfolio_advisor_endpoint(
 
     db_path = warehouse_db_path(settings)
     try:
-        return apply_cash_simulation(
+        res = apply_cash_simulation(
             db_path,
             user.id,
             allocations=[a.model_dump() for a in payload.allocations],
         )
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.post("/advisor/ask")
+@router.post("/advisor/ask", dependencies=[Depends(require_online_mode)])
 async def ask_portfolio_advisor_endpoint(
     payload: AdvisorAskIn,
     settings: Settings = Depends(get_settings),
@@ -594,7 +781,7 @@ async def apply_portfolio_builder_endpoint(
 
     db_path = warehouse_db_path(settings)
     try:
-        return apply_generated_portfolio(
+        res = apply_generated_portfolio(
             db_path,
             user.id,
             mode=payload.mode,
@@ -603,6 +790,8 @@ async def apply_portfolio_builder_endpoint(
             target_pocket_id=payload.target_pocket_id,
             lines=[ln.model_dump() for ln in payload.lines],
         )
+        trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
+        return res
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
@@ -611,16 +800,16 @@ async def apply_portfolio_builder_endpoint(
 
 class StrategistChatMsgIn(BaseModel):
     role: str = Field(..., pattern="^(user|assistant)$")
-    content: str = Field(..., min_length=1, max_length=8000)
+    content: str = Field(..., min_length=1, max_length=40000)
 
 
 class StrategistChatIn(BaseModel):
     portfolio_id: str | None = Field(default="all", max_length=64)
     model: str | None = Field(default=None, max_length=120)
-    messages: list[StrategistChatMsgIn] = Field(default_factory=list, max_length=24)
+    messages: list[StrategistChatMsgIn] = Field(default_factory=list, max_length=40)
 
 
-@router.post("/strategist/chat")
+@router.post("/strategist/chat", dependencies=[Depends(require_online_mode)])
 async def chat_portfolio_strategist_endpoint(
     payload: StrategistChatIn,
     settings: Settings = Depends(get_settings),

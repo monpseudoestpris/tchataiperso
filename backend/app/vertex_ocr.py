@@ -121,6 +121,9 @@ async def extract_ocr_via_vertex(
     page_count: int = 1,
 ) -> DocumentExtraction:
     """Extrait un PDF (jusqu'à 300 pages) ou une image en `DocumentExtraction` via Gemini Vision sur Vertex AI."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "l'extraction OCR Vertex AI")
     from .documents import normalize_vision_image, render_pdf_page
 
     if mime_type != "application/pdf" and not mime_type.startswith("image/"):

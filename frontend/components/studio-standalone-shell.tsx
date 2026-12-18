@@ -26,6 +26,8 @@ import { useInterfaceTheme } from "@/components/finance-theme-switcher";
 import { HermesAgentModal } from "@/components/hermes-agent-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { QuitAppButton } from "@/components/quit-app-modal";
 import { CourseStudioModal } from "@/components/course-studio-modal";
 import { BrainStudio } from "@/components/brain-studio";
 import { CodeStudio } from "@/components/code-studio";
@@ -47,6 +49,7 @@ import {
   type Model,
 } from "@/lib/api";
 import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
+import { hydrateOfflineModeFromServer } from "@/lib/offline-mode";
 import {
   broadcastCatalogMutated,
   broadcastCrossTabLogout,
@@ -187,6 +190,7 @@ export function StudioStandaloneShell({
         if (controller.signal.aborted) return;
         setUser(me);
         setConfig(cfg);
+        hydrateOfflineModeFromServer(cfg.offline_mode);
         setLoadError("");
         setAuthState("ready");
       })
@@ -259,6 +263,7 @@ export function StudioStandaloneShell({
     }
 
     const fresh = await api<Config>("/config");
+    hydrateOfflineModeFromServer(fresh.offline_mode);
     completeCatalogRefresh(fresh.models ?? [], "llm");
     completeCatalogRefresh(fresh.image_models ?? [], "image");
     setConfig(fresh);
@@ -538,6 +543,8 @@ export function StudioStandaloneShell({
             <ExternalLink size={12} />
           </Link>
           <LanHttpsSwitchButton httpsPort={config.jarvis?.https_port} variant="topbar" />
+          <OfflineModeToggle variant="topbar" />
+          {user.is_admin && <QuitAppButton variant="topbar" />}
           <QuickThemeToggle />
           <span className={styles.userBadge} title={`Connecté en tant que ${user.username}`}>
             {user.username}
@@ -575,6 +582,8 @@ export function StudioStandaloneShell({
 
       {ribbonHidden && (
         <div className={styles.floatingFsControls} role="toolbar" aria-label="Contrôles plein écran">
+          <OfflineModeToggle variant="icon" />
+          {user.is_admin && <QuitAppButton variant="icon" />}
           <button
             type="button"
             className={styles.floatingFsBtn}
@@ -784,15 +793,19 @@ export function StudioStandaloneShell({
           <SoundStudioModal
             config={config}
             initialPrompt={initialPrompt ?? ""}
-            initialTab={initialTab === "effects" || initialTab === "library" ? initialTab : "music"}
+            initialTab={
+              initialTab === "effects" || initialTab === "library" || initialTab === "voice"
+                ? initialTab
+                : "music"
+            }
             onClose={exitStandaloneStudio}
             onSendToChat={(sound: GeneratedSound) => {
-              const label = sound.sound_type === "music" ? "Musique" : "Effet sonore";
+              const label = sound.sound_type === "music" ? "Musique" : sound.sound_type === "voice" ? "Voix" : "Effet sonore";
               void sendToChat({
                 kind: "insert_draft",
                 text: `[${label} : ${sound.prompt}](${sound.url})`,
                 append: true,
-                sourceLabel: "Sons & Musique",
+                sourceLabel: "Sons, Voix & Musique",
               });
             }}
           />

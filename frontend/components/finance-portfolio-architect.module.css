@@ -89,6 +89,10 @@
   gap: 14px;
 }
 
+.chatCard {
+  max-height: calc(100dvh - 180px);
+}
+
 .chatCard,
 .proposalCard,
 .studioCard {
@@ -124,6 +128,70 @@
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--ink-muted);
+}
+
+.wizardIntroStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.wizardChoicesCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.wizardChoiceGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizardChoiceLabel {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.wizardChoicePills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.choicePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+}
+
+.choicePill:hover {
+  border-color: var(--accent-border);
+  background: var(--bg-hover);
+}
+
+.choicePillActive {
+  background: var(--action-bg);
+  border-color: var(--action-bg);
+  color: var(--action-ink);
 }
 
 .starterGrid {
@@ -167,23 +235,31 @@
 }
 
 .messagesArea {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-height: 520px;
+  gap: 14px;
+  min-height: 240px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 4px 6px 4px 0;
+}
+
+.messagesAreaExpanded {
+  min-height: 360px;
 }
 
 .msgBubble {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 14px 16px;
   border-radius: var(--radius-md);
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.62;
   overflow-x: auto;
+  overflow-y: visible;
+  overflow-wrap: anywhere;
 }
 
 .msgUser {
@@ -227,13 +303,13 @@
 .mdContent {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .mdContent h3,
 .mdContent h4 {
-  margin: 6px 0 2px;
-  font-size: 13.5px;
+  margin: 10px 0 4px;
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -244,9 +320,9 @@
 .mdTable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  margin: 4px 0;
+  margin: 6px 0;
 }
 
 .mdTable th,

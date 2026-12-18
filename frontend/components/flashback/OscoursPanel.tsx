@@ -39,7 +39,9 @@ import {
   type OscoursStep,
 } from "@/lib/flashback/oscoursApi";
 import { synthesizeSpeech } from "@/lib/voice-api";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { SmartMathContent } from "./RichMarkdownMath";
+import { OscoursDiagnosticCard } from "./OscoursDiagnosticCard";
 import oStyles from "./OscoursPanel.module.css";
 import styles from "./StudioShell.module.css";
 
@@ -86,6 +88,7 @@ function OscoursPanelScoped({
 
   const [ttsState, setTtsState] = useState<"idle" | "loading" | "playing">("idle");
   const [autoSpeak, setAutoSpeak] = useState(true);
+  const { isOffline } = useOfflineMode();
   const [imgLoadingKey, setImgLoadingKey] = useState<string | null>(null);
   const [imgFailedKeys, setImgFailedKeys] = useState<Record<string, boolean>>({});
   const inFlightImgKeysRef = useRef<Set<string>>(new Set());
@@ -141,7 +144,7 @@ function OscoursPanelScoped({
 
   const speakStep = useCallback(
     async (step: OscoursStep | null, silentAutoplay = false) => {
-      if (!step) {
+      if (!step || isOffline) {
         return;
       }
       stopSpeech();
@@ -174,11 +177,14 @@ function OscoursPanelScoped({
         }
       }
     },
-    [onError, stopSpeech],
+    [isOffline, onError, stopSpeech],
   );
 
   const ensureStepIllustration = useCallback(
     (sessionId: string, targetIdx: number, force = false) => {
+      if (isOffline) {
+        return;
+      }
       const key = `${sessionId}:${targetIdx}`;
       if (!force && inFlightImgKeysRef.current.has(key)) {
         return;
@@ -199,7 +205,7 @@ function OscoursPanelScoped({
           setImgLoadingKey((prev) => (prev === key ? null : prev));
         });
     },
-    [],
+    [isOffline],
   );
 
   const handleStartSession = useCallback(
@@ -492,13 +498,34 @@ function OscoursPanelScoped({
           </div>
         )}
 
-        {/* Écran 0 : Diagnostic 1-clic quand aucune session active */}
+        {/* Écran 0 : Mini-quiz diagnostic d'entrée + Accès directs quand aucune session active */}
         {!activeSession && !generating && (
           <>
+            <OscoursDiagnosticCard
+              themeId={themeId}
+              themeTitle={themeTitle}
+              targetTopic={customTopic}
+              isOffline={isOffline}
+              onStartTailoredPath={(entryMode, opts) =>
+                void handleStartSession(entryMode, {
+                  sourceOrigin: "tab",
+                  targetTopic: opts.targetTopic,
+                  sourceContext: opts.sourceContext,
+                })
+              }
+              onLaunchDiscoveryQuiz={onLaunchDiscoveryQuiz}
+              onReturnToOrigin={onReturnToOrigin}
+              onError={onError}
+            />
+
+            <span className={oStyles.sectionLabel}>Ou accède directement à un parcours</span>
+
             <div className={oStyles.entryGrid}>
               <button
                 type="button"
                 className={oStyles.entryCard}
+                disabled={isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => void handleStartSession("from_scratch")}
               >
                 <Compass size={18} aria-hidden="true" />
@@ -511,6 +538,8 @@ function OscoursPanelScoped({
               <button
                 type="button"
                 className={oStyles.entryCard}
+                disabled={isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => void handleStartSession("course_ok_exos_hard")}
               >
                 <Lightbulb size={18} aria-hidden="true" />
@@ -556,15 +585,17 @@ function OscoursPanelScoped({
                 <input
                   type="text"
                   className={oStyles.inlineInput}
-                  placeholder="Ex. : « antécédent », « tableau de signes », « dérivée »..."
+                  placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Ex. : « antécédent », « tableau de signes », « dérivée »..."}
                   value={customTopic}
+                  disabled={isOffline}
                   maxLength={500}
                   onChange={(e) => setCustomTopic(e.target.value)}
                 />
                 <button
                   type="submit"
                   className={styles.btnPrimary}
-                  disabled={!customTopic.trim()}
+                  disabled={!customTopic.trim() || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <Sparkles size={14} aria-hidden="true" />
                   Débloquer cette notion
@@ -609,6 +640,8 @@ function OscoursPanelScoped({
                 type="button"
                 className={`${styles.btnSecondary} ${ttsState === "playing" ? oStyles.voiceActiveBtn : ""}`}
                 style={{ padding: "0.4rem 0.85rem", fontSize: "0.88rem" }}
+                disabled={isOffline && ttsState !== "playing"}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => void handleToggleSpeech()}
               >
                 {ttsState === "loading" ? (
@@ -656,7 +689,8 @@ function OscoursPanelScoped({
                 <button
                   type="button"
                   className={oStyles.visualOverlayBtn}
-                  disabled={isCurrentImgLoading}
+                  disabled={isCurrentImgLoading || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => ensureStepIllustration(activeSession.id, stepIdx, true)}
                 >
                   {isCurrentImgLoading ? (
@@ -683,6 +717,8 @@ function OscoursPanelScoped({
                 <button
                   type="button"
                   className={styles.btnSecondary}
+                  disabled={isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => ensureStepIllustration(activeSession.id, stepIdx, true)}
                 >
                   <Sparkles size={14} aria-hidden="true" />
@@ -825,15 +861,17 @@ function OscoursPanelScoped({
                 <input
                   type="text"
                   className={oStyles.inlineInput}
-                  placeholder="Demande n'importe quoi sur cette étape (ex. « Pourquoi le signe change ? »)..."
+                  placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Demande n'importe quoi sur cette étape (ex. « Pourquoi le signe change ? »)..."}
                   value={askDraft}
+                  disabled={isOffline}
                   maxLength={800}
                   onChange={(e) => setAskDraft(e.target.value)}
                 />
                 <button
                   type="submit"
                   className={styles.btnPrimary}
-                  disabled={askBusy || !askDraft.trim()}
+                  disabled={askBusy || !askDraft.trim() || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   {askBusy ? (
                     <Loader2 size={14} className="animate-spin" aria-hidden="true" />
@@ -852,7 +890,8 @@ function OscoursPanelScoped({
               <button
                 type="button"
                 className={styles.btnSecondary}
-                disabled={simplerBusy || currentStep.simpler_versions.length >= 4}
+                disabled={simplerBusy || currentStep.simpler_versions.length >= 4 || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => void handleRequestSimpler()}
               >
                 {simplerBusy ? (

@@ -21,7 +21,7 @@ export type BrainZoomLevel = 1 | 2 | 3 | 4;
 export interface BrainZoomBarProps {
   zoomLevel: BrainZoomLevel;
   onChangeZoom: (level: BrainZoomLevel) => void;
-  onGenerateFlashcards: () => void;
+  onGenerateFlashcards?: () => void;
   generatingFlashcards?: boolean;
   onExtractKnowledge?: () => void;
   extractingKnowledge?: boolean;
@@ -76,17 +76,19 @@ export function BrainZoomBar({
             <span>{extractingKnowledge ? "Extraction…" : "+ Connaissances"}</span>
           </button>
         )}
-        <button
-          type="button"
-          className={styles.ghostIconBtn}
-          style={{ padding: "4px 9px", minHeight: 30 }}
-          onClick={onGenerateFlashcards}
-          disabled={generatingFlashcards}
-          title="Générer automatiquement 5 cartes mémoire SM-2 à partir de cette note, ce cours ou cette vidéo"
-        >
-          {generatingFlashcards ? <Loader2 size={12} aria-hidden="true" /> : <GraduationCap size={12} aria-hidden="true" />}
-          <span>{generatingFlashcards ? "Cartes…" : "+ Cartes SRS"}</span>
-        </button>
+        {onGenerateFlashcards && (
+          <button
+            type="button"
+            className={styles.ghostIconBtn}
+            style={{ padding: "4px 9px", minHeight: 30 }}
+            onClick={onGenerateFlashcards}
+            disabled={generatingFlashcards}
+            title="Générer automatiquement 5 cartes mémoire SM-2 à partir de cette note, ce cours ou cette vidéo"
+          >
+            {generatingFlashcards ? <Loader2 size={12} aria-hidden="true" /> : <GraduationCap size={12} aria-hidden="true" />}
+            <span>{generatingFlashcards ? "Cartes…" : "+ Cartes SRS"}</span>
+          </button>
+        )}
       </div>
     </div>
   );

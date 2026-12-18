@@ -11,6 +11,8 @@ import {
   useModalEscape,
   useStudioFullscreen,
 } from "@/components/studio-modal-controls";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import type { Model } from "@/lib/api";
 import { errorMessage, isAbortError } from "@/lib/api-client";
 import {
@@ -108,6 +110,7 @@ export function ArenaStudioModal({
 }: ArenaStudioModalProps) {
   const router = useRouter();
   const { isFullscreen, toggleFullscreen } = useStudioFullscreen(true);
+  const { isOffline } = useOfflineMode();
   const [modelModalOpen, setModelModalOpen] = useState<boolean>(false);
 
   const [presets, setPresets] = useState<ArenaPresetSpec[]>(FALLBACK_PRESETS);
@@ -415,6 +418,10 @@ export function ArenaStudioModal({
   const handleGenerateVerdict = useCallback(
     async (judgeModel: string, reasoningEffort: ArenaReasoningEffort = "high") => {
       if (!activeDebate) return;
+      if (isOffline) {
+        setErrorText(OFFLINE_DISABLED_REASON);
+        return;
+      }
       const resolvedJudge = judgeModel.trim() || activeDebate.judge_model || defaultModel;
       setErrorText("");
       setExportBanner(null);
@@ -436,7 +443,7 @@ export function ArenaStudioModal({
         setErrorText(errorMessage(err));
       }
     },
-    [activeDebate, attachToDebateStream, defaultModel, refreshSidebar]
+    [activeDebate, attachToDebateStream, defaultModel, isOffline, refreshSidebar]
   );
 
   const handleDeleteVerdict = useCallback(
@@ -478,6 +485,10 @@ export function ArenaStudioModal({
     web_search_enabled: boolean;
     execution_mode: ArenaExecutionMode;
   }) => {
+    if (isOffline) {
+      setErrorText(OFFLINE_DISABLED_REASON);
+      return;
+    }
     setIsCreating(true);
     setErrorText("");
     setExportBanner(null);
@@ -595,6 +606,8 @@ export function ArenaStudioModal({
           <button
             type="button"
             className={`${styles.btnPrimary} ${styles.btnSm}`}
+            disabled={isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             onClick={() => {
               detachSubscription();
               setActiveDebate(null);
@@ -605,6 +618,7 @@ export function ArenaStudioModal({
           >
             <Plus size={14} /> Nouveau débat
           </button>
+          {!embedded && <OfflineModeToggle variant="compact" />}
           {!embedded && (
             <StudioFullscreenButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
           )}

@@ -769,7 +769,10 @@ async def grade_single_question(
             "feedback_markdown": f"Exact ! {solution}",
         }
 
-    is_demo_only = vertex is None or (
+    from app.offline_mode import is_offline_mode
+
+    offline = is_offline_mode(getattr(settings, "clair_settings", None))
+    is_demo_only = offline or vertex is None or (
         settings.demo_mode and getattr(vertex, "_sdk_client", None) is None
     )
     if is_demo_only:
@@ -778,12 +781,13 @@ async def grade_single_question(
         overlap = len(exp_tokens & ans_tokens) / max(1, len(exp_tokens))
         is_ok = overlap >= 0.5
         earned = round(max_pts * (1.0 if is_ok else min(0.5, overlap)), 2)
+        offline_note = " *(Évaluation locale hors-ligne)*" if offline else ""
         return {
             "question_id": question["id"],
             "is_correct": is_ok,
             "earned_points": earned,
             "max_points": max_pts,
-            "feedback_markdown": f"{'Bonne démarche !' if is_ok else 'Démarche incomplète.'} {solution}",
+            "feedback_markdown": f"{'Bonne démarche !' if is_ok else 'Démarche incomplète.'}{offline_note} {solution}",
         }
 
     sys_prompt = (

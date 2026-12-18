@@ -27,7 +27,7 @@ from .finance_warehouse import (
     resolve_canonical_symbol,
 )
 
-ACCOUNT_TYPES: tuple[str, ...] = ("pea", "cto", "assurance_vie", "per", "pee", "autre")
+ACCOUNT_TYPES: tuple[str, ...] = ("pea", "cto", "assurance_vie", "per", "pee", "compte_bancaire", "autre")
 ASSET_TYPES: tuple[str, ...] = ("stock", "etf", "fund", "other")
 _RANGE_DAYS: dict[str, int] = {
     "1m": 32,
@@ -160,6 +160,89 @@ def create_user_portfolio(
         "created_at": now,
         "updated_at": now,
     }
+
+
+EXAMPLE_PEA_HOLDINGS: tuple[dict[str, Any], ...] = (
+    {
+        "symbol": "TTE.PA",
+        "isin": "FR0000120271",
+        "name": "TotalEnergies SE",
+        "asset_type": "stock",
+        "quantity": 25.0,
+        "avg_cost": 58.50,
+    },
+    {
+        "symbol": "MC.PA",
+        "isin": "FR0000121014",
+        "name": "LVMH Moët Hennessy Louis Vuitton",
+        "asset_type": "stock",
+        "quantity": 3.0,
+        "avg_cost": 640.00,
+    },
+    {
+        "symbol": "AI.PA",
+        "isin": "FR0000120073",
+        "name": "Air Liquide SA",
+        "asset_type": "stock",
+        "quantity": 12.0,
+        "avg_cost": 165.00,
+    },
+)
+
+
+def seed_example_pea_portfolio(
+    db_path: Path,
+    user_id: str,
+    *,
+    only_if_first_time: bool = False,
+) -> dict[str, Any] | None:
+    """Crée une poche 'PEA Exemple' (TotalEnergies, LVMH, Air Liquide).
+
+    En mode `only_if_first_time=True`, ne s'exécute qu'une seule fois par utilisateur
+    (si aucun portefeuille n'existe encore et qu'aucun seed antérieur n'a été enregistré),
+    afin qu'une suppression volontaire laisse bien le portefeuille vide.
+    """
+    from .finance_warehouse import get_snapshot, save_snapshot
+
+    init_warehouse(db_path)
+    seed_key = f"PORTFOLIO_SEED_{user_id}"
+    existing = list_user_portfolios(db_path, user_id)
+    if only_if_first_time:
+        if existing:
+            if get_snapshot(db_path, seed_key, "user_portfolio_seed") is None:
+                save_snapshot(db_path, seed_key, "system", "user_portfolio_seed", "EUR", {"seeded": True})
+            return None
+        if get_snapshot(db_path, seed_key, "user_portfolio_seed") is not None:
+            return None
+
+    pocket = create_user_portfolio(
+        db_path,
+        user_id,
+        name="PEA Exemple",
+        account_type="pea",
+        currency="EUR",
+        cash_balance=500.0,
+        notes="Portefeuille d'exemple — modifiable ou supprimable librement.",
+    )
+    created_holdings: list[dict[str, Any]] = []
+    for item in EXAMPLE_PEA_HOLDINGS:
+        created_holdings.append(
+            add_portfolio_holding(
+                db_path,
+                user_id,
+                pocket["id"],
+                symbol=item["symbol"],
+                isin=item["isin"],
+                name=item["name"],
+                asset_type=item["asset_type"],
+                quantity=item["quantity"],
+                avg_cost=item["avg_cost"],
+                cost_currency="EUR",
+            )
+        )
+    save_snapshot(db_path, seed_key, "system", "user_portfolio_seed", "EUR", {"seeded": True})
+    pocket["holdings_count"] = len(created_holdings)
+    return {"portfolio": pocket, "holdings": created_holdings}
 
 
 def update_user_portfolio(
@@ -808,15 +891,19 @@ def compute_portfolio_snapshot(
         if qty_a <= 0:
             continue
         snap_a = snap_by_sym.get(sym_a) or {}
-        px_a = (
-            latest_bar_by_sym.get(sym_a)
-            or _num(snap_a.get("price"))
-            or _num(hr_all["manual_price"])
-            or _num(hr_all["avg_cost"])
-        )
+        manual_a = _num(hr_all["manual_price"])
+        if manual_a is not None and manual_a > 0:
+            px_a = manual_a
+            curr_a = str(hr_all["cost_currency"] or snap_a.get("currency") or "EUR").upper()
+        else:
+            px_a = (
+                latest_bar_by_sym.get(sym_a)
+                or _num(snap_a.get("price"))
+                or _num(hr_all["avg_cost"])
+            )
+            curr_a = str(snap_a.get("currency") or hr_all["cost_currency"] or "EUR").upper()
         if px_a is None:
             continue
-        curr_a = str(snap_a.get("currency") or hr_all["cost_currency"] or "EUR").upper()
         fx_a = convert_amount_to_eur(1.0, curr_a, is_per_share_price=True, fx_map=fx_map) or 1.0
         all_pockets_val[pid_a] = all_pockets_val.get(pid_a, 0.0) + round(qty_a * px_a * fx_a, 2)
     all_portfolios_total_eur = round(sum(all_pockets_val.values()), 2)
@@ -872,9 +959,12 @@ def compute_portfolio_snapshot(
         last_bar_px = (_num(bars[-1].get("close")) if bars else None)
         snap_px = _num(snap.get("price"))
         manual_px = _num(hr["manual_price"])
-        current_price = last_bar_px or snap_px or manual_px or _num(hr["avg_cost"])
-
-        price_currency = str(snap.get("currency") or hr["cost_currency"] or "EUR").upper()
+        if manual_px is not None and manual_px > 0:
+            current_price = manual_px
+            price_currency = str(hr["cost_currency"] or snap.get("currency") or "EUR").upper()
+        else:
+            current_price = last_bar_px or snap_px or _num(hr["avg_cost"])
+            price_currency = str(snap.get("currency") or hr["cost_currency"] or "EUR").upper()
         fx_rate_unit = convert_amount_to_eur(1.0, price_currency, is_per_share_price=True, fx_map=fx_map) or 1.0
         value_eur = round(qty * current_price * fx_rate_unit, 2) if (current_price is not None and qty > 0) else 0.0
 

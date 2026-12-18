@@ -28,6 +28,7 @@ import { MathText, RichMarkdownMath } from "./RichMarkdownMath";
 import { TextSlideView } from "./TextSlideView";
 import { GenerationHistoryPicker, formatHistoryDate } from "./GenerationHistoryPicker";
 import { SLIDE_COUNT_MAX, SLIDE_COUNT_MIN, normalizeSlideRange } from "@/lib/flashback/slideRange";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import sStyles from "./StudioAndMasteryPanel.module.css";
 import styles from "./StudioShell.module.css";
 
@@ -131,6 +132,7 @@ export function StudioRestitutionPanel({
   );
   // Demande précise de l'élève (sujet, angle, niveau…) : les slides ne portent que sur ça, à partir du cours.
   const [slideFocusPrompt, setSlideFocusPrompt] = useState("");
+  const { isOffline } = useOfflineMode();
   const podcastTaskKey = taskKeys.podcast(themeId);
   const slidesTaskKey = taskKeys.slides(themeId);
   const rehearsalTaskKey = taskKeys.rehearsal(themeId);
@@ -489,7 +491,8 @@ export function StudioRestitutionPanel({
             type="button"
             className={styles.btnPrimary}
             onClick={() => void handleCreatePodcast()}
-            disabled={busyPodcast}
+            disabled={busyPodcast || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
           >
             {busyPodcast ? "Synthèse Gemini TTS..." : "Générer un Podcast 2 voix"}
           </button>
@@ -616,7 +619,8 @@ export function StudioRestitutionPanel({
               type="button"
               className={styles.btnPrimary}
               onClick={() => void handleCreateSlides()}
-              disabled={busySlides}
+              disabled={busySlides || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             >
               {busySlides
                 ? completingMissing
@@ -718,11 +722,11 @@ export function StudioRestitutionPanel({
                     <button
                       type="button"
                       className={styles.btnSecondary}
-                      disabled={regenBusySlide !== null || completingMissing !== null}
+                      disabled={regenBusySlide !== null || completingMissing !== null || isOffline}
                       onClick={() =>
                         void handleRegenerateSlideImage(activeDeck.id, currentSlide.slide_number)
                       }
-                      title="Régénérer le visuel de cette slide en Nano Banana 3 HD (2K + Thinking)"
+                      title={isOffline ? OFFLINE_DISABLED_REASON : "Régénérer le visuel de cette slide en Nano Banana 3 HD (2K + Thinking)"}
                     >
                       <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
                       {regenBusySlide === currentSlide.slide_number
@@ -735,9 +739,9 @@ export function StudioRestitutionPanel({
                       <button
                         type="button"
                         className={styles.btnPrimary}
-                        disabled={regenBusySlide !== null || completingMissing !== null}
+                        disabled={regenBusySlide !== null || completingMissing !== null || isOffline}
                         onClick={() => void handleCompleteMissingVisuals(activeDeck)}
-                        title="Compléter au compte-gouttes les slides encore sans visuel"
+                        title={isOffline ? OFFLINE_DISABLED_REASON : "Compléter au compte-gouttes les slides encore sans visuel"}
                       >
                         <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
                         {completingMissing
@@ -920,7 +924,8 @@ export function StudioRestitutionPanel({
               <button
                 type="submit"
                 className={styles.btnPrimary}
-                disabled={!oralTranscript.trim() || busyRehearsal}
+                disabled={!oralTranscript.trim() || busyRehearsal || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 {busyRehearsal
                   ? "Évaluation du jury en cours..."

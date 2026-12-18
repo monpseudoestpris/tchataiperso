@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ExternalLink, LoaderCircle, MessageSquarePlus, Newspaper, RefreshCw, Search, Trash2 } from "lucide-react";
 
 import { FinanceRichReport } from "@/components/finance-rich-report";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   deleteStockNews,
   fetchStockNewsWithFeed,
@@ -29,6 +30,7 @@ export function FinanceNewsPanel({ symbol, companyName, onInsertIntoChat }: Fina
   const [searching, setSearching] = useState(false);
   const [focusQuery, setFocusQuery] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     let cancelled = false;
@@ -120,11 +122,16 @@ export function FinanceNewsPanel({ symbol, companyName, onInsertIntoChat }: Fina
             type="text"
             value={focusQuery}
             onChange={e => setFocusQuery(e.target.value)}
-            placeholder={`Mot-clé optionnel pour ${companyName || symbol} (ex. résultats, dividende, acquisition)...`}
-            disabled={searching}
+            placeholder={isOffline ? OFFLINE_DISABLED_REASON : `Mot-clé optionnel pour ${companyName || symbol} (ex. résultats, dividende, acquisition)...`}
+            disabled={searching || isOffline}
           />
         </div>
-        <button type="submit" className="finance-insert-btn" disabled={searching}>
+        <button
+          type="submit"
+          className="finance-insert-btn"
+          disabled={searching || isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+        >
           {searching ? <LoaderCircle size={14} className="spin" /> : <Newspaper size={14} />}
           <span>{searching ? "Synthèse IA…" : "Nouvelle veille IA"}</span>
         </button>
@@ -149,9 +156,9 @@ export function FinanceNewsPanel({ symbol, companyName, onInsertIntoChat }: Fina
             <button
               type="button"
               className="finance-tf-btn finance-stmt-refresh-btn"
-              disabled={refreshingFeed || loading}
+              disabled={refreshingFeed || loading || isOffline}
               onClick={() => void handleRefreshFeed()}
-              title="Recharger les dernières dépêches EODHD (/api/news)"
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Recharger les dernières dépêches EODHD (/api/news)"}
             >
               <RefreshCw size={12} className={refreshingFeed ? "spin" : ""} />
               <span>Actualiser</span>
@@ -234,12 +241,13 @@ export function FinanceNewsPanel({ symbol, companyName, onInsertIntoChat }: Fina
                     <button
                       type="button"
                       className="finance-copy-btn"
+                      disabled={isOffline}
                       onClick={() =>
                         onInsertIntoChat(
                           `Voici la synthèse récente des actualités pour **${entry.company_name} (${entry.symbol})** :\n\n${entry.summary_markdown}\n\nQuels impacts concrets anticipes-tu sur la valorisation et le cours ?`,
                         )
                       }
-                      title="Analyser cette synthèse dans le chat"
+                      title={isOffline ? OFFLINE_DISABLED_REASON : "Analyser cette synthèse dans le chat"}
                     >
                       <MessageSquarePlus size={13} />
                       <span>Discuter</span>

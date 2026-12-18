@@ -370,11 +370,13 @@ async def ingest_uploaded_file(
             local_text = "\n\n".join(
                 f"### Page {idx + 1}\n\n{txt.strip()}" for idx, txt in enumerate(page_texts) if txt.strip()
             )
+            from .offline_mode import is_offline_mode
             from .vertex_ocr import has_vertex_ocr_access
 
+            offline = is_offline_mode(settings)
             extraction_method = "local_pypdf"
-            use_vtx_ocr = has_vertex_ocr_access(settings)
-            if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
+            use_vtx_ocr = has_vertex_ocr_access(settings) and not offline
+            if not settings.demo_mode and not offline and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
                 try:
                     _, ocr_text, _ = await documents.extract_document(
                         settings, unlocked_bytes, safe_filename, mode="auto"
@@ -384,7 +386,7 @@ async def ingest_uploaded_file(
                         extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
                 except Exception:
                     extracted_md = ""
-            if not extracted_md and not local_text.strip() and not settings.demo_mode and settings.vision_model:
+            if not extracted_md and not local_text.strip() and not settings.demo_mode and not offline and settings.vision_model:
                 try:
                     _, vision_text, _ = await documents.extract_document(
                         settings, unlocked_bytes, safe_filename, mode="vision"

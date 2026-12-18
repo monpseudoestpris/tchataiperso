@@ -34,6 +34,8 @@ import {
 import { useModelFavorites } from "@/lib/model-favorites";
 import { completeCatalogRefresh } from "@/lib/model-catalog-diff";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import extStyles from "./image-studio-ext.module.css";
 
 const ASPECT_RATIOS = [
@@ -489,6 +491,7 @@ export function ImageStudioModal({
   onClose,
 }: ImageStudioModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  const { isOffline } = useOfflineMode();
   const { isFavorite } = useModelFavorites("image");
   const [images, setImages] = useState<GeneratedImage[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialImageId);
@@ -741,6 +744,7 @@ export function ImageStudioModal({
     ((isIdeogramSelected && (transparentBg || generationModel === "ideogram-3-transparent")) ||
       (isNb3Selected && nb3BackgroundMode === "TRANSPARENT"));
   const canGenerate =
+    !isOffline &&
     !!config?.features.image_generation &&
     !config.demo_mode &&
     availableImageModels.length > 0 &&
@@ -749,6 +753,7 @@ export function ImageStudioModal({
     prompt.length <= 4000 &&
     !busy;
   const canImprove =
+    !isOffline &&
     !!config?.features.chat &&
     !config.demo_mode &&
     (!sourceImage || !isPromptOptionalEditMode(editMode)) &&
@@ -1331,6 +1336,7 @@ export function ImageStudioModal({
             <span className="image-studio-count">
               {images.length} image{images.length > 1 ? "s" : ""} sauvegardée{images.length > 1 ? "s" : ""}
             </span>
+            <OfflineModeToggle variant="compact" />
             <StudioFullscreenButton
               isFullscreen={isFullscreen}
               onToggle={toggleFullscreen}
@@ -1349,6 +1355,13 @@ export function ImageStudioModal({
             </button>
           </div>
         </header>
+
+        {isOffline && (
+          <div className="image-studio-notice" role="status">
+            <CircleAlert size={16} />
+            <span>{OFFLINE_DISABLED_REASON} Votre galerie d&apos;images et de vecteurs SVG sauvegardés reste intégralement consultable et téléchargeable.</span>
+          </div>
+        )}
 
         {!config?.features.image_generation && (
           <div className="image-studio-notice" role="status">

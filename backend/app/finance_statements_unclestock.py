@@ -855,9 +855,10 @@ def _read_warehouse_market_context(
     snap: dict[str, Any] = {}
     bars: list[dict[str, Any]] = []
     try:
-        conn = sqlite3.connect(str(db_path))
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=15.0)
         conn.row_factory = sqlite3.Row
         try:
+            conn.execute("PRAGMA mmap_size=0;")
             row = conn.execute(
                 """
                 SELECT * FROM finance_screener_snapshots

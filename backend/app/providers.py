@@ -38,9 +38,12 @@ from .providers_audio import (
     _MAX_SOUND_BYTES,
     _is_probably_english,
     generate_music,
+    generate_music_lyrics,
     generate_sound_effect,
+    improve_lyria_music_prompt,
     improve_music_prompt,
     improve_sound_prompt,
+    improve_voice_script,
     translate_music_prompt_to_english,
     translate_sound_prompt_to_english,
 )
@@ -120,6 +123,9 @@ def _llm_stream_timeout(settings: Any) -> httpx.Timeout:
 
 
 def _key(settings: Any, name: str, provider: str) -> str:
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, f"l'appel au fournisseur {provider}")
     refresh = getattr(settings, "refresh_from_env_file", None)
     if callable(refresh):
         refresh()
@@ -382,6 +388,9 @@ async def stream_chat_events(
     - {"type": "thought", "text": str}
     - {"type": "delta", "text": str}
     """
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la génération IA")
     use_google_cloud = should_route_to_google_cloud(settings, model)
     if not use_google_cloud:
         _key(settings, "llm_api_key", "du fournisseur IA")
@@ -4325,6 +4334,9 @@ def deduplicate_markdown_images(markdown_text: str) -> str:
 
 async def search_web_images(settings: Any, query: str, limit: int = 6) -> list[dict[str, str]]:
     """Query SearXNG image category (`categories=images`) to retrieve relevant web images."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la recherche d'images web")
     if getattr(settings, "demo_mode", False):
         return []
     searxng_url = getattr(settings, "searxng_url", "").strip()
@@ -4462,6 +4474,9 @@ async def search_web(
     2. Passe 2 : Moteurs spécialisés selon le domaine (arXiv, OpenAlex, PubMed, EuropePMC, MDN, Microsoft Learn, Reuters).
     3. Secours : repli vers Brave Search API ou recherche ouverte si résultats insuffisants.
     """
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la recherche web externe")
     if getattr(settings, "demo_mode", False):
         raise ProviderError("La recherche web externe est désactivée en mode démonstration.")
     searxng_url = getattr(settings, "searxng_url", "").strip()

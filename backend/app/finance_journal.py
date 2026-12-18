@@ -1,0 +1,906 @@
+"""Le Journal de la Bourse : agrégateur d'actualités EODHD (entreprises & indices suivis)
+et presse financière/boursière via SearXNG avec filtrage strict anti-pages d'accueil.
+
+Invariants :
+- Isolation stricte par `user_id` (portefeuille, watchlists et cache d'édition `__JOURNAL__:{user_id}`).
+- Zéro migration DB : réutilise `finance_raw_snapshots` dans `finance_warehouse.db`.
+- Mode Hors-Ligne `Local-DB-First` : 0 appel réseau sortant, lecture du cache d'édition ou reconstruction
+  depuis les snapshots `"news"` locaux déjà stockés.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+import logging
+import re
+import unicodedata
+import urllib.parse
+from typing import Any
+
+import httpx
+from sqlalchemy.orm import sessionmaker
+
+from .blog import is_landing_or_index_url, looks_like_article_url
+from .config import Settings
+from .finance_indices import INDEX_DEFINITIONS
+from .finance_news import get_cached_or_fetch_eodhd_news_feed
+from .finance_warehouse import (
+    _connect,
+    get_snapshot,
+    get_sync_preferences,
+    save_snapshot,
+    warehouse_db_path,
+)
+from .offline_mode import is_offline_mode
+from .providers import _safe_web_url
+
+_logger = logging.getLogger("uvicorn.error")
+
+_JOURNAL_CACHE_TTL_SEC = 3 * 3600.0
+_MAX_COMPANY_FEEDS = 14
+_MAX_INDEX_FEEDS = 6
+_MAX_EOD_CONCURRENCY = 4
+_SEARXNG_TIMEOUT_SEC = 10.0
+
+# Segments d'URL typiques des fiches valeurs, cotations, palmarès ou forums boursiers (jamais des articles)
+_FINANCE_NON_ARTICLE_SEGMENTS = {
+    "cours", "cotation", "cotations", "quote", "quotes", "symbol", "symbols",
+    "chart", "charts", "graphique", "graphiques", "palmares", "screener",
+    "watchlist", "watchlists", "portfolio", "portefeuille", "portefeuilles",
+    "direct-bourse", "bourse-en-direct", "calendrier", "agenda", "forum",
+    "forums", "avis", "consensus", "fiche", "fiches", "warrants", "certificats",
+    "compare", "lookup", "profile", "financials", "holders", "options",
+    "statistics", "history", "calendar", "markets-data",
+}
+
+_ARTICLE_PROOF_SEGMENTS = {
+    "article", "articles", "actualite", "actualites", "news", "story", "stories",
+    "analyse", "analyses", "decryptage", "editorial", "opinion", "marches-financiers",
+    "bourse-marches", "economie-finance", "entreprises-secteurs", "flash", "depeche",
+}
+
+_GENERIC_TITLE_PATTERNS = (
+    re.compile(r"^(?:accueil|home|bourse|finance|march[ée]s|actualit[ée]s?)\b[\s\-|:·]*$", re.IGNORECASE),
+    re.compile(r"^(?:boursorama|zonebourse|les\s*[ée]chos|investir|le\s*revenu|bfm\s*bourse|la\s*tribune|yahoo\s*finance|reuters|bloomberg|cnbc|marketwatch|financial\s*times|investing\.com|tradingview)\s*(?:[\-|:·]\s*(?:bourse|finance|march[ée]s|actualit[ée]s?|cours|en\s*direct|accueil|home|stock\s*market\s*news).*)?$", re.IGNORECASE),
+    re.compile(r"^cours\s+(?:de\s+la\s+bourse|actions?|indices?|en\s+direct)\b", re.IGNORECASE),
+    re.compile(r"^(?:bourse\s+en\s+direct|suivez\s+la\s+bourse|toute\s+l['’]actualit[ée])\b", re.IGNORECASE),
+)
+
+_TRACKING_QUERY_PARAMS = {
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "fbclid", "gclid", "ref", "src", "source", "cmpid", "guccounter", "guce_referrer",
+}
+
+_PREFERRED_PRESS_DOMAINS = {
+    "lesechos.fr", "investir.lesechos.fr", "zonebourse.com", "boursorama.com",
+    "lerevenu.com", "tradingsat.com", "bfmtv.com", "latribune.fr", "capital.fr",
+    "challenges.fr", "agefi.fr", "abcbourse.com", "boursier.com", "lefigaro.fr",
+    "reuters.com", "bloomberg.com", "ft.com", "cnbc.com", "marketwatch.com",
+    "finance.yahoo.com", "fr.finance.yahoo.com", "wsj.com", "barrons.com",
+    "seekingalpha.com", "investing.com", "fr.investing.com",
+}
+
+_SEARXNG_FINANCE_QUERIES: tuple[tuple[str, str], ...] = (
+    ("presse_fr", "bourse marchés actions CAC 40 Wall Street actualité financière"),
+    ("presse_sites_fr", "site:lesechos.fr OR site:zonebourse.com OR site:boursorama.com OR site:lerevenu.com OR site:tradingsat.com bourse actions"),
+    ("presse_intl", "stock market Wall Street European markets earnings central bank news"),
+)
+
+_LONG_ID_RE = re.compile(r"\d{5,}")
+_DATE_SEG_RE = re.compile(r"/20\d{2}/(?:0[1-9]|1[0-2])/")
+
+
+def _strip_accents(text: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
+    )
+
+
+def _normalize_url(url: str) -> str:
+    """Normalise une URL pour la déduplication en retirant les paramètres de suivi."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return raw.lower()
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    path = (parsed.path or "").rstrip("/")
+    kept_q = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=False)
+        if k.lower() not in _TRACKING_QUERY_PARAMS
+    ]
+    query = urllib.parse.urlencode(kept_q)
+    return urllib.parse.urlunsplit(("https", host, path, query, ""))
+
+
+def _title_fingerprint(title: str) -> str:
+    cleaned = _strip_accents((title or "").lower())
+    words = re.findall(r"[a-z0-9]{3,}", cleaned)
+    return " ".join(words[:10])
+
+
+def _extract_domain(url: str) -> str:
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def is_valid_journal_article(
+    url: str,
+    title: str,
+    snippet: str = "",
+    *,
+    strict_web_filter: bool = True,
+) -> bool:
+    """Filtre strict anti-pages d'accueil, rubriques vides et fiches de cotation nues."""
+    clean_url = (url or "").strip()
+    clean_title = " ".join((title or "").split()).strip()
+    clean_snippet = " ".join((snippet or "").split()).strip()
+
+    if not clean_url or not _safe_web_url(clean_url):
+        return False
+    if len(clean_title) < 20:
+        return False
+    for pat in _GENERIC_TITLE_PATTERNS:
+        if pat.match(clean_title):
+            return False
+
+    if not strict_web_filter:
+        return True
+
+    if is_landing_or_index_url(clean_url):
+        return False
+
+    try:
+        parsed = urllib.parse.urlsplit(clean_url)
+    except ValueError:
+        return False
+
+    path = (parsed.path or "").strip("/")
+    segments = [seg.lower() for seg in path.split("/") if seg]
+    if not segments:
+        return False
+
+    # Rejeter les pages de cotation / fiches titres / palmarès qui ne sont pas de vrais articles
+    has_non_article_seg = any(seg in _FINANCE_NON_ARTICLE_SEGMENTS for seg in segments)
+    has_article_proof = (
+        any(seg in _ARTICLE_PROOF_SEGMENTS for seg in segments)
+        and (
+            bool(_DATE_SEG_RE.search("/" + path + "/"))
+            or bool(_LONG_ID_RE.search(path))
+            or looks_like_article_url(clean_url)
+        )
+    )
+    if has_non_article_seg and not has_article_proof:
+        return False
+
+    # Un résultat web sans marqueur d'article clair ni extrait substantiel est écarté
+    if not looks_like_article_url(clean_url):
+        if len(clean_snippet) < 40:
+            return False
+        if len(segments) < 2:
+            return False
+
+    return True
+
+
+def _sentiment_label(sentiment: dict[str, Any] | None) -> str:
+    if not isinstance(sentiment, dict):
+        return "neutral"
+    pol = sentiment.get("polarity")
+    if isinstance(pol, (int, float)) and not isinstance(pol, bool):
+        if pol >= 0.15:
+            return "positive"
+        if pol <= -0.15:
+            return "negative"
+    return "neutral"
+
+
+def _parse_iso_sort_ts(raw_date: str) -> float:
+    text = (raw_date or "").strip()
+    if not text:
+        return 0.0
+    norm = text.replace("Z", "+00:00").replace(" ", "T")
+    try:
+        dt = datetime.datetime.fromisoformat(norm)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y-%m-%dT%H:%M"):
+        try:
+            dt = datetime.datetime.strptime(norm[: len(fmt)], fmt).replace(tzinfo=datetime.timezone.utc)
+            return dt.timestamp()
+        except ValueError:
+            continue
+    return 0.0
+
+
+def _ensure_user_watchlists_synced(
+    db_path: Any,
+    user_id: str,
+    sessions: sessionmaker | None,
+) -> None:
+    """Resynchronise le miroir SQLite `finance_user_watchlists` depuis PostgreSQL si vide."""
+    if sessions is None or not user_id:
+        return
+    try:
+        with _connect(db_path) as conn:
+            cnt_row = conn.execute(
+                "SELECT COUNT(*) FROM finance_user_watchlists WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if cnt_row and int(cnt_row[0] or 0) > 0:
+                return
+    except Exception:
+        return
+
+    try:
+        from .finance_warehouse import sync_user_watchlists_to_warehouse
+        from .models import FinanceWatchlist, FinanceWatchlistItem
+
+        with sessions() as db:
+            wls = (
+                db.query(FinanceWatchlist)
+                .filter(FinanceWatchlist.user_id == user_id)
+                .order_by(FinanceWatchlist.position.asc())
+                .all()
+            )
+            if not wls:
+                return
+            wl_ids = [w.id for w in wls]
+            items = (
+                db.query(FinanceWatchlistItem)
+                .filter(FinanceWatchlistItem.list_id.in_(wl_ids))
+                .order_by(FinanceWatchlistItem.position.asc())
+                .all()
+            )
+            by_list: dict[str, list[dict[str, Any]]] = {}
+            for it in items:
+                by_list.setdefault(it.list_id, []).append(
+                    {
+                        "symbol": it.symbol,
+                        "name": it.name,
+                        "exchange": it.exchange,
+                        "currency": it.currency,
+                        "position": it.position,
+                    }
+                )
+            payload = [
+                {
+                    "id": w.id,
+                    "name": w.name,
+                    "position": w.position,
+                    "items": by_list.get(w.id, []),
+                }
+                for w in wls
+            ]
+            sync_user_watchlists_to_warehouse(db_path, user_id, payload)
+    except Exception as exc:
+        _logger.debug("Resync watchlists pour Journal ignorée (%s): %s", user_id, exc)
+
+
+def resolve_user_followed_universe(
+    settings: Settings,
+    user_id: str,
+    *,
+    sessions: sessionmaker | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Résout les entreprises suivies (portefeuille + watchlists) et indices suivis d'un utilisateur."""
+    db_path = warehouse_db_path(settings)
+    _ensure_user_watchlists_synced(db_path, user_id, sessions)
+
+    idx_by_code = {str(d["code"]).upper(): d for d in INDEX_DEFINITIONS}
+    idx_by_eod = {str(d.get("eod_ticker") or "").upper(): d for d in INDEX_DEFINITIONS if d.get("eod_ticker")}
+    idx_by_yahoo = {str(d.get("yahoo_symbol") or "").upper(): d for d in INDEX_DEFINITIONS if d.get("yahoo_symbol")}
+
+    companies_map: dict[str, dict[str, Any]] = {}
+    extra_index_codes: list[str] = []
+
+    def _register_symbol(
+        raw_sym: str,
+        name: str,
+        *,
+        in_portfolio: bool = False,
+        watchlist_name: str | None = None,
+        weight_hint: float = 0.0,
+    ) -> None:
+        sym = (raw_sym or "").strip().upper()
+        if not sym or sym.startswith("CASH") or sym.startswith("MANUAL:"):
+            return
+        # Si c'est un indice connu ou .INDX / ^..., le router vers les indices suivis
+        matched_idx = idx_by_eod.get(sym) or idx_by_yahoo.get(sym) or idx_by_code.get(sym)
+        if matched_idx is not None:
+            code = str(matched_idx["code"]).upper()
+            if code not in extra_index_codes:
+                extra_index_codes.append(code)
+            return
+        if sym.endswith(".INDX") or sym.startswith("^"):
+            if sym not in extra_index_codes:
+                extra_index_codes.append(sym)
+            return
+
+        entry = companies_map.get(sym)
+        if entry is None:
+            entry = {
+                "symbol": sym,
+                "name": (name or sym).strip()[:120],
+                "in_portfolio": bool(in_portfolio),
+                "watchlists": [],
+                "priority_score": float(weight_hint),
+            }
+            companies_map[sym] = entry
+        else:
+            if in_portfolio:
+                entry["in_portfolio"] = True
+            if name and (not entry["name"] or entry["name"] == sym):
+                entry["name"] = name.strip()[:120]
+            entry["priority_score"] = max(float(entry["priority_score"]), float(weight_hint))
+        if watchlist_name and watchlist_name not in entry["watchlists"]:
+            entry["watchlists"].append(watchlist_name)
+
+    if db_path.exists():
+        try:
+            with _connect(db_path) as conn:
+                # 1) Positions du portefeuille de l'utilisateur
+                hold_rows = conn.execute(
+                    """
+                    SELECT h.symbol, h.name, h.quantity, h.avg_cost, h.manual_price
+                    FROM finance_user_portfolio_holdings h
+                    WHERE h.user_id = ?
+                    ORDER BY h.position ASC
+                    """,
+                    (user_id,),
+                ).fetchall()
+                for row in hold_rows:
+                    sym = str(row["symbol"] or "").strip()
+                    qty = float(row["quantity"] or 0.0)
+                    px = float(row["manual_price"] or row["avg_cost"] or 0.0)
+                    _register_symbol(
+                        sym,
+                        str(row["name"] or ""),
+                        in_portfolio=True,
+                        weight_hint=10000.0 + max(0.0, qty * px),
+                    )
+
+                # 2) Watchlists de l'utilisateur
+                wl_rows = conn.execute(
+                    """
+                    SELECT i.symbol, i.name, w.name AS wl_name
+                    FROM finance_user_watchlist_items i
+                    JOIN finance_user_watchlists w ON w.id = i.list_id
+                    WHERE w.user_id = ?
+                    ORDER BY w.position ASC, i.position ASC
+                    """,
+                    (user_id,),
+                ).fetchall()
+                for row in wl_rows:
+                    _register_symbol(
+                        str(row["symbol"] or ""),
+                        str(row["name"] or ""),
+                        in_portfolio=False,
+                        watchlist_name=str(row["wl_name"] or ""),
+                        weight_hint=100.0,
+                    )
+        except Exception as exc:
+            _logger.debug("Lecture portefeuille/watchlists Journal échouée (%s): %s", user_id, exc)
+
+    followed_companies = sorted(
+        companies_map.values(),
+        key=lambda c: (not c["in_portfolio"], -float(c["priority_score"]), c["symbol"]),
+    )
+    for c in followed_companies:
+        c.pop("priority_score", None)
+
+    # 3) Indices suivis : préférences de synchro + indices détectés en watchlist + repli major
+    prefs = get_sync_preferences(db_path) if db_path.exists() else {}
+    pref_codes = [str(c).strip().upper() for c in (prefs.get("index_codes") or []) if str(c).strip()]
+
+    ordered_codes: list[str] = []
+    for code in pref_codes + extra_index_codes:
+        if code and code not in ordered_codes:
+            ordered_codes.append(code)
+
+    if not ordered_codes:
+        ordered_codes = [
+            str(d["code"]).upper()
+            for d in INDEX_DEFINITIONS
+            if d.get("tier") == "major"
+        ][:8]
+
+    followed_indices: list[dict[str, Any]] = []
+    for code in ordered_codes:
+        defn = idx_by_code.get(code)
+        if defn is not None:
+            followed_indices.append(
+                {
+                    "code": str(defn["code"]),
+                    "name": str(defn["name"]),
+                    "eod_ticker": str(defn.get("eod_ticker") or ""),
+                    "yahoo_symbol": str(defn.get("yahoo_symbol") or ""),
+                    "region": str(defn.get("region") or ""),
+                    "flag": str(defn.get("flag") or "📊"),
+                }
+            )
+        elif code.endswith(".INDX") or code.startswith("^"):
+            followed_indices.append(
+                {
+                    "code": code,
+                    "name": code,
+                    "eod_ticker": code if code.endswith(".INDX") else "",
+                    "yahoo_symbol": code if code.startswith("^") else "",
+                    "region": "",
+                    "flag": "📊",
+                }
+            )
+
+    return followed_companies, followed_indices
+
+
+async def _query_searxng_news(
+    searxng_url: str,
+    query: str,
+    *,
+    time_range: str = "week",
+    limit: int = 18,
+) -> list[dict[str, Any]]:
+    base = (searxng_url or "").strip().rstrip("/")
+    if not base or not query.strip():
+        return []
+    params = {
+        "q": query.strip(),
+        "format": "json",
+        "categories": "news",
+        "time_range": time_range,
+        "language": "all",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=_SEARXNG_TIMEOUT_SEC, follow_redirects=False) as client:
+            resp = await client.get(f"{base}/search", params=params)
+            if resp.status_code != 200:
+                return []
+            payload = resp.json()
+    except Exception as exc:
+        _logger.debug("Erreur SearXNG Journal (%r): %s", query, exc)
+        return []
+
+    raw_results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(raw_results, list):
+        return []
+
+    out: list[dict[str, Any]] = []
+    for item in raw_results:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        title = " ".join(str(item.get("title") or "").split()).strip()
+        snippet = " ".join(str(item.get("content") or item.get("snippet") or "").split()).strip()
+        if not is_valid_journal_article(url, title, snippet, strict_web_filter=True):
+            continue
+        domain = _extract_domain(url)
+        pub_raw = str(item.get("publishedDate") or item.get("pubdate") or "").strip()
+        published_at = pub_raw[:16].replace("T", " ") if pub_raw else ""
+        out.append(
+            {
+                "id": _normalize_url(url),
+                "title": title[:260],
+                "url": url,
+                "source": domain[:80] or "Presse financière",
+                "published_at": published_at,
+                "snippet": snippet[:360],
+                "origin": "searxng",
+                "category": "press",
+                "preferred_domain": domain in _PREFERRED_PRESS_DOMAINS,
+                "sentiment": None,
+                "sentiment_label": "neutral",
+                "tags": [],
+                "symbols": [],
+                "indices": [],
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _deduplicate_articles(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
+    merged: list[dict[str, Any]] = []
+    by_url: dict[str, dict[str, Any]] = {}
+
+    for art in articles:
+        norm_url = _normalize_url(str(art.get("url") or ""))
+        fp = _title_fingerprint(str(art.get("title") or ""))
+        if not norm_url:
+            continue
+        if norm_url in by_url:
+            existing = by_url[norm_url]
+            for s in art.get("symbols") or []:
+                if s not in existing["symbols"]:
+                    existing["symbols"].append(s)
+            for idx in art.get("indices") or []:
+                if idx not in existing["indices"]:
+                    existing["indices"].append(idx)
+            continue
+        if fp and fp in seen_titles:
+            continue
+        seen_urls.add(norm_url)
+        if fp:
+            seen_titles.add(fp)
+        copy_art = dict(art)
+        copy_art["symbols"] = list(art.get("symbols") or [])
+        copy_art["indices"] = list(art.get("indices") or [])
+        by_url[norm_url] = copy_art
+        merged.append(copy_art)
+
+    merged.sort(
+        key=lambda a: (
+            _parse_iso_sort_ts(str(a.get("published_at") or "")),
+            1 if a.get("preferred_domain") else 0,
+        ),
+        reverse=True,
+    )
+    return merged
+
+
+def _build_offline_from_local_news(
+    db_path: Any,
+    followed_companies: list[dict[str, Any]],
+    followed_indices: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Reconstruit les rubriques entreprises & indices uniquement depuis les snapshots SQLite `"news"`."""
+    comp_articles: list[dict[str, Any]] = []
+    idx_articles: list[dict[str, Any]] = []
+
+    for comp in followed_companies[:_MAX_COMPANY_FEEDS]:
+        sym = comp["symbol"]
+        snap = get_snapshot(db_path, sym, "news", max_age_seconds=None, include_raw=False)
+        norm = snap.get("normalized") if isinstance(snap, dict) else None
+        items = norm.get("items") if isinstance(norm, dict) else None
+        if not isinstance(items, list):
+            continue
+        for it in items[:6]:
+            if not isinstance(it, dict):
+                continue
+            url = str(it.get("url") or "").strip()
+            title = str(it.get("title") or "").strip()
+            snippet = str(it.get("snippet") or "").strip()
+            if not is_valid_journal_article(url, title, snippet, strict_web_filter=False):
+                continue
+            sent = it.get("sentiment") if isinstance(it.get("sentiment"), dict) else None
+            comp_articles.append(
+                {
+                    "id": _normalize_url(url),
+                    "title": title[:260],
+                    "url": url,
+                    "source": str(it.get("source") or _extract_domain(url) or "EODHD")[:80],
+                    "published_at": str(it.get("published_at") or ""),
+                    "snippet": snippet[:360],
+                    "origin": str(norm.get("provider") or "eodhd"),
+                    "category": "companies",
+                    "sentiment": sent,
+                    "sentiment_label": _sentiment_label(sent),
+                    "tags": list(it.get("tags") or [])[:5],
+                    "symbols": [sym],
+                    "company_names": {sym: comp["name"]},
+                    "indices": [],
+                    "in_portfolio": bool(comp.get("in_portfolio")),
+                    "watchlists": list(comp.get("watchlists") or []),
+                }
+            )
+
+    for idx in followed_indices[:_MAX_INDEX_FEEDS]:
+        eod_sym = idx.get("eod_ticker") or idx.get("yahoo_symbol") or idx["code"]
+        snap = get_snapshot(db_path, eod_sym, "news", max_age_seconds=None, include_raw=False)
+        norm = snap.get("normalized") if isinstance(snap, dict) else None
+        items = norm.get("items") if isinstance(norm, dict) else None
+        if not isinstance(items, list):
+            continue
+        for it in items[:5]:
+            if not isinstance(it, dict):
+                continue
+            url = str(it.get("url") or "").strip()
+            title = str(it.get("title") or "").strip()
+            snippet = str(it.get("snippet") or "").strip()
+            if not is_valid_journal_article(url, title, snippet, strict_web_filter=False):
+                continue
+            sent = it.get("sentiment") if isinstance(it.get("sentiment"), dict) else None
+            idx_articles.append(
+                {
+                    "id": _normalize_url(url),
+                    "title": title[:260],
+                    "url": url,
+                    "source": str(it.get("source") or _extract_domain(url) or "EODHD")[:80],
+                    "published_at": str(it.get("published_at") or ""),
+                    "snippet": snippet[:360],
+                    "origin": str(norm.get("provider") or "eodhd"),
+                    "category": "indices",
+                    "sentiment": sent,
+                    "sentiment_label": _sentiment_label(sent),
+                    "tags": list(it.get("tags") or [])[:5],
+                    "symbols": [],
+                    "indices": [idx["code"]],
+                    "index_names": {idx["code"]: idx["name"]},
+                }
+            )
+
+    return _deduplicate_articles(comp_articles), _deduplicate_articles(idx_articles)
+
+
+async def build_finance_journal(
+    settings: Settings,
+    user_id: str,
+    *,
+    sessions: sessionmaker | None = None,
+    refresh: bool = False,
+) -> dict[str, Any]:
+    """Construit ou retourne l'édition courante du Journal de la Bourse pour l'utilisateur."""
+    db_path = warehouse_db_path(settings)
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
+
+    cache_symbol = f"__JOURNAL__:{user_id}"
+    cached_snap = get_snapshot(
+        db_path,
+        cache_symbol,
+        "bourse_journal",
+        provider="clair",
+        max_age_seconds=None if offline else (_JOURNAL_CACHE_TTL_SEC if not refresh else None),
+        include_raw=False,
+    )
+    previous_cached = (
+        cached_snap["normalized"]
+        if isinstance(cached_snap, dict) and isinstance(cached_snap.get("normalized"), dict)
+        else None
+    )
+
+    followed_companies, followed_indices = await asyncio.to_thread(
+        resolve_user_followed_universe, settings, user_id, sessions=sessions
+    )
+
+    # 1) Retour immédiat depuis le cache si frais (ou Mode Hors-Ligne)
+    if not refresh and previous_cached is not None:
+        resp = dict(previous_cached)
+        resp["from_cache"] = True
+        resp["offline"] = offline
+        resp["followed_companies"] = followed_companies
+        resp["followed_indices"] = followed_indices
+        return resp
+
+    if offline:
+        comp_news, idx_news = await asyncio.to_thread(
+            _build_offline_from_local_news, db_path, followed_companies, followed_indices
+        )
+        warnings = ["Mode Hors-Ligne actif : affichage des dépêches déjà présentes en base locale."]
+        return {
+            "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "from_cache": True,
+            "offline": True,
+            "followed_companies": followed_companies,
+            "followed_indices": followed_indices,
+            "sections": {
+                "companies_news": comp_news[:50],
+                "indices_news": idx_news[:30],
+                "press_news": [],
+            },
+            "stats": {
+                "companies_count": len(comp_news[:50]),
+                "indices_count": len(idx_news[:30]),
+                "press_count": 0,
+                "total_articles": len(comp_news[:50]) + len(idx_news[:30]),
+                "tracked_companies": len(followed_companies),
+                "tracked_indices": len(followed_indices),
+            },
+            "warnings": warnings,
+        }
+
+    # 2) Collecte en ligne : EODHD (entreprises + indices) & SearXNG (presse financière)
+    sem = asyncio.Semaphore(_MAX_EOD_CONCURRENCY)
+    warnings: list[str] = []
+
+    async def _fetch_company(comp: dict[str, Any]) -> list[dict[str, Any]]:
+        sym = comp["symbol"]
+        async with sem:
+            try:
+                feed = await get_cached_or_fetch_eodhd_news_feed(
+                    settings, sym, refresh=refresh, limit=6
+                )
+            except Exception as exc:
+                _logger.debug("Erreur news entreprise %s: %s", sym, exc)
+                return []
+        provider = str(feed.get("provider") or "eodhd")
+        out: list[dict[str, Any]] = []
+        for it in feed.get("items") or []:
+            if not isinstance(it, dict):
+                continue
+            url = str(it.get("url") or "").strip()
+            title = str(it.get("title") or "").strip()
+            snippet = str(it.get("snippet") or "").strip()
+            if not is_valid_journal_article(url, title, snippet, strict_web_filter=False):
+                continue
+            sent = it.get("sentiment") if isinstance(it.get("sentiment"), dict) else None
+            out.append(
+                {
+                    "id": _normalize_url(url),
+                    "title": title[:260],
+                    "url": url,
+                    "source": str(it.get("source") or _extract_domain(url) or "EODHD")[:80],
+                    "published_at": str(it.get("published_at") or ""),
+                    "snippet": snippet[:360],
+                    "origin": provider,
+                    "category": "companies",
+                    "sentiment": sent,
+                    "sentiment_label": _sentiment_label(sent),
+                    "tags": list(it.get("tags") or [])[:5],
+                    "symbols": [sym],
+                    "company_names": {sym: comp["name"]},
+                    "indices": [],
+                    "in_portfolio": bool(comp.get("in_portfolio")),
+                    "watchlists": list(comp.get("watchlists") or []),
+                }
+            )
+        return out
+
+    async def _fetch_index(idx: dict[str, Any]) -> list[dict[str, Any]]:
+        target = idx.get("eod_ticker") or idx.get("yahoo_symbol") or idx["code"]
+        if not target:
+            return []
+        async with sem:
+            try:
+                feed = await get_cached_or_fetch_eodhd_news_feed(
+                    settings, target, refresh=refresh, limit=5
+                )
+            except Exception as exc:
+                _logger.debug("Erreur news indice %s: %s", target, exc)
+                return []
+        provider = str(feed.get("provider") or "eodhd")
+        out: list[dict[str, Any]] = []
+        for it in feed.get("items") or []:
+            if not isinstance(it, dict):
+                continue
+            url = str(it.get("url") or "").strip()
+            title = str(it.get("title") or "").strip()
+            snippet = str(it.get("snippet") or "").strip()
+            if not is_valid_journal_article(url, title, snippet, strict_web_filter=False):
+                continue
+            sent = it.get("sentiment") if isinstance(it.get("sentiment"), dict) else None
+            out.append(
+                {
+                    "id": _normalize_url(url),
+                    "title": title[:260],
+                    "url": url,
+                    "source": str(it.get("source") or _extract_domain(url) or "EODHD")[:80],
+                    "published_at": str(it.get("published_at") or ""),
+                    "snippet": snippet[:360],
+                    "origin": provider,
+                    "category": "indices",
+                    "sentiment": sent,
+                    "sentiment_label": _sentiment_label(sent),
+                    "tags": list(it.get("tags") or [])[:5],
+                    "symbols": [],
+                    "indices": [idx["code"]],
+                    "index_names": {idx["code"]: idx["name"]},
+                }
+            )
+        return out
+
+    async def _fetch_searxng_press() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        searx_url = (settings.searxng_url or "").strip()
+        if not searx_url or settings.demo_mode:
+            if not searx_url:
+                warnings.append("SearXNG n'est pas configuré : seule la collecte EODHD/Yahoo est active.")
+            return [], []
+
+        idx_names = [i["name"] for i in followed_indices[:4] if i.get("name")]
+        queries: list[tuple[str, str]] = list(_SEARXNG_FINANCE_QUERIES)
+        if idx_names:
+            idx_q = " OR ".join(f'"{name}"' for name in idx_names[:3])
+            queries.append(("indices_press", f"({idx_q}) bourse séance marchés actualité"))
+
+        tasks = [
+            _query_searxng_news(searx_url, q, time_range="week", limit=16)
+            for _, q in queries
+        ]
+        results_lists = await asyncio.gather(*tasks, return_exceptions=True)
+        press_raw: list[dict[str, Any]] = []
+        idx_press_raw: list[dict[str, Any]] = []
+        for (q_tag, _), res in zip(queries, results_lists):
+            if isinstance(res, list):
+                if q_tag == "indices_press":
+                    for item in res:
+                        matched_codes: list[str] = []
+                        hay = f"{item.get('title', '')} {item.get('snippet', '')}".lower()
+                        for idx in followed_indices:
+                            nm = str(idx.get("name") or "").lower()
+                            if nm and nm in hay:
+                                matched_codes.append(idx["code"])
+                        if matched_codes:
+                            idx_item = dict(item)
+                            idx_item["category"] = "indices"
+                            idx_item["indices"] = matched_codes
+                            idx_item["index_names"] = {
+                                c: next((i["name"] for i in followed_indices if i["code"] == c), c)
+                                for c in matched_codes
+                            }
+                            idx_press_raw.append(idx_item)
+                        press_raw.append(item)
+                else:
+                    press_raw.extend(res)
+        return press_raw, idx_press_raw
+
+    comp_tasks = [_fetch_company(c) for c in followed_companies[:_MAX_COMPANY_FEEDS]]
+    idx_tasks = [_fetch_index(i) for i in followed_indices[:_MAX_INDEX_FEEDS]]
+    comp_results, idx_results, (press_raw, idx_press_raw) = await asyncio.gather(
+        asyncio.gather(*comp_tasks),
+        asyncio.gather(*idx_tasks),
+        _fetch_searxng_press(),
+    )
+
+    comp_news = _deduplicate_articles([a for sub in comp_results for a in sub])[:60]
+    idx_news = _deduplicate_articles([a for sub in idx_results for a in sub] + idx_press_raw)[:35]
+    press_news = _deduplicate_articles(press_raw)[:40]
+
+    # Zéro-écrasement : si une source renvoie vide lors d'un refresh, conserver la rubrique précédente
+    prev_sections = (
+        previous_cached.get("sections")
+        if isinstance(previous_cached, dict) and isinstance(previous_cached.get("sections"), dict)
+        else {}
+    )
+    if not comp_news and prev_sections.get("companies_news"):
+        comp_news = list(prev_sections["companies_news"])
+        warnings.append("Aucune nouvelle dépêche entreprises récupérée : conservation de l'édition précédente.")
+    if not idx_news and prev_sections.get("indices_news"):
+        idx_news = list(prev_sections["indices_news"])
+    if not press_news and prev_sections.get("press_news"):
+        press_news = list(prev_sections["press_news"])
+        warnings.append("Presse SearXNG temporairement indisponible : conservation des articles précédents.")
+
+    edition: dict[str, Any] = {
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "from_cache": False,
+        "offline": False,
+        "followed_companies": followed_companies,
+        "followed_indices": followed_indices,
+        "sections": {
+            "companies_news": comp_news,
+            "indices_news": idx_news,
+            "press_news": press_news,
+        },
+        "stats": {
+            "companies_count": len(comp_news),
+            "indices_count": len(idx_news),
+            "press_count": len(press_news),
+            "total_articles": len(comp_news) + len(idx_news) + len(press_news),
+            "tracked_companies": len(followed_companies),
+            "tracked_indices": len(followed_indices),
+        },
+        "warnings": warnings,
+    }
+
+    if db_path.parent.exists():
+        try:
+            await asyncio.to_thread(
+                save_snapshot,
+                db_path,
+                cache_symbol,
+                "clair",
+                "bourse_journal",
+                None,
+                edition,
+                "",
+            )
+        except Exception as exc:
+            _logger.debug("Sauvegarde cache Journal échouée (%s): %s", user_id, exc)
+
+    return edition

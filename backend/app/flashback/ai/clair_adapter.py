@@ -79,6 +79,10 @@ def _run_coro_sync(coro: Coroutine[Any, Any, _T]) -> _T:
 
 
 def _translate_clair_error(exc: Exception, *, provider: str, operation: str) -> AiProviderError:
+    from app.offline_mode import OfflineModeError
+
+    if isinstance(exc, OfflineModeError):
+        raise exc
     if isinstance(exc, AiProviderError):
         return exc
     if isinstance(exc, httpx.TimeoutException):

@@ -29,6 +29,7 @@
   - `GET /api/brain/assets/{asset_name}` renvoie `X-Content-Type-Options: nosniff` et force `Content-Disposition: attachment` pour `.html`, `.htm` et `.svg`.
 - **Reconstructibilité** : `POST /api/brain/reindex` reconstruit intégralement l'index SQLite depuis les fichiers `.md` du coffre sans perte de contenu.
 - **Rendu scientifique & blocs dynamiques** : `brain-text-sanitizer` active `katex/contrib/mhchem` (`\ce{...}`) et `BrainLiveBlocks` rend en direct les blocs `query`, `calc` ainsi que les 7 schémas scientifiques inline (`clair-lewis`, `clair-molecule`, `clair-plot`, `clair-circuit`, `clair-geometry`, `mermaid`, `clair-svg`).
+- **Mode Hors-Ligne Deuxième Cerveau** : en Mode Hors-Ligne, `GET /api/brain/search` court-circuite `maybe_cache_gemini_embeddings` et `embed_single_query_gemini` en `0 ms` pour exécuter instantanément (`< 15 ms`) la recherche hybride locale SQLite FTS5 + TF-IDF RRF ; `brain_jobs` utilise immédiatement `_heuristic_triage` local et conserve les jobs `url_capture` à l'état `pending` sans incrémenter `attempts` jusqu'au retour en ligne ; `brain_io` extrait les PDF via `pypdf` local sans appel OCR distant ; et `brain-html-katex.ts` n'injecte aucune feuille `<link>` CDN jsDelivr externe en mode hors-ligne.
 
 ## 4. Critères d'Acceptation Vérifiables
 
@@ -37,3 +38,4 @@
 - [ ] Un fichier `.svg` ou `.html` servi par `GET /api/brain/assets/{asset_name}` porte `X-Content-Type-Options: nosniff` et `Content-Disposition: attachment`.
 - [ ] Un ZIP dépassant 500 fichiers ou 80 MiB décompressés est rejeté par `POST /api/brain/import-zip`.
 - [ ] `POST /api/brain/reindex` réindexe une note modifiée sur disque sans perte et la rend immédiatement trouvable via `GET /api/brain/search`.
+- [x] En Mode Hors-Ligne, `GET /api/brain/search` répond via FTS5 + TF-IDF sans aucun appel embedding externe, `brain_jobs` diffère `url_capture` en `pending` sans consommer `attempts`, et l'import PDF texte fonctionne localement via `pypdf`.

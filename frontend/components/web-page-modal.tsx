@@ -40,6 +40,8 @@ import {
   type PickedArtifactElement,
 } from "@/lib/artifacts";
 import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { OfflineModeToggle } from "./offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { useModalEscape } from "./studio-modal-controls";
 import { ArtifactPreviewToolbar, type ArtifactViewport } from "./artifact-toolbar";
 import {
@@ -263,6 +265,7 @@ export function WebPageModal({
   const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>(currentModel || models?.[0]?.id || "");
   const { isFavorite } = useModelFavorites("llm");
+  const { isOffline } = useOfflineMode();
 
   const [prevCurrentModel, setPrevCurrentModel] = useState(currentModel);
   if (currentModel !== prevCurrentModel) {
@@ -1691,6 +1694,7 @@ export function WebPageModal({
               </>
             )}
 
+            <OfflineModeToggle variant="compact" />
             <button
               type="button"
               className={styles.iconBtn}
@@ -2731,16 +2735,17 @@ export function WebPageModal({
                       <button
                         type="button"
                         className={styles.btn}
-                        disabled={working || loadingTopics || (!prompt.trim() && !useConversation)}
+                        disabled={working || loadingTopics || isOffline || (!prompt.trim() && !useConversation)}
                         onClick={() => void handleCreate()}
-                        title="Générer directement la page sans passer par la sélection de thèmes"
+                        title={isOffline ? OFFLINE_DISABLED_REASON : "Générer directement la page sans passer par la sélection de thèmes"}
                       >
                         <span>{working && multipassExhaustive ? "Génération Multi-Passes..." : "Génération directe"}</span>
                       </button>
                       <button
                         type="submit"
                         className={`${styles.btn} ${styles.btnPrimary}`}
-                        disabled={working || loadingTopics || (!prompt.trim() && !useConversation)}
+                        title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+                        disabled={working || loadingTopics || isOffline || (!prompt.trim() && !useConversation)}
                       >
                         {loadingTopics ? (
                           <>
@@ -2906,7 +2911,8 @@ export function WebPageModal({
                             type="button"
                             className={styles.suggestionChip}
                             onClick={() => void handleRefine(chip)}
-                            disabled={working}
+                            disabled={working || isOffline}
+                            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                           >
                             {chip}
                           </button>
@@ -2926,10 +2932,10 @@ export function WebPageModal({
                       <input
                         type="text"
                         className={styles.refineInput}
-                        placeholder="Demandez une modification (ex: « Change les couleurs, ajoute un schéma SVG et raccourcis l'introduction »)..."
+                        placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Demandez une modification (ex: « Change les couleurs, ajoute un schéma SVG et raccourcis l'introduction »)..."}
                         value={refineInstruction}
                         onChange={(e) => setRefineInstruction(e.target.value)}
-                        disabled={working}
+                        disabled={working || isOffline}
                       />
                       <button
                         type="button"

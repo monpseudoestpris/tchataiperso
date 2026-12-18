@@ -12,7 +12,10 @@ import {
   FolderPlus,
   LineChart,
   LoaderCircle,
+  Maximize2,
   MessageSquarePlus,
+  Minimize2,
+  RefreshCw,
   RotateCcw,
   Scale,
   Send,
@@ -28,6 +31,7 @@ import { FinancePortfolioOptimizer } from "@/components/finance-portfolio-optimi
 import { FinanceInteractiveDataTable } from "@/components/finance-reorderable-th";
 import { ModelModal } from "@/components/model-modal";
 import {
+  ACCOUNT_TYPE_LABELS,
   applyGeneratedPortfolio,
   chatPortfolioStrategist,
   errorMessage,
@@ -49,6 +53,7 @@ import {
 } from "@/lib/api";
 
 import styles from "./finance-portfolio-architect.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 const DEFAULT_NEON_MODEL = "google/gemini-4-neon";
 
@@ -88,7 +93,84 @@ type FinancePortfolioArchitectProps = {
   onOpenStock: (target: string, displayName: string, openTab: "fundamentals" | "chart_tech") => void | Promise<void>;
 };
 
+const WIZARD_GEO_CHOICES: ReadonlyArray<{ id: string; label: string; directive: string }> = [
+  { id: "world", label: "Monde équilibré", directive: "Allocation géographique Monde équilibré (Europe + Amérique du Nord + international)." },
+  { id: "europe_only", label: "Europe uniquement", directive: "Allocation 100 % Europe (Zone Euro + Europe hors Euro : Suisse, UK, Nordiques)." },
+  { id: "pea_eurozone", label: "Zone Euro / 100 % PEA", directive: "Allocation 100 % éligible PEA (Zone Euro / UE uniquement)." },
+  { id: "eu_us", label: "Europe + États-Unis", directive: "Allocation mixte Europe + États-Unis." },
+  { id: "us_focus", label: "Dominante États-Unis", directive: "Allocation à dominante États-Unis." },
+];
+
+const WIZARD_GOAL_CHOICES: ReadonlyArray<{ id: string; label: string; directive: string }> = [
+  { id: "balanced", label: "Équilibré (Qualité + Dividendes)", directive: "Objectif équilibré alliant qualité MOAT, valorisation raisonnable et dividendes solides." },
+  { id: "dividends", label: "Rente Dividendes Sûrs", directive: "Objectif prioritaire : rente de dividendes sûrs et croissants (Score de Sûreté V2 >= 70)." },
+  { id: "growth_moat", label: "Croissance & MOAT (Buffett/Lynch)", directive: "Objectif prioritaire : croissance de qualité GARP et forteresses MOAT (ROIC >= 15 %)." },
+  { id: "value", label: "Value & Forte Décote", directive: "Objectif prioritaire : forte décote par rapport à la Valeur Intrinsèque (Marge de Sécurité élevée)." },
+];
+
+const WIZARD_DIVIDEND_CHOICES: ReadonlyArray<{ id: string; label: string; directive: string }> = [
+  { id: "any_safe", label: "Tous dividendes sûrs (V2 ≥ 70)", directive: "Profil dividendes : tous titres à dividendes sûrs (Score de Sûreté V2 >= 70, FCF payout maîtrisé)." },
+  { id: "kings", label: "Dividend Kings (50+ ans)", directive: "Profil dividendes STRICT : Dividend Kings (50+ ans de hausses consécutives — utiliser dividend_profile='kings')." },
+  { id: "aristocrats", label: "Dividend Aristocrats (25+ ans)", directive: "Profil dividendes : Dividend Aristocrats (25+ ans de hausses consécutives — utiliser dividend_profile='aristocrats' ou preset 'dividend_aristocrats')." },
+  { id: "achievers", label: "Dividend Achievers (10+ ans)", directive: "Profil dividendes : Dividend Achievers (10+ ans de hausses consécutives — utiliser dividend_profile='achievers')." },
+  { id: "high_yield_safe", label: "Haut rendement sûr", directive: "Profil dividendes : haut rendement sûr anti-Yield Trap (utiliser dividend_profile='high_yield_safe')." },
+];
+
+const WIZARD_TECH_CHOICES: ReadonlyArray<{ id: string; label: string; directive: string }> = [
+  {
+    id: "no_falling_knife",
+    label: "Pas de couteau qui tombe (MM200)",
+    directive: "Critère technique STRICT anti « couteau qui tombe » : EXCLURE toute action en chute libre / tendance baissière prononcée loin sous sa MM200 ; privilégier les tendances haussières ou stabilisées (pondérer technical_timing >= 2).",
+  },
+  {
+    id: "isopressure_bull",
+    label: "Pression Isobourse positive (20 > 50)",
+    directive: "Critère technique STRICT Pression Isobourse : privilégier les titres dont la Pression Isobourse 20 > 50 (isopressure_20_50_diff > 0 / preset_id='isopressure_20_50' et isopressure_20_50_dir='bullish' dans stock_dossier_and_buy_levels).",
+  },
+  {
+    id: "supertrend_bull",
+    label: "Supertrend haussier",
+    directive: "Critère technique STRICT Supertrend : exiger un Supertrend haussier (règle screener supertrend_dir >= 1 et supertrend_dir='bullish' dans stock_dossier_and_buy_levels).",
+  },
+  {
+    id: "rex_bull",
+    label: "REX Oscillator haussier (REX > Signal)",
+    directive: "Critère technique STRICT REX Oscillator : vérifier via stock_dossier_and_buy_levels que REX > Signal (rex_dir='bullish') avant de recommander l'achat.",
+  },
+  {
+    id: "rsi_healthy",
+    label: "RSI sain (35–68, hors surachat)",
+    directive: "Critère technique : éviter les titres en surachat excessif (RSI > 70) comme les krachs en cours (RSI < 30 non stabilisés).",
+  },
+  {
+    id: "near_support",
+    label: "Sur support / proche MM200",
+    directive: "Critère technique : privilégier les points d'entrée propres proches du support ou de la MM200.",
+  },
+  {
+    id: "low_vol",
+    label: "Faible volatilité (Bêta ≤ 1)",
+    directive: "Critère technique : privilégier une faible volatilité et un bêta défensif (<= 1, pondérer low_volatility >= 2).",
+  },
+];
+
+const WIZARD_SCOPE_CHOICES: ReadonlyArray<{ id: "cash" | "reallocate"; label: string }> = [
+  { id: "cash", label: "Déployer mes liquidités" },
+  { id: "reallocate", label: "Réallocation totale du PF" },
+];
+
+const TOTAL_REALLOCATION_PROMPT =
+  "Je souhaite une RÉALLOCATION TOTALE de mon portefeuille (ne te limite pas aux liquidités : raisonne sur l'ensemble de mes positions actuelles + mon cash). " +
+  "1) Liste les lignes à vendre ou alléger (doublons, trop petites lignes, survalorisation, risque) avec les montants dégagés et l'attention fiscale selon l'enveloppe (PEA/AV vs CTO). " +
+  "2) Indique les lignes cœur à conserver. " +
+  "3) Propose un plan de réallocation complet (nouvelles lignes et renforcements chiffrés avec zones d'achat et Score de Sûreté V2) pour repartir sur un portefeuille optimal et lisible.";
+
 const STARTER_PROMPTS: ReadonlyArray<{ title: string; desc: string; prompt: string }> = [
+  {
+    title: "Réallocation totale du portefeuille",
+    desc: "Arbitrages complets (vendre, alléger, conserver, racheter) sur tout le capital + cash en tenant compte des enveloppes.",
+    prompt: TOTAL_REALLOCATION_PROMPT,
+  },
   {
     title: "Rente Dividendes Sûrs & Croissants",
     desc: "Placer mes liquidités sur des actions à Sûreté V2 ≥ 70 (Kings / Aristocrats / Haut rendement sain) à bon prix.",
@@ -127,8 +209,11 @@ function fmtPct(v: number | null | undefined, digits = 1, signed = false): strin
 }
 
 function renderInlineMd(text: string): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(/(<br\s*\/?>|\*\*[^*]+\*\*|`[^`]+`)/gi);
   return parts.map((seg, idx) => {
+    if (/^<br\s*\/?>$/i.test(seg)) {
+      return <br key={idx} />;
+    }
     if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
       return <strong key={idx}>{seg.slice(2, -2)}</strong>;
     }
@@ -236,6 +321,7 @@ export function FinancePortfolioArchitect({
   onOpenStock,
 }: FinancePortfolioArchitectProps) {
   const [mode, setMode] = useState<ArchitectMode>("wizard");
+  const { isOffline } = useOfflineMode();
   const [strategistModel, setStrategistModel] = useState<string>(DEFAULT_NEON_MODEL);
   const [modelPickerOpen, setModelPickerOpen] = useState<boolean>(false);
 
@@ -243,6 +329,13 @@ export function FinancePortfolioArchitect({
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [inputMsg, setInputMsg] = useState<string>("");
   const [chatBusy, setChatBusy] = useState<boolean>(false);
+  const [chatExpanded, setChatExpanded] = useState<boolean>(false);
+  const [wizardGeo, setWizardGeo] = useState<string>("world");
+  const [wizardGoal, setWizardGoal] = useState<string>("balanced");
+  const [wizardDividendProfile, setWizardDividendProfile] = useState<string>("any_safe");
+  const [wizardTechFilters, setWizardTechFilters] = useState<string[]>(["no_falling_knife"]);
+  const [wizardScope, setWizardScope] = useState<"cash" | "reallocate">("cash");
+  const [wizardPocketId, setWizardPocketId] = useState<string>("all");
   const [quickReplies, setQuickReplies] = useState<StrategistQuickReply[]>([]);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -321,6 +414,44 @@ export function FinancePortfolioArchitect({
     };
   }, []);
 
+  function toggleWizardTechFilter(id: string) {
+    setWizardTechFilters(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  }
+
+  function buildWizardPreferencesPrefix(): string {
+    const geo = WIZARD_GEO_CHOICES.find(g => g.id === wizardGeo) ?? WIZARD_GEO_CHOICES[0];
+    const goal = WIZARD_GOAL_CHOICES.find(g => g.id === wizardGoal) ?? WIZARD_GOAL_CHOICES[0];
+    const pocketObj = wizardPocketId !== "all" ? portfolios.find(p => p.id === wizardPocketId) : null;
+    const pocketLine = pocketObj
+      ? `Poche privilégiée : ${pocketObj.name} (${ACCOUNT_TYPE_LABELS[pocketObj.account_type] || pocketObj.account_type}, ID=${pocketObj.id}).`
+      : "Poches : toutes mes poches existantes (en respectant les enveloppes PEA / CTO / Assurance Vie).";
+    const lines = [
+      `[Mes choix de cadrage]`,
+      `- ${geo.directive}`,
+      `- ${goal.directive}`,
+      `- ${pocketLine}`,
+    ];
+    if (wizardGoal === "dividends" || wizardGoal === "balanced" || wizardDividendProfile !== "any_safe") {
+      const divChoice = WIZARD_DIVIDEND_CHOICES.find(d => d.id === wizardDividendProfile);
+      if (divChoice) lines.push(`- ${divChoice.directive}`);
+    }
+    for (const tf of WIZARD_TECH_CHOICES) {
+      if (wizardTechFilters.includes(tf.id)) {
+        lines.push(`- ${tf.directive}`);
+      }
+    }
+    return `${lines.join("\n")}\n\n`;
+  }
+
+  function handleLaunchWizardWithChoices() {
+    const prefix = buildWizardPreferencesPrefix();
+    const core =
+      wizardScope === "reallocate"
+        ? TOTAL_REALLOCATION_PROMPT
+        : "Analyse mon portefeuille actuel et mes liquidités, puis propose-moi un plan d'investissement concret et chiffré respectant exactement mes choix ci-dessus.";
+    void sendStrategistPrompt(`${prefix}${core}`);
+  }
+
   function stopStrategistChat() {
     strategistAbortRef.current?.abort();
     strategistAbortRef.current = null;
@@ -345,7 +476,10 @@ export function FinancePortfolioArchitect({
         {
           portfolio_id: portfolioId,
           model: strategistModel,
-          messages: nextTurns.map(t => ({ role: t.role, content: t.content })),
+          messages: nextTurns.slice(-24).map(t => ({
+            role: t.role,
+            content: t.content.slice(0, 38000),
+          })),
         },
         { signal: controller.signal },
       );
@@ -750,6 +884,8 @@ export function FinancePortfolioArchitect({
           <button
             type="button"
             className={styles.btn}
+            disabled={isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             onClick={() => {
               const summaryTxt = proposalRows
                 .filter(r => r.amount_eur > 0)
@@ -835,7 +971,7 @@ export function FinancePortfolioArchitect({
       {bannerInfo && <div className={styles.bannerInfo}>{bannerInfo}</div>}
 
       {mode === "wizard" && (
-        <div className={proposalRows.length > 0 ? styles.wizardSplit : styles.wizardSingle}>
+        <div className={proposalRows.length > 0 && !chatExpanded ? styles.wizardSplit : styles.wizardSingle}>
           <div className={styles.chatCard}>
             <div className={styles.cardHeader}>
               <div>
@@ -848,28 +984,186 @@ export function FinancePortfolioArchitect({
                   au Screener fondamental/technique, aux Valeurs Intrinsèques et au Score de Sûreté V2.
                 </p>
               </div>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={styles.btn}
+                  disabled={chatBusy || isOffline}
+                  title={
+                    isOffline
+                      ? OFFLINE_DISABLED_REASON
+                      : "Demander une refonte complète (ventes, allègements, conservations et réemploi sur tout le portefeuille)"
+                  }
+                  onClick={() => void sendStrategistPrompt(`${buildWizardPreferencesPrefix()}${TOTAL_REALLOCATION_PROMPT}`)}
+                >
+                  <RefreshCw size={13} />
+                  Réallocation totale PF
+                </button>
+                {proposalRows.length > 0 && (
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    onClick={() => setChatExpanded(v => !v)}
+                    title={chatExpanded ? "Réafficher la simulation côte à côte" : "Agrandir le chat sur toute la largeur"}
+                  >
+                    {chatExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                    {chatExpanded ? "Vue côte à côte" : "Agrandir le chat"}
+                  </button>
+                )}
+              </div>
             </div>
 
-            {turns.length === 0 ? (
-              <div className={styles.starterGrid}>
-                {STARTER_PROMPTS.map((st, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={styles.starterBtn}
-                    disabled={chatBusy}
-                    onClick={() => void sendStrategistPrompt(st.prompt)}
-                  >
-                    <span className={styles.starterTitle}>
-                      <Sparkles size={13} />
-                      {st.title}
-                    </span>
-                    <span className={styles.starterDesc}>{st.desc}</span>
+            {isOffline && (
+              <div className={styles.bannerInfo} role="status">
+                <div>
+                  <strong>Mode Hors-Ligne actif :</strong> le tchat du Stratège IA nécessite un modèle distant, mais les deux moteurs locaux sont 100 % disponibles hors-ligne sur votre entrepôt SQLite :
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                  <button type="button" className={styles.btn} onClick={() => setMode("studio")}>
+                    <SlidersHorizontal size={13} /> Ouvrir l&apos;Atelier Dividendes &amp; Critères
                   </button>
-                ))}
+                  <button type="button" className={styles.btn} onClick={() => setMode("quant")}>
+                    <Scale size={13} /> Ouvrir l&apos;Optimisation Quant (6 méthodes)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {turns.length === 0 ? (
+              <div className={styles.wizardIntroStack}>
+                <div className={styles.wizardChoicesCard}>
+                  <div className={styles.wizardChoiceGroup}>
+                    <span className={styles.wizardChoiceLabel}>1. Zone géographique</span>
+                    <div className={styles.wizardChoicePills}>
+                      {WIZARD_GEO_CHOICES.map(g => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          className={`${styles.choicePill} ${wizardGeo === g.id ? styles.choicePillActive : ""}`}
+                          onClick={() => setWizardGeo(g.id)}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {portfolios.length > 0 && (
+                    <div className={styles.wizardChoiceGroup}>
+                      <span className={styles.wizardChoiceLabel}>2. Poche privilégiée</span>
+                      <div className={styles.wizardChoicePills}>
+                        <button
+                          type="button"
+                          className={`${styles.choicePill} ${wizardPocketId === "all" ? styles.choicePillActive : ""}`}
+                          onClick={() => setWizardPocketId("all")}
+                        >
+                          Toutes mes poches
+                        </button>
+                        {portfolios.map(p => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={`${styles.choicePill} ${wizardPocketId === p.id ? styles.choicePillActive : ""}`}
+                            onClick={() => setWizardPocketId(p.id)}
+                          >
+                            {p.name} ({ACCOUNT_TYPE_LABELS[p.account_type] || p.account_type})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className={styles.wizardChoiceGroup}>
+                    <span className={styles.wizardChoiceLabel}>3. Objectif &amp; profil dividendes</span>
+                    <div className={styles.wizardChoicePills}>
+                      {WIZARD_GOAL_CHOICES.map(g => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          className={`${styles.choicePill} ${wizardGoal === g.id ? styles.choicePillActive : ""}`}
+                          onClick={() => setWizardGoal(g.id)}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                    {(wizardGoal === "dividends" || wizardGoal === "balanced") && (
+                      <div className={styles.wizardChoicePills} style={{ marginTop: 4 }}>
+                        {WIZARD_DIVIDEND_CHOICES.map(d => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            className={`${styles.choicePill} ${wizardDividendProfile === d.id ? styles.choicePillActive : ""}`}
+                            onClick={() => setWizardDividendProfile(d.id)}
+                          >
+                            {d.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={styles.wizardChoiceGroup}>
+                    <span className={styles.wizardChoiceLabel}>4. Critères techniques &amp; portée</span>
+                    <div className={styles.wizardChoicePills}>
+                      {WIZARD_TECH_CHOICES.map(tf => (
+                        <button
+                          key={tf.id}
+                          type="button"
+                          className={`${styles.choicePill} ${wizardTechFilters.includes(tf.id) ? styles.choicePillActive : ""}`}
+                          onClick={() => toggleWizardTechFilter(tf.id)}
+                        >
+                          {tf.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className={styles.wizardChoicePills} style={{ marginTop: 4 }}>
+                      {WIZARD_SCOPE_CHOICES.map(sc => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          className={`${styles.choicePill} ${wizardScope === sc.id ? styles.choicePillActive : ""}`}
+                          onClick={() => setWizardScope(sc.id)}
+                        >
+                          {sc.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnPrimary}`}
+                        disabled={chatBusy || isOffline}
+                        title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+                        onClick={handleLaunchWizardWithChoices}
+                        style={{ marginLeft: "auto" }}
+                      >
+                        <Sparkles size={14} />
+                        Lancer avec ces choix
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className={styles.starterGrid}>
+                  {STARTER_PROMPTS.map((st, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={styles.starterBtn}
+                      disabled={chatBusy || isOffline}
+                      title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+                      onClick={() => void sendStrategistPrompt(`${buildWizardPreferencesPrefix()}${st.prompt}`)}
+                    >
+                      <span className={styles.starterTitle}>
+                        <Sparkles size={13} />
+                        {st.title}
+                      </span>
+                      <span className={styles.starterDesc}>{st.desc}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
-              <div className={styles.messagesArea}>
+              <div className={`${styles.messagesArea} ${chatExpanded ? styles.messagesAreaExpanded : ""}`}>
                 {turns.map(t => (
                   <div
                     key={t.id}
@@ -905,6 +1199,8 @@ export function FinancePortfolioArchitect({
                     key={idx}
                     type="button"
                     className={styles.quickChip}
+                    disabled={isOffline}
+                    title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                     onClick={() => void sendStrategistPrompt(qr.prompt)}
                   >
                     {qr.label}
@@ -916,8 +1212,13 @@ export function FinancePortfolioArchitect({
             <div className={styles.composerRow}>
               <textarea
                 className={styles.textarea}
-                placeholder="Décrivez vos objectifs (rente mensuelle, croissance GARP, PEA, horizon, budget…) ou posez une question sur une action…"
+                placeholder={
+                  isOffline
+                    ? OFFLINE_DISABLED_REASON
+                    : "Discutez librement : « Pourquoi pas d'Air Liquide ? », « Remplace X par Y », « Version 100 % PEA »…"
+                }
                 value={inputMsg}
+                disabled={isOffline}
                 onChange={e => setInputMsg(e.target.value)}
                 onKeyDown={handleTextareaKeyDown}
               />
@@ -935,7 +1236,8 @@ export function FinancePortfolioArchitect({
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.btnPrimary}`}
-                  disabled={!inputMsg.trim()}
+                  disabled={!inputMsg.trim() || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => void sendStrategistPrompt(inputMsg)}
                 >
                   <Send size={15} />
@@ -1056,13 +1358,13 @@ export function FinancePortfolioArchitect({
                             key={u.id}
                             type="button"
                             className={styles.wBtn}
-                            disabled={hydratingUniv !== null}
+                            disabled={hydratingUniv !== null || isOffline}
                             onClick={() =>
                               void handleHydrateUniverse(
                                 u.id as "kings" | "aristocrats_us" | "aristocrats_eu",
                               )
                             }
-                            title={`${u.cached_with_fundamentals}/${u.total} fiches chargées`}
+                            title={isOffline ? OFFLINE_DISABLED_REASON : `${u.cached_with_fundamentals}/${u.total} fiches chargées`}
                           >
                             {hydratingUniv === u.id ? (
                               <LoaderCircle size={11} className={styles.spin} />

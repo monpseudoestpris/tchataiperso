@@ -347,6 +347,9 @@ async def fetch_and_parse_youtube_video(
     Fetches YouTube video metadata and parses subtitles/transcript via the unofficial InnerTube API.
     Returns: (filename, content_bytes, mime_type, full_markdown, extraction_dict)
     """
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "l'import de vidéo YouTube")
     watch_url = f"https://www.youtube.com/watch?v={video_id}"
     headers = {
         "User-Agent": DEFAULT_USER_AGENT,

@@ -41,6 +41,7 @@ import {
 
 import { FinanceDebugCalcModal } from "./finance-debug-calc-modal";
 import styles from "./finance-debug-panel.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type StatusFilter = "all" | "ok" | "missing" | "mismatch" | "us_entered" | "us_mismatch";
 
@@ -170,6 +171,7 @@ export function FinanceDebugPanel({
   const [loadedSymbol, setLoadedSymbol] = useState<string>("");
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   const [query, setQuery] = useState("");
   const [selectedCat, setSelectedCat] = useState<string>("all");
@@ -554,8 +556,8 @@ export function FinanceDebugPanel({
               type="button"
               className={styles.actionBtn}
               disabled={loading}
-              onClick={() => void triggerLoad(true)}
-              title="Recalculer l'audit depuis les données à jour"
+              onClick={() => void triggerLoad(!isOffline)}
+              title={isOffline ? `${OFFLINE_DISABLED_REASON} (recalcul local depuis SQLite)` : "Recalculer l'audit depuis les données à jour"}
             >
               <RefreshCw size={14} className={loading ? "spin" : ""} />
               <span>Actualiser</span>

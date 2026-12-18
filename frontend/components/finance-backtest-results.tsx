@@ -20,6 +20,7 @@ import {
 } from "@/lib/finance-backtest-api";
 
 import styles from "./finance-backtest-panel.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 interface FinanceBacktestResultsProps {
   dark: boolean;
@@ -62,6 +63,7 @@ export function FinanceBacktestResults({
 }: FinanceBacktestResultsProps) {
   const [userTab, setUserTab] = useState<ResultTab>("overview");
   const [pinnedDate, setPinnedDate] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
   const activeTab: ResultTab = userTab === "sweep" && !sweepResult ? "overview" : userTab;
 
   if (!result && !sweepResult) return null;
@@ -143,7 +145,13 @@ export function FinanceBacktestResults({
           </div>
 
           {result && onSendToChat && (
-            <button type="button" className={styles.secondaryBtn} onClick={onSendToChat}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+              onClick={onSendToChat}
+            >
               <MessageSquarePlus size={13} /> Analyser dans le Tchat
             </button>
           )}

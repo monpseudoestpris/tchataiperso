@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Circle, Eye, EyeOff, Flag, Lightbulb, LoaderCircle, Mic, MicOff, Volume2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, Eye, EyeOff, Flag, Lightbulb, LoaderCircle, Mic, MicOff, Send, Trash2, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createJarvisVad, type JarvisVadHandle } from "@/lib/jarvis-vad";
 import {
   CEFR_ORDER,
+  deleteConversation,
   fetchConversation,
   fetchConversations,
   finishConversation,
@@ -17,6 +18,7 @@ import {
 import { useSpeechPlayer } from "@/lib/language-audio";
 import { transcribeAudio } from "@/lib/voice-api";
 import type { LanguageContext } from "./language-studio";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./language-studio.module.css";
 import { VoiceRecorderButton } from "./voice-recorder-button";
 
@@ -37,6 +39,7 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const [brief, setBrief] = useState("");
+  const [typedReply, setTypedReply] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [handsFree, setHandsFree] = useState(false);
   const [level, setLevel] = useState(0);
@@ -45,6 +48,7 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
   const [finishing, setFinishing] = useState(false);
   const [cardsCreated, setCardsCreated] = useState<number | null>(null);
   const [showAllLevels, setShowAllLevels] = useState(false);
+  const { isOffline } = useOfflineMode();
   const vadRef = useRef<JarvisVadHandle | null>(null);
   const convIdRef = useRef<string | null>(null);
   const chatRef = useRef<HTMLDivElement | null>(null);
@@ -52,7 +56,8 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
   const profileId = ctx.profile.id;
   const { onProgress } = ctx;
   const stt = ctx.language.variants.find((v) => v.id === ctx.profile.variant)?.stt_language ?? ctx.profile.language;
-  const speakOpts = { language: ctx.profile.language, variant: ctx.profile.variant, voice: conv?.voice ?? null };
+  const resolvedConvVoice = ctx.hasCustomVoice ? ctx.voice : (conv?.voice ?? ctx.voice);
+  const speakOpts = { language: ctx.profile.language, variant: ctx.profile.variant, voice: resolvedConvVoice };
 
   const loadHistory = useCallback(async () => {
     try {
@@ -96,7 +101,8 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
     setPhase("speaking");
     vadRef.current?.pause();
     try {
-      await player.speakSentences(text, { language: ctx.profile.language, variant: ctx.profile.variant, voice });
+      const effectiveVoice = ctx.hasCustomVoice ? ctx.voice : (voice ?? ctx.voice);
+      await player.speakSentences(text, { language: ctx.profile.language, variant: ctx.profile.variant, voice: effectiveVoice });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -264,9 +270,9 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
                   key={s.id}
                   type="button"
                   className={styles.tile}
-                  disabled={starting !== null}
+                  disabled={starting !== null || isOffline}
                   onClick={() => void begin(s.id)}
-                  title={s.objectives.join(" · ")}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : s.objectives.join(" · ")}
                 >
                   <span className={styles.tileTitle}>
                     {s.emoji} {s.title}
@@ -295,10 +301,17 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
               className={styles.textarea}
               maxLength={600}
               value={brief}
+              disabled={isOffline}
               onChange={(e) => setBrief(e.target.value)}
-              placeholder="Ex. : je loue un vélo à Amsterdam et la chaîne saute au bout de 10 minutes."
+              placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Ex. : je loue un vélo à Amsterdam et la chaîne saute au bout de 10 minutes."}
             />
-            <button type="submit" className={styles.btnPrimary} disabled={starting !== null || !brief.trim()} style={{ alignSelf: "flex-start" }}>
+            <button
+              type="submit"
+              className={styles.btnPrimary}
+              disabled={starting !== null || !brief.trim() || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+              style={{ alignSelf: "flex-start" }}
+            >
               {starting === "custom" ? <LoaderCircle size={15} className="spin" /> : null} Lancer la situation
             </button>
           </form>
@@ -309,12 +322,27 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
             <h2 className={styles.sectionTitle}>Conversations précédentes</h2>
             <div className={styles.grid} style={{ marginTop: 10 }}>
               {history.map((h) => (
-                <button key={h.id} type="button" className={styles.tile} onClick={() => void reopen(h.id)}>
-                  <span className={styles.tileTitle}>{h.title || h.scenario_id}</span>
-                  <span className={styles.tileMeta}>
-                    {h.level} · {h.turns} réplique(s) · {h.status === "finished" ? `bilan ${h.report?.score_pct ?? 0} %` : "en cours"}
-                  </span>
-                </button>
+                <div key={h.id} className={styles.tileWithAction}>
+                  <button type="button" className={styles.tile} title={h.title || h.scenario_id} onClick={() => void reopen(h.id)}>
+                    <span className={styles.tileTitle}>{h.title || h.scenario_id}</span>
+                    <span className={styles.tileMeta}>
+                      {h.level} · {h.turns} réplique(s) · {h.status === "finished" ? `bilan ${h.report?.score_pct ?? 0} %` : "en cours"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.tileDeleteBtn}
+                    onClick={() => {
+                      void deleteConversation(h.id)
+                        .then(() => setHistory((prev) => (prev ?? []).filter((item) => item.id !== h.id)))
+                        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                    }}
+                    aria-label={`Supprimer ${h.title || h.scenario_id}`}
+                    title="Supprimer cette conversation"
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </div>
               ))}
             </div>
           </section>
@@ -396,6 +424,8 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
               <button
                 type="button"
                 className={`${styles.micBtn} ${handsFree ? styles.micBtnLive : ""}`}
+                disabled={isOffline && !handsFree}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => (handsFree ? stopHandsFree() : void startHandsFree())}
                 aria-pressed={handsFree}
                 aria-label={handsFree ? "Couper le micro mains libres" : "Activer le micro mains libres"}
@@ -409,15 +439,52 @@ export function LanguageConversationPanel({ ctx }: { ctx: LanguageContext }) {
                 {handsFree ? PHASE_LABEL[phase] : busy || phase === "speaking" ? PHASE_LABEL[phase] : "Mains libres coupé · ou dictée ponctuelle :"}
               </span>
               {!handsFree && (
-                <VoiceRecorderButton
-                  sttEnabled={ctx.sttEnabled}
-                  disabled={busy}
-                  language={stt}
-                  onTranscribed={(t) => void submitText(t)}
-                  onError={setError}
-                />
+                <>
+                  <VoiceRecorderButton
+                    sttEnabled={ctx.sttEnabled}
+                    disabled={busy}
+                    language={stt}
+                    onTranscribed={(t) => void submitText(t)}
+                    onError={setError}
+                  />
+                  <form
+                    className={styles.row}
+                    style={{ width: "100%", maxWidth: 520 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = typedReply.trim();
+                      if (!clean || busy || isOffline) return;
+                      setTypedReply("");
+                      void submitText(clean);
+                    }}
+                  >
+                    <input
+                      className={styles.input}
+                      value={typedReply}
+                      disabled={busy || isOffline}
+                      maxLength={1200}
+                      onChange={(e) => setTypedReply(e.target.value)}
+                      placeholder={isOffline ? OFFLINE_DISABLED_REASON : `Ou répondez par écrit en ${ctx.language.name_fr}…`}
+                      aria-label="Répondre par écrit"
+                    />
+                    <button
+                      type="submit"
+                      className={styles.btnPrimary}
+                      disabled={busy || !typedReply.trim() || isOffline}
+                      aria-label="Envoyer la réponse"
+                    >
+                      <Send size={15} aria-hidden="true" />
+                    </button>
+                  </form>
+                </>
               )}
-              <button type="button" className={styles.btn} onClick={() => void finish()} disabled={finishing || busy}>
+              <button
+                type="button"
+                className={styles.btn}
+                onClick={() => void finish()}
+                disabled={finishing || busy || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+              >
                 {finishing ? <LoaderCircle size={15} className="spin" /> : <Flag size={15} />} Terminer et obtenir le bilan
               </button>
             </div>

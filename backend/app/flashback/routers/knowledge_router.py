@@ -60,6 +60,14 @@ def warm_theme_bundle_endpoint(
     vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
 ) -> dict[str, Any]:
     """Appelé dès l'ouverture d'un thème pour pré-chauffer les 100 % du cours."""
+    from app.offline_mode import is_offline_mode
+
+    if is_offline_mode(settings.clair_settings):
+        return {
+            "theme_id": theme_id,
+            "offline_skipped": True,
+            "cached": False,
+        }
     try:
         return warm_theme_context_cache(
             db,

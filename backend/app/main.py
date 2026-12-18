@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
@@ -14,6 +15,7 @@ from .deps import check_model, claim, current_user, get_conversation, require_ad
 from .finance_eodhd_usage import configure_usage_db
 from .finance_funds import configure_sync_state_db, stop_active_sync_task
 from .finance_warehouse import checkpoint_warehouse, warehouse_db_path
+from .offline_mode import OFFLINE_ERROR_CODE, OfflineModeError, is_offline_mode, request_offline_scope
 from .routers import (
     admin,
     agent_teams,
@@ -160,9 +162,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with suppress(Exception):
                 from .finance_worker import shutdown_finance_worker
 
-                shutdown_finance_worker(wait=False)
+                await asyncio.wait_for(
+                    asyncio.to_thread(shutdown_finance_worker, wait=True),
+                    timeout=15.0,
+                )
             with suppress(Exception):
-                checkpoint_warehouse(fin_db_path)
+                ckpt = await asyncio.to_thread(checkpoint_warehouse, fin_db_path)
+                if ckpt.get("busy"):
+                    logging.getLogger("uvicorn.error").warning(
+                        "Checkpoint WAL finance_warehouse incomplet à l'arrêt (busy=%s, frames=%s)",
+                        ckpt.get("busy"),
+                        ckpt.get("log_frames"),
+                    )
             configure_usage_db(None)
             configure_sync_state_db(None)
             engine.dispose()
@@ -177,34 +188,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sudo_failures = sudo_failures
     app.state.upload_dir = upload_dir
     app.state.shutting_down = False
+    app.state.offline_mode = is_offline_mode(settings)
     app.state.sync_task = None
+
+    @app.exception_handler(OfflineModeError)
+    async def handle_offline_mode_error(_request: Request, exc: OfflineModeError):
+        return JSONResponse(
+            {"detail": str(exc), "code": OFFLINE_ERROR_CODE},
+            status_code=503,
+        )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-Clair-Offline"],
     )
 
     @app.middleware("http")
     async def check_request_origin(request: Request, call_next):
         settings.refresh_from_env_file()
-        if request.url.path == "/api/hermes/mcp" or request.url.path.startswith("/api/hermes/mcp/"):
+        with request_offline_scope(request.headers.get("x-clair-offline")):
+            if request.url.path == "/api/hermes/mcp" or request.url.path.startswith("/api/hermes/mcp/"):
+                return await call_next(request)
+            origin = request.headers.get("origin")
+            if request.method in {"POST", "PUT", "PATCH", "DELETE"} and origin not in settings.origins:
+                return JSONResponse({"detail": "Origine de requête refusée"}, status_code=403)
+            if (
+                getattr(app.state, "shutting_down", False)
+                and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+                and request.url.path not in {"/api/system/prepare-shutdown", "/api/system/resume", "/api/auth/logout"}
+            ):
+                return JSONResponse(
+                    {"detail": "Arrêt propre en cours : les nouvelles écritures sont gelées pour protéger les bases de données."},
+                    status_code=503,
+                )
             return await call_next(request)
-        origin = request.headers.get("origin")
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and origin not in settings.origins:
-            return JSONResponse({"detail": "Origine de requête refusée"}, status_code=403)
-        if (
-            getattr(app.state, "shutting_down", False)
-            and request.method in {"POST", "PUT", "PATCH", "DELETE"}
-            and request.url.path not in {"/api/system/prepare-shutdown", "/api/system/resume", "/api/auth/logout"}
-        ):
-            return JSONResponse(
-                {"detail": "Arrêt propre en cours : les nouvelles écritures sont gelées pour protéger les bases de données."},
-                status_code=503,
-            )
-        return await call_next(request)
 
     # Enregistrement modulaire des routeurs d'API
     app.include_router(system.router)

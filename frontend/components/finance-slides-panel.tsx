@@ -33,6 +33,7 @@ import {
   type FinanceSlideStylePreset,
 } from "@/lib/finance-slides-api";
 import styles from "@/components/finance-slides-panel.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 const SLIDE_COUNT_OPTIONS: readonly FinanceSlideCount[] = [1, 2, 3, 4, 5];
 
@@ -107,6 +108,7 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
   const [regeneratingSlideNum, setRegeneratingSlideNum] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
+  const { isOffline } = useOfflineMode();
 
   const genAbortRef = useRef<AbortController | null>(null);
   const normalizedSymbol = (symbol || "").trim().toUpperCase();
@@ -396,7 +398,8 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
                   type="button"
                   className={styles.actionBtn}
                   onClick={() => handleOpenEditor(slide)}
-                  disabled={isRegenerating}
+                  disabled={isRegenerating || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <Pencil size={13} />
                   <span>{isEditing ? "Fermer le brief" : "Éditer le brief"}</span>
@@ -405,7 +408,8 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
                   type="button"
                   className={styles.actionBtn}
                   onClick={() => void handleRegenerateSlide(activeDeck, slide.slide_number, false)}
-                  disabled={isRegenerating}
+                  disabled={isRegenerating || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <RefreshCw size={13} className={isRegenerating ? styles.spin : ""} />
                   <span>{isRegenerating ? "Dessin…" : "Régénérer"}</span>
@@ -445,7 +449,8 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
                     className={styles.generateBtn}
                     style={{ marginLeft: 0, padding: "6px 12px", fontSize: "0.78rem" }}
                     onClick={() => void handleRegenerateSlide(activeDeck, slide.slide_number, true)}
-                    disabled={isRegenerating}
+                    disabled={isRegenerating || isOffline}
+                    title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   >
                     {isRegenerating ? <LoaderCircle size={13} className={styles.spin} /> : <RefreshCw size={13} />}
                     <span>Redessiner cette slide</span>
@@ -519,12 +524,12 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
             </div>
           </div>
 
-          <label className={styles.checkboxLabel} title="Enrichir les perspectives et catalyseurs récents via recherche web">
+          <label className={styles.checkboxLabel} title={isOffline ? OFFLINE_DISABLED_REASON : "Enrichir les perspectives et catalyseurs récents via recherche web"}>
             <input
               type="checkbox"
               checked={includeWebSearch}
               onChange={(e) => setIncludeWebSearch(e.target.checked)}
-              disabled={generating}
+              disabled={generating || isOffline}
             />
             <Globe2 size={14} />
             <span>Perspectives web</span>
@@ -534,7 +539,8 @@ export function FinanceSlidesPanel({ symbol, companyName }: FinanceSlidesPanelPr
             type="button"
             className={styles.generateBtn}
             onClick={() => void handleGenerate()}
-            disabled={generating || !normalizedSymbol}
+            disabled={generating || !normalizedSymbol || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
           >
             {generating ? <LoaderCircle size={15} className={styles.spin} /> : <Sparkles size={15} />}
             <span>{generating ? "Génération en cours…" : `Générer ${slideCount} slide${slideCount > 1 ? "s" : ""}`}</span>

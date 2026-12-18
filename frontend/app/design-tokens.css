@@ -1,7 +1,7 @@
 /* ==========================================================================
    monClair — Design Tokens Canoniques & 12 Palettes Éditoriales
+   (Polices distantes chargées de façon non-bloquante par OnlineFontsLoader hors Mode Hors-Ligne)
    ========================================================================== */
-@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Lora:ital,wght@0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap");
 
 :root {
   color-scheme: light;

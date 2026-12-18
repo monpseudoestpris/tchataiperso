@@ -11,11 +11,14 @@ import {
   Layers,
   LoaderCircle,
   MessagesSquare,
+  Mic,
   RefreshCw,
+  SlidersHorizontal,
   Target,
+  Volume2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   fetchLanguageCatalog,
   fetchLanguageProfiles,
@@ -25,15 +28,19 @@ import {
   type LanguageInfo,
   type LanguageProfile,
 } from "@/lib/language-api";
+import { useSpeechPlayer } from "@/lib/language-audio";
 import { LanguageConversationPanel } from "./language-conversation-panel";
 import { LanguageCoursesPanel } from "./language-courses-panel";
 import { LanguageGamificationPanel } from "./language-gamification-panel";
 import { LanguageLessonsPanel } from "./language-lessons-panel";
 import { LanguageMistakesPanel } from "./language-mistakes-panel";
+import { LanguagePronunciationPanel } from "./language-pronunciation-panel";
 import { LanguageReviewPanel } from "./language-review-panel";
+import { OfflineModeToggle } from "./offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./language-studio.module.css";
 
-type TabId = "home" | "lessons" | "courses" | "review" | "conversation" | "mistakes";
+type TabId = "home" | "pronunciation" | "lessons" | "courses" | "review" | "conversation" | "mistakes";
 
 export interface LanguageStudioProps {
   onClose?: () => void;
@@ -44,6 +51,8 @@ export interface LanguageContext {
   profile: LanguageProfile;
   language: LanguageInfo;
   catalog: LanguageCatalog;
+  voice: string;
+  hasCustomVoice: boolean;
   sttEnabled: boolean;
   geminiAudioEnabled: boolean;
   illustrateEnabled: boolean;
@@ -53,6 +62,34 @@ export interface LanguageContext {
 const ACTIVE_PROFILE_STORAGE = "clair.language.activeProfile";
 const GEMINI_AUDIO_STORAGE = "clair.language.geminiAudio";
 const ILLUSTRATE_STORAGE = "clair.language.illustrate";
+const VOICE_STORAGE = "clair.language.voice";
+
+const VOICE_PREVIEW_SAMPLE: Record<string, string> = {
+  en: "Hello! Ready to practice your pronunciation?",
+  es: "¡Hola! ¿Listo para practicar tu pronunciación?",
+  de: "Hallo! Bereit, deine Aussprache zu üben?",
+  it: "Ciao! Pronto a esercitare la tua pronuncia?",
+  pt: "Olá! Pronto para praticar a sua pronúncia?",
+  nl: "Hallo! Klaar om je uitspraak te oefenen?",
+  ja: "こんにちは！発音の練習を始めましょう。",
+  zh: "你好！准备好练习发音了吗？",
+  ko: "안녕하세요! 발음 연습을 시작해 볼까요?",
+  ar: "مرحبًا! هل أنت مستعد لتمرين النطق؟",
+  ru: "Привет! Готовы потренировать произношение?",
+  pl: "Cześć! Gotowy na ćwiczenie wymowy?",
+  tr: "Merhaba! Telaffuz pratiği yapmaya hazır mısın?",
+  sv: "Hej! Redo att öva på ditt uttal?",
+  el: "Γεια σου! Έτοιμος να εξασκήσεις την προφορά σου;",
+};
+
+const FLAG_LISTENERS = new Set<() => void>();
+
+function subscribeFlags(cb: () => void): () => void {
+  FLAG_LISTENERS.add(cb);
+  return () => {
+    FLAG_LISTENERS.delete(cb);
+  };
+}
 
 function readStoredFlag(key: string): boolean {
   try {
@@ -68,6 +105,28 @@ function storeFlag(key: string, enabled: boolean): void {
   } catch {
     // stockage indisponible
   }
+  FLAG_LISTENERS.forEach((cb) => cb());
+}
+
+function readStoredVoice(): string {
+  try {
+    return typeof window !== "undefined" ? (window.localStorage.getItem(VOICE_STORAGE) ?? "") : "";
+  } catch {
+    return "";
+  }
+}
+
+function storeVoice(voiceId: string): void {
+  try {
+    if (voiceId) {
+      window.localStorage.setItem(VOICE_STORAGE, voiceId);
+    } else {
+      window.localStorage.removeItem(VOICE_STORAGE);
+    }
+  } catch {
+    // stockage indisponible
+  }
+  FLAG_LISTENERS.forEach((cb) => cb());
 }
 
 function readStoredProfileId(): string {
@@ -89,6 +148,7 @@ function storeProfileId(id: string): void {
 function isTab(value: string | null | undefined): value is TabId {
   return (
     value === "home" ||
+    value === "pronunciation" ||
     value === "lessons" ||
     value === "courses" ||
     value === "review" ||
@@ -104,16 +164,57 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
   const [tab, setTab] = useState<TabId>(isTab(initialTab) ? initialTab : "home");
   const [error, setError] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState(false);
-  const [geminiAudioEnabled, setGeminiAudioEnabled] = useState<boolean>(() => readStoredFlag(GEMINI_AUDIO_STORAGE));
-  const [illustrateEnabled, setIllustrateEnabled] = useState<boolean>(() => readStoredFlag(ILLUSTRATE_STORAGE));
+  const [showSettings, setShowSettings] = useState(false);
+  const geminiAudioEnabled = useSyncExternalStore(
+    subscribeFlags,
+    () => readStoredFlag(GEMINI_AUDIO_STORAGE),
+    () => false,
+  );
+  const illustrateEnabled = useSyncExternalStore(
+    subscribeFlags,
+    () => readStoredFlag(ILLUSTRATE_STORAGE),
+    () => false,
+  );
+  const storedVoice = useSyncExternalStore(
+    subscribeFlags,
+    readStoredVoice,
+    () => "",
+  );
+  const [testingVoice, setTestingVoice] = useState(false);
+  const previewPlayer = useSpeechPlayer();
+  const settingsWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showSettings) return;
+    function onPointerDown(evt: MouseEvent) {
+      if (settingsWrapRef.current && !settingsWrapRef.current.contains(evt.target as Node)) {
+        setShowSettings(false);
+      }
+    }
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [showSettings]);
+
+  useEffect(() => {
+    if (!onClose) return;
+    function onKeyDown({ key: pressed }: KeyboardEvent) {
+      if (pressed === "Escape") {
+        if (showSettings) {
+          setShowSettings(false);
+        } else {
+          onClose?.();
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, showSettings]);
 
   function toggleGeminiAudio(next: boolean) {
-    setGeminiAudioEnabled(next);
     storeFlag(GEMINI_AUDIO_STORAGE, next);
   }
 
   function toggleIllustrate(next: boolean) {
-    setIllustrateEnabled(next);
     storeFlag(ILLUSTRATE_STORAGE, next);
   }
 
@@ -180,22 +281,55 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
 
   const loading = catalog === null || profiles === null;
   const needsSetup = !loading && (profiles.length === 0 || showSetup);
+  const { isOffline } = useOfflineMode();
+  const availableVoices = catalog?.voices ?? [];
+  const defaultVoice = catalog?.default_voice ?? "Kore";
+  const resolvedVoice =
+    storedVoice && (availableVoices.length === 0 || availableVoices.some((v) => v.id === storedVoice))
+      ? storedVoice
+      : defaultVoice;
+  const hasCustomVoice = Boolean(storedVoice && storedVoice === resolvedVoice);
+
+  async function previewVoice(voiceId: string) {
+    if (!profile || isOffline) return;
+    setTestingVoice(true);
+    try {
+      const sample = VOICE_PREVIEW_SAMPLE[profile.language] ?? "Hello! Ready to practice?";
+      await previewPlayer.speak(sample, {
+        language: profile.language,
+        variant: profile.variant,
+        voice: voiceId || defaultVoice,
+      });
+    } catch {
+      // ignore preview error
+    } finally {
+      setTestingVoice(false);
+    }
+  }
+
   const ctx: LanguageContext | null =
     profile && language && catalog
       ? {
           profile,
           language,
           catalog,
-          sttEnabled: true,
-          geminiAudioEnabled,
-          illustrateEnabled,
+          voice: resolvedVoice,
+          hasCustomVoice,
+          sttEnabled: !isOffline,
+          geminiAudioEnabled: geminiAudioEnabled && !isOffline,
+          illustrateEnabled: illustrateEnabled && !isOffline,
           onProgress: () => void refreshProfiles(),
         }
       : null;
 
   return (
     <div className={styles.backdrop}>
-      <div className={styles.root} role="region" aria-label="Studio Langues">
+      <div
+        className={styles.root}
+        role={onClose ? "dialog" : "region"}
+        aria-modal={onClose ? true : undefined}
+        aria-label="Studio Langues"
+      >
       <header className={styles.header}>
         <div className={styles.brand}>
           <Languages size={18} aria-hidden="true" />
@@ -237,48 +371,87 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
             )}
           </div>
         )}
-        <label
-          className={styles.stat}
-          style={{
-            cursor: "pointer",
-            userSelect: "none",
-            padding: "5px 10px",
-            borderRadius: 8,
-            border: "1px solid var(--line)",
-            background: "var(--bg)",
-            fontSize: 13,
-          }}
-          title="Coché : analyse phonétique Gemini Audio automatique sur chaque répétition (vocabulaire, flashcards, quiz, shadowing). Décoché : comparaison texte rapide uniquement."
-        >
-          <input
-            type="checkbox"
-            checked={geminiAudioEnabled}
-            onChange={(e) => toggleGeminiAudio(e.target.checked)}
-          />
-          <span>Gemini Audio</span>
-        </label>
-        <label
-          className={styles.stat}
-          style={{
-            cursor: "pointer",
-            userSelect: "none",
-            padding: "5px 10px",
-            borderRadius: 8,
-            border: "1px solid var(--line)",
-            background: "var(--bg)",
-            fontSize: 13,
-          }}
-          title="Coché : illustre automatiquement les mots, cours et histoires via SearXNG (gratuit). Décoché : emojis uniquement."
-        >
-          <input
-            type="checkbox"
-            checked={illustrateEnabled}
-            onChange={(e) => toggleIllustrate(e.target.checked)}
-          />
-          <span>Illustrer</span>
-        </label>
+        <OfflineModeToggle variant="compact" />
+        <div className={styles.settingsWrap} ref={settingsWrapRef}>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={() => setShowSettings((v) => !v)}
+            aria-expanded={showSettings}
+            aria-label="Réglages du Studio Langues"
+            title="Réglages (Gemini Audio, Illustrations)"
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" />
+          </button>
+          {showSettings && (
+            <div className={styles.settingsPopover} role="dialog" aria-label="Options du Studio Langues">
+              {availableVoices.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label htmlFor="lang-voice-select" style={{ fontSize: 13, fontWeight: 600 }}>
+                    Voix IA ({resolvedVoice} · {availableVoices.find((v) => v.id === resolvedVoice)?.provider ?? "Gemini"})
+                  </label>
+                  <div className={styles.row} style={{ gap: 6 }}>
+                    <select
+                      id="lang-voice-select"
+                      className={styles.select}
+                      style={{ flex: 1, minWidth: 0 }}
+                      value={hasCustomVoice ? resolvedVoice : ""}
+                      onChange={(e) => storeVoice(e.target.value)}
+                      aria-label="Voix IA du Studio Langues"
+                    >
+                      <option value="">Par défaut ([Gemini] {defaultVoice})</option>
+                      {availableVoices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          [{v.provider ?? "Gemini"}] {v.name} · {v.tone}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      disabled={testingVoice || !profile || isOffline}
+                      onClick={() => void previewVoice(resolvedVoice)}
+                      title={isOffline ? OFFLINE_DISABLED_REASON : "Écouter un aperçu de cette voix"}
+                      aria-label="Tester la voix"
+                    >
+                      {testingVoice ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+              <label className={styles.settingsOption} title={isOffline ? OFFLINE_DISABLED_REASON : undefined}>
+                <input
+                  type="checkbox"
+                  checked={geminiAudioEnabled && !isOffline}
+                  disabled={isOffline}
+                  onChange={(e) => toggleGeminiAudio(e.target.checked)}
+                />
+                <span>
+                  <strong>Gemini Audio auto</strong>
+                  <span className={styles.settingsOptionDesc}>
+                    Active l&apos;analyse phonétique automatique sur Vocabulaire, Quiz &amp; Shadowing (toujours actif dans Prononciation).
+                  </span>
+                </span>
+              </label>
+              <label className={styles.settingsOption} title={isOffline ? OFFLINE_DISABLED_REASON : undefined}>
+                <input
+                  type="checkbox"
+                  checked={illustrateEnabled && !isOffline}
+                  disabled={isOffline}
+                  onChange={(e) => toggleIllustrate(e.target.checked)}
+                />
+                <span>
+                  <strong>Illustrations auto</strong>
+                  <span className={styles.settingsOptionDesc}>
+                    Illustre automatiquement les mots, cours et histoires via SearXNG (gratuit).
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+        </div>
         <button type="button" className={styles.iconBtn} onClick={() => void loadAll()} aria-label="Actualiser">
-          <RefreshCw size={16} />
+          <RefreshCw size={16} aria-hidden="true" />
         </button>
         {onClose && (
           <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="Fermer le Studio Langues">
@@ -290,6 +463,7 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
       {ctx && !needsSetup && (
         <nav className={styles.tabs} aria-label="Sections du Studio Langues">
           <TabButton id="home" current={tab} onSelect={setTab} icon={<Home size={15} />} label="Accueil" />
+          <TabButton id="pronunciation" current={tab} onSelect={setTab} icon={<Mic size={15} />} label="Prononciation" />
           <TabButton id="lessons" current={tab} onSelect={setTab} icon={<BookOpen size={15} />} label="Vocabulaire" />
           <TabButton id="courses" current={tab} onSelect={setTab} icon={<GraduationCap size={15} />} label="Cours & oral" />
           <TabButton
@@ -335,7 +509,18 @@ export function LanguageStudio({ onClose, initialTab }: LanguageStudioProps) {
               onCancel={profiles && profiles.length > 0 ? () => setShowSetup(false) : undefined}
             />
           )}
-          {ctx && !needsSetup && tab === "home" && <HomePanel ctx={ctx} onGoto={setTab} onSaved={handleSaved} />}
+          {ctx && !needsSetup && tab === "home" && (
+            <HomePanel
+              key={ctx.profile.id}
+              ctx={ctx}
+              onGoto={setTab}
+              onSaved={handleSaved}
+              onSelectVoice={storeVoice}
+              onPreviewVoice={(v) => void previewVoice(v)}
+              testingVoice={testingVoice}
+            />
+          )}
+          {ctx && !needsSetup && tab === "pronunciation" && <LanguagePronunciationPanel key={ctx.profile.id} ctx={ctx} />}
           {ctx && !needsSetup && tab === "lessons" && <LanguageLessonsPanel key={ctx.profile.id} ctx={ctx} />}
           {ctx && !needsSetup && tab === "courses" && <LanguageCoursesPanel key={ctx.profile.id} ctx={ctx} />}
           {ctx && !needsSetup && tab === "review" && <LanguageReviewPanel key={ctx.profile.id} ctx={ctx} />}
@@ -466,18 +651,40 @@ function ProfileSetup(props: {
   );
 }
 
-function HomePanel({ ctx, onGoto, onSaved }: { ctx: LanguageContext; onGoto: (t: TabId) => void; onSaved: (p: LanguageProfile) => Promise<void> }) {
+function HomePanel({
+  ctx,
+  onGoto,
+  onSaved,
+  onSelectVoice,
+  onPreviewVoice,
+  testingVoice,
+}: {
+  ctx: LanguageContext;
+  onGoto: (t: TabId) => void;
+  onSaved: (p: LanguageProfile) => Promise<void>;
+  onSelectVoice: (voiceId: string) => void;
+  onPreviewVoice: (voiceId: string) => void;
+  testingVoice: boolean;
+}) {
   const { profile, language, catalog } = ctx;
+  const { isOffline } = useOfflineMode();
   const [savingLevel, setSavingLevel] = useState(false);
   const [levelError, setLevelError] = useState<string | null>(null);
   const goalRatio = Math.min(1, profile.xp_today / Math.max(1, profile.daily_goal_xp));
   const variantLabel = language.variants.find((v) => v.id === profile.variant)?.label ?? profile.variant;
 
-  async function changeLevel(level: string) {
+  async function updateProfileSettings(patch: { level?: string; variant?: string; daily_goal_xp?: number }) {
     setSavingLevel(true);
     setLevelError(null);
     try {
-      await onSaved(await saveLanguageProfile({ language: profile.language, variant: profile.variant, level }));
+      await onSaved(
+        await saveLanguageProfile({
+          language: profile.language,
+          variant: patch.variant ?? profile.variant,
+          level: patch.level ?? profile.level,
+          daily_goal_xp: patch.daily_goal_xp ?? profile.daily_goal_xp,
+        }),
+      );
     } catch (err) {
       setLevelError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -497,19 +704,76 @@ function HomePanel({ ctx, onGoto, onSaved }: { ctx: LanguageContext; onGoto: (t:
               {profile.xp_total} XP au total · {profile.cards_total} mots appris · {profile.cards_mastered} maîtrisés
             </p>
           </div>
-          <select
-            className={styles.select}
-            value={profile.level}
-            disabled={savingLevel}
-            onChange={(e) => void changeLevel(e.target.value)}
-            aria-label="Changer de niveau"
-          >
-            {catalog.levels.map((lv) => (
-              <option key={lv.id} value={lv.id}>
-                {lv.label}
-              </option>
-            ))}
-          </select>
+          <div className={styles.row}>
+            {language.variants.length > 1 && (
+              <select
+                className={styles.select}
+                value={profile.variant}
+                disabled={savingLevel}
+                onChange={(e) => void updateProfileSettings({ variant: e.target.value })}
+                aria-label="Changer de variante régionale"
+              >
+                {language.variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              className={styles.select}
+              value={profile.level}
+              disabled={savingLevel}
+              onChange={(e) => void updateProfileSettings({ level: e.target.value })}
+              aria-label="Changer de niveau"
+            >
+              {catalog.levels.map((lv) => (
+                <option key={lv.id} value={lv.id}>
+                  {lv.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className={styles.select}
+              value={profile.daily_goal_xp}
+              disabled={savingLevel}
+              onChange={(e) => void updateProfileSettings({ daily_goal_xp: Number(e.target.value) })}
+              aria-label="Objectif quotidien XP"
+            >
+              {[15, 30, 50, 80, 100].map((goal) => (
+                <option key={goal} value={goal}>
+                  Objectif {goal} XP/j
+                </option>
+              ))}
+            </select>
+            {(catalog.voices ?? []).length > 0 && (
+              <div className={styles.row} style={{ gap: 6 }}>
+                <select
+                  className={styles.select}
+                  value={ctx.hasCustomVoice ? ctx.voice : ""}
+                  onChange={(e) => onSelectVoice(e.target.value)}
+                  aria-label="Changer de voix IA"
+                >
+                  <option value="">Voix : [Gemini] {catalog.default_voice ?? "Kore"} (défaut)</option>
+                  {(catalog.voices ?? []).map((v) => (
+                    <option key={v.id} value={v.id}>
+                      [{v.provider ?? "Gemini"}] {v.name} · {v.tone}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  disabled={testingVoice || isOffline}
+                  onClick={() => onPreviewVoice(ctx.voice)}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : "Écouter cette voix"}
+                  aria-label="Tester la voix sélectionnée"
+                >
+                  {testingVoice ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
         <div style={{ marginTop: 14 }}>
           <div className={styles.row} style={{ justifyContent: "space-between" }}>
@@ -525,6 +789,11 @@ function HomePanel({ ctx, onGoto, onSaved }: { ctx: LanguageContext; onGoto: (t:
         {levelError && <div className={styles.error} role="alert">{levelError}</div>}
       </section>
       <section className={styles.grid}>
+        <button type="button" className={styles.tile} onClick={() => onGoto("pronunciation")}>
+          <Mic size={18} aria-hidden="true" />
+          <span className={styles.tileTitle}>Mode Prononciation</span>
+          <span className={styles.tileMeta}>Tapez vos mots ou générez des phrases · l&apos;IA lit &amp; juge</span>
+        </button>
         <button type="button" className={styles.tile} onClick={() => onGoto("review")}>
           <Layers size={18} aria-hidden="true" />
           <span className={styles.tileTitle}>Réviser</span>

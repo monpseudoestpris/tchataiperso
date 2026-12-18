@@ -30,6 +30,7 @@ import {
 } from "@/lib/code-api";
 import { CodeCoachDrawer } from "./code-coach-drawer";
 import { CodeEditor } from "./code-editor";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./code-studio.module.css";
 
 interface CodeExerciseWorkspaceProps {
@@ -63,6 +64,7 @@ export function CodeExerciseWorkspace({
   const [draftState, setDraftState] = useState<"idle" | "saving" | "saved">("idle");
   const [submitting, setSubmitting] = useState(false);
   const [revealedHints, setRevealedHints] = useState(0);
+  const { isOffline } = useOfflineMode();
   const [showSolution, setShowSolution] = useState(false);
   const [cardsNotice, setCardsNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +216,13 @@ export function CodeExerciseWorkspace({
           </datalist>
         </div>
 
-        <button type="button" className={styles.btnPrimary} onClick={() => void handleGenerate()} disabled={generating}>
+        <button
+          type="button"
+          className={styles.btnPrimary}
+          onClick={() => void handleGenerate()}
+          disabled={generating || isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+        >
           {generating ? <LoaderCircle size={15} className="animate-spin" /> : <Sparkles size={15} />}
           {generating ? "Génération..." : "Nouvel exercice"}
         </button>
@@ -440,7 +448,8 @@ export function CodeExerciseWorkspace({
                 <button
                   type="button"
                   className={styles.btnPrimary}
-                  disabled={submitting || !code.trim()}
+                  disabled={submitting || !code.trim() || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => void handleSubmit()}
                 >
                   {submitting ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={14} />}

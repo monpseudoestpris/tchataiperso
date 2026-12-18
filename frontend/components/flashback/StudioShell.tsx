@@ -60,6 +60,8 @@ import {
 import type { OscoursContextualTrigger } from "@/lib/flashback/oscoursApi";
 import type { IngestionJobItemDto } from "@/lib/flashback/processInboxApi";
 import type { UrlSourceKind } from "@/lib/flashback/ingestionApi";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { AudioRecorderPanel } from "./AudioRecorderPanel";
 import { ChatPersonasPanel } from "./ChatPersonasPanel";
 import { CourseAppendDialog } from "./CourseAppendDialog";
@@ -420,10 +422,11 @@ export default function StudioShell({
     () => visibleCourses.find((c) => c.id === selectedCourseId) ?? visibleCourses[0] ?? null,
     [visibleCourses, selectedCourseId],
   );
+  const { isOffline } = useOfflineMode();
 
   // Warm-on-Open : pré-chauffe proactivement le cache de contexte intégral (800k) dès l'ouverture d'un thème
   useEffect(() => {
-    if (boot.status !== "authenticated" || !activeTheme) {
+    if (boot.status !== "authenticated" || !activeTheme || isOffline) {
       return;
     }
     const ctrl = new AbortController();
@@ -432,7 +435,7 @@ export default function StudioShell({
       signal: ctrl.signal,
     }).catch(() => undefined);
     return () => ctrl.abort();
-  }, [boot.status, activeTheme]);
+  }, [boot.status, activeTheme, isOffline]);
 
   const refreshCourseDetail = useCallback(async (courseId: string) => {
     try {
@@ -1234,12 +1237,14 @@ export default function StudioShell({
                 <button
                   type="button"
                   className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
+                  disabled={isOffline}
                   onClick={() => setCreateModal("course")}
                   aria-label="Nouveau cours"
-                  title="Créer un nouveau cours"
+                  title={isOffline ? OFFLINE_DISABLED_REASON : "Créer un nouveau cours"}
                 >
                   <Plus size={14} strokeWidth={2} aria-hidden="true" />
                 </button>
+                {windowControls && <OfflineModeToggle variant="compact" />}
                 <button
                   type="button"
                   className={`${focusMode ? styles.btnPrimary : styles.btnGhost} ${styles.iconBtnCompact}`}
@@ -1261,7 +1266,10 @@ export default function StudioShell({
                 {windowControls}
               </>
             ) : (
-              windowControls
+              <>
+                {windowControls && <OfflineModeToggle variant="compact" />}
+                {windowControls}
+              </>
             )
           }
           onOpenInbox={() => setInboxOpen(true)}

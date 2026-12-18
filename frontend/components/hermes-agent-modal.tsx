@@ -62,6 +62,8 @@ import { ThoughtAccordion } from "@/components/thought-accordion";
 import { useModelFavorites } from "@/lib/model-favorites";
 import styles from "./hermes-agent-modal.module.css";
 import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "./studio-modal-controls";
+import { OfflineModeToggle } from "./offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 export interface HermesAgentModalProps {
   isOpen: boolean;
@@ -214,6 +216,7 @@ export function HermesAgentModal({
   onRefreshModels,
 }: HermesAgentModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  const { isOffline } = useOfflineMode();
   const { isFavorite } = useModelFavorites("llm");
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [statusData, setStatusData] = useState<HermesStatusResponse | null>(null);
@@ -403,6 +406,10 @@ export function HermesAgentModal({
 
   async function handleRun(event?: FormEvent) {
     event?.preventDefault();
+    if (isOffline) {
+      setError(OFFLINE_DISABLED_REASON);
+      return;
+    }
     const trimmed = prompt.trim();
     if (!trimmed || running) return;
 
@@ -582,12 +589,13 @@ export function HermesAgentModal({
           </div>
 
           <div className={styles.headerActions}>
+            <OfflineModeToggle variant="compact" />
             <button
               type="button"
               className={styles.iconBtn}
               onClick={() => void loadStatus()}
-              disabled={loadingStatus || running}
-              title="Actualiser le statut du Gateway Hermes"
+              disabled={loadingStatus || running || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Actualiser le statut du Gateway Hermes"}
               aria-label="Actualiser le statut"
             >
               <RefreshCw size={15} className={loadingStatus ? "spin" : ""} />
@@ -891,8 +899,8 @@ export function HermesAgentModal({
                 className={styles.promptTextarea}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Confiez une mission à Hermes Agent (ex. Audite cette architecture, synthétise l'actualité MCP, forge une @compétence)…"
-                disabled={running}
+                placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Confiez une mission à Hermes Agent (ex. Audite cette architecture, synthétise l'actualité MCP, forge une @compétence)…"}
+                disabled={running || isOffline}
                 maxLength={16000}
               />
               <div className={styles.promptActions}>
@@ -916,7 +924,12 @@ export function HermesAgentModal({
                     <span>Arrêter</span>
                   </button>
                 ) : (
-                  <button type="submit" className={styles.runBtn} disabled={!prompt.trim()}>
+                  <button
+                    type="submit"
+                    className={styles.runBtn}
+                    disabled={!prompt.trim() || isOffline}
+                    title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+                  >
                     <Play size={14} />
                     <span>Lancer Hermes</span>
                   </button>

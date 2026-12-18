@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioWaveform, Check, LoaderCircle, Snail, Volume2, X } from "lucide-react";
+import { AudioWaveform, Check, LoaderCircle, Snail, Square, Volume2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   analyzePronunciationAudio,
@@ -12,6 +12,7 @@ import {
 } from "@/lib/language-api";
 import type { SpeechPlayer } from "@/lib/language-audio";
 import type { LanguageContext } from "./language-studio";
+import { useOfflineMode } from "@/lib/offline-mode";
 import styles from "./language-studio.module.css";
 import { VoiceRecorderButton } from "./voice-recorder-button";
 
@@ -37,7 +38,7 @@ export function ListenButtons({ text, ctx, player }: { text: string; ctx: Langua
     setBusy(true);
     setError(null);
     try {
-      await player.speak(text, { language: ctx.profile.language, variant: ctx.profile.variant, rate });
+      await player.speak(text, { language: ctx.profile.language, variant: ctx.profile.variant, voice: ctx.voice, rate });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -52,9 +53,23 @@ export function ListenButtons({ text, ctx, player }: { text: string; ctx: Langua
         Écouter
       </button>
       <button type="button" className={styles.btnGhost} onClick={() => void play(0.75)} disabled={busy} aria-label="Écouter lentement">
-        <Snail size={15} />
+        <Snail size={15} aria-hidden="true" />
         Lent
       </button>
+      {busy && (
+        <button
+          type="button"
+          className={styles.btnGhost}
+          onClick={() => {
+            player.stop();
+            setBusy(false);
+          }}
+          aria-label="Arrêter la lecture"
+        >
+          <Square size={14} aria-hidden="true" />
+          Stop
+        </button>
+      )}
       {error && <span className={styles.muted} role="alert">{error}</span>}
     </div>
   );
@@ -202,17 +217,21 @@ export function QuizRunner({
 }) {
   const [index, setIndex] = useState(0);
   const [correct, setCorrect] = useState(0);
+  const [skipped, setSkipped] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [verdict, setVerdict] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
+  const { isOffline } = useOfflineMode();
   const item = items[index];
   const isListen = item?.kind === "listen_choose" || item?.kind === "listen_type";
 
   useEffect(() => {
     if (!item || !isListen) return;
-    void player.speak(item.term, { language: ctx.profile.language, variant: ctx.profile.variant }).catch(() => undefined);
-  }, [item, isListen, player, ctx.profile.language, ctx.profile.variant]);
+    void player
+      .speak(item.term, { language: ctx.profile.language, variant: ctx.profile.variant, voice: ctx.voice })
+      .catch(() => undefined);
+  }, [item, isListen, player, ctx.profile.language, ctx.profile.variant, ctx.voice]);
 
   if (!item) return null;
 
@@ -222,10 +241,12 @@ export function QuizRunner({
     onAnswer?.(item, ok);
   }
 
-  function next() {
+  function next(wasSkipped = false) {
+    const nextSkipped = skipped + (wasSkipped ? 1 : 0);
+    if (wasSkipped) setSkipped(nextSkipped);
     const nextIndex = index + 1;
     if (nextIndex >= items.length) {
-      onFinish({ correct, total: items.length });
+      onFinish({ correct, total: Math.max(0, items.length - nextSkipped) });
       return;
     }
     setIndex(nextIndex);
@@ -314,12 +335,47 @@ export function QuizRunner({
           </form>
         )}
 
-        {item.kind === "speak" && verdict === null && (
+        {isOffline && isListen && verdict === null && (
+          <button
+            type="button"
+            className={styles.btnGhost}
+            onClick={() => next(true)}
+            title="Si l'audio de ce mot n'est pas encore en cache local, passez cette question sans pénalité"
+          >
+            Passer l&apos;écoute (hors-ligne, sans pénalité)
+          </button>
+        )}
+
+        {item.kind === "speak" && (
           <>
-            <RepeatAndCheck expected={item.answer} ctx={ctx} onResult={(r) => record(r.passed)} />
-            <button type="button" className={styles.btnGhost} onClick={() => record(false)}>
-              Je ne sais pas
-            </button>
+            {!isOffline ? (
+              <RepeatAndCheck
+                key={`quiz-speak-${item.id}-${index}`}
+                expected={item.answer}
+                ctx={ctx}
+                onResult={(r) => {
+                  if (verdict === null) record(r.passed);
+                }}
+              />
+            ) : (
+              verdict === null && (
+                <p className={styles.muted} style={{ textAlign: "center" }}>
+                  Mode Hors-Ligne : prononcez à voix haute « <strong>{item.answer}</strong> », puis auto-validez ou passez.
+                </p>
+              )
+            )}
+            {verdict === null && (
+              <div className={styles.row} style={{ justifyContent: "center" }}>
+                {isOffline && (
+                  <button type="button" className={styles.btnPrimary} onClick={() => record(true)}>
+                    J&apos;ai bien prononcé
+                  </button>
+                )}
+                <button type="button" className={styles.btnGhost} onClick={() => (isOffline ? next(true) : record(false))}>
+                  {isOffline ? "Passer sans pénalité" : "Je ne sais pas"}
+                </button>
+              </div>
+            )}
           </>
         )}
 
@@ -335,7 +391,7 @@ export function QuizRunner({
                 {item.answer !== item.translation ? ` — ${item.translation}` : ` — ${item.term}`}
               </span>
             )}
-            <button type="button" className={styles.btnPrimary} onClick={next} autoFocus>
+            <button type="button" className={styles.btnPrimary} onClick={() => next()} autoFocus>
               {index + 1 >= items.length ? "Terminer" : "Suivant"}
             </button>
           </div>

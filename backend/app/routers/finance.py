@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings, get_upload_dir, require_admin
+from ..offline_mode import require_online_mode
 from ..finance import get_financial_dashboard_data
 from ..finance_debug_metrics import build_finance_debug_fundamentals
 from ..finance_debug_uncle_stock import (
@@ -481,7 +482,7 @@ async def get_thematic_managers_report(
     )
 
 
-@router.post("/thematic/managers/sync-13f")
+@router.post("/thematic/managers/sync-13f", dependencies=[Depends(require_online_mode)])
 async def sync_thematic_managers_13f(
     payload: dict[str, Any] | None = None,
     settings: Settings = Depends(get_settings),
@@ -581,7 +582,7 @@ async def remove_finance_debug_uncle_stock(
     )
 
 
-@router.post("/dossier/analyze")
+@router.post("/dossier/analyze", dependencies=[Depends(require_online_mode)])
 async def analyze_finance_dossier(
     body: dict[str, Any] = Body(...),
     settings: Settings = Depends(get_settings),
@@ -615,7 +616,7 @@ def get_finance_experts_endpoint(
     return list_finance_experts_and_cached(settings, clean or None, user_id=user.id)
 
 
-@router.post("/dossier/expert")
+@router.post("/dossier/expert", dependencies=[Depends(require_online_mode)])
 async def request_finance_expert_opinion(
     body: dict[str, Any] = Body(...),
     settings: Settings = Depends(get_settings),
@@ -960,7 +961,7 @@ async def get_cached_index_performances_endpoint(
     return payload
 
 
-@router.post("/indices/{index_code}/performances")
+@router.post("/indices/{index_code}/performances", dependencies=[Depends(require_online_mode)])
 async def load_index_performances_endpoint(
     index_code: str,
     refresh: bool = Query(False, description="Forcer le re-téléchargement des cours EOD"),
@@ -1110,7 +1111,7 @@ async def get_exchange_catalog_endpoint(
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.post("/catalog/exchanges/sync")
+@router.post("/catalog/exchanges/sync", dependencies=[Depends(require_online_mode)])
 async def sync_exchange_catalogs_endpoint(
     exchange: str = Query("ALL", max_length=12, description="Place à synchroniser (EUFUND, PA, US, XETRA, LSE, CC ou ALL)"),
     refresh: bool = Query(True, description="Forcer le téléchargement même si le cache a moins de 24h"),
@@ -1195,7 +1196,7 @@ async def get_finance_eodhd_usage_endpoint(
     return await get_eodhd_usage_report(settings)
 
 
-@router.post("/sync-preferences/run")
+@router.post("/sync-preferences/run", dependencies=[Depends(require_online_mode)])
 async def run_finance_sync_now_endpoint(
     refresh: bool = Query(False, description="Forcer le re-téléchargement même si déjà sauvegardé aujourd'hui"),
     background: bool = Query(True, description="Exécuter en tâche de fond détachée (résiste aux changements d'onglet)"),
@@ -1210,7 +1211,7 @@ async def run_finance_sync_now_endpoint(
     return await run_daily_sync_now(settings, refresh=refresh, respect_enabled=False)
 
 
-@router.post("/sync-preferences/upgrade-eodhd")
+@router.post("/sync-preferences/upgrade-eodhd", dependencies=[Depends(require_online_mode)])
 async def upgrade_finance_warehouse_eodhd_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
@@ -1237,7 +1238,7 @@ async def upgrade_finance_warehouse_eodhd_endpoint(
     return await upgrade_warehouse_to_eodhd(settings, **kwargs)
 
 
-@router.post("/sync-preferences/run-source")
+@router.post("/sync-preferences/run-source", dependencies=[Depends(require_online_mode)])
 async def run_finance_sync_source_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
@@ -1271,7 +1272,7 @@ async def run_finance_sync_source_endpoint(
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.post("/sync-preferences/ensure-counts")
+@router.post("/sync-preferences/ensure-counts", dependencies=[Depends(require_online_mode)])
 async def ensure_finance_sync_counts_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
@@ -1385,6 +1386,13 @@ def _backup_user_watchlists_to_warehouse(settings: Settings | None, db: Any, use
                 for it in its
                 if it.list_id
             ],
+        )
+        from ..finance_user_backup import trigger_finance_user_backup_safe
+
+        trigger_finance_user_backup_safe(
+            warehouse_db_path(settings),
+            settings.resolved_finance_backup_dir,
+            allow_empty_overwrite=(len(wls) == 0),
         )
     except Exception as exc:
         logging.getLogger("uvicorn.error").warning("Synchronisation backup listes vers entrepôt ignorée : %s", exc)
@@ -2019,7 +2027,7 @@ async def list_stock_news(
     return {"items": [stock_news_json(row) for row in rows], "feed": feed}
 
 
-@router.post("/news/search", status_code=201)
+@router.post("/news/search", status_code=201, dependencies=[Depends(require_online_mode)])
 async def search_stock_news(
     body: SearchStockNewsRequest,
     settings: Settings = Depends(get_settings),
@@ -2131,7 +2139,7 @@ def download_quarterly_report_file(
         )
 
 
-@router.post("/reports", status_code=201)
+@router.post("/reports", status_code=201, dependencies=[Depends(require_online_mode)])
 async def import_and_analyze_quarterly_report(
     request: Request,
     symbol: str = Form(...),
@@ -2373,7 +2381,7 @@ def list_stock_moats(
     return {"items": [stock_moat_json(row) for row in rows]}
 
 
-@router.post("/moat/analyze", status_code=201)
+@router.post("/moat/analyze", status_code=201, dependencies=[Depends(require_online_mode)])
 async def analyze_stock_moat(
     body: AnalyzeStockMoatRequest,
     settings: Settings = Depends(get_settings),
@@ -2503,7 +2511,7 @@ def get_screener_etf_exchanges(
     return {"exchanges": get_etf_exchange_catalog_counts(warehouse_db_path(settings))}
 
 
-@router.post("/screener/etf-exchanges/load")
+@router.post("/screener/etf-exchanges/load", dependencies=[Depends(require_online_mode)])
 async def load_screener_etf_exchange(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
@@ -2547,7 +2555,7 @@ async def load_screener_etf_exchange(
     return await asyncio.to_thread(_seed_and_read_etf_exchange)
 
 
-@router.post("/screener/hydrate-bars")
+@router.post("/screener/hydrate-bars", dependencies=[Depends(require_online_mode)])
 async def hydrate_finance_screener_bars(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
@@ -2712,7 +2720,7 @@ def rebuild_finance_screener(
     return rebuild_screener_snapshots_from_warehouse(warehouse_db_path(settings))
 
 
-@router.post("/screener/hydrate")
+@router.post("/screener/hydrate", dependencies=[Depends(require_online_mode)])
 async def hydrate_finance_screener(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
@@ -2787,7 +2795,7 @@ async def get_fundamentals_queue_endpoint(
     }
 
 
-@router.post("/fundamentals-queue/boost")
+@router.post("/fundamentals-queue/boost", dependencies=[Depends(require_online_mode)])
 async def boost_fundamentals_queue_endpoint(
     body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
@@ -2822,7 +2830,7 @@ async def boost_fundamentals_queue_endpoint(
     return {"boosted": boosted, "started": started, "already_running": not started and bool(body.get("run", True))}
 
 
-@router.post("/fundamentals-queue/run")
+@router.post("/fundamentals-queue/run", dependencies=[Depends(require_online_mode)])
 async def run_fundamentals_queue_endpoint(
     settings: Settings = Depends(get_settings),
     user: User = Depends(require_admin),
@@ -2985,7 +2993,7 @@ async def get_upcoming_dividends_route(
     )
 
 
-@router.post("/earnings-calendar/sync")
+@router.post("/earnings-calendar/sync", dependencies=[Depends(require_online_mode)])
 async def sync_earnings_calendar(
     payload: dict[str, Any] | None = None,
     settings: Settings = Depends(get_settings),
@@ -3051,7 +3059,7 @@ async def get_insider_transactions(
     )
 
 
-@router.post("/insiders/sync")
+@router.post("/insiders/sync", dependencies=[Depends(require_online_mode)])
 async def sync_insider_transactions_route(
     payload: dict[str, Any] | None = None,
     settings: Settings = Depends(get_settings),
@@ -3079,4 +3087,29 @@ async def sync_insider_transactions_route(
         days_back=days_back,
         limit=limit,
     )
+
+
+@router.get("/journal")
+async def get_finance_journal_route(
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+    sessions: sessionmaker = Depends(get_sessions),
+) -> dict[str, Any]:
+    """Retourne l'édition du Journal de la Bourse (EODHD suivis + presse SearXNG, cache local hors-ligne)."""
+    from ..finance_journal import build_finance_journal
+
+    return await build_finance_journal(settings, user.id, sessions=sessions, refresh=False)
+
+
+@router.post("/journal/refresh", dependencies=[Depends(require_online_mode)])
+async def refresh_finance_journal_route(
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+    sessions: sessionmaker = Depends(get_sessions),
+) -> dict[str, Any]:
+    """Force l'actualisation du Journal de la Bourse (EODHD suivis + presse financière SearXNG)."""
+    from ..finance_journal import build_finance_journal
+
+    return await build_finance_journal(settings, user.id, sessions=sessions, refresh=True)
+
 

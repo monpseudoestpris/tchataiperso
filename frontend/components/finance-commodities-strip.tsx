@@ -12,6 +12,7 @@ import {
 
 import cardStyles from "./finance-indices-cards.module.css";
 import styles from "./finance-commodities-strip.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type CategoryFilter = "all" | "precious_metals" | "energy" | "industrial_agri";
 
@@ -50,10 +51,11 @@ export function FinanceCommoditiesStrip({
   const [addingTicker, setAddingTicker] = useState<string | null>(null);
   const [addedTickers, setAddedTickers] = useState<Record<string, boolean>>({});
   const [reloadTick, setReloadTick] = useState(0);
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     let cancelled = false;
-    fetchFinanceCommodities(true, reloadTick > 0)
+    fetchFinanceCommodities(true, !isOffline && reloadTick > 0)
       .then(res => {
         if (!cancelled) {
           setItems(res.items || []);
@@ -74,7 +76,7 @@ export function FinanceCommoditiesStrip({
     return () => {
       cancelled = true;
     };
-  }, [reloadTick]);
+  }, [reloadTick, isOffline]);
 
   function triggerReload(forceRefresh: boolean) {
     if (forceRefresh) {
@@ -153,9 +155,9 @@ export function FinanceCommoditiesStrip({
           <button
             type="button"
             className={styles.refreshBtn}
-            disabled={loading || refreshing || disabled}
+            disabled={loading || refreshing || disabled || isOffline}
             onClick={() => triggerReload(true)}
-            title="Rafraîchir les cotations des matières premières depuis EODHD"
+            title={isOffline ? OFFLINE_DISABLED_REASON : "Rafraîchir les cotations des matières premières depuis EODHD"}
           >
             <RefreshCw size={11} className={refreshing ? "spin" : ""} />
             <span>Actualiser</span>

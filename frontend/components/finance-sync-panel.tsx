@@ -38,6 +38,7 @@ import {
 } from "@/lib/api";
 
 import { FinanceExchangePicker, type ExchangePickerItem } from "./finance-exchange-picker";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { FinanceFundamentalsPlanCard } from "./finance-fundamentals-plan-card";
 import { FinanceSyncFooter } from "./finance-sync-footer";
 import styles from "./finance-sync-panel.module.css";
@@ -79,6 +80,7 @@ function SyncSourceRow({
   onRemove,
   removeLabel,
 }: SyncSourceRowProps) {
+  const { isOffline } = useOfflineMode();
   return (
     <div className={styles.sourceRow}>
       <div className={styles.sourceInfo}>
@@ -121,9 +123,9 @@ function SyncSourceRow({
         <button
           type="button"
           className={styles.loadBtn}
-          disabled={disabled}
+          disabled={disabled || isOffline}
           onClick={onLoadNow}
-          title="Charger immédiatement les cours disponibles de cette source (en arrière-plan)"
+          title={isOffline ? OFFLINE_DISABLED_REASON : "Charger immédiatement les cours disponibles de cette source (en arrière-plan)"}
         >
           {loadingThis ? <LoaderCircle size={12} className="spin" /> : <Download size={12} />}
           <span>Charger tout de suite</span>
@@ -182,6 +184,7 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
   const [error, setError] = useState<string | null>(null);
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const precountTriggeredRef = useRef(false);
+  const { isOffline } = useOfflineMode();
 
   const isSyncActive = running || Boolean(liveProgress?.is_running);
 
@@ -224,7 +227,7 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
           }
         }
         const needsCounts = Boolean(res.warehouse_sources?.eodhd_configured) && missingActiveCodes.length > 0;
-        if (needsCounts && !precountTriggeredRef.current) {
+        if (needsCounts && !precountTriggeredRef.current && !isOffline) {
           precountTriggeredRef.current = true;
           ensureFinanceSyncCatalogCounts(missingActiveCodes)
             .then(updated => {
@@ -244,10 +247,11 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
     return () => {
       cancelled = true;
     };
-  }, [applyStateResponse]);
+  }, [applyStateResponse, isOffline]);
 
   // Suit l'avancement en direct pendant toute synchro (automatique ou ponctuelle)
   useEffect(() => {
+    if (isOffline) return;
     let cancelled = false;
     const poll = () => {
       fetchFinanceSyncStatus()
@@ -280,7 +284,7 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
       window.clearInterval(timer);
       window.removeEventListener("finance-sync-started", poll);
     };
-  }, [isSyncActive, applyStateResponse, onSynced]);
+  }, [isSyncActive, applyStateResponse, onSynced, isOffline]);
 
   // Recherche dans le catalogue .INDX uniquement lorsque l'utilisateur ouvre "+ Ajouter un indice"
   useEffect(() => {
@@ -833,9 +837,9 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
             <button
               type="button"
               className={styles.primaryBtn}
-              disabled={loading || disabledAll}
+              disabled={loading || disabledAll || isOffline}
               onClick={() => void handleRunNow(false)}
-              title="Exécuter maintenant la synchronisation complète selon vos réglages ci-dessous"
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Exécuter maintenant la synchronisation complète selon vos réglages ci-dessous"}
             >
               {isSyncActive ? <LoaderCircle size={13} className="spin" /> : <Play size={13} />}
               <span>{isSyncActive ? "En cours…" : "Tout synchroniser maintenant"}</span>
@@ -843,9 +847,9 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
             <button
               type="button"
               className={styles.ghostBtn}
-              disabled={loading || disabledAll}
+              disabled={loading || disabledAll || isOffline}
               onClick={() => void handleRunNow(true)}
-              title="Forcer le re-téléchargement réseau même pour les valeurs déjà en cache aujourd'hui"
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Forcer le re-téléchargement réseau même pour les valeurs déjà en cache aujourd'hui"}
             >
               <RefreshCw size={12} className={isSyncActive ? "spin" : ""} />
               <span>Forcer</span>

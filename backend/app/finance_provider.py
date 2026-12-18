@@ -495,6 +495,10 @@ async def get_unified_financial_statements(
     background_sync: bool = False,
 ) -> dict[str, Any]:
     """Renvoie l'historique complet des états financiers (EODHD prioritaire, cache BDD, backup Yahoo)."""
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(settings):
+        refresh = False
     db_path = warehouse_db_path(settings)
     clean_sym = symbol.strip()
     canonical = resolve_canonical_symbol(db_path, clean_sym)
@@ -608,10 +612,12 @@ async def get_unified_financial_statements(
                 res_cached["sync_status"] = build_sync_status_payload(canonical, state="fresh", syncing=False)
             return res_cached
 
-        # Mode Stale-While-Revalidate (non bloquant) : sert le cache SQLite même périmé (ou un squelette
-        # initial si jamais téléchargé) et délègue la synchro réseau au worker single-flight.
-        if background_sync:
-            from .finance_ticker_sync import schedule_ticker_sync
+        # Mode Stale-While-Revalidate (non bloquant) ou Mode Hors-Ligne : sert le cache SQLite même périmé.
+        from .offline_mode import is_offline_mode
+
+        offline = is_offline_mode(settings)
+        if background_sync or offline:
+            from .finance_ticker_sync import build_sync_status_payload, schedule_ticker_sync
 
             stale_snap = (
                 get_snapshot(db_path, canonical, "fundamentals", provider="eodhd", max_age_seconds=None)
@@ -629,11 +635,15 @@ async def get_unified_financial_statements(
                 ("TotalRevenue" in stale_ann or "TotalAssets" in stale_ann)
                 or ("TotalRevenue" in stale_qtr or "TotalAssets" in stale_qtr)
             )
-            sync_st = schedule_ticker_sync(
-                settings,
-                canonical,
-                stale_parts=["fundamentals"],
-                is_initial_sync=not has_local_series,
+            sync_st = (
+                schedule_ticker_sync(
+                    settings,
+                    canonical,
+                    stale_parts=["fundamentals"],
+                    is_initial_sync=not has_local_series,
+                )
+                if (background_sync and not offline)
+                else build_sync_status_payload(canonical, state="fresh", syncing=False)
             )
             norm_meta = (stale_snap or {}).get("normalized") or {}
             prov = (stale_snap or {}).get("provider") or stale_src_a or stale_src_q or ("eodhd" if prefer_eod else "yahoo_finance")
@@ -782,6 +792,14 @@ async def get_unified_financial_statements(
         prov = "yahoo_finance"
     else:
         prov = stored_src_a or stored_src_q or "yahoo_finance"
+        if not earnings_history and not highlights:
+            stale_meta_snap = (
+                get_snapshot(db_path, canonical, "fundamentals", provider="eodhd", max_age_seconds=None)
+                or get_snapshot(db_path, canonical, "fundamentals", max_age_seconds=None)
+            )
+            if stale_meta_snap and isinstance(stale_meta_snap.get("normalized"), dict):
+                earnings_history = stale_meta_snap["normalized"].get("earnings_history") or []
+                highlights = stale_meta_snap["normalized"].get("highlights") or {}
 
     out_cur = currency or stored_curr_a or stored_curr_q or ""
     rep_cur = stored_curr_a or stored_curr_q or extract_eodhd_reporting_currency(eod_fundamentals, fallback=out_cur)

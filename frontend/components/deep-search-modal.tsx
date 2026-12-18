@@ -39,6 +39,8 @@ import {
 } from "@/components/chat-attachment-analysis";
 import { ChatDiagramBlock, extractDiagramFromPreChildren } from "@/components/diagrams/ChatDiagramBlock";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type DeepSearchModalProps = {
   isOpen: boolean;
@@ -119,7 +121,8 @@ export function DeepSearchModal({
   onLaunch,
 }: DeepSearchModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
-  const [activeTab, setActiveTab] = useState<"plan" | "reports">(initialTab);
+  const { isOffline } = useOfflineMode();
+  const [activeTab, setActiveTab] = useState<"plan" | "reports">(isOffline ? "reports" : initialTab);
   const [outputFormat, setOutputFormat] = useState<"html" | "pdf">("html");
   const [selectedEngineModel, setSelectedEngineModel] = useState<string>("perplexity/sonar-deep-research");
   
@@ -152,12 +155,12 @@ export function DeepSearchModal({
 
   // Auto-fetch collaborative plan when Google engine is selected
   useEffect(() => {
-    if (!isOpen || activeTab !== "plan" || !isGoogleModel) return;
+    if (!isOpen || activeTab !== "plan" || !isGoogleModel || isOffline) return;
     const cleanQ = targetQuery.trim() || question.trim();
     if (cleanQ && !collaborativePlan && !loadingGooglePlan && !planError) {
       void requestGooglePlanRef.current();
     }
-  }, [isOpen, activeTab, isGoogleModel, selectedEngineModel, targetQuery, question, collaborativePlan, loadingGooglePlan, planError]);
+  }, [isOpen, activeTab, isGoogleModel, isOffline, selectedEngineModel, targetQuery, question, collaborativePlan, loadingGooglePlan, planError]);
 
   // Reports state
   const [reports, setReports] = useState<DeepSearchReport[]>([]);
@@ -189,7 +192,7 @@ export function DeepSearchModal({
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab);
     if (initialTab) {
-      setActiveTab(initialTab);
+      setActiveTab(isOffline ? "reports" : initialTab);
     }
   }
 
@@ -449,6 +452,7 @@ export function DeepSearchModal({
               </div>
             )}
 
+            <OfflineModeToggle variant="compact" />
             <StudioFullscreenButton
               isFullscreen={isFullscreen}
               onToggle={toggleFullscreen}
@@ -731,7 +735,8 @@ export function DeepSearchModal({
                   type="button"
                   className="deepsearch-modal-launch-btn"
                   onClick={() => void handleConfirmPlan()}
-                  disabled={isLaunching || !targetQuery.trim() || !onLaunch}
+                  disabled={isLaunching || !targetQuery.trim() || !onLaunch || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   {isLaunching || loadingGooglePlan ? (
                     <LoaderCircle size={16} className="spin" />

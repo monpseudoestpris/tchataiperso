@@ -4,6 +4,8 @@ repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_dir"
 export BUILDX_CONFIG="${BUILDX_CONFIG:-$repo_dir/../.cache/buildx}"
 export CLAIR_MCP_URL="${CLAIR_MCP_URL:-http://clair-api:8001/api/hermes/mcp}"
+mkdir -p "$repo_dir/data/finance_backups"
+chmod 0777 "$repo_dir/data/finance_backups" 2>/dev/null || true
 # shellcheck source=scripts/env_file.sh
 source "$repo_dir/scripts/env_file.sh"
 resolve_clair_env_file "$repo_dir"

@@ -41,6 +41,7 @@ from app.flashback.workshops_engine import (
     _serialize_flashcard,
     check_and_repair_workshop_item,
     convert_failed_question_to_flashcard,
+    create_custom_flashcard,
     create_image_occlusion_flashcard,
     create_saboteur_find_error_challenge,
     evaluate_blank_page_recall,
@@ -51,6 +52,7 @@ from app.flashback.workshops_engine import (
     grade_quiz_submission_and_record_mistakes,
     review_flashcard_fsrs,
     serialize_flashcard_set,
+    update_custom_flashcard,
     verify_saboteur_correction,
 )
 
@@ -75,6 +77,22 @@ class FsrsReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     rating: Literal[1, 2, 3, 4]
+
+
+class CustomFlashcardCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    front_markdown: str = Field(..., min_length=1, max_length=8_000)
+    back_markdown: str = Field(..., min_length=1, max_length=16_000)
+    difficulty_tier: Literal["easy", "medium", "hard"] = "medium"
+    set_id: str | None = Field(default=None, max_length=36)
+
+
+class CustomFlashcardUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    front_markdown: str | None = Field(default=None, min_length=1, max_length=8_000)
+    back_markdown: str | None = Field(default=None, min_length=1, max_length=16_000)
 
 
 class OcclusionCreateRequest(BaseModel):
@@ -393,6 +411,55 @@ def review_flashcard_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/themes/{theme_id}/flashcards/custom", status_code=status.HTTP_201_CREATED)
+def create_custom_flashcard_endpoint(
+    theme_id: str,
+    payload: CustomFlashcardCreateRequest,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    try:
+        return create_custom_flashcard(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            front_markdown=payload.front_markdown,
+            back_markdown=payload.back_markdown,
+            difficulty_tier=payload.difficulty_tier,
+            set_id=payload.set_id,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code = status.HTTP_404_NOT_FOUND if "introuvable" in msg.lower() else status.HTTP_422_UNPROCESSABLE_ENTITY
+        raise HTTPException(status_code=code, detail=msg) from exc
+
+
+@router.patch("/flashcards/{flashcard_id}")
+def update_custom_flashcard_endpoint(
+    flashcard_id: str,
+    payload: CustomFlashcardUpdateRequest,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    if payload.front_markdown is None and payload.back_markdown is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Fournissez au moins le recto ou le verso à modifier.",
+        )
+    try:
+        return update_custom_flashcard(
+            db,
+            user_id=current_user.id,
+            flashcard_id=flashcard_id,
+            front_markdown=payload.front_markdown,
+            back_markdown=payload.back_markdown,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code = status.HTTP_404_NOT_FOUND if "introuvable" in msg.lower() else status.HTTP_422_UNPROCESSABLE_ENTITY
+        raise HTTPException(status_code=code, detail=msg) from exc
 
 
 @router.post("/themes/{theme_id}/occlusion", status_code=status.HTTP_201_CREATED)

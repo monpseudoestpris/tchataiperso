@@ -534,10 +534,16 @@ async def _execute_job_payload(
 
 async def process_single_job(settings: Any, brain_data_dir: Path, job_id: str) -> bool:
     """Traite un job unique : verrouillage court -> I/O hors DB -> garde sha256 -> écriture atomique."""
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
     now_iso = utc_now_iso()
     with connect_brain_db(brain_data_dir) as conn:
         row = conn.execute("SELECT * FROM brain_jobs WHERE job_id = ?", (job_id,)).fetchone()
         if row is None or str(row["status"]) != "pending":
+            return False
+        if offline and str(row["job_kind"]) == "url_capture":
+            # En Mode Hors-Ligne, garder les captures d'URL intactes en attente sans consommer d'essais.
             return False
         attempts = int(row["attempts"]) + 1
         conn.execute(

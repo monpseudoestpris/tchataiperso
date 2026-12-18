@@ -12,6 +12,7 @@ import {
   type CodeProfile,
 } from "@/lib/code-api";
 import { CodeEditor } from "./code-editor";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./code-studio.module.css";
 
 interface CodeLessonsPanelProps {
@@ -33,6 +34,7 @@ export function CodeLessonsPanel({ profile, catalog, onPracticeTheme }: CodeLess
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     let cancelled = false;
@@ -94,11 +96,18 @@ export function CodeLessonsPanel({ profile, catalog, onPracticeTheme }: CodeLess
             type="text"
             className={styles.input}
             value={theme}
+            disabled={isOffline}
             onChange={(e) => setTheme(e.target.value)}
-            placeholder="Thème à couvrir..."
+            placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Thème à couvrir..."}
             aria-label="Thème de la fiche"
           />
-          <button type="button" className={styles.btnPrimary} onClick={() => void handleGenerate()} disabled={generating}>
+          <button
+            type="button"
+            className={styles.btnPrimary}
+            onClick={() => void handleGenerate()}
+            disabled={generating || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+          >
             {generating ? <LoaderCircle size={14} className="animate-spin" /> : <Sparkles size={14} />}
             Générer
           </button>

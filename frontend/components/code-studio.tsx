@@ -29,6 +29,7 @@ import {
 import { CodeExerciseWorkspace } from "./code-exercise-workspace";
 import { CodeLessonsPanel } from "./code-lessons-panel";
 import { CodeReviewPanel } from "./code-review-panel";
+import { OfflineModeToggle } from "./offline-mode-toggle";
 import styles from "./code-studio.module.css";
 
 type TabId = "home" | "workspace" | "lessons" | "review";
@@ -276,6 +277,7 @@ export function CodeStudio({ initialTab }: CodeStudioProps) {
               <CheckCircle2 size={15} />
               <span className={styles.statStrong}>{activeProfile.passed_exercises_count}</span>
             </span>
+            <OfflineModeToggle variant="compact" />
           </div>
         )}
       </header>

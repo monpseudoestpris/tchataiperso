@@ -30,6 +30,7 @@ import {
   truncateCourseTitle,
 } from "@/lib/flashback/citationFormat";
 import { MathText, RichMarkdownMath } from "./RichMarkdownMath";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import chatStyles from "./ChatPersonasPanel.module.css";
 import styles from "./StudioShell.module.css";
 
@@ -113,6 +114,7 @@ export function ChatPersonasPanel({
   const currentChannelSlot = makeChatChannelKey(themeId, persona);
   const confirmReset = confirmResetSlot === currentChannelSlot;
   const [resetting, setResetting] = useState(false);
+  const { isOffline } = useOfflineMode();
   const [activePreview, setActivePreview] = useState<{
     messageId: string;
     anchorCode: string;
@@ -603,14 +605,16 @@ export function ChatPersonasPanel({
           className={styles.textInput}
           style={{ minHeight: "42px" }}
           value={channel.draft}
+          disabled={isOffline}
           onChange={(e) => chatStreamsStore.setDraft(themeId, persona, e.target.value)}
-          placeholder={`Pose ta question à ${activePersonaLabel}...`}
+          placeholder={isOffline ? OFFLINE_DISABLED_REASON : `Pose ta question à ${activePersonaLabel}...`}
         />
         <button
           type="submit"
           className={styles.btnPrimary}
           style={{ minHeight: "42px", flexShrink: 0, whiteSpace: "nowrap", padding: "0 1rem" }}
-          disabled={channel.sending || !channel.draft.trim()}
+          disabled={channel.sending || !channel.draft.trim() || isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
         >
           <Send size={15} strokeWidth={1.75} />
           {channel.sending ? "Génération..." : "Envoyer"}

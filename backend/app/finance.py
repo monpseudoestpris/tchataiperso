@@ -1618,8 +1618,17 @@ async def get_financial_dashboard_data(
     )
 
     clean_target = query.strip()
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
     y_range, y_interval, intraday = CHART_RANGES.get(chart_range, CHART_RANGES[DEFAULT_CHART_RANGE])
-    range_bar_limits = {"1m": limit_bars, "3m": 66, "6m": 132, "1y": 260, "2y": 520, "5y": 1300, "10y": 2600, "max": 7500}
+    intraday_unavailable_offline = False
+    if offline and intraday:
+        intraday = False
+        intraday_unavailable_offline = True
+    range_bar_limits = {"1d": 10, "5d": 15, "1w": 15, "1m": limit_bars, "3m": 66, "6m": 132, "1y": 260, "2y": 520, "5y": 1300, "10y": 2600, "max": 7500}
     eod_limit = range_bar_limits.get(chart_range, limit_bars)
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
@@ -1882,13 +1891,14 @@ async def get_financial_dashboard_data(
     yahoo_chart: dict[str, Any] | None = None
     yahoo_sym: str | None = None
 
-    if background_sync and not refresh and not intraday and use_warehouse:
+    if (background_sync or offline) and not refresh and not intraday and use_warehouse:
         from .finance_commodities import build_commodity_eod_item, resolve_commodity_alias
         from .finance_ticker_sync import (
             build_sync_status_payload,
             lookup_catalog_entry_any_exchange,
             schedule_ticker_sync,
         )
+        from .finance_watchlist import _lookup_local_watchlist_item
 
         local_eod_item: dict[str, Any] | None = None
         local_canonical = ""
@@ -1910,6 +1920,10 @@ async def get_financial_dashboard_data(
             lookup_catalog_entry_any_exchange(db_path, local_canonical)
             or lookup_catalog_entry_any_exchange(db_path, clean_target)
         )
+        if not local_meta and not cat_entry:
+            by_name = _lookup_local_watchlist_item(db_path, clean_target)
+            if by_name and by_name.get("ticker"):
+                cat_entry = by_name
         if cat_entry and (not local_meta):
             local_canonical = resolve_canonical_symbol(db_path, cat_entry["ticker"])
             local_meta = get_instrument_meta(db_path, local_canonical)
@@ -1981,48 +1995,47 @@ async def get_financial_dashboard_data(
             elif not eod_key and bg_fund_any is None and bg_yahoo_any is None:
                 stale_parts.append("fundamentals")
 
-            if stale_parts and not settings.demo_mode:
+            if stale_parts and not settings.demo_mode and not offline:
                 sync_status_payload = schedule_ticker_sync(
                     settings,
                     local_canonical,
                     stale_parts=stale_parts,
                     is_initial_sync=(len(stored_bg_bars) == 0 and eod_fund is None and yahoo_sum is None),
                 )
-            else:
+            elif background_sync:
                 sync_status_payload = build_sync_status_payload(
                     local_canonical,
                     state="fresh",
                     syncing=False,
                 )
 
-    if not bg_local_hit:
+    if not bg_local_hit and not offline:
         # EODHD prioritaire ; Yahoo Finance uniquement en backup (ou pour les barres intraday 1J/1Sem).
         eod_item, eod_rt, eod_bars, eod_fund = await _get_eod()
         eod_resolved_sym = (eod_item.get("ticker") if eod_item else None) or (eod_rt.get("code") if eod_rt else None)
 
-        if not eod_bars and use_warehouse and not refresh and not intraday:
+        if not eod_bars and use_warehouse and not intraday:
             local_canonical = resolve_canonical_symbol(db_path, eod_resolved_sym or clean_target)
             local_sync = get_instrument_eod_sync_info(db_path, local_canonical)
-            if is_eod_fresh_today(local_sync, min_bars_needed=eod_limit, prefer_source="eodhd" if eod_key else None):
-                local_stored = get_stored_eod_bars(db_path, local_canonical, limit=eod_limit)
-                if local_stored:
-                    eod_bars = list(reversed(local_stored))
-                    eod_bars_from_cache = True
-                    eod_sync_info = local_sync
-                    if eod_item is None:
-                        local_meta = get_instrument_meta(db_path, local_canonical)
-                        if local_meta:
-                            code_p, _, exch_p = local_canonical.partition(".")
-                            eod_item = {
-                                "Code": code_p.upper(),
-                                "Exchange": (local_meta.get("exchange") or exch_p).upper(),
-                                "Name": local_meta.get("long_name") or local_meta.get("short_name") or "",
-                                "ticker": (local_meta.get("eod_ticker") or local_canonical).upper(),
-                                "Country": local_meta.get("country"),
-                                "Currency": local_meta.get("currency"),
-                                "ISIN": local_meta.get("isin"),
-                            }
-                            eod_resolved_sym = eod_item["ticker"]
+            local_stored = get_stored_eod_bars(db_path, local_canonical, limit=eod_limit)
+            if local_stored:
+                eod_bars = list(reversed(local_stored))
+                eod_bars_from_cache = True
+                eod_sync_info = local_sync
+                if eod_item is None:
+                    local_meta = get_instrument_meta(db_path, local_canonical)
+                    if local_meta:
+                        code_p, _, exch_p = local_canonical.partition(".")
+                        eod_item = {
+                            "Code": code_p.upper(),
+                            "Exchange": (local_meta.get("exchange") or exch_p).upper(),
+                            "Name": local_meta.get("long_name") or local_meta.get("short_name") or "",
+                            "ticker": (local_meta.get("eod_ticker") or local_canonical).upper(),
+                            "Country": local_meta.get("country"),
+                            "Currency": local_meta.get("currency"),
+                            "ISIN": local_meta.get("isin"),
+                        }
+                        eod_resolved_sym = eod_item["ticker"]
 
         is_eufund = str(eod_resolved_sym or clean_target).upper().endswith(".EUFUND") or (
             str((eod_item or {}).get("Exchange") or "").upper() == "EUFUND"
@@ -2051,7 +2064,7 @@ async def get_financial_dashboard_data(
                 need_yahoo_summary = False
 
         need_yahoo_chart = (not is_eufund and intraday) or not eod_bars
-        if (need_yahoo_summary or need_yahoo_chart) and not (is_eufund and (eod_bars or eod_fund)):
+        if not offline and (need_yahoo_summary or need_yahoo_chart) and not (is_eufund and (eod_bars or eod_fund)):
             yahoo_top, fetched_yahoo_sum, yahoo_chart, yahoo_sym = await _get_yahoo(
                 eod_resolved_sym,
                 fetch_summary=need_yahoo_summary,
@@ -2059,6 +2072,18 @@ async def get_financial_dashboard_data(
             )
             if fetched_yahoo_sum is not None:
                 yahoo_sum = fetched_yahoo_sum
+            elif need_yahoo_summary and use_warehouse:
+                y_canonical = resolve_canonical_symbol(db_path, eod_resolved_sym or clean_target)
+                y_stale = get_snapshot(
+                    db_path,
+                    y_canonical,
+                    "quote_summary",
+                    provider="yahoo_finance",
+                    max_age_seconds=None,
+                    include_raw=True,
+                )
+                if y_stale and isinstance(y_stale.get("raw"), dict):
+                    yahoo_sum = y_stale["raw"]
 
     if not bg_local_hit and not eod_rt and not eod_bars and not eod_fund and not yahoo_sum and not yahoo_chart:
         raise HTTPException(404, f"Impossible d'identifier l'actif financier pour « {query} ».")
@@ -2330,6 +2355,8 @@ async def get_financial_dashboard_data(
         "url_eod": f"https://eodhd.com/financial-summary/{eod_ticker or display_symbol}",
         "url_yahoo": f"https://finance.yahoo.com/quote/{yahoo_sym or display_symbol}",
     }
+    if intraday_unavailable_offline:
+        payload["intraday_unavailable_offline"] = True
     if sync_status_payload is not None:
         payload["sync_status"] = sync_status_payload
     return payload

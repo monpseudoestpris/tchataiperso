@@ -61,11 +61,20 @@ export function formatLevelRange(minLevel?: string, maxLevel?: string): string {
   return `${minLevel}–${maxLevel}`;
 }
 
+export interface LanguageVoiceInfo {
+  id: string;
+  name: string;
+  tone: string;
+  provider?: string;
+}
+
 export interface LanguageCatalog {
   languages: LanguageInfo[];
   levels: CefrLevel[];
   themes: LanguageTheme[];
   scenarios: LanguageScenario[];
+  voices?: LanguageVoiceInfo[];
+  default_voice?: string;
 }
 
 export interface QuestItem {
@@ -213,6 +222,22 @@ export interface PronunciationAnalysis extends PronunciationResult {
   intonation_pct: number;
   mispronounced: Array<{ word: string; issue_fr: string; tip_fr: string }>;
   advice_fr: string;
+  model_used: string;
+}
+
+export type PronunciationDrillStyle = "natural" | "phonetics" | "professional";
+
+export interface PronunciationDrillItem {
+  text: string;
+  translation: string;
+  transliteration: string;
+  focus_fr: string;
+}
+
+export interface PronunciationSessionPayload {
+  title: string;
+  intro_fr: string;
+  items: PronunciationDrillItem[];
   model_used: string;
 }
 
@@ -394,8 +419,12 @@ const enc = encodeURIComponent;
 
 export const fetchLanguageCatalog = () => apiJson<LanguageCatalog>(`${BASE}/catalog`);
 export const fetchLanguageProfiles = () => apiJson<LanguageProfile[]>(`${BASE}/profiles`);
-export const saveLanguageProfile = (body: { language: string; variant?: string | null; level: string }) =>
-  postJson<LanguageProfile>(`${BASE}/profiles`, body);
+export const saveLanguageProfile = (body: {
+  language: string;
+  variant?: string | null;
+  level: string;
+  daily_goal_xp?: number;
+}) => postJson<LanguageProfile>(`${BASE}/profiles`, body);
 
 export const fetchLessons = (profileId: string, kind?: LessonKind) =>
   apiJson<LanguageLesson[]>(`${BASE}/profiles/${enc(profileId)}/lessons${kind ? `?kind=${enc(kind)}` : ""}`);
@@ -404,6 +433,8 @@ export const createLesson = (
   body: { kind?: LessonKind; theme_id?: string; theme_label?: string; count?: number; force_regenerate?: boolean },
 ) => postJson<LanguageLesson>(`${BASE}/profiles/${enc(profileId)}/lessons`, body);
 export const fetchLesson = (lessonId: string) => apiJson<LanguageLesson>(`${BASE}/lessons/${enc(lessonId)}`);
+export const deleteLesson = (lessonId: string) =>
+  apiJson<{ deleted: boolean }>(`${BASE}/lessons/${enc(lessonId)}`, { method: "DELETE" });
 export const fetchLessonQuiz = (lessonId: string, size = 10) =>
   apiJson<{ lesson_id: string; items: QuizItem[] }>(`${BASE}/lessons/${enc(lessonId)}/quiz?size=${size}`);
 export const fetchLessonAdvancedQuiz = (lessonId: string, size = 8) =>
@@ -464,6 +495,27 @@ export async function analyzePronunciationAudio(params: {
   return (await res.json()) as PronunciationAnalysis;
 }
 
+export const generatePronunciationDrills = (
+  profileId: string,
+  body: {
+    mode: "sentences" | "from_words";
+    style?: PronunciationDrillStyle;
+    theme_id?: string;
+    theme_label?: string;
+    seed_words?: string[];
+    count?: number;
+  },
+) => postJson<PronunciationSessionPayload>(`${BASE}/profiles/${enc(profileId)}/pronunciation/generate`, body);
+
+export const completePronunciationSession = (
+  profileId: string,
+  body: { items_practiced: number; average_score_pct: number },
+) =>
+  postJson<{ progress: ProgressDelta; profile: LanguageProfile }>(
+    `${BASE}/profiles/${enc(profileId)}/pronunciation/complete`,
+    body,
+  );
+
 export const fetchDueCards = (profileId: string, limit = 20) =>
   apiJson<LanguageCard[]>(`${BASE}/profiles/${enc(profileId)}/cards/due?limit=${limit}`);
 export const fetchReviewQuiz = (profileId: string, size = 10) =>
@@ -482,6 +534,8 @@ export const startConversation = (profileId: string, body: { scenario_id: string
   postJson<LanguageConversation>(`${BASE}/profiles/${enc(profileId)}/conversations`, body);
 export const fetchConversation = (conversationId: string) =>
   apiJson<LanguageConversation>(`${BASE}/conversations/${enc(conversationId)}`);
+export const deleteConversation = (conversationId: string) =>
+  apiJson<{ deleted: boolean }>(`${BASE}/conversations/${enc(conversationId)}`, { method: "DELETE" });
 export const sendConversationTurn = (conversationId: string, text: string) =>
   postJson<ConversationTurnResponse>(`${BASE}/conversations/${enc(conversationId)}/turn`, { text });
 export const finishConversation = (conversationId: string) =>

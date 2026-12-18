@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { askCodeCoach, type CodeCoachMessage } from "@/lib/code-api";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./code-studio.module.css";
 
 interface CodeCoachDrawerProps {
@@ -29,6 +30,7 @@ export function CodeCoachDrawer({
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   async function submitQuestion(text: string) {
     const trimmed = text.trim();
@@ -78,7 +80,8 @@ export function CodeCoachDrawer({
               key={q}
               type="button"
               className={styles.btn}
-              disabled={sending}
+              disabled={sending || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               onClick={() => void submitQuestion(q)}
             >
               {q}
@@ -99,11 +102,16 @@ export function CodeCoachDrawer({
           className={styles.input}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Pose une question sur ton code..."
-          disabled={sending}
+          placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Pose une question sur ton code..."}
+          disabled={sending || isOffline}
           aria-label="Question au Coach Socratique"
         />
-        <button type="submit" className={styles.btnPrimary} disabled={sending || !question.trim()}>
+        <button
+          type="submit"
+          className={styles.btnPrimary}
+          disabled={sending || !question.trim() || isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+        >
           {sending ? <LoaderCircle size={14} className="animate-spin" /> : <Send size={14} />}
           Demander
         </button>

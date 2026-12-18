@@ -30,7 +30,8 @@
 | Vault | `GET/PATCH /api/settings/api-keys` | Admin (+ Sudo sur PATCH) | Statut configuré/source des 8 clés ; mise à jour write-only chiffrée. |
 | Vault | `POST /api/settings/api-keys/test` | Admin | Sonde réseau légère (timeout 5 s) d'une clé configurée. |
 | Système | `GET /api/health` | Public | Sonde DB (`SELECT 1`). |
-| Système | `GET /api/config`, `GET /api/models*` | Public (`refresh` exige auth) | Configuration publique, catalogue de modèles et paramètres. |
+| Système | `GET /api/config`, `GET /api/models*` | Public (`refresh` exige auth) | Configuration publique (incluant `offline_mode`), catalogue de modèles et paramètres. |
+| Système | `GET /api/system/offline-mode`, `POST /api/system/offline-mode` | Auth | Consulte ou bascule le Mode Hors-Ligne global de l'instance (`{ "offline": bool }`) avec pause/reprise coopérative des workers réseau. |
 | Système | `POST /api/models/enrich-profile` | Auth | Enrichit le profil d'un modèle. |
 | Système | `GET /api/system/lan-ca.crt` | Public | Sert le certificat CA LAN (refus si une clé privée y est détectée). |
 | Système | `GET /api/system/shutdown-status`, `POST .../prepare-shutdown`, `POST .../resume` | Admin | Orchestre le gel des écritures (`503`) et l'arrêt propre des bases. |
@@ -53,6 +54,7 @@
   - Clé maîtresse 32 o chargée via variable `CLAIR_VAULT_KEY` ou fichier maître en mode `0600` (priorité : `CLAIR_VAULT_KEY_FILE` > répertoire secrets utilisateur > dossier `app_data_dir`). Cache mémoire TTL 5 s.
   - Les valeurs ne sont **jamais** renvoyées par l'API (seuls le statut et la source `vault`/`env`/`none` sont exposés).
 - **Modules activables par utilisateur (`user_modules.py`, migration `0051`)** : liste blanche stricte de 16 modules (`notes`, `learn`, `visual-docs`, `images`, `presentations`, `pages`, `sounds`, `blogs`, `finance`, `deepsearch`, `videos`, `code`, `language`, `components`, `hermes`, `arena`) gérés individuellement par chaque compte via `GET/PATCH /api/settings` (rejet `400` sur slug inconnu, zéro suppression de données) et exposés dans `user_json`. Un module désactivé est masqué dans `ToolsModal`, `ChatApp`, `SpatialWelcomeStage`, `SpatialCommandPalette` et `/studio/[tool]` (avec écran garde-fou et réactivation en 1 clic), et ses alertes auto (`EarningsTodayAlertModal` si `finance` désactivé) ne sont pas déclenchées.
+- **Mode Hors-Ligne Utilisateur Global (`offline_mode.py`, `routers/system.py`)** : activé ou désactivé exclusivement par action explicite de l'utilisateur via `POST /api/system/offline-mode` (persisté dans `APP_DATA_DIR/offline_mode.json` et propagé sur tous les onglets `/` et `/studio/[tool]`). En mode hors-ligne (`offline = true`), `GET /api/config` n'effectue aucun rafraîchissement réseau OpenRouter même après expiration du TTL 15 min, `GET /api/models?refresh=true` retourne `503` (`OFFLINE_MODE`), et les exports de conversation (`GET /api/conversations/{id}/html` sans snapshot `ChatSite` existant, `GET .../slides`) basculent directement sur les générateurs locaux déterministes (`generate_chat_export_html`, `fallback_ai_slides`).
 - **Thèmes d'interface** : 12 thèmes gérés côté navigateur (`localStorage`, synchronisés entre onglets, repli mémoire si stockage bloqué).
 
 ## 4. Critères d'Acceptation Vérifiables
@@ -65,3 +67,4 @@
 - [ ] Après `POST /api/system/prepare-shutdown`, toute mutation HTTP (hors `prepare-shutdown`, `resume`, `logout`) retourne `503` jusqu'à `POST /api/system/resume`.
 - [ ] Derrière `X-Forwarded-Proto: https`, `login`, `logout` et `family/switch` positionnent tous le flag `Secure` sur `Set-Cookie`.
 - [ ] Après `POST /api/family/switch/{target_user_id}`, l'ancien jeton de session est révoqué en base (`401` s'il est rejoué), et `POST /api/family/link` refuse un 13e membre (`400`).
+- [x] Après `POST /api/system/offline-mode` (`{"offline": true}`), `GET /api/config` expose `"offline_mode": true` sans interroger OpenRouter, tout appel vers un fournisseur IA/Web/OCR/Audio externe échoue en `0 ms` avec `HTTP 503` (`code = "OFFLINE_MODE"`), et `{"offline": false}` restaure le fonctionnement en ligne et relance les jobs Cours mis en pause.

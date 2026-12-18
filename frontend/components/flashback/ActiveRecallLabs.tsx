@@ -7,6 +7,7 @@ import {
   useBackgroundTask,
 } from "@/lib/flashback/backgroundJobsStore";
 import { formatAnchorShortLabel } from "@/lib/flashback/citationFormat";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { MathText, RichMarkdownMath, SmartMathContent } from "./RichMarkdownMath";
 import styles from "./StudioShell.module.css";
 
@@ -79,6 +80,7 @@ export function BlankPageLab({
   const task = useBackgroundTask<HeatmapZone[]>(taskKey);
   const submitting = task.status === "running";
   const heatmap = task.data;
+  const { isOffline } = useOfflineMode();
 
   function runHeatmapEvaluation() {
     const trimmed = blankText.trim();
@@ -118,7 +120,8 @@ export function BlankPageLab({
       <button
         type="button"
         className={styles.btnPrimary}
-        disabled={!blankText.trim() || submitting}
+        disabled={!blankText.trim() || submitting || isOffline}
+        title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
         onClick={runHeatmapEvaluation}
       >
         {submitting ? "Comparaison intégrale en cours..." : "Générer ma carte thermique de maîtrise"}
@@ -192,6 +195,7 @@ export function SaboteurLab({
   const task = useBackgroundTask<SaboteurTaskData>(taskKey);
   const busy = task.status === "running";
   const saboteurSession = task.data;
+  const { isOffline } = useOfflineMode();
 
   function startChallenge() {
     if (busy) {
@@ -255,7 +259,8 @@ export function SaboteurLab({
       <button
         type="button"
         className={styles.btnPrimary}
-        disabled={busy}
+        disabled={busy || isOffline}
+        title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
         onClick={startChallenge}
       >
         {busy ? "Préparation du défi..." : "Lancer un défi Saboteur Pédagogique"}
@@ -283,7 +288,8 @@ export function SaboteurLab({
           <button
             type="button"
             className={styles.btnPrimary}
-            disabled={!saboteurAnswer.trim() || busy}
+            disabled={!saboteurAnswer.trim() || busy || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             onClick={verifyDiagnosis}
           >
             {busy ? "Vérification en cours..." : "Vérifier mon diagnostic"}
@@ -314,6 +320,7 @@ export function QuickDrillLab({
   const task = useBackgroundTask<DrillItem[]>(taskKey);
   const busy = task.status === "running";
   const drills = task.data ?? [];
+  const { isOffline } = useOfflineMode();
   const scoreValues = Object.values(selfScores);
   const scoredCount = scoreValues.length;
   const okCount = scoreValues.filter((v) => v === "ok").length;
@@ -345,7 +352,8 @@ export function QuickDrillLab({
         <button
           type="button"
           className={styles.btnPrimary}
-          disabled={busy}
+          disabled={busy || isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
           onClick={launchBurst}
         >
           {busy ? "Génération de la rafale..." : "Lancer une rafale de 5 questions éclairs"}

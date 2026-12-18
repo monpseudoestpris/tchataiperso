@@ -42,6 +42,7 @@ import {
 } from "@/lib/finance-thematic-api";
 
 import styles from "./finance-thematic-reports-panel.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type ThematicTab = "reits" | "holdings" | "managers";
 type ReitViewMode = "dashboard" | "pillars";
@@ -85,6 +86,7 @@ export function FinanceThematicReportsPanel({
   const [managersSector, setManagersSector] = useState("");
   const [syncing13f, setSyncing13f] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   const [reloadNonce, setReloadNonce] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -704,8 +706,8 @@ export function FinanceThematicReportsPanel({
                 type="button"
                 className={styles.actionBtn}
                 onClick={handleSync13f}
-                disabled={syncing13f}
-                title="Récupère gratuitement les derniers formulaires SEC EDGAR 13F-HR (0 crédit EODHD)"
+                disabled={syncing13f || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Récupère gratuitement les derniers formulaires SEC EDGAR 13F-HR (0 crédit EODHD)"}
               >
                 <RefreshCw size={13} className={syncing13f ? styles.spin : undefined} />
                 <span>{syncing13f ? "Synchro SEC 13F…" : "Synchroniser SEC 13F (gratuit)"}</span>

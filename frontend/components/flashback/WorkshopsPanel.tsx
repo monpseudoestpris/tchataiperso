@@ -14,8 +14,10 @@ import {
   Flame,
   Layers,
   Mic,
+  Pencil,
   Plus,
   RotateCcw,
+  Shuffle,
   Target,
   Trash2,
   X,
@@ -40,6 +42,13 @@ import { MathText, SmartMathContent } from "./RichMarkdownMath";
 import { SessionCelebration } from "./SessionCelebration";
 import styles from "./StudioShell.module.css";
 import { WorkshopFocusModal } from "./WorkshopFocusModal";
+import { ManualFlashcardDrawer } from "./WorkshopOfflineControls";
+import {
+  createCustomFlashcard,
+  replayQuizQuestions,
+  updateCustomFlashcard,
+} from "@/lib/flashback/workshopReplay";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import wStyles from "./WorkshopsPanel.module.css";
 
 type ActiveSubWorkshop =
@@ -305,6 +314,11 @@ function WorkshopsPanelScoped({
   const [quizScore, setQuizScore] = useState<number | null>(null);
   const [quizViewMode, setQuizViewMode] = useState<"step" | "list">("step");
   const [examSecondsLeft, setExamSecondsLeft] = useState<number | null>(null);
+  const [quizReplayNonce, setQuizReplayNonce] = useState<number>(0);
+  const [quizReplayShuffle, setQuizReplayShuffle] = useState<boolean>(true);
+  const [manualCardEditor, setManualCardEditor] = useState<"create" | "edit" | null>(null);
+  const [manualCardBusy, setManualCardBusy] = useState<boolean>(false);
+  const { isOffline } = useOfflineMode();
 
   const fcTaskKey = taskKeys.flashcards(themeId);
   const quizTaskKey = taskKeys.quiz(themeId);
@@ -837,6 +851,49 @@ function WorkshopsPanelScoped({
     setQuizBatchIdx(Math.max(1, Math.ceil(sess.questions.length / 5)));
   }
 
+  function replayCurrentQuiz(examMode = false) {
+    if (quizQuestions.length === 0) return;
+    const nextQuestions = replayQuizQuestions(quizQuestions, {
+      shuffleQuestions: quizReplayShuffle,
+      shuffleChoices: quizReplayShuffle,
+    });
+    setQuizQuestions(nextQuestions);
+    setQuizAnswers({});
+    setQuizScore(null);
+    setQuizReplayNonce((n) => n + 1);
+    setExamSecondsLeft(examMode ? Math.max(10, nextQuestions.length) * 60 : null);
+  }
+
+  async function handleSaveManualFlashcard(frontMarkdown: string, backMarkdown: string) {
+    setManualCardBusy(true);
+    try {
+      if (manualCardEditor === "edit" && activeCard) {
+        const updated = await updateCustomFlashcard<FlashcardDto>(activeCard.id, {
+          front_markdown: frontMarkdown,
+          back_markdown: backMarkdown,
+        });
+        setCards((prev) => prev.map((c) => (c.id === activeCard.id ? { ...c, ...updated } : c)));
+      } else {
+        const tier = difficultyTierFromLevel10(difficultyLevel);
+        const created = await createCustomFlashcard<FlashcardDto>(themeId, {
+          front_markdown: frontMarkdown,
+          back_markdown: backMarkdown,
+          difficulty_tier: tier,
+          set_id: fcSetFilter !== "all" && fcSetFilter !== "legacy" ? fcSetFilter : null,
+        });
+        setCards((prev) => [created, ...prev]);
+        setFcFilterMode("all");
+        setCardIndex(0);
+        setFlipped(false);
+      }
+      setManualCardEditor(null);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Impossible d'enregistrer la flashcard.");
+    } finally {
+      setManualCardBusy(false);
+    }
+  }
+
   async function deleteQuizSession(targetSessionId: string) {
     try {
       const resp = await fetch(`/api/flashback/workshops/quiz/${targetSessionId}`, { method: "DELETE" });
@@ -1257,7 +1314,8 @@ function WorkshopsPanelScoped({
                 type="button"
                 className={`${styles.btnPrimary} tabular-nums`}
                 onClick={() => void generateFlashcards5x5()}
-                disabled={fcLoading}
+                disabled={fcLoading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
                 {fcLoading ? fcProgressLabel : `Nouveau set (+${targetCount} cartes)`}
@@ -1265,9 +1323,29 @@ function WorkshopsPanelScoped({
               <button
                 type="button"
                 className={styles.btnSecondary}
+                onClick={() => setManualCardEditor((m) => (m === "create" ? null : "create"))}
+                title="Créer une flashcard FSRS manuellement (100 % hors-ligne)"
+              >
+                <Plus size={14} strokeWidth={1.9} aria-hidden="true" />
+                Carte manuelle
+              </button>
+              {activeCard && (
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  onClick={() => setManualCardEditor((m) => (m === "edit" ? null : "edit"))}
+                  title="Modifier le recto et le verso de cette carte (100 % hors-ligne)"
+                >
+                  <Pencil size={13} strokeWidth={1.9} aria-hidden="true" />
+                  Modifier
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.btnSecondary}
                 onClick={() => setFocusModalMode("flashcards")}
-                disabled={fcLoading}
-                title="Cibler une partie précise du cours avec un prompt ou 10 suggestions automatiques"
+                disabled={fcLoading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Cibler une partie précise du cours avec un prompt ou 10 suggestions automatiques"}
               >
                 <Target size={14} strokeWidth={1.9} aria-hidden="true" />
                 Cibler une partie…
@@ -1383,6 +1461,18 @@ function WorkshopsPanelScoped({
             )}
           </div>
 
+          {manualCardEditor && (
+            <ManualFlashcardDrawer
+              key={manualCardEditor === "edit" ? `edit:${activeCard?.id ?? ""}` : "create"}
+              mode={manualCardEditor}
+              initialFront={manualCardEditor === "edit" ? (activeCard?.front_markdown ?? "") : ""}
+              initialBack={manualCardEditor === "edit" ? (activeCard?.back_markdown ?? "") : ""}
+              busy={manualCardBusy}
+              onSave={handleSaveManualFlashcard}
+              onCancel={() => setManualCardEditor(null)}
+            />
+          )}
+
           {activeCard ? (
             <FlashcardDeck3D
               themeId={themeId}
@@ -1403,6 +1493,7 @@ function WorkshopsPanelScoped({
               }}
               onRate={(rating) => void rateCurrentFlashcard(rating)}
               onCardPatched={handleFlashcardPatched}
+              onEditCard={() => setManualCardEditor((m) => (m === "edit" ? null : "edit"))}
               onError={onError}
             />
           ) : cards.length > 0 && fcFilterMode === "due" ? (
@@ -1432,7 +1523,8 @@ function WorkshopsPanelScoped({
                 type="button"
                 className={`${styles.btnPrimary} tabular-nums`}
                 onClick={() => void generateFlashcards5x5()}
-                disabled={fcLoading}
+                disabled={fcLoading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
                 {fcLoading ? fcProgressLabel : `Générer +${targetCount} nouvelles cartes`}
@@ -1443,19 +1535,28 @@ function WorkshopsPanelScoped({
               <Layers size={28} strokeWidth={1.6} aria-hidden="true" />
               <strong>Aucune flashcard active sur ce thème</strong>
               <p style={{ margin: 0, maxWidth: "56ch", color: "var(--ink-secondary)" }}>
-                Lance un premier paquet de 5 flashcards autonomes : chaque recto pose un problème
-                complet avec toutes ses hypothèses, et le verso détaille la réponse exacte sans
-                avoir besoin d&apos;ouvrir le cours.
+                Lance un premier paquet de 5 flashcards autonomes ou crée une carte FSRS manuellement (disponible hors-ligne).
               </p>
-              <button
-                type="button"
-                className={`${styles.btnPrimary} tabular-nums`}
-                onClick={() => void generateFlashcards5x5()}
-                disabled={fcLoading}
-              >
-                <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
-                {fcLoading ? fcProgressLabel : `Générer ${targetCount} flashcards (5 par 5)`}
-              </button>
+              <div className={styles.topbarActions}>
+                <button
+                  type="button"
+                  className={`${styles.btnPrimary} tabular-nums`}
+                  onClick={() => void generateFlashcards5x5()}
+                  disabled={fcLoading || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+                >
+                  <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
+                  {fcLoading ? fcProgressLabel : `Générer ${targetCount} flashcards (5 par 5)`}
+                </button>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  onClick={() => setManualCardEditor("create")}
+                >
+                  <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
+                  Créer une carte manuelle
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1469,7 +1570,8 @@ function WorkshopsPanelScoped({
                 type="button"
                 className={`${styles.btnPrimary} tabular-nums`}
                 onClick={() => void startQuiz5x5(false)}
-                disabled={quizLoading}
+                disabled={quizLoading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
                 {quizLoading ? quizProgressLabel : `Nouveau Set Quiz (${targetCount} q.)`}
@@ -1478,8 +1580,8 @@ function WorkshopsPanelScoped({
                 type="button"
                 className={styles.btnSecondary}
                 onClick={() => setFocusModalMode("quiz")}
-                disabled={quizLoading}
-                title="Cibler une partie précise du cours avec un prompt ou 10 suggestions automatiques"
+                disabled={quizLoading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Cibler une partie précise du cours avec un prompt ou 10 suggestions automatiques"}
               >
                 <Target size={14} strokeWidth={1.9} aria-hidden="true" />
                 Cibler une partie…
@@ -1488,11 +1590,46 @@ function WorkshopsPanelScoped({
                 type="button"
                 className={styles.btnSecondary}
                 onClick={() => void startQuiz5x5(true)}
-                disabled={quizLoading}
+                disabled={quizLoading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
                 Mode Examen ({Math.max(10, targetCount)} min)
               </button>
+              {quizQuestions.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className={styles.btnSecondary}
+                    onClick={() => replayCurrentQuiz(false)}
+                    title="Réinitialiser les réponses et rejouer ce set de quiz (fonctionne 100 % hors-ligne)"
+                  >
+                    <RotateCcw size={14} strokeWidth={1.85} aria-hidden="true" />
+                    Rejouer ce quiz
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.btnGhost}
+                    onClick={() => replayCurrentQuiz(true)}
+                    title="Rejouer ce set existant en mode Examen chronométré (100 % hors-ligne)"
+                  >
+                    <Clock size={13} strokeWidth={1.8} aria-hidden="true" />
+                    Rejouer Examen
+                  </button>
+                  <label
+                    style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.77rem", cursor: "pointer" }}
+                    title="Mélanger l'ordre des questions et des choix QCM lors du rejeu"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={quizReplayShuffle}
+                      onChange={(e) => setQuizReplayShuffle(e.target.checked)}
+                    />
+                    <Shuffle size={12} aria-hidden="true" />
+                    <span>Mélanger</span>
+                  </label>
+                </>
+              )}
               {focusPrompt.trim() && (
                 <span className={styles.modeChip} title={focusPrompt}>
                   Cible : {focusPrompt.trim().slice(0, 36)}
@@ -1519,7 +1656,8 @@ function WorkshopsPanelScoped({
                   type="button"
                   className={styles.btnSecondary}
                   onClick={() => void appendMoreQuizQuestions()}
-                  disabled={quizLoading}
+                  disabled={quizLoading || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
                   +5 questions
@@ -1621,6 +1759,14 @@ function WorkshopsPanelScoped({
               <strong className="tabular-nums" style={{ fontSize: "0.95rem" }}>
                 Score obtenu : {quizScore} %
               </strong>
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                onClick={() => replayCurrentQuiz(false)}
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                Rejouer ce quiz
+              </button>
               {quizModelUsed && (
                 <span className={wStyles.modelPill}>
                   <Cpu size={12} strokeWidth={2} aria-hidden="true" />
@@ -1644,7 +1790,8 @@ function WorkshopsPanelScoped({
                   type="button"
                   className={styles.btnPrimary}
                   onClick={() => void startQuiz5x5(false)}
-                  disabled={quizLoading}
+                  disabled={quizLoading || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
                   {quizLoading ? quizProgressLabel : `Lancer un Quiz (${targetCount} questions)`}
@@ -1653,7 +1800,8 @@ function WorkshopsPanelScoped({
                   type="button"
                   className={styles.btnSecondary}
                   onClick={() => void startQuiz5x5(true)}
-                  disabled={quizLoading}
+                  disabled={quizLoading || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <Clock size={15} strokeWidth={1.75} aria-hidden="true" />
                   Mode Examen ({Math.max(10, targetCount)} min)
@@ -1664,6 +1812,7 @@ function WorkshopsPanelScoped({
             <QuizStepViewer
               themeId={themeId}
               sessionId={quizSessionId}
+              replayNonce={quizReplayNonce}
               questions={quizQuestions}
               answers={quizAnswers}
               finalScore={quizScore}
@@ -1671,6 +1820,7 @@ function WorkshopsPanelScoped({
                 setQuizAnswers((prev) => ({ ...prev, [questionId]: choice }))
               }
               onSubmitAll={handleSubmitQuiz}
+              onReplay={() => replayCurrentQuiz(false)}
               onQuestionPatched={(questionId, patched) =>
                 setQuizQuestions((prev) =>
                   prev.map((q) => (q.id === questionId ? patched : q)),

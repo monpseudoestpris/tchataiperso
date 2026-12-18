@@ -15,6 +15,7 @@ import {
 
 import { FinanceMetricLabel } from "@/components/finance-info-tip";
 import { FinanceRichReport } from "@/components/finance-rich-report";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   analyzeStockMoat,
   deleteStockMoat,
@@ -155,6 +156,7 @@ export function FinanceMoatPanel({
   const [analyzing, setAnalyzing] = useState(false);
   const [customFocus, setCustomFocus] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   const localSignals = useMemo(
     () => buildLocalQuantitativeSignals(financialStats),
@@ -285,11 +287,16 @@ export function FinanceMoatPanel({
             type="text"
             value={customFocus}
             onChange={e => setCustomFocus(e.target.value)}
-            placeholder={`Angle optionnel pour ${companyName || symbol} (ex. concurrence IA, brevets, pouvoir de prix)...`}
-            disabled={analyzing}
+            placeholder={isOffline ? OFFLINE_DISABLED_REASON : `Angle optionnel pour ${companyName || symbol} (ex. concurrence IA, brevets, pouvoir de prix)...`}
+            disabled={analyzing || isOffline}
           />
         </div>
-        <button type="submit" className="finance-insert-btn" disabled={analyzing}>
+        <button
+          type="submit"
+          className="finance-insert-btn"
+          disabled={analyzing || isOffline}
+          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+        >
           {analyzing ? <LoaderCircle size={14} className="spin" /> : <ShieldCheck size={14} />}
           <span>{analyzing ? "Analyse du MOAT…" : "Analyser le MOAT"}</span>
         </button>
@@ -298,10 +305,22 @@ export function FinanceMoatPanel({
       {onInsertIntoChat && (
         <div className="finance-presets-bar">
           <span>Actions chat associées :</span>
-          <button type="button" className="finance-chip" onClick={triggerSectorScanInChat}>
+          <button
+            type="button"
+            className="finance-chip"
+            disabled={isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+            onClick={triggerSectorScanInChat}
+          >
             Scanner le secteur{financialStats?.profile?.sector ? ` (${financialStats.profile.sector})` : ""}
           </button>
-          <button type="button" className="finance-chip" onClick={triggerCompareInChat}>
+          <button
+            type="button"
+            className="finance-chip"
+            disabled={isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+            onClick={triggerCompareInChat}
+          >
             Comparer {symbol} vs concurrents (max 3)
           </button>
         </div>
@@ -351,8 +370,9 @@ export function FinanceMoatPanel({
                       <button
                         type="button"
                         className="finance-copy-btn"
+                        disabled={isOffline}
                         onClick={() => sendMoatToChat(entry)}
-                        title="Discuter de ce MOAT avec l'IA"
+                        title={isOffline ? OFFLINE_DISABLED_REASON : "Discuter de ce MOAT avec l'IA"}
                       >
                         <MessageSquarePlus size={13} />
                         <span>Discuter</span>

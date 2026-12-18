@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { FinanceRichReport } from "@/components/finance-rich-report";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   deleteQuarterlyReport,
   fetchQuarterlyReport,
@@ -72,6 +73,7 @@ export function FinanceReportsPanel({
   const [tablesFilterByReport, setTablesFilterByReport] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedTableKey, setCopiedTableKey] = useState<string | null>(null);
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     let cancelled = false;
@@ -266,7 +268,7 @@ export function FinanceReportsPanel({
               type="file"
               accept=".pdf,.docx,.txt,.md,.csv"
               onChange={e => setFile(e.target.files?.[0] || null)}
-              disabled={importing}
+              disabled={importing || isOffline}
             />
           </label>
         ) : (
@@ -276,14 +278,19 @@ export function FinanceReportsPanel({
               rows={5}
               value={rawText}
               onChange={e => setRawText(e.target.value)}
-              placeholder="Collez ici le communiqué de résultats trimestriels, chiffres clés et commentaires de la direction..."
-              disabled={importing}
+              placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Collez ici le communiqué de résultats trimestriels, chiffres clés et commentaires de la direction..."}
+              disabled={importing || isOffline}
             />
           </label>
         )}
 
         <div className="finance-report-upload-actions">
-          <button type="submit" className="finance-insert-btn" disabled={importing}>
+          <button
+            type="submit"
+            className="finance-insert-btn"
+            disabled={importing || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+          >
             {importing ? <LoaderCircle size={14} className="spin" /> : <FileText size={14} />}
             <span>{importing ? "Extraction OCR page par page, tableaux & synthèse IA…" : "Importer, analyser & stocker"}</span>
           </button>
@@ -398,7 +405,7 @@ export function FinanceReportsPanel({
                         <button
                           type="button"
                           className="finance-copy-btn"
-                          disabled={openingReportId === report.id}
+                          disabled={openingReportId === report.id || isOffline}
                           onClick={async () => {
                             setOpeningReportId(report.id);
                             setError(null);
@@ -410,7 +417,7 @@ export function FinanceReportsPanel({
                               setOpeningReportId(null);
                             }
                           }}
-                          title="Attacher tout le rapport et ouvrir le Mode Vocal Plein Écran (mains-libres + clavier)"
+                          title={isOffline ? OFFLINE_DISABLED_REASON : "Attacher tout le rapport et ouvrir le Mode Vocal Plein Écran (mains-libres + clavier)"}
                         >
                           {openingReportId === report.id ? <LoaderCircle size={13} className="spin" /> : <AudioLines size={13} />}
                           <span>Vocal Plein Écran</span>
@@ -536,12 +543,13 @@ export function FinanceReportsPanel({
                                     <button
                                       type="button"
                                       className="finance-copy-btn"
+                                      disabled={isOffline}
                                       onClick={() =>
                                         onInsertIntoChat(
                                           `Analyse ce tableau extrait de **${report.title}** (${report.company_name || report.symbol}, Page ${tbl.page} — ${tbl.title}) :\n\n${tbl.markdown}`,
                                         )
                                       }
-                                      title="Envoyer ce tableau dans le tchat"
+                                      title={isOffline ? OFFLINE_DISABLED_REASON : "Envoyer ce tableau dans le tchat"}
                                     >
                                       <MessageSquarePlus size={12} />
                                       <span>Discuter</span>

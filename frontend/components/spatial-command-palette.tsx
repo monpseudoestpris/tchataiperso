@@ -30,6 +30,7 @@ import {
   TrendingUp,
   Users,
   Video,
+  WifiOff,
   Wrench,
 } from "lucide-react";
 import {
@@ -47,6 +48,7 @@ import {
   INTERFACE_THEMES,
   saveInterfaceTheme,
 } from "@/lib/interface-themes";
+import { useOfflineMode } from "@/lib/offline-mode";
 import styles from "./spatial-command-palette.module.css";
 
 export interface SpatialCommandPaletteProps {
@@ -104,6 +106,7 @@ export function SpatialCommandTrigger({
 
 const DEFAULT_SUGGESTIONS = [
   "chat:new",
+  "system:toggle-offline",
   "studio:finance",
   "studio:brain",
   "chat:models",
@@ -112,6 +115,7 @@ const DEFAULT_SUGGESTIONS = [
 
 export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
   const { open, onOpenChange, currentModelName, disabledModules } = props;
+  const { isOffline, toggleOfflineMode } = useOfflineMode();
   const disabledKey = Array.isArray(disabledModules) ? disabledModules.join(",") : "";
 
   // Keep latest callbacks in a ref so the items array stays referentially stable
@@ -191,6 +195,19 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
         icon: Settings,
         keywords: ["config", "reglages", "cles", "compte", "modules"],
         onSelect: () => actionsRef.current.onOpenSettings(),
+      },
+      {
+        value: "system:toggle-offline",
+        label: isOffline ? "Quitter le Mode Hors-Ligne (repasser en ligne)" : "Activer le Mode Hors-Ligne",
+        description: isOffline
+          ? "Réactiver les fonctions IA, recherches web et synchronisations externes"
+          : "Travailler 100 % sur vos bases locales (Finances, Cours, Flashcards, Quiz, Cerveau)",
+        group: "Actions Tchat",
+        icon: WifiOff,
+        keywords: ["offline", "hors ligne", "hors-ligne", "avion", "local", "reseau", "internet"],
+        onSelect: () => {
+          void toggleOfflineMode();
+        },
       },
     ];
 
@@ -303,11 +320,11 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
         ? [
             {
               value: "studio:sounds",
-              label: "Studio Sons & Musique",
-              description: "Synthèse vocale, ambiances et pistes audio",
+              label: "Studio Sons, Voix & Musique",
+              description: "Lyria 4, Gemini TTS, Chirp 3 HD, ambiances et ElevenLabs",
               group: "Studios IA",
               icon: Music,
-              keywords: ["son", "musique", "audio", "elevenlabs"],
+              keywords: ["son", "musique", "audio", "voix", "tts", "lyria", "chirp", "vertex", "elevenlabs"],
               onSelect: () => actionsRef.current.onOpenSoundStudio(),
             },
           ]
@@ -427,7 +444,7 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
     }));
 
     return [...coreActions, ...studios, ...themes];
-  }, [currentModelName, disabledKey]);
+  }, [currentModelName, disabledKey, isOffline, toggleOfflineMode]);
 
   return (
     <CommandMenuDialog

@@ -554,6 +554,34 @@ def supertrend(
     return {"value": values, "direction": directions}
 
 
+def rex_oscillator(
+    opens: list[float],
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    period: int = 14,
+    signal_period: int = 14,
+) -> dict[str, list[Num]]:
+    """Rex Oscillator (REX 14, Signal 14) — portage exact de `frontend/lib/indicators.ts`.
+
+    TVB = 3*close - (open + high + low)
+    """
+    n = len(closes)
+    if n == 0 or period < 1 or signal_period < 1:
+        return {"rex": [None] * n, "signal": [None] * n}
+    tvb = [3.0 * closes[i] - (opens[i] + highs[i] + lows[i]) for i in range(n)]
+    rex_line = sma(tvb, period)
+    first_valid = next((i for i, v in enumerate(rex_line) if v is not None), None)
+    if first_valid is None:
+        return {"rex": rex_line, "signal": [None] * n}
+    valid_slice = [float(v) for v in rex_line[first_valid:] if v is not None]
+    sig_slice = sma(valid_slice, signal_period)
+    signal_line: list[Num] = [None] * first_valid + sig_slice
+    if len(signal_line) < n:
+        signal_line.extend([None] * (n - len(signal_line)))
+    return {"rex": rex_line, "signal": signal_line[:n]}
+
+
 def roc(values: list[float], period: int = 12) -> list[Num]:
     """Rate of Change (%)."""
     n = len(values)

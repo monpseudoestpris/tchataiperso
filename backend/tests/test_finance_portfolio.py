@@ -14,6 +14,7 @@ from app.finance_portfolio import (
     delete_portfolio_holding,
     delete_user_portfolio,
     list_user_portfolios,
+    seed_example_pea_portfolio,
     update_portfolio_holding,
     update_user_portfolio,
 )
@@ -187,3 +188,25 @@ def test_portfolio_snapshot_valuation_dividends_calendar_and_weighted_pe(tmp_pat
     vals_by_id = {p["id"]: p["value_eur"] for p in snap_pea["portfolios"]}
     assert vals_by_id[pea["id"]] == 5700.0
     assert vals_by_id[av["id"]] == 2000.0
+
+
+def test_seed_example_pea_portfolio_once_and_stays_empty_after_delete(tmp_path: Path) -> None:
+    db_path = tmp_path / "finance_warehouse.db"
+    init_warehouse(db_path)
+
+    seeded = seed_example_pea_portfolio(db_path, "user-seed", only_if_first_time=True)
+    assert seeded is not None
+    assert seeded["portfolio"]["name"] == "PEA Exemple"
+    assert seeded["portfolio"]["account_type"] == "pea"
+    symbols = {h["symbol"] for h in seeded["holdings"]}
+    assert {"TTE.PA", "MC.PA", "AI.PA"}.issubset(symbols)
+
+    # Second appel : ne duplique pas
+    assert seed_example_pea_portfolio(db_path, "user-seed", only_if_first_time=True) is None
+    assert len(list_user_portfolios(db_path, "user-seed")) == 1
+
+    # Si l'utilisateur supprime le PEA Exemple, il ne doit PAS réapparaître automatiquement
+    delete_user_portfolio(db_path, "user-seed", seeded["portfolio"]["id"])
+    assert list_user_portfolios(db_path, "user-seed") == []
+    assert seed_example_pea_portfolio(db_path, "user-seed", only_if_first_time=True) is None
+    assert list_user_portfolios(db_path, "user-seed") == []

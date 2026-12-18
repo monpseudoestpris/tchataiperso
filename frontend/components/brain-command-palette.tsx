@@ -8,6 +8,7 @@ import {
   type BrainSemanticHit,
 } from "@/lib/brain-api";
 import { BrainRichText } from "@/lib/brain-rich-text";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./brain-studio.module.css";
 
 export interface BrainCommandPaletteProps {
@@ -32,6 +33,7 @@ export function BrainCommandPalette({
   const [searching, setSearching] = useState(false);
   const [aiAnswer, setAiAnswer] = useState<{ answer: string; sources: BrainSemanticHit[] } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     if (!open) return;
@@ -126,7 +128,8 @@ export function BrainCommandPalette({
                 type="button"
                 className={styles.paletteActionBtn}
                 onClick={() => void handleAsk()}
-                disabled={aiBusy}
+                disabled={aiBusy || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 <Sparkles size={14} aria-hidden="true" />
                 <span>{aiBusy ? "Recherche IA…" : `Demander à l'IA : « ${trimmed.slice(0, 42)} »`}</span>

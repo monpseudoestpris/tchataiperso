@@ -39,6 +39,29 @@ _INIT_LOCK = threading.Lock()
 _FTS_TOKEN_RE = re.compile(r"[0-9A-Za-zÀ-ÖØ-öø-ÿ]+")
 
 
+def _coerce_epoch_float(value: Any) -> float | None:
+    """Convertit un horodatage SQLite (float/int ou chaîne ISO-8601 UTC) en epoch float."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        pass
+    try:
+        iso = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+        dt = datetime.datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
 def _build_fts_match_query(query: str, exchange_code: str = "") -> str | None:
     tokens = _FTS_TOKEN_RE.findall((query or "").strip())
     if not tokens or not any(len(t) >= 2 for t in tokens):
@@ -1505,7 +1528,9 @@ def get_snapshot(
             ).fetchone()
     if not row:
         return None
-    fetched_at = float(row["fetched_at"])
+    fetched_at = _coerce_epoch_float(row["fetched_at"])
+    if fetched_at is None:
+        return None
     if max_age_seconds is not None and (time.time() - fetched_at) > max_age_seconds:
         return None
     normalized = json.loads(row["normalized_json"]) if row["normalized_json"] else None
@@ -1627,7 +1652,7 @@ def get_index_constituents(
         ).fetchall()
     if not rows:
         return [], None
-    fetched_at = float(rows[0]["fetched_at"])
+    fetched_at = _coerce_epoch_float(rows[0]["fetched_at"]) or 0.0
     if max_age_seconds is not None and (time.time() - fetched_at) > max_age_seconds:
         return [], fetched_at
     items = [
@@ -2375,15 +2400,27 @@ def get_exchange_catalog_meta(db_path: Path, exchange_code: str = "ALL") -> dict
 
     with _connect(db_path) as conn:
         row = conn.execute(
-            f"SELECT COUNT(*) AS cnt, MAX(fetched_at) AS max_ts FROM finance_exchange_symbols {where_exch}",
+            f"""
+            SELECT COUNT(*) AS cnt,
+                   COALESCE(
+                       MAX(CASE WHEN typeof(fetched_at) IN ('integer', 'real') THEN fetched_at END),
+                       MAX(fetched_at)
+                   ) AS max_ts
+            FROM finance_exchange_symbols {where_exch}
+            """,
             exch_params,
         ).fetchone()
         total = int((row["cnt"] if row else 0) or 0)
-        fetched_at = float(row["max_ts"]) if (row and row["max_ts"] is not None) else None
+        fetched_at = _coerce_epoch_float(row["max_ts"]) if row else None
 
         exch_rows = conn.execute(
             """
-            SELECT exchange_code, COUNT(*) AS cnt, MAX(fetched_at) AS max_ts
+            SELECT exchange_code,
+                   COUNT(*) AS cnt,
+                   COALESCE(
+                       MAX(CASE WHEN typeof(fetched_at) IN ('integer', 'real') THEN fetched_at END),
+                       MAX(fetched_at)
+                   ) AS max_ts
             FROM finance_exchange_symbols
             GROUP BY exchange_code
             """
@@ -2391,7 +2428,7 @@ def get_exchange_catalog_meta(db_path: Path, exchange_code: str = "ALL") -> dict
         exchanges_map = {
             str(r["exchange_code"]): {
                 "total": int(r["cnt"] or 0),
-                "fetched_at": float(r["max_ts"]) if r["max_ts"] is not None else None,
+                "fetched_at": _coerce_epoch_float(r["max_ts"]),
             }
             for r in exch_rows
         }
@@ -3321,7 +3358,10 @@ def get_etf_exchange_catalog_counts(db_path: Path) -> list[dict[str, Any]]:
                 SELECT UPPER(exchange_code) AS exch,
                        COUNT(*) AS total_symbols,
                        SUM(CASE WHEN LOWER(COALESCE(type, '')) = 'etf' THEN 1 ELSE 0 END) AS etf_count,
-                       MAX(fetched_at) AS max_ts
+                       COALESCE(
+                           MAX(CASE WHEN typeof(fetched_at) IN ('integer', 'real') THEN fetched_at END),
+                           MAX(fetched_at)
+                       ) AS max_ts
                 FROM finance_exchange_symbols
                 WHERE exchange_code != ''
                 GROUP BY UPPER(exchange_code)
@@ -3335,7 +3375,7 @@ def get_etf_exchange_catalog_counts(db_path: Path) -> list[dict[str, Any]]:
                 catalog_stats[code] = {
                     "total_symbols": int(r["total_symbols"] or 0),
                     "etf_catalog_count": int(r["etf_count"] or 0),
-                    "fetched_at": float(r["max_ts"]) if r["max_ts"] is not None else None,
+                    "fetched_at": _coerce_epoch_float(r["max_ts"]),
                 }
 
             scr_rows = conn.execute(

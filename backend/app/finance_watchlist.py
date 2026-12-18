@@ -197,21 +197,119 @@ def compute_period_returns(
     }
 
 
+def _lookup_local_watchlist_item(db_path: Any, raw_query: str) -> dict[str, Any] | None:
+    """Résout un ticker, ISIN ou nom d'entreprise localement dans `finance_warehouse.db` (0 appel réseau)."""
+    from contextlib import closing
+    from pathlib import Path
+    import sqlite3
+    from .finance_ticker_sync import lookup_catalog_entry_any_exchange
+
+    p = Path(db_path)
+    if not p.is_file():
+        return None
+    clean = raw_query.strip().strip("$")
+    if not clean:
+        return None
+    clean_u = clean.upper()
+
+    canonical = resolve_canonical_symbol(p, clean_u)
+    meta = get_instrument_meta(p, canonical)
+    if meta and meta.get("symbol"):
+        sym = str(meta["symbol"]).upper()
+        exch = str(meta.get("exchange") or (sym.split(".")[1] if "." in sym else "Marché"))
+        return {
+            "Code": sym.split(".")[0],
+            "Exchange": exch,
+            "Name": str(meta.get("long_name") or meta.get("short_name") or sym),
+            "ticker": str(meta.get("eod_ticker") or sym).upper(),
+            "yahoo_symbol": str(meta.get("yahoo_symbol") or sym).upper(),
+            "Country": meta.get("country"),
+            "Currency": str(meta.get("currency") or "EUR").upper(),
+            "ISIN": meta.get("isin"),
+        }
+
+    cat_hit = lookup_catalog_entry_any_exchange(p, clean_u)
+    if cat_hit:
+        return cat_hit
+
+    try:
+        uri = f"{p.resolve().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA mmap_size=0;")
+            inst_row = conn.execute(
+                """
+                SELECT symbol, eod_ticker, yahoo_symbol, isin, short_name, long_name, exchange, currency, country
+                FROM finance_instruments
+                WHERE UPPER(COALESCE(isin, '')) = ?
+                   OR UPPER(COALESCE(short_name, '')) = ?
+                   OR UPPER(COALESCE(long_name, '')) = ?
+                   OR UPPER(COALESCE(long_name, '')) LIKE ?
+                   OR UPPER(COALESCE(short_name, '')) LIKE ?
+                ORDER BY COALESCE(eod_synced_bars, 0) DESC
+                LIMIT 1
+                """,
+                (clean_u, clean_u, clean_u, f"{clean_u}%", f"{clean_u}%"),
+            ).fetchone()
+            if inst_row is not None:
+                sym = str(inst_row["symbol"] or "").upper()
+                exch = str(inst_row["exchange"] or (sym.split(".")[1] if "." in sym else "Marché"))
+                return {
+                    "Code": sym.split(".")[0],
+                    "Exchange": exch,
+                    "Name": str(inst_row["long_name"] or inst_row["short_name"] or sym),
+                    "ticker": str(inst_row["eod_ticker"] or sym).upper(),
+                    "yahoo_symbol": str(inst_row["yahoo_symbol"] or sym).upper(),
+                    "Country": inst_row["country"],
+                    "Currency": str(inst_row["currency"] or "EUR").upper(),
+                    "ISIN": inst_row["isin"],
+                }
+            exch_row = conn.execute(
+                """
+                SELECT exchange_code, symbol, eod_ticker, name, isin, country, currency, type
+                FROM finance_exchange_symbols
+                WHERE UPPER(COALESCE(name, '')) = ? OR UPPER(COALESCE(name, '')) LIKE ?
+                ORDER BY CASE exchange_code WHEN 'PA' THEN 0 WHEN 'US' THEN 1 WHEN 'XETRA' THEN 2 ELSE 9 END
+                LIMIT 1
+                """,
+                (clean_u, f"{clean_u}%"),
+            ).fetchone()
+            if exch_row is not None:
+                return {
+                    "Code": str(exch_row["symbol"] or "").upper(),
+                    "Exchange": str(exch_row["exchange_code"] or "").upper(),
+                    "Name": str(exch_row["name"] or ""),
+                    "ticker": str(exch_row["eod_ticker"] or "").upper(),
+                    "Type": str(exch_row["type"] or ""),
+                    "Country": exch_row["country"],
+                    "Currency": str(exch_row["currency"] or "EUR").upper(),
+                    "ISIN": exch_row["isin"],
+                }
+    except sqlite3.Error as exc:
+        _logger.debug("Recherche locale watchlist ignorée (%s): %s", clean_u, exc)
+    return None
+
+
 async def resolve_watchlist_instrument(settings: Settings, query: str) -> dict[str, str]:
     """Résout une requête libre (nom d'entreprise, ticker, ISIN) en instrument financier normalisé."""
+    from .offline_mode import is_offline_mode
+
     clean_q = query.strip().strip("$")
     if not clean_q:
         raise HTTPException(400, "Veuillez saisir un nom d'action ou un ticker.")
 
+    offline = is_offline_mode(settings)
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
-        if settings.enabled(settings.eod_historical_data_key)
+        if (settings.enabled(settings.eod_historical_data_key) and not offline)
         else ""
     )
     db_path = warehouse_db_path(settings)
 
     eod_item: dict[str, Any] | None = None
-    if (clean_q.upper().endswith(".EUFUND") or looks_like_isin(clean_q)) and not settings.demo_mode:
+    if offline and not settings.demo_mode:
+        eod_item = _lookup_local_watchlist_item(db_path, clean_q)
+    elif (clean_q.upper().endswith(".EUFUND") or looks_like_isin(clean_q)) and not settings.demo_mode:
         cat_hit = lookup_exchange_symbol(db_path, clean_q, "EUFUND")
         if cat_hit:
             eod_item = {
@@ -289,7 +387,7 @@ async def resolve_watchlist_instrument(settings: Settings, query: str) -> dict[s
         and eod_item.get("Name")
         and str(eod_item["Name"]).strip().upper() != str(eod_item["ticker"]).strip().upper()
     )
-    if not settings.demo_mode and not is_eufund and not eod_has_complete_meta:
+    if not settings.demo_mode and not offline and not is_eufund and not eod_has_complete_meta:
         try:
             client, _ = await get_yahoo_crumb_and_client()
             try:
@@ -309,6 +407,9 @@ async def resolve_watchlist_instrument(settings: Settings, query: str) -> dict[s
                 await client.aclose()
         except Exception as exc:
             _logger.debug("Résolution Yahoo watchlist ignorée (%s): %s", clean_q, exc)
+
+    if not eod_item and not yahoo_quote and not yahoo_chart and not settings.demo_mode:
+        eod_item = _lookup_local_watchlist_item(db_path, clean_q)
 
     if not eod_item and not yahoo_quote and not yahoo_chart:
         if settings.demo_mode:
@@ -431,17 +532,28 @@ async def _fetch_single_watchlist_quote(
     lookup_sym = item.eod_ticker or item.symbol or yahoo_sym
     canonical = resolve_canonical_symbol(db_path, lookup_sym)
     sync_info = get_instrument_eod_sync_info(db_path, canonical)
-    if not refresh and is_eod_fresh_today(
-        sync_info,
-        min_bars_needed=260,
-        prefer_source="eodhd" if eod_key else None,
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
+    if offline or (
+        not refresh
+        and is_eod_fresh_today(
+            sync_info,
+            min_bars_needed=260,
+            prefer_source="eodhd" if eod_key else None,
+        )
     ):
         stored_bars = get_stored_eod_bars(db_path, canonical, limit=270)
         if stored_bars:
             metrics = compute_period_returns(stored_bars)
             base_payload.update(metrics)
-            base_payload["eod_synced_date"] = sync_info.get("eod_synced_date") if sync_info else datetime.date.today().isoformat()
+            base_payload["eod_synced_date"] = (
+                (sync_info.get("eod_synced_date") if sync_info else None)
+                or stored_bars[0].get("date")
+            )
             base_payload["loaded_from_cache"] = True
+            return base_payload
+        if offline:
             return base_payload
 
     async with sem:
@@ -494,6 +606,19 @@ async def _fetch_single_watchlist_quote(
                             pass
         except Exception as exc:
             _logger.warning("Échec récupération variations watchlist pour %s: %s", item.symbol, exc)
+
+        if not bars and current_price is None:
+            stored_fallback = get_stored_eod_bars(db_path, canonical, limit=270)
+            if stored_fallback:
+                metrics = compute_period_returns(stored_fallback)
+                base_payload.update(metrics)
+                base_payload["currency"] = currency
+                base_payload["eod_synced_date"] = (
+                    (sync_info.get("eod_synced_date") if sync_info else None)
+                    or stored_fallback[0].get("date")
+                )
+                base_payload["loaded_from_cache"] = True
+                return base_payload
 
         metrics = compute_period_returns(bars, current_price=current_price, rt_change_pct=rt_change_pct)
         base_payload.update(metrics)
@@ -548,7 +673,9 @@ async def repair_watchlist_item_names(settings: Settings, items: list[Any]) -> b
         elif eod_key:
             unresolved.append((item, lookup_sym))
 
-    if unresolved and eod_key:
+    from .offline_mode import is_offline_mode
+
+    if unresolved and eod_key and not is_offline_mode(settings):
         async with httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,

@@ -201,6 +201,7 @@ class GeneratedSound(Base):
     loop: Mapped[bool] = mapped_column(Boolean, default=False)
     instrumental: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     model_id: Mapped[str | None] = mapped_column(String(50), nullable=True, default=None)
+    metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     filename: Mapped[str] = mapped_column(String(255))
     mime_type: Mapped[str] = mapped_column(String(120), default="audio/mpeg")
     size: Mapped[int] = mapped_column(Integer)

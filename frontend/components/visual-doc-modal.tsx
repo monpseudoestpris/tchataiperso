@@ -67,6 +67,8 @@ import { VisualDocLinksPanel } from "./visual-doc-links-panel";
 import { slicePagesForMarkdownView } from "@/lib/visual-doc-book-nav";
 import styles from "./visual-doc-modal.module.css";
 import { StudioFullscreenButton, useStudioFullscreen } from "./studio-modal-controls";
+import { OfflineModeToggle } from "./offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 const VISUAL_DOC_MODEL_STORAGE_KEY = "clair_visual_doc_model";
 
@@ -162,7 +164,8 @@ export function VisualDocModal({
   demoMode = false,
 }: VisualDocModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
-  const [tab, setTab] = useState<"library" | "ingest">(initialTab);
+  const { isOffline } = useOfflineMode();
+  const [tab, setTab] = useState<"library" | "ingest">(isOffline ? "library" : initialTab);
   const [analysisModel, setAnalysisModel] = useState<string>(() => {
     if (typeof window !== "undefined") {
       const saved = window.localStorage.getItem(VISUAL_DOC_MODEL_STORAGE_KEY);
@@ -746,12 +749,14 @@ export function VisualDocModal({
                 aria-selected={tab === "ingest"}
                 className={`${styles.modeTab} ${tab === "ingest" ? styles.modeTabActive : ""}`}
                 onClick={() => setTab("ingest")}
-                disabled={ingesting}
+                disabled={ingesting || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 <Plus size={14} />
                 <span>Ingérer un document</span>
               </button>
             </div>
+            <OfflineModeToggle variant="compact" />
             <StudioFullscreenButton
               isFullscreen={isFullscreen}
               onToggle={toggleFullscreen}
@@ -1084,8 +1089,10 @@ export function VisualDocModal({
                   <button
                     type="submit"
                     className={styles.primaryBtn}
+                    title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                     disabled={
                       ingesting ||
+                      isOffline ||
                       (primarySourceMode === "youtube" ? !primaryYoutubeUrl.trim() : !queuedFiles.length)
                     }
                   >
@@ -1719,10 +1726,12 @@ export function VisualDocModal({
                               <button
                                 type="button"
                                 className={styles.secondaryBtn}
+                                disabled={isOffline}
+                                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                                 onClick={() => setShowPrimaryYtEmbed((v) => !v)}
                               >
                                 <Play size={13} />
-                                <span>{showPrimaryYtEmbed ? "Masquer le lecteur" : "Lire la vidéo ici"}</span>
+                                <span>{isOffline ? "Lecteur YouTube hors-ligne (transcript disponible)" : showPrimaryYtEmbed ? "Masquer le lecteur" : "Lire la vidéo ici"}</span>
                               </button>
                               <a
                                 href={activeDetail.youtube_url || `https://www.youtube.com/watch?v=${activeDetail.youtube_video_id}`}
@@ -1735,7 +1744,7 @@ export function VisualDocModal({
                               </a>
                             </div>
                           </div>
-                          {showPrimaryYtEmbed && /^[A-Za-z0-9_-]{11}$/.test(activeDetail.youtube_video_id) && (
+                          {!isOffline && showPrimaryYtEmbed && /^[A-Za-z0-9_-]{11}$/.test(activeDetail.youtube_video_id) && (
                             <div style={{ marginTop: 10, position: "relative", paddingTop: "56.25%", borderRadius: 10, overflow: "hidden", background: "#000" }}>
                               <iframe
                                 src={`https://www.youtube-nocookie.com/embed/${activeDetail.youtube_video_id}?rel=0`}

@@ -1,8 +1,9 @@
 "use client";
 
-import { AlertCircle, Check, LoaderCircle, Sparkles, Trophy, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, LoaderCircle, Sparkles, Trophy, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { fetchMistakes, generateMistakeDrills, type MistakeDrill, type MistakeEntry } from "@/lib/language-api";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import type { LanguageContext } from "./language-studio";
 import styles from "./language-studio.module.css";
 
@@ -16,6 +17,7 @@ export function LanguageMistakesPanel({ ctx }: { ctx: LanguageContext }) {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const profileId = ctx.profile.id;
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +78,17 @@ export function LanguageMistakesPanel({ ctx }: { ctx: LanguageContext }) {
     return (
       <section className={styles.card} aria-live="polite">
         <div className={styles.row} style={{ justifyContent: "space-between" }}>
+          <button
+            type="button"
+            className={styles.btnGhost}
+            onClick={() => {
+              setDrills(null);
+              setPicked(null);
+              setDone(false);
+            }}
+          >
+            <ArrowLeft size={15} aria-hidden="true" /> Abandonner
+          </button>
           <span className={styles.muted}>{drill.prompt_fr}</span>
           <span className={styles.tileMeta}>
             {drillIdx + 1} / {drills.length}
@@ -146,7 +159,8 @@ export function LanguageMistakesPanel({ ctx }: { ctx: LanguageContext }) {
             type="button"
             className={styles.btnPrimary}
             onClick={() => void startDrills()}
-            disabled={generating || !items || items.length === 0}
+            disabled={generating || !items || items.length === 0 || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
           >
             {generating ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />}
             S&apos;entraîner sur mes erreurs

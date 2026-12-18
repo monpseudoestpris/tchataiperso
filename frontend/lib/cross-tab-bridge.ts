@@ -81,6 +81,11 @@ export type CrossTabMessage =
       type: "catalog_mutated";
       senderId: string;
       domain: CrossTabCatalogDomain;
+    }
+  | {
+      type: "offline_mode_changed";
+      senderId: string;
+      offline: boolean;
     };
 
 interface StoredChatHandoff {
@@ -156,6 +161,8 @@ export function isValidCrossTabMessage(raw: unknown): raw is CrossTabMessage {
       return typeof raw.senderId === "string";
     case "catalog_mutated":
       return typeof raw.senderId === "string" && typeof raw.domain === "string";
+    case "offline_mode_changed":
+      return typeof raw.senderId === "string" && typeof raw.offline === "boolean";
     default:
       return false;
   }
@@ -331,6 +338,21 @@ export function broadcastCatalogMutated(domain: CrossTabCatalogDomain): void {
       type: "catalog_mutated",
       senderId: getTabInstanceId(),
       domain,
+    };
+    channel.postMessage(msg);
+  } finally {
+    channel.close();
+  }
+}
+
+export function broadcastOfflineModeChanged(offline: boolean): void {
+  const channel = openChannel();
+  if (!channel) return;
+  try {
+    const msg: CrossTabMessage = {
+      type: "offline_mode_changed",
+      senderId: getTabInstanceId(),
+      offline,
     };
     channel.postMessage(msg);
   } finally {

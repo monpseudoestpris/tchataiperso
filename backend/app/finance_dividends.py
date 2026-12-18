@@ -180,12 +180,21 @@ async def get_stock_dividends(
     )
     prefer_eod = bool(eod_key and not settings.demo_mode)
     is_eufund = canonical.upper().endswith(".EUFUND")
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
 
     if not refresh:
+        effective_ttl = None if offline else ttl_seconds
         cached_snap = (
-            get_snapshot(db_path, canonical, "dividends", provider="eodhd", max_age_seconds=ttl_seconds, include_raw=True)
+            (
+                get_snapshot(db_path, canonical, "dividends", provider="eodhd", max_age_seconds=effective_ttl, include_raw=True)
+                or (get_snapshot(db_path, canonical, "dividends", max_age_seconds=None, include_raw=True) if offline else None)
+            )
             if prefer_eod
-            else get_snapshot(db_path, canonical, "dividends", max_age_seconds=ttl_seconds, include_raw=True)
+            else get_snapshot(db_path, canonical, "dividends", max_age_seconds=effective_ttl, include_raw=True)
         )
         if cached_snap and isinstance(cached_snap.get("raw"), list):
             divs = normalize_dividend_entries(cached_snap["raw"], fallback_currency=fallback_currency)
@@ -201,6 +210,15 @@ async def get_stock_dividends(
                 "source": str(cached_snap.get("provider") or "eodhd"),
                 "cached": True,
                 "dividends": divs,
+            }
+        if offline:
+            return {
+                "symbol": clean_sym,
+                "canonical_symbol": canonical,
+                "currency": fallback_currency,
+                "source": "offline_cache",
+                "cached": True,
+                "dividends": [],
             }
 
     if settings.demo_mode:
@@ -258,6 +276,24 @@ async def get_stock_dividends(
         if y_divs is not None:
             fetched = y_divs
             source = "yahoo_finance"
+
+    if fetched is None:
+        stale_snap = get_snapshot(db_path, canonical, "dividends", max_age_seconds=None, include_raw=True)
+        if stale_snap and isinstance(stale_snap.get("raw"), list):
+            divs = normalize_dividend_entries(stale_snap["raw"], fallback_currency=fallback_currency)
+            resolved_curr = (
+                str(stale_snap.get("currency") or "").strip().upper()
+                or (divs[-1]["currency"] if divs else "")
+                or fallback_currency
+            )
+            return {
+                "symbol": clean_sym,
+                "canonical_symbol": canonical,
+                "currency": resolved_curr,
+                "source": str(stale_snap.get("provider") or "cache"),
+                "cached": True,
+                "dividends": divs,
+            }
 
     normalized = normalize_dividend_entries(fetched, fallback_currency=fallback_currency)
     resolved_curr = (normalized[-1]["currency"] if normalized else "") or fallback_currency

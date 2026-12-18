@@ -6,13 +6,17 @@ import {
   escapeHtml,
   safeRenderKatexToHtml,
 } from "./brain-text-sanitizer";
+import { readOfflineMode } from "./offline-mode";
 
 const KATEX_CSS_LINK =
   '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.css" crossorigin="anonymous" />';
 
 const KATEX_FALLBACK_STYLE = `<style>
-.katex-display { margin: 14px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
-.katex { font-size: 1.05em; }
+.katex-display { margin: 14px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; text-align: center; }
+.katex { font-size: 1.05em; font-family: KaTeX_Main, "Times New Roman", serif; }
+.katex-mathml { position: absolute; clip: rect(1px, 1px, 1px, 1px); padding: 0; border: 0; height: 1px; width: 1px; overflow: hidden; }
+.katex .mfrac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; padding: 0 0.15em; }
+.katex .mfrac > span:first-child { border-bottom: 1px solid currentColor; padding-bottom: 1px; }
 </style>`;
 
 const LATEX_COMMAND_HINT = /\\(?:frac|sum|mathrm|text|begin\{|sqrt|sigma|mu|alpha|beta|gamma|delta|ge|le|neq|times|cdot|left|right|prod|int|log|exp|max|min)\b/;
@@ -73,12 +77,15 @@ export function renderLatexInHtml(rawHtml: string): string {
   // Restaurer <script> et <style>
   work = work.replace(/__BRAIN_PROTECTED_(\d+)__/g, (_m, idxStr: string) => protectedBlocks[Number(idxStr)] ?? "");
 
-  // Injecter le CSS KaTeX dans <head> si absent
+  // Injecter le CSS KaTeX dans <head> si absent (zéro requête CDN externe en Mode Hors-Ligne)
   if (!work.includes("katex.min.css")) {
+    const headAssets = readOfflineMode()
+      ? KATEX_FALLBACK_STYLE
+      : `${KATEX_CSS_LINK}\n${KATEX_FALLBACK_STYLE}`;
     if (/<\/head>/i.test(work)) {
-      work = work.replace(/<\/head>/i, `${KATEX_CSS_LINK}\n${KATEX_FALLBACK_STYLE}\n</head>`);
+      work = work.replace(/<\/head>/i, `${headAssets}\n</head>`);
     } else {
-      work = `${KATEX_CSS_LINK}\n${KATEX_FALLBACK_STYLE}\n${work}`;
+      work = `${headAssets}\n${work}`;
     }
   }
   return work;

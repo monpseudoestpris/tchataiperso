@@ -60,28 +60,56 @@ export function LanguageReviewPanel({ ctx }: { ctx: LanguageContext }) {
 
   useEffect(() => {
     if (!card || !flipped) return;
-    void player.speak(card.term, { language: ctx.profile.language, variant: ctx.profile.variant }).catch(() => undefined);
-  }, [card, flipped, player, ctx.profile.language, ctx.profile.variant]);
+    void player
+      .speak(card.term, { language: ctx.profile.language, variant: ctx.profile.variant, voice: ctx.voice })
+      .catch(() => undefined);
+  }, [card, flipped, player, ctx.profile.language, ctx.profile.variant, ctx.voice]);
 
-  async function grade(quality: number) {
-    if (!card) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await reviewCard(card.id, quality);
-      setCards((prev) => {
-        const rest = (prev ?? []).slice(1);
-        return quality < 3 ? [...rest, card] : rest;
-      });
-      setFlipped(false);
-      setReviewed((n) => n + 1);
-      onProgress();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
+  const grade = useCallback(
+    async (quality: number) => {
+      if (!card || saving) return;
+      setSaving(true);
+      setError(null);
+      try {
+        await reviewCard(card.id, quality);
+        setCards((prev) => {
+          const rest = (prev ?? []).slice(1);
+          return quality < 3 ? [...rest, card] : rest;
+        });
+        setFlipped(false);
+        setReviewed((n) => n + 1);
+        onProgress();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSaving(false);
+      }
+    },
+    [card, saving, onProgress],
+  );
+
+  useEffect(() => {
+    if (mode !== "cards" || !card) return;
+    function onKeyDown(evt: KeyboardEvent) {
+      const target = evt.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      const { key: pressed } = evt;
+      if (!flipped && (pressed === " " || pressed === "Enter")) {
+        evt.preventDefault();
+        setFlipped(true);
+      } else if (flipped && !saving) {
+        const idx = Number(pressed) - 1;
+        if (idx >= 0 && idx < QUALITIES.length) {
+          evt.preventDefault();
+          void grade(QUALITIES[idx].q);
+        }
+      }
     }
-  }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mode, card, flipped, saving, grade]);
 
   async function launchQuiz() {
     setError(null);
@@ -123,7 +151,15 @@ export function LanguageReviewPanel({ ctx }: { ctx: LanguageContext }) {
       )}
       {cards === null && !error && <div className={styles.skeleton} />}
 
-      {mode === "quiz" && quiz && !quizResult && (
+      {mode === "quiz" && quiz && quiz.length === 0 && !quizResult && (
+        <div className={`${styles.card} ${styles.empty}`}>
+          <span>Aucune question disponible pour ce quiz de révision.</span>
+          <button type="button" className={styles.btnPrimary} onClick={() => setMode("cards")}>
+            Revenir aux flashcards
+          </button>
+        </div>
+      )}
+      {mode === "quiz" && quiz && quiz.length > 0 && !quizResult && (
         <QuizRunner items={quiz} ctx={ctx} player={player} onFinish={setQuizResult} />
       )}
       {mode === "quiz" && quizResult && (
@@ -169,10 +205,17 @@ export function LanguageReviewPanel({ ctx }: { ctx: LanguageContext }) {
                 </p>
               )}
               <div className={styles.qualityRow}>
-                {QUALITIES.map(({ q, label }) => (
-                  <button key={q} type="button" className={styles.btn} disabled={saving} onClick={() => void grade(q)}>
+                {QUALITIES.map(({ q, label }, qi) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className={styles.btn}
+                    disabled={saving}
+                    onClick={() => void grade(q)}
+                    title={`Raccourci clavier : touche ${qi + 1}`}
+                  >
                     {saving ? <LoaderCircle size={14} className="spin" /> : null}
-                    {label}
+                    {label} ({qi + 1})
                   </button>
                 ))}
               </div>

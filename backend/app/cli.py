@@ -98,14 +98,33 @@ def migrate_legacy(settings: Settings, username: str) -> None:
     print(f"Données historiques attribuées à {username}; schéma finalisé.")
 
 
+def restore_finance_backup(settings: Settings, file_arg: str, dry_run: bool) -> None:
+    from .finance_user_backup import restore_finance_user_tables_json
+    from .finance_warehouse import warehouse_db_path
+
+    db_path = warehouse_db_path(settings)
+    backup_file = Path(file_arg).expanduser().resolve() if file_arg else (settings.resolved_finance_backup_dir / "latest.json")
+    result = restore_finance_user_tables_json(db_path, backup_file, dry_run=dry_run)
+    mode_label = "[DRY-RUN] " if dry_run else ""
+    print(f"{mode_label}Sauvegarde lue : {result['backup_file']} (exportée le {result['exported_at']})")
+    for tbl, cnt in result["restored_counts"].items():
+        print(f"  - {tbl}: {cnt} ligne(s)")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Administration de l'authentification monClair")
+    parser = argparse.ArgumentParser(description="Administration de l'authentification et des données monClair")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("migrate-schema", help="ajouter les tables d'authentification et les colonnes de propriétaire")
     create_parser = commands.add_parser("create-admin", help="créer le premier administrateur")
     create_parser.add_argument("--username", required=True)
     migrate_parser = commands.add_parser("migrate-legacy", help="attribuer explicitement les données existantes")
     migrate_parser.add_argument("--owner", default="", help="nom d'utilisateur admin propriétaire de l'historique")
+    restore_fin = commands.add_parser(
+        "restore-finance-backup",
+        help="restaurer les portefeuilles et listes de suivi Finance depuis latest.json",
+    )
+    restore_fin.add_argument("--file", default="", help="chemin d'un fichier JSON de sauvegarde spécifique")
+    restore_fin.add_argument("--dry-run", action="store_true", help="afficher les compteurs sans écrire en base")
     args = parser.parse_args()
     settings = Settings()
 
@@ -114,6 +133,8 @@ def main() -> None:
         print("Schéma préparé. Créez le premier administrateur, puis attribuez les données historiques.")
     elif args.action == "create-admin":
         create_admin(settings, args.username)
+    elif args.action == "restore-finance-backup":
+        restore_finance_backup(settings, args.file, args.dry_run)
     else:
         migrate_legacy(settings, args.owner)
 

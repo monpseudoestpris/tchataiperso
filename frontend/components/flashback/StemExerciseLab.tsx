@@ -9,6 +9,7 @@ import {
   Lightbulb,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Sigma,
   Sparkles,
   Trash2,
@@ -43,6 +44,7 @@ import { backgroundJobsStore, useBackgroundTask } from "@/lib/flashback/backgrou
 import { DifficultySlider10 } from "./DifficultySlider10";
 import { MathText, RichMarkdownMath } from "./RichMarkdownMath";
 import { StemSuggestionsPanel } from "./StemSuggestionsPanel";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import labStyles from "./StemExerciseLab.module.css";
 import styles from "./StudioShell.module.css";
 
@@ -169,6 +171,7 @@ export function StemExerciseLab({
 
   const loading = generateTask.status === "running";
   const submitting = submitTask.status === "running";
+  const { isOffline } = useOfflineMode();
   const loadingSuggestions = suggestionsTask.status === "running";
   const suggestions = suggestionsTask.data?.suggestions ?? [];
   const suggestionsModelId = suggestionsTask.data?.model_id ?? "google/gemini-4-neon";
@@ -450,7 +453,7 @@ export function StemExerciseLab({
   };
 
   const handleRegenerateVariant = () => {
-    if (!active || loading) return;
+    if (!active || loading || isOffline) return;
     const sourceId = active.id;
     setFsrsNotice(null);
     void backgroundJobsStore.runTask(
@@ -459,6 +462,23 @@ export function StemExerciseLab({
       {
         onError: (msg) => onError(msg || "Impossible de régénérer une variante de cet exercice."),
       },
+    );
+  };
+
+  const handleResetSameExercise = () => {
+    if (!active) return;
+    setFsrsNotice(null);
+    setAnswers({});
+    setActive((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: "in_progress",
+            score_20: null,
+            student_answers: {},
+            grading: null,
+          }
+        : prev,
     );
   };
 
@@ -662,7 +682,8 @@ export function StemExerciseLab({
                   type="button"
                   className={styles.btnGhost}
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={refImages.length >= MAX_REF_IMAGES || loading}
+                  disabled={refImages.length >= MAX_REF_IMAGES || loading || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <Upload size={14} aria-hidden="true" />
                   <span>Ajouter une photo / feuille d&apos;exo</span>
@@ -700,18 +721,22 @@ export function StemExerciseLab({
                 type="text"
                 className={labStyles.topicInput}
                 value={topicPrompt}
+                disabled={isOffline}
                 onChange={(e) => setTopicPrompt(e.target.value)}
                 placeholder={
-                  refImages.length > 0
-                    ? "Consigne optionnelle (ex. « uniquement l'exo 2 », « un peu plus difficile »)…"
-                    : "Décris l'exercice voulu : calcul d'images/antécédents, étude de courbe, circuit RC…"
+                  isOffline
+                    ? OFFLINE_DISABLED_REASON
+                    : refImages.length > 0
+                      ? "Consigne optionnelle (ex. « uniquement l'exo 2 », « un peu plus difficile »)…"
+                      : "Décris l'exercice voulu : calcul d'images/antécédents, étude de courbe, circuit RC…"
                 }
               />
               <button
                 type="button"
                 className={`${styles.btnPrimary} ${labStyles.generateBtn}`}
                 onClick={() => void handleGenerate()}
-                disabled={loading}
+                disabled={loading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 {loading ? (
                   <Loader2 size={14} className={styles.spinIcon} />
@@ -736,7 +761,7 @@ export function StemExerciseLab({
             modelId={suggestionsModelId}
             loadingSuggestions={loadingSuggestions}
             generatingSuggestionId={generatingSuggestionId}
-            disabled={loading}
+            disabled={loading || isOffline}
             onRefresh={handleRefreshSuggestions}
             onLaunchSuggestion={handleLaunchSuggestion}
             onAddCustomSuggestion={handleAddCustomSuggestion}
@@ -798,9 +823,19 @@ export function StemExerciseLab({
                 type="button"
                 className={styles.btnSecondary}
                 style={{ padding: "0.28rem 0.62rem", fontSize: "0.8rem" }}
+                onClick={handleResetSameExercise}
+                title="Réinitialiser tes réponses pour refaire cet exercice hors-ligne"
+              >
+                <RotateCcw size={13} />
+                <span>Recommencer</span>
+              </button>
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                style={{ padding: "0.28rem 0.62rem", fontSize: "0.8rem" }}
                 onClick={handleRegenerateVariant}
-                disabled={loading}
-                title="Générer une variante inédite avec le même principe mais de nouvelles valeurs"
+                disabled={loading || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : "Générer une variante inédite avec le même principe mais de nouvelles valeurs"}
               >
                 {loading ? <Loader2 size={13} className={styles.spinIcon} /> : <RefreshCw size={13} />}
                 <span>{loading ? "Variante…" : "Refaire (nouvelles valeurs)"}</span>
@@ -912,9 +947,19 @@ export function StemExerciseLab({
               <>
                 <button
                   type="button"
+                  className={styles.btnSecondary}
+                  onClick={handleResetSameExercise}
+                  title="Réinitialiser tes réponses et refaire cet exercice hors-ligne"
+                >
+                  <RotateCcw size={14} />
+                  <span>Recommencer cet exercice</span>
+                </button>
+                <button
+                  type="button"
                   className={styles.btnPrimary}
                   onClick={handleRegenerateVariant}
-                  disabled={loading}
+                  disabled={loading || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   {loading ? <Loader2 size={14} className={styles.spinIcon} /> : <RefreshCw size={14} />}
                   <span>{loading ? "Génération de la variante…" : "Refaire avec nouvelles valeurs"}</span>

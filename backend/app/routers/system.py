@@ -17,10 +17,17 @@ from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings, require_admin
 from ..finance_funds import is_sync_task_running, stop_active_sync_task
 from ..finance_warehouse import checkpoint_warehouse, warehouse_db_path
+from ..google_audio_vertex import has_elevenlabs_audio_access, has_google_audio_access
 from ..google_cloud import has_llm_access
 from ..jarvis import build_jarvis_config_payload
 from ..model_profiles import enrich_model_profile_via_searxng
 from ..models import User
+from ..offline_mode import (
+    assert_online_provider,
+    get_offline_mode_payload,
+    is_offline_mode,
+    set_offline_mode,
+)
 from ..providers import ProviderError
 from ..sampling import PARAMETER_CATALOG
 from ..schemas import CONVERSATION_THEMES
@@ -33,6 +40,10 @@ router = APIRouter(tags=["system"])
 
 class PrepareShutdownRequest(BaseModel):
     stop_process: bool = False
+
+
+class SetOfflineModeRequest(BaseModel):
+    offline: bool
 
 
 def _is_running_in_docker() -> bool:
@@ -95,8 +106,9 @@ def download_lan_ca_certificate():
 
 @router.get("/api/config")
 def config(settings: Settings = Depends(get_settings)):
+    offline = is_offline_mode(settings)
     search_providers = []
-    if not settings.demo_mode:
+    if not settings.demo_mode and not offline:
         if settings.searxng_url.strip():
             search_providers.append("searxng")
         if settings.enabled(settings.brave_api_key):
@@ -107,6 +119,7 @@ def config(settings: Settings = Depends(get_settings)):
         "models": settings.models,
         "default_model": settings.default_model,
         "demo_mode": settings.demo_mode,
+        "offline_mode": offline,
         "themes": list(CONVERSATION_THEMES),
         "search_providers": search_providers,
         "image_prompt_model": settings.image_prompt_model,
@@ -120,8 +133,9 @@ def config(settings: Settings = Depends(get_settings)):
             "web_search": settings.web_search_enabled,
             "ocr": settings.enabled(settings.mistral_api_key),
             "image_generation": bool(settings.available_image_models),
-            "sound_effects": settings.enabled(settings.eleven_labs_key),
-            "music_generation": settings.enabled(settings.eleven_labs_key),
+            "sound_effects": has_elevenlabs_audio_access(settings) or has_google_audio_access(settings),
+            "music_generation": has_elevenlabs_audio_access(settings) or has_google_audio_access(settings),
+            "voice_studio": has_google_audio_access(settings),
             "tts": has_tts_access(settings),
             "stt": has_stt_access(settings),
         },
@@ -156,7 +170,7 @@ def models_directory(
     refresh: bool = False,
     settings: Settings = Depends(get_settings),
 ):
-    allow_refresh = bool(refresh and _has_valid_session(request, settings))
+    allow_refresh = bool(refresh and not is_offline_mode(settings) and _has_valid_session(request, settings))
     return {
         "models": settings.get_models(force_refresh=allow_refresh),
         "default_model": settings.default_model,
@@ -169,6 +183,7 @@ async def enrich_model_profile_endpoint(
     _user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
 ):
+    assert_online_provider(settings, "l'enrichissement web d'un profil de modèle")
     try:
         profile = await enrich_model_profile_via_searxng(
             settings,
@@ -196,7 +211,7 @@ def model_parameters(
 
     if not is_safe_model_identifier(model_id):
         raise HTTPException(400, "Identifiant de modèle invalide.")
-    allow_refresh = bool(refresh and _has_valid_session(request, settings))
+    allow_refresh = bool(refresh and not is_offline_mode(settings) and _has_valid_session(request, settings))
     supported = settings.get_model_supported_parameters(model_id, force_refresh=allow_refresh)
     supported_set = set(supported)
     return {
@@ -284,8 +299,31 @@ async def prepare_shutdown(
         await asyncio.sleep(0.25)
     remaining_streams = _count_active_chat_streams(request)
 
-    # 4. Checkpoint complet SQLite WAL sur finance_warehouse.db et brain_index.db
-    warehouse_ckpt = await asyncio.to_thread(checkpoint_warehouse, warehouse_db_path(settings))
+    # 4. Drain du worker SQLite Finance, sauvegarde JSON redondante portefeuilles/watchlists et checkpoint WAL
+    from ..finance_user_backup import backup_finance_user_tables_json
+    from ..finance_worker import shutdown_finance_worker
+
+    await asyncio.to_thread(shutdown_finance_worker, True)
+    db_warehouse_path = warehouse_db_path(settings)
+    finance_backup_ok = False
+    finance_backup_counts: dict[str, int] = {}
+    try:
+        backup_path = await asyncio.to_thread(
+            backup_finance_user_tables_json,
+            db_warehouse_path,
+            backup_dir=settings.resolved_finance_backup_dir,
+        )
+        if backup_path is not None and backup_path.exists():
+            import json as _json
+
+            meta = _json.loads(backup_path.read_text(encoding="utf-8"))
+            if isinstance(meta, dict) and isinstance(meta.get("counts"), dict):
+                finance_backup_counts = {str(k): int(v) for k, v in meta["counts"].items()}
+            finance_backup_ok = True
+    except Exception:
+        finance_backup_ok = False
+
+    warehouse_ckpt = await asyncio.to_thread(checkpoint_warehouse, db_warehouse_path)
     brain_ckpt = await asyncio.to_thread(checkpoint_brain_index, settings.resolved_brain_data_dir)
 
     # 5. Flush / checkpoint de la base principale
@@ -320,6 +358,8 @@ async def prepare_shutdown(
         "flashback_jobs_paused": fb_jobs_paused,
         "active_chat_streams_remaining": remaining_streams,
         "warehouse_checkpoint": warehouse_ckpt,
+        "finance_backup_ok": finance_backup_ok,
+        "finance_backup_counts": finance_backup_counts,
         "brain_checkpoint": brain_ckpt,
         "main_db_flushed": main_db_flushed,
         "process_stopping": process_stopping,
@@ -349,4 +389,51 @@ async def resume_after_shutdown(
             run_flashback_worker_loop(request.app.state.engine, request.app.state.sessions, settings)
         )
     return {"status": "running", "shutting_down": False}
+
+
+@router.get("/api/system/offline-mode")
+def get_offline_mode_status(
+    _user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+):
+    """Retourne l'état courant du Mode Hors-Ligne utilisateur global."""
+    return get_offline_mode_payload(settings)
+
+
+@router.post("/api/system/offline-mode")
+async def update_offline_mode_status(
+    body: SetOfflineModeRequest,
+    request: Request,
+    _user: User = Depends(current_user),
+    settings: Settings = Depends(get_settings),
+):
+    """Active ou désactive le Mode Hors-Ligne global et met en pause/reprend les jobs réseau."""
+    payload = set_offline_mode(settings, body.offline)
+    request.app.state.offline_mode = bool(body.offline)
+
+    if body.offline:
+        from ..finance_ticker_sync import stop_active_ticker_syncs
+        from ..flashback.worker_loop import pause_all_fb_jobs_sync
+
+        with suppress(Exception):
+            await stop_active_sync_task(timeout_seconds=4.0)
+        with suppress(Exception):
+            await stop_active_ticker_syncs(timeout_seconds=3.0)
+        with suppress(Exception):
+            await arena_jobs.cancel_all(timeout_seconds=3.0)
+        with suppress(Exception):
+            await visual_doc_jobs.pause_all(request.app.state.sessions, timeout_seconds=3.0)
+        with suppress(Exception):
+            await asyncio.to_thread(pause_all_fb_jobs_sync, request.app.state.sessions)
+    else:
+        from ..finance_ticker_sync import resume_ticker_syncs
+        from ..flashback.worker_loop import resume_paused_fb_jobs_sync
+
+        with suppress(Exception):
+            resume_ticker_syncs()
+        with suppress(Exception):
+            await asyncio.to_thread(resume_paused_fb_jobs_sync, request.app.state.sessions)
+
+    return payload
+
 

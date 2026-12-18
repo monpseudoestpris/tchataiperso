@@ -13,6 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 import logging
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -220,9 +221,11 @@ def schedule_ticker_sync(
 
     Retourne immédiatement le dictionnaire ``sync_status`` correspondant.
     """
+    from .offline_mode import is_offline_mode
+
     norm = _norm_symbol(canonical_symbol)
     parts = sorted({str(p).strip() for p in (stale_parts or []) if str(p).strip()})
-    if not norm or settings.demo_mode or _SHUTTING_DOWN:
+    if not norm or settings.demo_mode or _SHUTTING_DOWN or is_offline_mode(settings):
         return build_sync_status_payload(
             norm,
             state="idle",
@@ -358,7 +361,8 @@ def get_warehouse_sync_coverage(db_path: Path) -> dict[str, Any]:
 
     def _compute() -> dict[str, Any]:
         try:
-            with sqlite3.connect(db_path, timeout=5.0) as conn:
+            with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=15.0)) as conn:
+                conn.execute("PRAGMA mmap_size=0;")
                 inst_row = conn.execute(
                     """
                     SELECT
@@ -404,8 +408,9 @@ def lookup_catalog_entry_any_exchange(db_path: Path, ticker_or_isin: str) -> dic
     if not clean or not db_path.exists():
         return None
     try:
-        with sqlite3.connect(db_path, timeout=5.0) as conn:
+        with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=15.0)) as conn:
             conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA mmap_size=0;")
             row = conn.execute(
                 """
                 SELECT exchange_code, symbol, eod_ticker, name, isin, fund_family, country, currency, type

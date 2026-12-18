@@ -17,6 +17,7 @@ from app.flashback.deps import (
     get_fb_vertex,
     require_current_user,
 )
+from app.flashback.oscours_diagnostic import generate_oscours_diagnostic_quiz
 from app.flashback.oscours_engine import (
     answer_oscours_dumb_question,
     delete_oscours_session,
@@ -67,6 +68,36 @@ class OscoursIllustrationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     force: bool = False
+
+
+class OscoursDiagnosticRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_topic: str = Field(default="", max_length=500)
+
+
+@router.post("/themes/{theme_id}/diagnostic-quiz")
+def create_oscours_diagnostic_quiz_endpoint(
+    theme_id: str,
+    payload: OscoursDiagnosticRequest | None = None,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
+) -> dict[str, Any]:
+    try:
+        return generate_oscours_diagnostic_quiz(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            target_topic=payload.target_topic if payload is not None else "",
+            settings=settings,
+            vertex=vertex,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except AiProviderError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.get("/themes/{theme_id}/sessions")

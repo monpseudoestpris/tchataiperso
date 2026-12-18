@@ -10,6 +10,7 @@ import {
 } from "@/components/finance-statements-unclestock";
 import usStyles from "@/components/finance-statements-unclestock.module.css";
 import { buildStatementRatioCalc } from "@/lib/finance-calc-details";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   fetchFinanceStatements,
   type EarningsHistoryRow,
@@ -281,10 +282,11 @@ export function FinanceStatements({
   const [newestFirst, setNewestFirst] = useState(true);
   const [showVarPct, setShowVarPct] = useState(false);
   const [showEmptyOverride, setShowEmptyOverride] = useState<boolean | null>(null);
+  const { isOffline } = useOfflineMode();
 
   useEffect(() => {
     let cancelled = false;
-    fetchFinanceStatements(symbol, false, syncVersion === 0)
+    fetchFinanceStatements(symbol, false, !isOffline && syncVersion === 0)
       .then(res => {
         if (!cancelled) {
           setFetchState({ symbol, data: res, error: null });
@@ -305,10 +307,10 @@ export function FinanceStatements({
     return () => {
       cancelled = true;
     };
-  }, [symbol, syncVersion]);
+  }, [symbol, syncVersion, isOffline]);
 
   async function handleRefresh(forceRefresh = true) {
-    if (refreshing) return;
+    if (refreshing || (forceRefresh && isOffline)) return;
     setRefreshing(true);
     setFetchState(prev => ({ ...prev, error: null }));
     try {
@@ -360,7 +362,7 @@ export function FinanceStatements({
     });
   };
 
-  if (error) {
+  if (error && (!statements || !period)) {
     return (
       <div className="finance-statements">
         <p className="text-rose">{error}</p>
@@ -485,9 +487,9 @@ export function FinanceStatements({
           <button
             type="button"
             className="finance-tf-btn finance-stmt-refresh-btn"
-            disabled={refreshing}
+            disabled={refreshing || isOffline}
             onClick={() => void handleRefresh()}
-            title="Re-télécharger depuis EODHD / Yahoo Finance et mettre à jour la BDD"
+            title={isOffline ? OFFLINE_DISABLED_REASON : "Re-télécharger depuis EODHD / Yahoo Finance et mettre à jour la BDD"}
           >
             <RefreshCw size={12} className={refreshing ? "spin" : ""} />
             <span>{refreshing ? "Sync…" : "Actualiser"}</span>

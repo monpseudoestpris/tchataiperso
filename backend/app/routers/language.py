@@ -49,7 +49,12 @@ from ..language_gamification import claim_quest, ensure_gamification_state, open
 from ..language_images import illustrate_lesson_content
 from ..language_models import LanguageConversation, LanguageLesson, LanguageProfile
 from ..language_placement import evaluate_placement, generate_placement_test
-from ..language_pronunciation import analyze_pronunciation_audio, generate_shadowing_session
+from ..language_pronunciation import (
+    analyze_pronunciation_audio,
+    generate_pronunciation_drills,
+    generate_shadowing_session,
+)
+from ..offline_mode import OfflineModeError
 from ..language_store import (
     award_xp,
     due_cards,
@@ -96,6 +101,8 @@ def _lang_variant(profile: LanguageProfile):
 
 
 def _provider_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, OfflineModeError):
+        raise exc
     if isinstance(exc, LanguageLLMUnavailable):
         return HTTPException(503, str(exc))
     _logger.warning("Studio Langues : erreur fournisseur %s", exc)
@@ -122,6 +129,7 @@ class ProfileUpsert(BaseModel):
     language: str = Field(..., min_length=2, max_length=8)
     variant: str | None = Field(default=None, max_length=16)
     level: str = Field(default="A1", min_length=2, max_length=4)
+    daily_goal_xp: int | None = Field(default=None, ge=10, le=200)
 
 
 @router.get("/profiles")
@@ -138,7 +146,14 @@ def save_profile(body: ProfileUpsert, user: User = Depends(current_user), db: Se
     if not is_valid_level(level):
         raise HTTPException(400, "Niveau CECRL invalide (A1 à C2).")
     try:
-        profile = upsert_profile(db, user.id, language=body.language, variant=body.variant, level=level)
+        profile = upsert_profile(
+            db,
+            user.id,
+            language=body.language,
+            variant=body.variant,
+            level=level,
+            daily_goal_xp=body.daily_goal_xp,
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     db.commit()
@@ -264,6 +279,16 @@ def get_lesson(lesson_id: str, user: User = Depends(current_user), db: Session =
     if lesson is None:
         raise HTTPException(404, "Leçon introuvable.")
     return serialize_lesson(lesson)
+
+
+@router.delete("/lessons/{lesson_id}")
+def delete_lesson(lesson_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, bool]:
+    lesson = get_owned_lesson(db, user.id, lesson_id)
+    if lesson is None:
+        raise HTTPException(404, "Leçon introuvable.")
+    db.delete(lesson)
+    db.commit()
+    return {"deleted": True}
 
 
 @router.get("/lessons/{lesson_id}/quiz")
@@ -438,6 +463,65 @@ async def analyze_pronunciation(
         raise _provider_http_error(exc) from exc
 
 
+class PronunciationGenerateRequest(BaseModel):
+    mode: str = Field(default="sentences", max_length=20)
+    style: str = Field(default="natural", max_length=20)
+    theme_id: str | None = Field(default=None, max_length=40)
+    theme_label: str | None = Field(default=None, max_length=160)
+    seed_words: list[str] = Field(default_factory=list, max_length=12)
+    count: int = Field(default=6, ge=3, le=10)
+
+
+class PronunciationCompleteRequest(BaseModel):
+    items_practiced: int = Field(..., ge=1, le=50)
+    average_score_pct: int = Field(default=0, ge=0, le=100)
+
+
+@router.post("/profiles/{profile_id}/pronunciation/generate")
+async def generate_pronunciation_session(
+    profile_id: str,
+    body: PronunciationGenerateRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    language, variant = _lang_variant(profile)
+    theme = get_theme(body.theme_id)
+    theme_label = (theme["label"] if theme else (body.theme_label or "").strip())[:160]
+    try:
+        return await generate_pronunciation_drills(
+            settings,
+            language=language,
+            variant=variant,
+            level=profile.level,
+            mode=body.mode,
+            style=body.style,
+            theme_label=theme_label,
+            seed_words=body.seed_words,
+            count=body.count,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (LanguageLLMUnavailable, ProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+
+
+@router.post("/profiles/{profile_id}/pronunciation/complete")
+def complete_pronunciation_session(
+    profile_id: str,
+    body: PronunciationCompleteRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    profile = _profile_or_404(db, user, profile_id)
+    xp_gain = min(20, max(5, body.items_practiced * 3))
+    progress = award_xp(profile, xp_gain)
+    record_profile_activity(db, profile, event="lesson")
+    db.commit()
+    return {"progress": progress, "profile": serialize_profile(db, profile)}
+
+
 # ------------------------------------------------------------------ carnet d'erreurs
 
 
@@ -511,12 +595,17 @@ async def language_tts(
     key = tts_cache_key(text, locale=variant.tts_locale, voice=voice)
     audio = cache.get(key)
     if audio is None:
+        from ..offline_mode import assert_online_provider
+
+        assert_online_provider(settings, "la synthèse vocale d'un segment non mis en cache")
         if not has_tts_access(settings):
             raise HTTPException(503, "La synthèse vocale nécessite une clé Google (Gemini TTS) côté serveur.")
         try:
             audio, _mime = await synthesize_speech_google(settings, text, voice=voice, language_code=variant.tts_locale)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        except OfflineModeError:
+            raise
         except ProviderError as exc:
             _logger.warning("Studio Langues TTS : %s", exc)
             raise HTTPException(502, str(exc)) from exc
@@ -604,6 +693,16 @@ def get_conversation_detail(conversation_id: str, user: User = Depends(current_u
     if conv is None:
         raise HTTPException(404, "Conversation introuvable.")
     return serialize_conversation(conv)
+
+
+@router.delete("/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, bool]:
+    conv = get_owned_conversation(db, user.id, conversation_id)
+    if conv is None:
+        raise HTTPException(404, "Conversation introuvable.")
+    db.delete(conv)
+    db.commit()
+    return {"deleted": True}
 
 
 @router.post("/conversations/{conversation_id}/turn")

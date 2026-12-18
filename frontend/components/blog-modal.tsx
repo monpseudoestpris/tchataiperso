@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { sanitizeSafeVideoEmbedUrl } from "@/lib/url-safety";
 import { StudioFullscreenButton, useModalEscape, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   ArrowUpRight,
   BookOpen,
@@ -276,6 +278,7 @@ export const BLOG_THEMES: BlogThemeDef[] = [
 
 export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }: BlogModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  const { isOffline } = useOfflineMode();
   const [blogs, setBlogs] = useState<Blog[]>([]);
   const [selectedBlogId, setSelectedBlogId] = useState<string | null>(null);
   const [activeBlog, setActiveBlog] = useState<Blog | null>(null);
@@ -725,6 +728,10 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
 
   // Trigger refresh (manual or automatic on visit)
   async function triggerRefresh(blogId: string, isAuto = false) {
+    if (isOffline) {
+      if (!isAuto) setError(OFFLINE_DISABLED_REASON);
+      return;
+    }
     if (busy === "refresh") return;
     setBusy("refresh");
     setError("");
@@ -764,6 +771,10 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
   // Handle create blog
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
+    if (isOffline) {
+      setError(OFFLINE_DISABLED_REASON);
+      return;
+    }
     const prompt = createPrompt.trim();
     if (!prompt || busy) return;
     if (createCategories.length === 0) {
@@ -966,6 +977,7 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
             </div>
           </div>
           <div className={editorialStyles.modalHeaderControls}>
+            <OfflineModeToggle variant="compact" />
             <StudioFullscreenButton
               isFullscreen={isFullscreen}
               onToggle={toggleFullscreen}
@@ -1013,6 +1025,8 @@ export function BlogModal({ onClose, initialPrompt = "", initialBlogId = null }:
               <button
                 type="button"
                 className={`${editorialStyles.newBlogBtn} ${isCreating ? editorialStyles.newBlogBtnActive : ""}`}
+                disabled={isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => {
                   setIsCreating(true);
                   setDesignStudioOpen(false);

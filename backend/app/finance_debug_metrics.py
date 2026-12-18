@@ -109,9 +109,10 @@ def _load_screener_row(db_path: Path, canonical: str) -> dict[str, Any] | None:
     if not db_path.exists():
         return None
     try:
-        conn = sqlite3.connect(str(db_path), timeout=5.0)
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=15.0)
         conn.row_factory = sqlite3.Row
         try:
+            conn.execute("PRAGMA mmap_size=0;")
             row = conn.execute(
                 "SELECT * FROM finance_screener_snapshots WHERE symbol = ? OR eod_ticker = ? LIMIT 1",
                 (canonical, canonical),

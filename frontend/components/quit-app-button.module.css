@@ -1,0 +1,62 @@
+.quitBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(220, 38, 38, 0.42);
+  background: rgba(220, 38, 38, 0.11);
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+:global(:root[data-theme="dark"]) .quitBtn,
+:global(:root[data-theme="obsidian"]) .quitBtn,
+:global(:root[data-theme="midnight"]) .quitBtn,
+:global(:root[data-theme="forest"]) .quitBtn,
+:global(:root[data-theme="slate"]) .quitBtn,
+:global(:root[data-theme="coffee"]) .quitBtn,
+:global(:root[data-theme="cyber"]) .quitBtn {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.48);
+  background: rgba(220, 38, 38, 0.18);
+}
+
+.quitBtn:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.quitBtn:focus-visible {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+
+.compact {
+  height: 29px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.iconOnly {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+@media (max-width: 720px) {
+  .labelText {
+    display: none;
+  }
+  .quitBtn {
+    padding: 0 8px;
+  }
+}

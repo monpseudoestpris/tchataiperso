@@ -57,6 +57,9 @@ IDEOGRAM_MODEL_TARGETS: dict[str, str] = {
 
 
 def _require_key(settings: Any, name: str, provider: str) -> str:
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, f"l'appel à {provider}")
     refresh = getattr(settings, "refresh_from_env_file", None)
     if callable(refresh):
         refresh()

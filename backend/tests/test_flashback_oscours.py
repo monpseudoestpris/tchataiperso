@@ -302,3 +302,163 @@ def test_oscours_never_falls_back_to_demo_payload_in_production_and_salvages_tru
         assert len(res["steps"]) == 1
         assert "Mode actif" not in res["steps"][0]["course_link_markdown"]
 
+
+def test_oscours_diagnostic_quiz_endpoint_isolation_and_prod_guard(tmp_path: Path) -> None:
+    import pytest
+
+    from app.flashback.ai.contracts import AiProviderError, GenerationResult
+    from app.flashback.config_adapter import FlashbackSettingsAdapter
+    from app.flashback.oscours_diagnostic import generate_oscours_diagnostic_quiz
+    from app.flashback.oscours_prompts import build_oscours_path_prompt
+
+    app = _make_app(tmp_path, "oscours_diag.db")
+    with app.state.sessions() as db:
+        alice = User(username="alice_d", password_hash=hash_password("AlicePass123!"), is_admin=True)
+        bob = User(username="bob_d", password_hash=hash_password("BobSecretPass123!"), is_admin=False)
+        db.add_all([alice, bob])
+        db.flush()
+        subj = Subject(user_id=alice.id, name="Mathématiques")
+        db.add(subj)
+        db.flush()
+        theme = Theme(user_id=alice.id, subject_id=subj.id, title="Dérivation")
+        db.add(theme)
+        db.flush()
+        db.add(
+            Course(
+                user_id=alice.id,
+                theme_id=theme.id,
+                title="Nombre dérivé",
+                ocr_markdown="# Nombre dérivé\nLe nombre dérivé $f'(a)$ est le coefficient directeur de la tangente.",
+            )
+        )
+        db.commit()
+        alice_id = alice.id
+        theme_id = theme.id
+
+    headers = {"Origin": "http://localhost:3001"}
+
+    # Anonyme -> 401
+    with TestClient(app) as anon:
+        assert (
+            anon.post(
+                f"/api/flashback/oscours/themes/{theme_id}/diagnostic-quiz",
+                json={"target_topic": ""},
+                headers=headers,
+            ).status_code
+            == 401
+        )
+
+    # Alice -> 200 avec 4 questions progressives
+    with TestClient(app) as client_alice:
+        assert (
+            client_alice.post(
+                "/api/auth/login",
+                json={"username": "alice_d", "password": "AlicePass123!"},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        r_diag = client_alice.post(
+            f"/api/flashback/oscours/themes/{theme_id}/diagnostic-quiz",
+            json={"target_topic": "Tangente"},
+            headers=headers,
+        )
+        assert r_diag.status_code == 200
+        payload = r_diag.json()
+        assert payload["theme_id"] == theme_id
+        assert payload["target_topic"] == "Tangente"
+        assert len(payload["questions"]) == 4
+        assert [q["level"] for q in payload["questions"]] == ["base", "concept", "application", "nuance"]
+        for q in payload["questions"]:
+            assert len(q["choices"]) == 3
+            assert 0 <= q["correct_index"] < len(q["choices"])
+            assert q["concept_tag"].strip()
+            assert q["explanation"].strip()
+
+        # Rejet champ inconnu -> 422
+        assert (
+            client_alice.post(
+                f"/api/flashback/oscours/themes/{theme_id}/diagnostic-quiz",
+                json={"target_topic": "", "unexpected_field": 1},
+                headers=headers,
+            ).status_code
+            == 422
+        )
+
+    # Bob (autre utilisateur) -> 404
+    with TestClient(app) as client_bob:
+        assert (
+            client_bob.post(
+                "/api/auth/login",
+                json={"username": "bob_d", "password": "BobSecretPass123!"},
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        assert (
+            client_bob.post(
+                f"/api/flashback/oscours/themes/{theme_id}/diagnostic-quiz",
+                json={"target_topic": ""},
+                headers=headers,
+            ).status_code
+            == 404
+        )
+
+    # Garde production : jamais de repli démo si réponse LLM cassée (2 tentatives -> AiProviderError)
+    prod_settings = FlashbackSettingsAdapter(
+        Settings(
+            _env_file=None,
+            demo_mode=False,
+            database_url=f"sqlite:///{tmp_path / 'oscours_diag.db'}",
+            app_data_dir=tmp_path / "data",
+            uploads_dir=tmp_path / "uploads",
+            finance_data_dir=tmp_path / "finance",
+            brain_data_dir=tmp_path / "brain",
+        )
+    )
+    with app.state.sessions() as db:
+
+        class BrokenDiagAdapter:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def generate_text(self, req, route):
+                self.calls += 1
+                return GenerationResult(text="invalid json", model_id="google/gemini-4-neon")
+
+        broken = BrokenDiagAdapter()
+        with pytest.raises(AiProviderError):
+            generate_oscours_diagnostic_quiz(
+                db,
+                user_id=alice_id,
+                theme_id=theme_id,
+                target_topic="",
+                settings=prod_settings,
+                vertex=broken,  # type: ignore[arg-type]
+            )
+        assert broken.calls == 2
+
+    # Vérifie que le prompt Oscours exploite explicitement le bilan diagnostic
+    prompt = build_oscours_path_prompt(
+        subject_name="Mathématiques",
+        theme_title="Dérivation",
+        native_language="fr",
+        entry_mode="specific_concept",
+        target_topic="Signe de f'(x)",
+        source_context={
+            "diagnostic_verdict": "partial",
+            "score": 2,
+            "total": 4,
+            "mastered_concepts": ["Tangente"],
+            "weak_concepts": ["Signe de f'(x)"],
+            "missed_questions": [{"question": "Quand f est croissante ?", "concept_tag": "Signe de f'(x)"}],
+        },
+        course_context="Cours dérivation",
+        profile_xml="",
+        include_scientific_diagrams=True,
+    )
+    assert "BILAN DU MINI-QUIZ DIAGNOSTIC" in prompt
+    assert "Tangente" in prompt
+    assert "Signe de f'(x)" in prompt
+
+

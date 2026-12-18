@@ -413,14 +413,19 @@ async def list_commodities(
 ) -> dict[str, Any]:
     """Retourne les 12 matières premières pré-configurées avec leurs cotations et leur état en entrepôt."""
     db_path = warehouse_db_path(settings)
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
-        if settings.enabled(settings.eod_historical_data_key)
+        if (settings.enabled(settings.eod_historical_data_key) and not offline)
         else ""
     )
 
     quotes_by_code: dict[str, dict[str, Any]] = {}
-    if include_quotes:
+    if include_quotes and not offline:
         sem = asyncio.Semaphore(6)
         async with httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
@@ -436,7 +441,7 @@ async def list_commodities(
             for defn, q in zip(COMMODITY_DEFINITIONS, results):
                 quotes_by_code[defn["code"]] = q
 
-    if include_quotes and not settings.demo_mode:
+    if include_quotes and not settings.demo_mode and not offline:
         # Hydrate sur 1 an les matières premières qui n'ont pas encore d'historique local
         from .finance_indices import _yahoo_chart_to_eod_bars
 
@@ -497,8 +502,13 @@ async def list_commodities(
         code = defn["code"]
         eod_ticker = str(defn["eod_ticker"]).upper()
         q = quotes_by_code.get(code) or {}
-        if not q and not include_quotes:
-            snap = get_snapshot(db_path, eod_ticker, "commodity_quote", max_age_seconds=_COMMODITY_QUOTE_TTL_SEC)
+        if not q and (not include_quotes or offline):
+            snap = get_snapshot(
+                db_path,
+                eod_ticker,
+                "commodity_quote",
+                max_age_seconds=None if offline else _COMMODITY_QUOTE_TTL_SEC,
+            )
             if snap and isinstance(snap.get("normalized"), dict):
                 q = snap["normalized"]
 

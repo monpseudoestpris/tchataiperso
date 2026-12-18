@@ -17,6 +17,7 @@ import httpx
 from .courses_router_ai import extract_json_object
 from .google_cloud import ProviderError, check_response, has_llm_access, json_body, post_chat_completion
 from .language_catalog import Language, LanguageVariant, level_guidance
+from .offline_mode import OfflineModeError
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -59,6 +60,8 @@ async def call_language_llm(
             check_response(resp, "Studio Langues")
             body = json_body(resp, "Studio Langues")
             return (((body.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        except OfflineModeError:
+            raise
         except (httpx.HTTPError, ProviderError) as exc:
             last_exc = exc
             _logger.warning("Studio Langues : échec du modèle %s (%s)", candidate, type(exc).__name__)
@@ -244,13 +247,17 @@ def build_quiz(words: list[dict[str, str]], *, size: int = 10, seed: int | None 
             "transliteration": word.get("transliteration", ""),
             "emoji": word.get("emoji", ""),
         }
+        if word.get("card_id"):
+            item["card_id"] = word["card_id"]
         if kind in {"mcq_to_fr", "listen_choose"}:
-            options = [word["translation"]] + [w["translation"] for w in rng.sample(others, k=min(3, len(others)))]
+            distractors = list(dict.fromkeys(w["translation"] for w in others if w["translation"] != word["translation"]))
+            options = [word["translation"]] + rng.sample(distractors, k=min(3, len(distractors)))
             rng.shuffle(options)
             item["options"] = options
             item["answer"] = word["translation"]
         elif kind == "mcq_to_target":
-            options = [word["term"]] + [w["term"] for w in rng.sample(others, k=min(3, len(others)))]
+            distractors = list(dict.fromkeys(w["term"] for w in others if w["term"] != word["term"]))
+            options = [word["term"]] + rng.sample(distractors, k=min(3, len(distractors)))
             rng.shuffle(options)
             item["options"] = options
             item["answer"] = word["term"]

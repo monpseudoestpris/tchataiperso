@@ -1465,14 +1465,17 @@ async def list_principal_indices(
 ) -> dict[str, Any]:
     """Retourne les indices principaux et secondaires, compteurs de composition et état de l'entrepôt."""
     db_path = warehouse_db_path(settings)
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
-        if settings.enabled(settings.eod_historical_data_key)
+        if (settings.enabled(settings.eod_historical_data_key) and not offline)
         else ""
     )
 
     quotes_by_code: dict[str, dict[str, Any]] = {}
-    if include_quotes:
+    if include_quotes and not offline:
         targets = [
             d for d in INDEX_DEFINITIONS
             if tier == "all" or d.get("tier") == tier or d.get("tier") == "major"
@@ -1605,21 +1608,31 @@ async def list_eodhd_indx_catalog(
 ) -> dict[str, Any]:
     """Récupère et filtre la liste complète des indices EODHD (`/api/exchange-symbol-list/INDX`)."""
     db_path = warehouse_db_path(settings)
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
     rows: list[dict[str, Any]] = []
     source = "Entrepôt SQLite"
 
     if not refresh:
-        snap = get_snapshot(db_path, "INDX_CATALOG", "eodhd_exchange_list", max_age_seconds=_INDX_CATALOG_TTL_SEC)
+        snap = get_snapshot(
+            db_path,
+            "INDX_CATALOG",
+            "eodhd_exchange_list",
+            max_age_seconds=None if offline else _INDX_CATALOG_TTL_SEC,
+        )
         if snap and isinstance(snap.get("normalized"), list):
             rows = snap["normalized"]
 
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
-        if settings.enabled(settings.eod_historical_data_key)
+        if (settings.enabled(settings.eod_historical_data_key) and not offline)
         else ""
     )
 
-    if not rows and eod_key and not settings.demo_mode:
+    if not rows and eod_key and not settings.demo_mode and not offline:
         url = f"https://eodhd.com/api/exchange-symbol-list/INDX?api_token={urllib.parse.quote(eod_key)}&fmt=json"
         try:
             async with httpx.AsyncClient(
@@ -1654,6 +1667,12 @@ async def list_eodhd_indx_catalog(
                             save_snapshot(db_path, "INDX_CATALOG", "EODHD", "eodhd_exchange_list", None, rows)
         except Exception as exc:
             _logger.debug("EODHD INDX catalog fallback: %s", exc)
+
+    if not rows:
+        stale_snap = get_snapshot(db_path, "INDX_CATALOG", "eodhd_exchange_list", max_age_seconds=None)
+        if stale_snap and isinstance(stale_snap.get("normalized"), list) and stale_snap["normalized"]:
+            rows = stale_snap["normalized"]
+            source = "Entrepôt SQLite (cache)"
 
     if not rows:
         source = "Référentiel intégré"
@@ -1767,20 +1786,29 @@ async def get_index_composition(
 
     items: list[dict[str, Any]] = []
     source = "cache"
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
 
     if not refresh:
-        stored, _ = get_index_constituents(db_path, code, max_age_seconds=_CONSTITUENTS_TTL_SEC)
+        stored, _ = get_index_constituents(
+            db_path,
+            code,
+            max_age_seconds=None if offline else _CONSTITUENTS_TTL_SEC,
+        )
         if stored:
             items = stored
             source = "Entrepôt SQLite"
 
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
-        if settings.enabled(settings.eod_historical_data_key)
+        if (settings.enabled(settings.eod_historical_data_key) and not offline)
         else ""
     )
 
-    if not items and eod_key and not settings.demo_mode:
+    if not items and eod_key and not settings.demo_mode and not offline:
         candidate_tickers = [defn["eod_ticker"], *defn.get("eod_alt_tickers", [])]
         etf_proxies = list(defn.get("etf_proxy_tickers") or _ETF_PROXY_BY_INDEX_CODE.get(code, []))
         min_expected = 50 if code == "RUT" else 1
@@ -1804,6 +1832,12 @@ async def get_index_composition(
                         source = f"EODHD ETF ({etf_t})"
                         save_index_constituents(db_path, code, items)
                         break
+
+    if not items:
+        stale_stored, _ = get_index_constituents(db_path, code, max_age_seconds=None)
+        if stale_stored:
+            items = stale_stored
+            source = "Entrepôt SQLite"
 
     if not items:
         fallback = [dict(r, position=idx) for idx, r in enumerate(_FALLBACK_CONSTITUENTS.get(code, []))]

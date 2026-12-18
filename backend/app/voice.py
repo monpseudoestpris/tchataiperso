@@ -415,6 +415,9 @@ async def synthesize_speech_google(
     client: httpx.AsyncClient | None = None,
 ) -> tuple[bytes, str]:
     """Filtre le texte Markdown et génère un audio WAV via Google Gemini TTS (locale `language_code`, défaut `fr-FR`)."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la synthèse vocale TTS")
     if not _TTS_LOCALE_RE.fullmatch(language_code or ""):
         raise ValueError("Code de langue TTS invalide (format attendu : ll-RR, ex. en-US).")
     clean_text = prepare_text_for_speech(text)
@@ -554,6 +557,9 @@ async def transcribe_audio(
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, str]:
     """Transcrit un enregistrement audio via Mistral Voxtral (prioritaire) ou Google Gemini Audio."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la dictée vocale STT")
     if not audio_bytes:
         raise ValueError("L'enregistrement audio est vide.")
     if len(audio_bytes) > MAX_STT_AUDIO_BYTES:

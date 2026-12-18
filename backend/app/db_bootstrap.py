@@ -115,6 +115,8 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
                 conn.execute(text("ALTER TABLE generated_sounds ADD COLUMN instrumental BOOLEAN"))
             if "model_id" not in sound_columns:
                 conn.execute(text("ALTER TABLE generated_sounds ADD COLUMN model_id VARCHAR(50)"))
+            if "metadata_json" not in sound_columns:
+                conn.execute(text("ALTER TABLE generated_sounds ADD COLUMN metadata_json TEXT"))
 
     if "blogs" in table_names:
         blog_columns = {column["name"] for column in inspector.get_columns("blogs")}

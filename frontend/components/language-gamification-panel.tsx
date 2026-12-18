@@ -1,6 +1,6 @@
 "use client";
 
-import { Award, Check, Compass, Gift, Heart, LoaderCircle, Shield, Sparkles, Trophy } from "lucide-react";
+import { Award, Check, Compass, Gift, Heart, LoaderCircle, Shield, Sparkles, Trophy, X } from "lucide-react";
 import { useState } from "react";
 import {
   claimQuest,
@@ -10,6 +10,7 @@ import {
   type PlacementQuestion,
   type PlacementResult,
 } from "@/lib/language-api";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import type { LanguageContext } from "./language-studio";
 import styles from "./language-studio.module.css";
 
@@ -24,6 +25,7 @@ export function LanguageGamificationPanel({ ctx }: { ctx: LanguageContext }) {
   const [qIdx, setQIdx] = useState(0);
   const [answers, setAnswers] = useState<Array<{ level: string; correct: boolean }>>([]);
   const [placementResult, setPlacementResult] = useState<PlacementResult | null>(null);
+  const { isOffline } = useOfflineMode();
 
   async function handleClaimQuest(questId: string) {
     setBusy(questId);
@@ -141,7 +143,13 @@ export function LanguageGamificationPanel({ ctx }: { ctx: LanguageContext }) {
                 Ouvrir un coffre ({g.unopened_chests})
               </button>
             )}
-            <button type="button" className={styles.btn} onClick={() => void launchPlacement()} disabled={busy !== null}>
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => void launchPlacement()}
+              disabled={busy !== null || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+            >
               {busy === "placement" ? <LoaderCircle size={15} className="spin" /> : <Compass size={15} />}
               Test de positionnement CECRL
             </button>
@@ -159,9 +167,22 @@ export function LanguageGamificationPanel({ ctx }: { ctx: LanguageContext }) {
             <h3 className={styles.sectionTitle}>
               Test de positionnement · Palier {placementQs[qIdx].level}
             </h3>
-            <span className={styles.tileMeta}>
-              {qIdx + 1} / {placementQs.length}
-            </span>
+            <div className={styles.row}>
+              <span className={styles.tileMeta}>
+                {qIdx + 1} / {placementQs.length}
+              </span>
+              <button
+                type="button"
+                className={styles.btnGhost}
+                onClick={() => {
+                  setPlacementQs(null);
+                  setAnswers([]);
+                  setQIdx(0);
+                }}
+              >
+                <X size={14} aria-hidden="true" /> Abandonner
+              </button>
+            </div>
           </div>
           <div className={styles.wordCard}>
             <span className={styles.wordTranslation}>{placementQs[qIdx].prompt_fr}</span>

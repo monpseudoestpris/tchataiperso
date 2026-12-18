@@ -288,7 +288,9 @@ async def generate_ai_presentation_slides(
     else:
         chosen_model = default_model
 
-    if not settings or getattr(settings, "demo_mode", False) or not has_llm_access(settings, chosen_model):
+    from .offline_mode import is_offline_mode
+
+    if not settings or getattr(settings, "demo_mode", False) or is_offline_mode(settings) or not has_llm_access(settings, chosen_model):
         return fallback_ai_slides(content, clean_title, clean_topic, model, created_at_str, sources)
 
     system_prompt = (

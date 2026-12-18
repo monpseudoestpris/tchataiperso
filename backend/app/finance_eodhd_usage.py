@@ -160,8 +160,12 @@ def _int_or_none(val: Any) -> int | None:
 
 async def fetch_eodhd_account_usage(settings: Settings, *, force: bool = False) -> dict[str, Any] | None:
     """Lit la consommation réelle du compte EODHD via `/api/user` (cache 60 s, sans coût de quota)."""
+    from .offline_mode import is_offline_mode
+
     if settings.demo_mode or not settings.enabled(settings.eod_historical_data_key):
         return None
+    if is_offline_mode(settings):
+        return _USER_CACHE["data"] if isinstance(_USER_CACHE.get("data"), dict) else None
     now = time.time()
     if not force and _USER_CACHE["data"] is not None and now - float(_USER_CACHE["ts"]) < _USER_CACHE_TTL_SEC:
         return _USER_CACHE["data"]

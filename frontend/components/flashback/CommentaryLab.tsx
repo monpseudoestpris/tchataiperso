@@ -46,6 +46,7 @@ import cStyles from "./CommentaryLab.module.css";
 import { CommentaryDocumentCard } from "./CommentaryDocumentCard";
 import { formatHistoryDate } from "./GenerationHistoryPicker";
 import { RichMarkdownMath } from "./RichMarkdownMath";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./StudioShell.module.css";
 
 const MEDIA_LABELS: Record<CommentaryMediaType, string> = {
@@ -142,6 +143,7 @@ function CommentaryLabScoped({
 
   const topicsBusy = topicsTask.status === "running";
   const createBusy = sessionTask.status === "running";
+  const { isOffline } = useOfflineMode();
 
   const topics =
     localTopics ?? (topicsTask.status === "success" && topicsTask.data ? topicsTask.data.topics : []);
@@ -694,7 +696,8 @@ function CommentaryLabScoped({
               <button
                 type="button"
                 className={styles.btnSecondary}
-                disabled={topicsBusy}
+                disabled={topicsBusy || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={() => handleProposeTopics(topics.length > 0)}
               >
                 {topicsBusy ? (
@@ -752,7 +755,8 @@ function CommentaryLabScoped({
               <button
                 type="button"
                 className={styles.btnPrimary}
-                disabled={!effectiveSubjectTitle || createBusy}
+                disabled={!effectiveSubjectTitle || createBusy || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 onClick={handleCreateSession}
               >
                 {createBusy ? (
@@ -873,7 +877,8 @@ function CommentaryLabScoped({
                 type="button"
                 className={styles.btnPrimary}
                 onClick={() => void handleCreateFlashcards()}
-                disabled={actionBusy === "flashcards"}
+                disabled={actionBusy === "flashcards" || isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               >
                 {actionBusy === "flashcards" ? (
                   <Loader2 size={14} className={styles.spin} aria-hidden="true" />
@@ -1001,7 +1006,8 @@ function CommentaryLabScoped({
                   type="button"
                   className={styles.btnPrimary}
                   onClick={() => void handleCompleteSession()}
-                  disabled={actionBusy !== null}
+                  disabled={actionBusy !== null || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   {actionBusy === "complete" ? (
                     <Loader2 size={14} className={styles.spin} aria-hidden="true" />
@@ -1169,12 +1175,12 @@ function CommentaryLabScoped({
                     <textarea
                       className={styles.textInput}
                       rows={3}
-                      placeholder="Rédige ta réponse ou ta précision (Ctrl+Entrée pour envoyer)…"
+                      placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Rédige ta réponse ou ta précision (Ctrl+Entrée pour envoyer)…"}
                       value={answerDraft}
-                      disabled={actionBusy !== null}
+                      disabled={actionBusy !== null || isOffline}
                       onChange={(e) => updateAnswerDraft(e.target.value)}
                       onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.code === "Enter") {
+                        if ((e.ctrlKey || e.metaKey) && e.code === "Enter" && !isOffline) {
                           e.preventDefault();
                           void handleSubmitReply();
                         }
@@ -1186,7 +1192,8 @@ function CommentaryLabScoped({
                         <button
                           type="button"
                           className={styles.btnSecondary}
-                          disabled={actionBusy !== null}
+                          disabled={actionBusy !== null || isOffline}
+                          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                           onClick={() => void handleAssist("hint")}
                         >
                           <Lightbulb size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -1195,7 +1202,8 @@ function CommentaryLabScoped({
                         <button
                           type="button"
                           className={styles.btnSecondary}
-                          disabled={actionBusy !== null}
+                          disabled={actionBusy !== null || isOffline}
+                          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                           onClick={() => void handleAssist("reveal_answer")}
                         >
                           <Eye size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -1217,7 +1225,8 @@ function CommentaryLabScoped({
                         <button
                           type="button"
                           className={styles.btnPrimary}
-                          disabled={!answerDraft.trim() || actionBusy !== null}
+                          disabled={!answerDraft.trim() || actionBusy !== null || isOffline}
+                          title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                           onClick={() => void handleSubmitReply()}
                         >
                           {actionBusy === "reply" ? (

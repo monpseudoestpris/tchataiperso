@@ -194,6 +194,9 @@ async def safe_stream_get(
     allowed_schemes: tuple[str, ...] = ("http", "https"),
 ) -> tuple[str, int, httpx.Headers, bytes, str | None]:
     """Fetch an external URL with hop-by-hop SSRF validation before connecting and a strict byte cap."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(None, "la récupération d'URL externe")
     is_mock_transport = isinstance(getattr(client, "_transport", None), httpx.MockTransport)
     effective_strict_dns = (resolve_dns and not is_mock_transport) if strict_dns is None else bool(strict_dns)
     current_url = validate_web_url(
@@ -354,6 +357,9 @@ async def fetch_and_parse_web_url(
     Fetches a web page or file at raw_url, parses its content, and returns:
     (filename, content_bytes, mime_type, extracted_text, extraction_dict)
     """
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la lecture de page web externe")
     parsed = validate_web_url(raw_url, allow_private=allow_private)
     clean_url = parsed.geturl()
     domain = parsed.hostname or ""

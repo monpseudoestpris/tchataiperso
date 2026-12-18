@@ -5,6 +5,22 @@
   min-width: 0;
 }
 
+.pocketsHeaderStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.barSectionLabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  margin-right: 4px;
+  user-select: none;
+}
+
 .pocketsBar {
   display: flex;
   flex-wrap: wrap;
@@ -12,8 +28,8 @@
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, #2563eb 24%, var(--border-subtle));
+  background: color-mix(in srgb, #2563eb 5%, var(--bg-surface));
 }
 
 .pocketPill {
@@ -21,26 +37,94 @@
   align-items: center;
   gap: 7px;
   padding: 7px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-subtle);
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #2563eb 26%, var(--border-subtle));
+  background: var(--bg-surface);
   color: var(--ink-primary);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  min-height: 36px;
-  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+  min-height: 34px;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
 }
 
 .pocketPill:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
+  background: color-mix(in srgb, #2563eb 10%, var(--bg-surface));
+  border-color: color-mix(in srgb, #2563eb 48%, var(--border-subtle));
 }
 
 .pocketPillActive {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-ink);
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.pocketPillActive .pocketMeta {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.pocketPillActive .pocketTypeTag {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+.actionsBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.actionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong, var(--border-subtle));
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 33px;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, opacity 140ms ease-out;
+}
+
+.actionBtn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--ink-muted);
+}
+
+.actionBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.actionBtnAccent {
+  background: color-mix(in srgb, #059669 12%, var(--bg-surface));
+  border-color: color-mix(in srgb, #059669 40%, var(--border-subtle));
+  color: #047857;
+}
+
+:global(:root[data-theme="dark"]) .actionBtnAccent,
+:global(:root[data-theme="obsidian"]) .actionBtnAccent,
+:global(:root[data-theme="midnight"]) .actionBtnAccent,
+:global(:root[data-theme="forest"]) .actionBtnAccent,
+:global(:root[data-theme="slate"]) .actionBtnAccent,
+:global(:root[data-theme="coffee"]) .actionBtnAccent,
+:global(:root[data-theme="cyber"]) .actionBtnAccent {
+  color: #6ee7b7;
+}
+
+.actionBtnAccent:hover:not(:disabled) {
+  background: color-mix(in srgb, #059669 20%, var(--bg-surface));
+  border-color: #059669;
 }
 
 .pocketMeta {

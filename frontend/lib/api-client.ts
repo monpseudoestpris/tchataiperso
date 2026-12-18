@@ -48,9 +48,14 @@ export async function responseError(response: Response): Promise<ApiError> {
   return new ApiError(detail, response.status);
 }
 
+import { readOfflineMode } from "./offline-mode-store";
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  if (readOfflineMode() && path !== "/system/offline-mode") {
+    headers.set("X-Clair-Offline", "1");
+  }
   const response = await fetch(`/api${path}`, { ...init, headers, cache: "no-store" });
   if (!response.ok) throw await responseError(response);
   if (response.status === 204) return undefined as T;

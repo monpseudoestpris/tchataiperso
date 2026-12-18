@@ -749,14 +749,17 @@ class RenderComicRequest(BaseModel):
 SOUND_OUTPUT_FORMATS_ALLOWED = {
     "mp3_44100_128",
     "mp3_44100_192",
+    "mp3_48000_192",
     "mp3_44100_96",
     "mp3_44100_64",
     "pcm_44100",
+    "wav_48000",
+    "wav_24000",
 }
 
 
 class CreateSound(BaseModel):
-    prompt: str = Field(min_length=1, max_length=4100)
+    prompt: str = Field(min_length=1, max_length=8000)
     sound_type: str = Field(default="sound_effect", max_length=30)
     duration_seconds: float | None = Field(default=None, ge=0.5, le=300.0)
     prompt_influence: float | None = Field(default=0.3, ge=0.0, le=1.0)
@@ -764,12 +767,20 @@ class CreateSound(BaseModel):
     loop: bool = False
     instrumental: bool | None = None
     model_id: str | None = Field(default=None, max_length=50)
+    negative_prompt: str | None = Field(default=None, max_length=1000)
+    lyrics: str | None = Field(default=None, max_length=4000)
+    seed: int | None = Field(default=None, ge=0, le=2147483647)
+    voice_name: str | None = Field(default=None, max_length=40)
+    voice_name_b: str | None = Field(default=None, max_length=40)
+    speaker_mode: str | None = Field(default=None, max_length=20)
+    tone: str | None = Field(default=None, max_length=160)
+    language_code: str | None = Field(default="fr-FR", max_length=16)
 
     @field_validator("sound_type")
     @classmethod
     def validate_sound_type(cls, value: str) -> str:
         cleaned = value.strip().lower()
-        if cleaned not in {"sound_effect", "music"}:
+        if cleaned not in {"sound_effect", "music", "voice"}:
             return "sound_effect"
         return cleaned
 
@@ -789,21 +800,51 @@ class CreateSound(BaseModel):
             raise ValueError(f"Format audio non pris en charge : {cleaned}")
         return cleaned
 
+    @field_validator("speaker_mode")
+    @classmethod
+    def normalize_speaker_mode(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().lower()
+        return "dialogue" if cleaned == "dialogue" else "single"
+
+    @field_validator("language_code")
+    @classmethod
+    def validate_language_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return "fr-FR"
+        cleaned = value.strip()
+        if not cleaned:
+            return "fr-FR"
+        if not re.fullmatch(r"[a-z]{2,3}-[A-Z]{2}", cleaned):
+            raise ValueError("Code de langue audio invalide (attendu : ll-RR, ex. fr-FR)")
+        return cleaned
+
+    @model_validator(mode="after")
+    def enforce_non_voice_prompt_cap(self) -> "CreateSound":
+        if self.sound_type != "voice" and len(self.prompt) > 4100:
+            raise ValueError("Le prompt sonore/musical ne doit pas dépasser 4100 caractères")
+        return self
+
 
 class ImproveSoundPrompt(BaseModel):
-    prompt: str = Field(min_length=1, max_length=4100)
+    prompt: str = Field(min_length=1, max_length=8000)
     sound_type: str = Field(default="sound_effect", max_length=30)
     model: str | None = Field(default=None, max_length=150)
+    model_id: str | None = Field(default=None, max_length=50)
     style_keywords: str | None = Field(default=None, max_length=500)
     duration_hint: float | None = Field(default=None, ge=0.5, le=300.0)
     loop: bool = False
     instrumental: bool | None = None
+    speaker_mode: str | None = Field(default=None, max_length=20)
+    tone: str | None = Field(default=None, max_length=160)
+    language_code: str | None = Field(default=None, max_length=16)
 
     @field_validator("sound_type")
     @classmethod
     def validate_sound_type(cls, value: str) -> str:
         cleaned = value.strip().lower()
-        if cleaned not in {"sound_effect", "music"}:
+        if cleaned not in {"sound_effect", "music", "voice"}:
             return "sound_effect"
         return cleaned
 
@@ -818,6 +859,31 @@ class ImproveSoundPrompt(BaseModel):
     @field_validator("model", "style_keywords")
     @classmethod
     def sanitize_optional_str(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class GenerateMusicLyrics(BaseModel):
+    prompt: str = Field(min_length=1, max_length=4100)
+    duration_seconds: float | None = Field(default=None, ge=10.0, le=300.0)
+    model: str | None = Field(default=None, max_length=150)
+    existing_lyrics: str | None = Field(default=None, max_length=4000)
+    revision_note: str | None = Field(default=None, max_length=500)
+    language: str | None = Field(default=None, max_length=40)
+
+    @field_validator("prompt")
+    @classmethod
+    def trim_lyrics_prompt(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("L'idée musicale ne peut pas être vide")
+        return value
+
+    @field_validator("model", "existing_lyrics", "revision_note", "language")
+    @classmethod
+    def sanitize_optional_lyrics_fields(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = value.strip()

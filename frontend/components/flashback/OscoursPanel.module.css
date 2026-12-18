@@ -502,3 +502,149 @@
   border: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.35));
   background: var(--bg-panel, rgba(255, 255, 255, 0.75));
 }
+
+.diagnosticIntroCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.05rem 1.15rem;
+  border-radius: var(--radius-md, 14px);
+  border: 1px solid var(--accent-primary, var(--accent, #7c3aed));
+  background: var(--accent-soft-bg, rgba(124, 58, 237, 0.08));
+}
+
+.diagnosticIntroTop {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.diagnosticBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  align-self: flex-start;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--bg-panel, #fff);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.32));
+  color: var(--accent-primary, var(--accent, #7c3aed));
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.diagnosticTitle {
+  margin: 0.1rem 0 0;
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: var(--ink-primary, #0f172a);
+}
+
+.diagnosticSub {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.48;
+  color: var(--ink-secondary, #475569);
+}
+
+.diagnosticIntroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.diagnosticCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.1rem 1.2rem;
+  border-radius: var(--radius-md, 14px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.35));
+  background: var(--bg-panel, rgba(255, 255, 255, 0.95));
+}
+
+.diagnosticConceptPill {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-primary, #0f172a);
+}
+
+.diagnosticQuestion {
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink-primary, #0f172a);
+}
+
+.diagnosticDontKnowBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.72rem 1rem;
+  border-radius: 12px;
+  border: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.55));
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.08));
+  color: var(--ink-secondary, #475569);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.diagnosticDontKnowBtn:hover {
+  border-color: var(--accent-primary, var(--accent, #7c3aed));
+  color: var(--ink-primary, #0f172a);
+}
+
+.verdictAllGood {
+  border-color: var(--status-ok-border, rgba(16, 185, 129, 0.55));
+}
+
+.verdictPartial {
+  border-color: var(--accent-primary, var(--accent, #7c3aed));
+}
+
+.verdictFromScratch {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.diagnosticPillGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.conceptPillOk {
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  background: var(--status-ok-bg, rgba(16, 185, 129, 0.14));
+  color: var(--status-ok-ink, #047857);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.conceptPillWeak {
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.diagnosticReviewList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.diagnosticReviewItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.06));
+}

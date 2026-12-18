@@ -10,6 +10,7 @@ import {
   type FinanceWatchlistMeta,
   type SupportedExchangeInfo,
 } from "@/lib/api";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 const PAGE_STEP = 60;
 const PRIMARY_BROWSER_CODES = new Set(["EUFUND", "PA", "US", "XETRA", "LSE", "CC"]);
@@ -39,6 +40,7 @@ export function FinanceEufundBrowser({
   onClose: () => void;
 }) {
   const [exchange, setExchange] = useState<string>("EUFUND");
+  const { isOffline } = useOfflineMode();
   const [query, setQuery] = useState("");
   const [currency, setCurrency] = useState("");
   const [country, setCountry] = useState("");
@@ -189,12 +191,14 @@ export function FinanceEufundBrowser({
           <button
             type="button"
             className="finance-tf-btn finance-stmt-refresh-btn"
-            disabled={loading}
+            disabled={loading || isOffline}
             onClick={() => void loadCatalog({ offset: 0, append: false, refresh: true })}
             title={
-              exchange === "ALL"
-                ? "Re-télécharger tous les marchés configurés depuis EODHD"
-                : `Re-télécharger la liste complète ${exchange} depuis EODHD`
+              isOffline
+                ? OFFLINE_DISABLED_REASON
+                : exchange === "ALL"
+                  ? "Re-télécharger tous les marchés configurés depuis EODHD"
+                  : `Re-télécharger la liste complète ${exchange} depuis EODHD`
             }
           >
             <RefreshCw size={12} className={loading ? "spin" : ""} />
@@ -348,8 +352,8 @@ export function FinanceEufundBrowser({
             type="button"
             className={`finance-tf-btn ${liveSource ? "active" : ""}`}
             onClick={() => void handleLiveSearch()}
-            disabled={liveSearching}
-            title="Interroger l'API EODHD /api/search?type=fund en direct (utile pour un ISIN précis)"
+            disabled={liveSearching || isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : "Interroger l'API EODHD /api/search?type=fund en direct (utile pour un ISIN précis)"}
           >
             {liveSearching ? <LoaderCircle size={12} className="spin" /> : <Globe size={12} />}
             <span>Recherche EODHD (type=fund)</span>
@@ -380,7 +384,8 @@ export function FinanceEufundBrowser({
               type="button"
               className="finance-tf-btn"
               onClick={() => void handleLiveSearch()}
-              disabled={liveSearching}
+              disabled={liveSearching || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             >
               {liveSearching ? <LoaderCircle size={12} className="spin" /> : <Globe size={12} />}
               <span>Tester la recherche en direct EODHD (type=fund)</span>

@@ -157,6 +157,11 @@ async def _resolve_and_ensure_benchmark(
             if len(get_stored_eod_bars(db_path, canon)) >= 40:
                 return canon, label
 
+        from ..offline_mode import is_offline_mode
+
+        if is_offline_mode(settings):
+            return None, "Équipondéré univers"
+
         if not settings.demo_mode:
             import httpx
 

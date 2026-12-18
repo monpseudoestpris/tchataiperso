@@ -26,7 +26,7 @@ import {
   type YoutubeTranscriptAction,
 } from "@/components/chat-attachment-analysis";
 import { VideoLibraryModal } from "@/components/video-library-modal";
-import { QuitAppModal } from "@/components/quit-app-modal";
+import { QuitAppButton, QuitAppModal } from "@/components/quit-app-modal";
 import {
   buildYoutubeActionPrompt,
   isYoutubeUrl,
@@ -74,6 +74,12 @@ import {
   type ReasoningEffortLevel,
 } from "@/components/reasoning-effort-control";
 import { QuickThemeToggle } from "@/components/quick-theme-toggle";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import {
+  OFFLINE_DISABLED_REASON,
+  hydrateOfflineModeFromServer,
+  useOfflineMode,
+} from "@/lib/offline-mode";
 import { SidebarCreativityPotentiometer } from "@/components/sidebar-creativity-potentiometer";
 import { WebPageModal } from "@/components/web-page-modal";
 import { VisualDocModal } from "@/components/visual-doc-modal";
@@ -1460,7 +1466,7 @@ export function ChatApp() {
   const [imageStudioInitialId, setImageStudioInitialId] = useState<string | null>(null);
   const [soundStudioOpen, setSoundStudioOpen] = useState(false);
   const [soundStudioPrompt, setSoundStudioPrompt] = useState("");
-  const [soundStudioInitialTab, setSoundStudioInitialTab] = useState<"effects" | "music" | "library">("effects");
+  const [soundStudioInitialTab, setSoundStudioInitialTab] = useState<"effects" | "music" | "voice" | "library">("effects");
   const [studyModalOpen, setStudyModalOpen] = useState(false);
   const [studyModalCourseText, setStudyModalCourseText] = useState("");
   const [multiAgentActive, setMultiAgentActive] = useState(false);
@@ -1549,6 +1555,7 @@ export function ChatApp() {
   const [topicNotice, setTopicNotice] = useState<string | null>(null);
   const [toolsModalOpen, setToolsModalOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const { isOffline } = useOfflineMode();
   const [embeddedStudio, setEmbeddedStudio] = useState<"notes" | "code" | "language" | null>(null);
   const [presentationStudioOpen, setPresentationStudioOpen] = useState(false);
   const [presentationInitialId, setPresentationInitialId] = useState<string | null>(null);
@@ -1866,6 +1873,10 @@ export function ChatApp() {
       togglePauseSpeech();
       return;
     }
+    if (isOffline) {
+      setError(OFFLINE_DISABLED_REASON);
+      return;
+    }
     void speakMessageContent(msg.id, msg.content);
   }
 
@@ -2046,6 +2057,7 @@ export function ChatApp() {
       api<Skill[]>("/skills", { signal }).catch(() => [] as Skill[]),
       fetchTopics().catch(() => [] as TopicSpace[]),
     ]);
+    hydrateOfflineModeFromServer(settings.offline_mode);
     setConfig(settings); setModel(resolveStartupDefaultModel(settings.models, settings.default_model)); setConversations(chats); setMemories(savedMemories); setSkills(userSkills); setTopics(topicsList);
     void loadFamily(signal);
   }
@@ -2084,6 +2096,7 @@ export function ChatApp() {
           fetchTopics().catch(() => [] as TopicSpace[]),
         ]);
         if (!active) return;
+        hydrateOfflineModeFromServer(settings.offline_mode);
         setConfig(settings); setModel(resolveStartupDefaultModel(settings.models, settings.default_model)); setConversations(chats); setMemories(savedMemories); setSkills(userSkills); setTopics(topicsList);
         void loadFamily(controller.signal);
       }).catch(err => {
@@ -2150,7 +2163,7 @@ export function ChatApp() {
   const isCurrentStreaming = Boolean(conversation?.id && streamingConversationIds.includes(conversation.id));
   const working = busy !== null && busy !== "send";
   const needsVision = attachments.some(file => file.mime_type.startsWith("image/") && !file.has_extraction) && !config?.demo_mode && !config?.models.find(item => item.id === model)?.vision;
-  const canSend = !!config && !working && !isCurrentStreaming && config.features.chat && !needsVision && (!!draft.trim() || attachments.length > 0);
+  const canSend = !!config && !isOffline && !working && !isCurrentStreaming && config.features.chat && !needsVision && (!!draft.trim() || attachments.length > 0);
 
   const currentModelInfo = useMemo(() => config?.models.find(item => item.id === model), [config?.models, model]);
   const currentModelPriceTag = useMemo(() => {
@@ -2199,6 +2212,7 @@ export function ChatApp() {
     }
 
     const newConfig = await api<Config>("/config");
+    hydrateOfflineModeFromServer(newConfig.offline_mode);
     completeCatalogRefresh(newConfig.models ?? [], "llm");
     completeCatalogRefresh(newConfig.image_models ?? [], "image");
     setConfig(newConfig);
@@ -2504,7 +2518,7 @@ export function ChatApp() {
     setSidebarOpen(false);
   }
 
-  function openSoundStudio(seedPrompt = "", tab: "effects" | "music" | "library" = "effects") {
+  function openSoundStudio(seedPrompt = "", tab: "effects" | "music" | "voice" | "library" = "effects") {
     setSoundStudioPrompt(seedPrompt);
     setSoundStudioInitialTab(tab);
     setSoundStudioOpen(true);
@@ -2632,7 +2646,7 @@ export function ChatApp() {
         break;
       }
       case "sound": {
-        const sTab = action.tab === "effects" || action.tab === "music" || action.tab === "library"
+        const sTab = action.tab === "effects" || action.tab === "music" || action.tab === "voice" || action.tab === "library"
           ? action.tab
           : "music";
         openSoundStudio(action.prompt ?? "", sTab);
@@ -3952,9 +3966,9 @@ export function ChatApp() {
             <button
               type="button"
               className="history-autoclassify-btn"
-              disabled={working}
+              disabled={working || isOffline}
               onClick={() => void classifyAllConversations()}
-              title="Générer automatiquement les titres, thèmes et mots-clés manquants (Mistral Small)"
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Générer automatiquement les titres, thèmes et mots-clés manquants (Mistral Small)"}
               aria-label="Classer automatiquement les discussions"
             >
               {busy === "classify-all" ? <LoaderCircle size={12} className="spin" /> : <WandSparkles size={12} />}
@@ -4447,6 +4461,14 @@ export function ChatApp() {
 
           {/* Bascule 1-clic vers HTTPS (:3443) si ouvert en HTTP sur le réseau local */}
           <LanHttpsSwitchButton httpsPort={config?.jarvis?.https_port} variant="topbar" />
+
+          {/* Interrupteur explicite Mode Hors-Ligne */}
+          <OfflineModeToggle variant="topbar" />
+
+          {/* Bouton bien visible : Quitter proprement (sauvegarde & arrêt sûr des BDDs) */}
+          {user.is_admin && (
+            <QuitAppButton variant="topbar" onClick={() => setQuitAppModalOpen(true)} />
+          )}
 
           {/* Bascule rapide Clair / Sombre */}
           <QuickThemeToggle />
@@ -5112,10 +5134,10 @@ export function ChatApp() {
                   }
                 }}
                 onKeyDown={composerKeyDown}
-                placeholder={activeVisualDocs.length > 0 ? `Posez une question sur « ${activeVisualDocs[0].title} » (symbole, carte, mise en place, exception de règle)…` : financeMode ? "Posez une question Finance (ex. actions françaises Piotroski > 5 et RSI < 40, ma watchlist, dossier Air Liquide)…" : codeMode ? "Décrivez l’application, le script ou le projet multi-fichiers à coder dans le Canvas…" : deepSearch ? "Quel sujet voulez-vous explorer en profondeur avec SearXNG ?" : learnMode ? "Sur quel sujet ou compétence souhaitez-vous concevoir un cours complet ?" : "Une question, une idée, tapez / pour lancer un outil (/presentation, /pages, /finance, /youtube…) ou @ pour une compétence…"}
+                placeholder={isOffline ? "Mode Hors-Ligne actif — Consultez vos discussions, Cours, Flashcards, Finances et Deuxième Cerveau, ou repassez en ligne pour discuter avec l'IA." : activeVisualDocs.length > 0 ? `Posez une question sur « ${activeVisualDocs[0].title} » (symbole, carte, mise en place, exception de règle)…` : financeMode ? "Posez une question Finance (ex. actions françaises Piotroski > 5 et RSI < 40, ma watchlist, dossier Air Liquide)…" : codeMode ? "Décrivez l’application, le script ou le projet multi-fichiers à coder dans le Canvas…" : deepSearch ? "Quel sujet voulez-vous explorer en profondeur avec SearXNG ?" : learnMode ? "Sur quel sujet ou compétence souhaitez-vous concevoir un cours complet ?" : "Une question, une idée, tapez / pour lancer un outil (/presentation, /pages, /finance, /youtube…) ou @ pour une compétence…"}
                 rows={2}
                 maxLength={20000}
-                disabled={working || !config}
+                disabled={working || !config || isOffline}
                 aria-describedby="composer-hint"
               />
               {pendingQaPrompt && !focusDiscussionOpen && (
@@ -5184,7 +5206,7 @@ export function ChatApp() {
                   </div>
                 </div>
               )}
-              <div className="composer-toolbar"><div className="composer-tools"><div className="composer-attach-wrapper" ref={attachMenuRef}><input className="sr-only" type="file" ref={docInputRef} multiple accept=".txt,.md,.csv,.json,.pdf,.docx,image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "ocr")} tabIndex={-1} /><input className="sr-only" type="file" ref={visionInputRef} multiple accept="image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "vision")} tabIndex={-1} /><IconButton label="Joindre un document ou analyser une image" aria-expanded={attachMenuOpen} aria-haspopup="menu" disabled={working || !config} onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(prev => !prev); }}><Paperclip size={19} /></IconButton>{attachMenuOpen && <div className="composer-attach-popover" role="menu" onMouseDown={e => e.stopPropagation()}><div className="attach-popover-header"><span className="attach-popover-title">Joindre une pièce</span></div><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); docInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-doc"><FileText size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document (Mistral OCR)</span><span className="attach-item-desc">PDF, Word, scans, tableaux — extraction structurée & fidèle</span></div></button><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); visionInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-vision"><Eye size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Image (Vision IA détaillée)</span><span className="attach-item-desc">Photos, infographies, schémas — analyse visuelle exhaustive</span></div></button>{visualDocsModuleEnabled && <button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(false); setVisualDocModalInitialId(null); setVisualDocModalTab("ingest"); setVisualDocModalOpen(true); }}><span className="attach-popover-icon is-doc"><BookOpen size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document illustré (Règle / Manuel)</span><span className="attach-item-desc">PDF ou photos — Mistral OCR + schémas WebP &amp; citations [p. X]</span></div></button>}</div>}</div><IconButton label="Analyser un lien web ou vidéo YouTube (URL)" disabled={working || !config} onClick={() => { setUrlError(""); setUrlInputValue(""); setShowUrlModal(true); }}><Link2 size={19} /></IconButton><span className="tool-divider" /><GoogleQuickModelsBar models={config?.models ?? []} currentModel={model} serverDefaultModel={config?.default_model} reasoningEffort={effectiveReasoningEffort} inheritedReasoningEffort={inheritedReasoningEffort} disabled={!config || working} onSelectModel={(selectedId) => { void changeModel(selectedId); }} onChangeReasoningEffort={commitReasoningEffort} onOpenAllModels={() => setModelModalOpen(true)} /><span className="tool-divider" /><button type="button" className={`tool-button web-trigger ${effectiveWebMode !== "off" && !deepSearch && !learnMode ? "active" : ""} ${effectiveWebMode === "auto" && !deepSearch && !learnMode ? "web-auto" : ""} ${effectiveWebMode === "always" && !deepSearch && !learnMode ? "web-always" : ""} ${effectiveWebMode === "off" && !deepSearch && !learnMode ? "web-off" : ""}`} disabled={working || !isWebSearchAvailable} aria-pressed={effectiveWebMode !== "off" && !deepSearch && !learnMode} title={webSearchTooltip} aria-describedby={showDuckDuckGoNotice ? "web-search-hint" : undefined} onClick={() => { if (deepSearch || learnMode) { setDeepSearch(false); setLearnMode(false); setWebSearchMode("auto"); return; } setWebSearchMode(current => { if (current === "auto") return "always"; if (current === "always") return "off"; return "auto"; }); }}><Globe2 size={16} /><span>Web</span>{effectiveWebMode === "auto" && !deepSearch && !learnMode && <span className="auto-badge" title="Décision automatique par agent rapide">Auto</span>}{effectiveWebMode === "always" && !deepSearch && !learnMode && <Check size={12} />}</button>{deepSearchModuleEnabled && <button type="button" className={`tool-button deepsearch-trigger ${deepSearch ? "active" : ""}`} disabled={working || !isWebSearchAvailable} aria-pressed={deepSearch} title={isWebSearchAvailable ? "DeepSearch : recherche large multi-requêtes via SearXNG et grand rapport d’analyse approfondi" : webSearchTooltip} onClick={() => { setDeepSearch(old => { if (!old) setLearnMode(false); return !old; }); }}><Compass size={16} /><span>DeepSearch</span>{deepSearch && <Check size={12} />}</button>}<button type="button" className={`tool-button codecanvas-trigger ${codeMode ? "active" : ""}`} disabled={working || !config} aria-pressed={codeMode} title="Mode Code Canvas : générer une application ou un projet multi-fichiers dans l’éditeur interactif avec téléchargement .zip" onClick={toggleCodeMode}><Code2 size={16} /><span>Code · Canvas</span>{codeMode && <Check size={12} />}</button>{financeModuleEnabled && <button type="button" className={`tool-button finance-trigger ${financeMode ? "active" : ""}`} disabled={working || !config} aria-pressed={financeMode} title="Mode Finances & Screener : forcer l'accès direct à tout votre entrepôt boursier (Screener, Piotroski, RSI, IsoPressure, dossiers, watchlists, MOAT, rapports)" onClick={() => setFinanceMode(old => !old)}><TrendingUp size={16} /><span>Finance</span>{financeMode && <Check size={12} />}</button>}<button type="button" className={`tool-button followup-trigger ${followupQuestionsEnabled ? "active" : ""}`} disabled={working || !config} aria-pressed={followupQuestionsEnabled} title="Relances auto : proposer en fin de message au moins 5 questions, affirmations ou réponses pour continuer (désactivé par défaut)" onClick={() => setFollowupQuestionsEnabled(old => !old)}><Sparkles size={16} /><span>Relances</span>{followupQuestionsEnabled && <Check size={12} />}</button></div><div className="composer-submit"><VoiceSettingsMenu disabled={!config} ttsEnabled={Boolean(config?.features?.tts)} voices={config?.voice?.voices ?? []} tones={config?.voice?.tones} selectedVoice={ttsVoice} selectedTone={ttsTone} playbackSpeed={ttsSpeed} autoReadEnabled={autoReadEnabled} isSpeaking={Boolean(speakingMessageId)} isPaused={isSpeechPaused} onSelectVoice={handleSelectVoice} onSelectTone={handleSelectTone} onSelectSpeed={handleSelectSpeed} onToggleAutoRead={handleToggleAutoRead} onTogglePause={togglePauseSpeech} onStopSpeaking={stopSpeech} /><VoiceRecorderButton disabled={working || !config} sttEnabled={Boolean(config?.features?.stt)} sttProvider={config?.voice?.stt_provider} onTranscribed={handleVoiceTranscript} onError={setError} /><button type="button" className="voice-icon-btn" disabled={!config} onClick={() => setFocusDiscussionOpen(true)} title="Mode Discussion plein écran (texte en grand format + micro animé)" aria-label="Activer le Mode Discussion plein écran"><Maximize2 size={16} /></button><button type="button" className="voice-icon-btn" disabled={!config} onClick={() => setVoiceFullscreenOpen(true)} title="Mode Jarvis (assistant vocal temps réel mains-libres)" aria-label="Activer le Mode Jarvis"><AudioLines size={17} /></button><span className="enter-hint">↵ pour envoyer</span>{isCurrentStreaming ? <button className="send-button stop-button" type="button" onClick={stopCurrentStream} aria-label="Interrompre la génération" title="Interrompre la génération"><Square size={14} fill="currentColor" /></button> : <button className="send-button" type="submit" disabled={!canSend} aria-label="Envoyer le message">{busy === "upload" ? <LoaderCircle size={19} className="spin" /> : <ArrowUp size={20} />}</button>}</div></div>
+              <div className="composer-toolbar"><div className="composer-tools"><div className="composer-attach-wrapper" ref={attachMenuRef}><input className="sr-only" type="file" ref={docInputRef} multiple accept=".txt,.md,.csv,.json,.pdf,.docx,image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "ocr")} tabIndex={-1} /><input className="sr-only" type="file" ref={visionInputRef} multiple accept="image/png,image/jpeg,image/webp" onChange={event => void uploadFiles(event.target.files, "vision")} tabIndex={-1} /><IconButton label={isOffline ? OFFLINE_DISABLED_REASON : "Joindre un document ou analyser une image"} aria-expanded={attachMenuOpen} aria-haspopup="menu" disabled={working || !config || isOffline} onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(prev => !prev); }}><Paperclip size={19} /></IconButton>{attachMenuOpen && <div className="composer-attach-popover" role="menu" onMouseDown={e => e.stopPropagation()}><div className="attach-popover-header"><span className="attach-popover-title">Joindre une pièce</span></div><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); docInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-doc"><FileText size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document (Mistral OCR)</span><span className="attach-item-desc">PDF, Word, scans, tableaux — extraction structurée & fidèle</span></div></button><button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); visionInputRef.current?.click(); setAttachMenuOpen(false); }}><span className="attach-popover-icon is-vision"><Eye size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Image (Vision IA détaillée)</span><span className="attach-item-desc">Photos, infographies, schémas — analyse visuelle exhaustive</span></div></button>{visualDocsModuleEnabled && <button type="button" className="attach-popover-item" role="menuitem" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAttachMenuOpen(false); setVisualDocModalInitialId(null); setVisualDocModalTab("ingest"); setVisualDocModalOpen(true); }}><span className="attach-popover-icon is-doc"><BookOpen size={17} /></span><div className="attach-popover-text"><span className="attach-item-title">Document illustré (Règle / Manuel)</span><span className="attach-item-desc">PDF ou photos — Mistral OCR + schémas WebP &amp; citations [p. X]</span></div></button>}</div>}</div><IconButton label={isOffline ? OFFLINE_DISABLED_REASON : "Analyser un lien web ou vidéo YouTube (URL)"} disabled={working || !config || isOffline} onClick={() => { setUrlError(""); setUrlInputValue(""); setShowUrlModal(true); }}><Link2 size={19} /></IconButton><span className="tool-divider" /><GoogleQuickModelsBar models={config?.models ?? []} currentModel={model} serverDefaultModel={config?.default_model} reasoningEffort={effectiveReasoningEffort} inheritedReasoningEffort={inheritedReasoningEffort} disabled={!config || working || isOffline} onSelectModel={(selectedId) => { void changeModel(selectedId); }} onChangeReasoningEffort={commitReasoningEffort} onOpenAllModels={() => setModelModalOpen(true)} /><span className="tool-divider" /><button type="button" className={`tool-button web-trigger ${effectiveWebMode !== "off" && !deepSearch && !learnMode ? "active" : ""} ${effectiveWebMode === "auto" && !deepSearch && !learnMode ? "web-auto" : ""} ${effectiveWebMode === "always" && !deepSearch && !learnMode ? "web-always" : ""} ${effectiveWebMode === "off" && !deepSearch && !learnMode ? "web-off" : ""}`} disabled={working || !isWebSearchAvailable || isOffline} aria-pressed={effectiveWebMode !== "off" && !deepSearch && !learnMode} title={isOffline ? OFFLINE_DISABLED_REASON : webSearchTooltip} aria-describedby={showDuckDuckGoNotice ? "web-search-hint" : undefined} onClick={() => { if (deepSearch || learnMode) { setDeepSearch(false); setLearnMode(false); setWebSearchMode("auto"); return; } setWebSearchMode(current => { if (current === "auto") return "always"; if (current === "always") return "off"; return "auto"; }); }}><Globe2 size={16} /><span>Web</span>{effectiveWebMode === "auto" && !deepSearch && !learnMode && <span className="auto-badge" title="Décision automatique par agent rapide">Auto</span>}{effectiveWebMode === "always" && !deepSearch && !learnMode && <Check size={12} />}</button>{deepSearchModuleEnabled && <button type="button" className={`tool-button deepsearch-trigger ${deepSearch ? "active" : ""}`} disabled={working || !isWebSearchAvailable || isOffline} aria-pressed={deepSearch} title={isOffline ? OFFLINE_DISABLED_REASON : isWebSearchAvailable ? "DeepSearch : recherche large multi-requêtes via SearXNG et grand rapport d’analyse approfondi" : webSearchTooltip} onClick={() => { setDeepSearch(old => { if (!old) setLearnMode(false); return !old; }); }}><Compass size={16} /><span>DeepSearch</span>{deepSearch && <Check size={12} />}</button>}<button type="button" className={`tool-button codecanvas-trigger ${codeMode ? "active" : ""}`} disabled={working || !config || isOffline} aria-pressed={codeMode} title={isOffline ? OFFLINE_DISABLED_REASON : "Mode Code Canvas : générer une application ou un projet multi-fichiers dans l’éditeur interactif avec téléchargement .zip"} onClick={toggleCodeMode}><Code2 size={16} /><span>Code · Canvas</span>{codeMode && <Check size={12} />}</button>{financeModuleEnabled && <button type="button" className={`tool-button finance-trigger ${financeMode ? "active" : ""}`} disabled={working || !config || isOffline} aria-pressed={financeMode} title={isOffline ? OFFLINE_DISABLED_REASON : "Mode Finances & Screener : forcer l'accès direct à tout votre entrepôt boursier (Screener, Piotroski, RSI, IsoPressure, dossiers, watchlists, MOAT, rapports)"} onClick={() => setFinanceMode(old => !old)}><TrendingUp size={16} /><span>Finance</span>{financeMode && <Check size={12} />}</button>}<button type="button" className={`tool-button followup-trigger ${followupQuestionsEnabled ? "active" : ""}`} disabled={working || !config || isOffline} aria-pressed={followupQuestionsEnabled} title={isOffline ? OFFLINE_DISABLED_REASON : "Relances auto : proposer en fin de message au moins 5 questions, affirmations ou réponses pour continuer (désactivé par défaut)"} onClick={() => setFollowupQuestionsEnabled(old => !old)}><Sparkles size={16} /><span>Relances</span>{followupQuestionsEnabled && <Check size={12} />}</button></div><div className="composer-submit"><VoiceSettingsMenu disabled={!config || isOffline} ttsEnabled={Boolean(config?.features?.tts) && !isOffline} voices={config?.voice?.voices ?? []} tones={config?.voice?.tones} selectedVoice={ttsVoice} selectedTone={ttsTone} playbackSpeed={ttsSpeed} autoReadEnabled={autoReadEnabled} isSpeaking={Boolean(speakingMessageId)} isPaused={isSpeechPaused} onSelectVoice={handleSelectVoice} onSelectTone={handleSelectTone} onSelectSpeed={handleSelectSpeed} onToggleAutoRead={handleToggleAutoRead} onTogglePause={togglePauseSpeech} onStopSpeaking={stopSpeech} /><VoiceRecorderButton disabled={working || !config || isOffline} sttEnabled={Boolean(config?.features?.stt) && !isOffline} sttProvider={config?.voice?.stt_provider} onTranscribed={handleVoiceTranscript} onError={setError} /><button type="button" className="voice-icon-btn" disabled={!config || isOffline} onClick={() => setFocusDiscussionOpen(true)} title={isOffline ? OFFLINE_DISABLED_REASON : "Mode Discussion plein écran (texte en grand format + micro animé)"} aria-label="Activer le Mode Discussion plein écran"><Maximize2 size={16} /></button><button type="button" className="voice-icon-btn" disabled={!config || isOffline} onClick={() => setVoiceFullscreenOpen(true)} title={isOffline ? OFFLINE_DISABLED_REASON : "Mode Jarvis (assistant vocal temps réel mains-libres)"} aria-label="Activer le Mode Jarvis"><AudioLines size={17} /></button><span className="enter-hint">↵ pour envoyer</span>{isCurrentStreaming ? <button className="send-button stop-button" type="button" onClick={stopCurrentStream} aria-label="Interrompre la génération" title="Interrompre la génération"><Square size={14} fill="currentColor" /></button> : <button className="send-button" type="submit" disabled={!canSend} aria-label="Envoyer le message" title={isOffline ? OFFLINE_DISABLED_REASON : "Envoyer le message"}>{busy === "upload" ? <LoaderCircle size={19} className="spin" /> : <ArrowUp size={20} />}</button>}</div></div>
             </form>
             <div className="composer-footnote" id="composer-hint"><span>monClair peut se tromper. Gardez un regard critique sur les réponses.</span><span>Maj + Entrée pour un saut de ligne</span></div>
             </>
@@ -5345,7 +5367,7 @@ export function ChatApp() {
         initialTab={soundStudioInitialTab}
         onClose={() => setSoundStudioOpen(false)}
         onSendToChat={(sound) => {
-          const label = sound.sound_type === "music" ? "Musique" : "Effet sonore";
+          const label = sound.sound_type === "music" ? "Musique" : sound.sound_type === "voice" ? "Voix" : "Effet sonore";
           const tag = `[${label} : ${sound.prompt}](${sound.url})`;
           setDraft(prev => prev ? `${prev}\n\n${tag}` : tag);
           setSoundStudioOpen(false);
@@ -5373,7 +5395,10 @@ export function ChatApp() {
         ttsEnabled={Boolean(config?.features?.tts)}
         onApiKeysUpdated={() => {
           void api<Config>("/config")
-            .then((fresh) => setConfig(fresh))
+            .then((fresh) => {
+              hydrateOfflineModeFromServer(fresh.offline_mode);
+              setConfig(fresh);
+            })
             .catch(() => undefined);
         }}
         onSettingsUpdated={(updated) => {

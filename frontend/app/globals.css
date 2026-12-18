@@ -12950,6 +12950,455 @@ svg { flex-shrink: 0; }
   border-color: rgba(216, 180, 254, 0.25);
 }
 
+/* Google Vertex AI / Lyria / Voice Studio extensions */
+.sound-provider-badge-vertex {
+  background: linear-gradient(135deg, #dbeafe 0%, #e0f2fe 100%) !important;
+  color: #1d4ed8 !important;
+  border-color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .sound-provider-badge-vertex {
+  background: rgba(37, 99, 235, 0.22) !important;
+  color: #93c5fd !important;
+  border-color: rgba(147, 197, 253, 0.35) !important;
+}
+
+.sound-provider-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.sound-provider-pill.is-vertex {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.sound-provider-pill.is-eleven {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+:root[data-theme="dark"] .sound-provider-pill.is-vertex {
+  background: rgba(37, 99, 235, 0.25);
+  color: #93c5fd;
+  border-color: rgba(147, 197, 253, 0.35);
+}
+
+:root[data-theme="dark"] .sound-provider-pill.is-eleven {
+  background: #1e293b;
+  color: #cbd5e1;
+  border-color: #334155;
+}
+
+.sound-studio-badge-voice {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+
+.sound-studio-tab.sound-studio-tab-voice.is-active {
+  color: #0284c7;
+  border-color: #bae6fd;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.15);
+}
+
+:root[data-theme="dark"] .sound-studio-tab.sound-studio-tab-voice.is-active {
+  background: #1e293b;
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.4);
+}
+
+.sound-voice-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #eff6ff 100%);
+  border: 1px solid #bae6fd;
+  margin-bottom: 4px;
+}
+
+:root[data-theme="dark"] .sound-voice-banner {
+  background: linear-gradient(135deg, rgba(12, 74, 110, 0.25) 0%, rgba(30, 58, 138, 0.2) 100%);
+  border-color: rgba(125, 211, 252, 0.3);
+}
+
+.sound-voice-banner-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(2, 132, 199, 0.28);
+}
+
+.sound-voice-banner-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.sound-voice-banner-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.sound-voice-banner-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0c4a6e;
+}
+
+:root[data-theme="dark"] .sound-voice-banner-heading h3 {
+  color: #bae6fd;
+}
+
+.sound-voice-banner-content p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #0369a1;
+}
+
+:root[data-theme="dark"] .sound-voice-banner-content p {
+  color: #7dd3fc;
+}
+
+.sound-studio-btn-improve.is-voice-improve {
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.sound-studio-btn-improve.is-voice-improve:hover:not(:disabled) {
+  background: linear-gradient(135deg, #0369a1 0%, #1d4ed8 100%);
+}
+
+.sound-voice-generate-btn {
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%) !important;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35) !important;
+}
+
+.sound-voice-result-card {
+  border-color: #bae6fd !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%) !important;
+}
+
+:root[data-theme="dark"] .sound-voice-result-card {
+  border-color: rgba(125, 211, 252, 0.3) !important;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%) !important;
+}
+
+.sound-result-badge-voice {
+  background: #e0f2fe !important;
+  color: #0369a1 !important;
+  border-color: #bae6fd !important;
+}
+
+:root[data-theme="dark"] .sound-result-badge-voice {
+  background: rgba(2, 132, 199, 0.25) !important;
+  color: #7dd3fc !important;
+  border-color: rgba(125, 211, 252, 0.35) !important;
+}
+
+.sound-voice-select-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.sound-setting-wide {
+  grid-column: 1 / -1;
+}
+
+.sound-lyrics-textarea {
+  margin-top: 6px;
+  min-height: 76px;
+}
+
+.sound-advanced-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.sound-inline-field {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+:root[data-theme="dark"] .sound-inline-field {
+  color: #94a3b8;
+}
+
+.sound-seed-field {
+  flex: 0 1 180px;
+}
+
+.sound-inline-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+}
+
+:root[data-theme="dark"] .sound-inline-input {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+.sound-generated-lyrics-box {
+  margin-top: 10px;
+  border: 1px solid #ddd6fe;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+:root[data-theme="dark"] .sound-generated-lyrics-box {
+  border-color: rgba(196, 181, 253, 0.25);
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.sound-generated-lyrics-box summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #6d28d9;
+}
+
+:root[data-theme="dark"] .sound-generated-lyrics-box summary {
+  color: #c4b5fd;
+}
+
+.sound-lyrics-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #ddd6fe;
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sound-generated-lyrics-text {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #334155;
+  font-family: inherit;
+}
+
+:root[data-theme="dark"] .sound-generated-lyrics-text {
+  color: #e2e8f0;
+}
+
+.sound-lib-pill-voice.is-active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .sound-lib-pill-voice.is-active {
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #0f172a;
+}
+
+.sound-card-voice {
+  border-color: #bae6fd;
+}
+
+.sound-card-type-badge.is-voice {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+
+:root[data-theme="dark"] .sound-card-type-badge.is-voice {
+  background: rgba(2, 132, 199, 0.22);
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.3);
+}
+
+.sound-card-badge-provider {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+:root[data-theme="dark"] .sound-card-badge-provider {
+  background: #1e293b;
+  color: #94a3b8;
+  border-color: #334155;
+}
+
+.sound-lyrics-workflow-card {
+  border-color: #ddd6fe !important;
+  background: linear-gradient(180deg, #ffffff 0%, #faf5ff 100%) !important;
+}
+
+.sound-lyrics-workflow-card.is-validated {
+  border-color: #86efac !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%) !important;
+}
+
+:root[data-theme="dark"] .sound-lyrics-workflow-card {
+  border-color: rgba(196, 181, 253, 0.3) !important;
+  background: linear-gradient(180deg, #1e293b 0%, rgba(88, 28, 135, 0.14) 100%) !important;
+}
+
+:root[data-theme="dark"] .sound-lyrics-workflow-card.is-validated {
+  border-color: rgba(74, 222, 128, 0.4) !important;
+  background: linear-gradient(180deg, #1e293b 0%, rgba(20, 83, 45, 0.2) 100%) !important;
+}
+
+.sound-lyrics-step-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #6d28d9;
+  border: 1px solid #ddd6fe;
+}
+
+.sound-lyrics-step-pill.is-validated {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+:root[data-theme="dark"] .sound-lyrics-step-pill {
+  background: rgba(124, 58, 237, 0.25);
+  color: #c4b5fd;
+  border-color: rgba(196, 181, 253, 0.35);
+}
+
+:root[data-theme="dark"] .sound-lyrics-step-pill.is-validated {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.35);
+}
+
+.sound-lyrics-revision-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.sound-lyrics-validate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+}
+
+:root[data-theme="dark"] .sound-lyrics-validate-bar {
+  border-top-color: #334155;
+}
+
+.sound-lyrics-validate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #8b5cf6;
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sound-lyrics-validate-btn.is-validated {
+  border-color: #22c55e;
+  background: #16a34a;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .sound-lyrics-validate-btn {
+  background: rgba(124, 58, 237, 0.22);
+  border-color: #a855f7;
+  color: #e9d5ff;
+}
+
+:root[data-theme="dark"] .sound-lyrics-validate-btn.is-validated {
+  background: #16a34a;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+
+.sound-skip-lyrics-btn {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sound-skip-lyrics-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+:root[data-theme="dark"] .sound-skip-lyrics-btn {
+  border-color: #334155;
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .sound-skip-lyrics-btn:hover:not(:disabled) {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
 .study-loading-orb {
   width: 72px;
   height: 72px;

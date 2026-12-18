@@ -42,6 +42,7 @@ import {
   type WatchlistColumnDef,
 } from "@/lib/finance-watchlist-columns";
 import styles from "./finance-watchlist-table.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 const TIMEFRAME_PILLS: ReadonlyArray<{ key: ScreenerTimeframe; label: string }> = [
   { key: "day", label: "Jour" },
@@ -203,6 +204,7 @@ export function FinanceWatchlistTable({
   const [listBusy, setListBusy] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
+  const { isOffline } = useOfflineMode();
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
   const [internalColumns, setInternalColumns] = useState<string[]>(() => loadSavedWatchlistColumns());
   const selectedColumns = controlledColumns ?? internalColumns;
@@ -603,8 +605,8 @@ export function FinanceWatchlistTable({
               type="button"
               className="finance-watchlist-refresh-btn"
               onClick={onRefresh}
-              disabled={loading}
-              title="Actualiser les cours et évolutions"
+              disabled={loading || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Actualiser les cours et évolutions"}
             >
               <RefreshCw size={13} className={loading ? "spin" : ""} />
               <span>Actualiser</span>

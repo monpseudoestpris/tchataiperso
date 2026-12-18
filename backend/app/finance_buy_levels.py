@@ -17,7 +17,9 @@ from .finance_technicals import (
     atr,
     bollinger,
     ema,
+    iso_pressure,
     normalize_split_adjusted_bars,
+    rex_oscillator,
     rsi,
     sma,
     supertrend,
@@ -199,9 +201,11 @@ def compute_stock_buy_levels(
         }
 
     window_bars = tf_bars[-260:]
+    opens = [float(b.get("open") if b.get("open") is not None else b["close"]) for b in window_bars]
     closes = [b["close"] for b in window_bars]
     highs = [b["high"] for b in window_bars]
     lows = [b["low"] for b in window_bars]
+    volumes = [float(b.get("volume") or 0.0) for b in window_bars]
     last_close = closes[-1]
     last_date = window_bars[-1]["date"]
 
@@ -223,6 +227,29 @@ def compute_stock_buy_levels(
     st_res = supertrend(highs, lows, closes, 10, 3.0)
     st_dir = st_res["direction"][-1]
     st_line = st_res["value"][-1]
+
+    rex_res = rex_oscillator(opens, highs, lows, closes, 14, 14)
+    rex_val = rex_res["rex"][-1]
+    rex_sig = rex_res["signal"][-1]
+    rex_dir = (
+        "bullish"
+        if (rex_val is not None and rex_sig is not None and rex_val > rex_sig)
+        else (
+            "bearish"
+            if (rex_val is not None and rex_sig is not None and rex_val < rex_sig)
+            else "neutral"
+        )
+    )
+
+    iso_res = iso_pressure(highs, lows, closes, volumes)
+    iso_p20 = iso_res["p20"][-1]
+    iso_p50 = iso_res["p50"][-1]
+    iso_diff = (iso_p20 - iso_p50) if (iso_p20 is not None and iso_p50 is not None) else None
+    iso_dir = (
+        "bullish"
+        if (iso_diff is not None and iso_diff > 0)
+        else ("bearish" if (iso_diff is not None and iso_diff < 0) else "neutral")
+    )
 
     # Pivots / swings & clustering
     sw_lows, sw_highs = _find_swing_pivots(highs, lows)
@@ -322,6 +349,13 @@ def compute_stock_buy_levels(
         "trend": {
             "supertrend_dir": "bullish" if st_dir == 1 else ("bearish" if st_dir == -1 else "neutral"),
             "supertrend_level": _r(st_line, 2),
+            "rex": _r(rex_val, 3),
+            "rex_signal": _r(rex_sig, 3),
+            "rex_dir": rex_dir,
+            "isopressure_p20": _r(iso_p20, 2),
+            "isopressure_p50": _r(iso_p50, 2),
+            "isopressure_20_50_diff": _r(iso_diff, 2),
+            "isopressure_20_50_dir": iso_dir,
             "rsi_14": _r(rsi14_v, 2),
             "atr_14": round(atr_eff, 2),
             "atr_pct": _r(atr_pct, 2),

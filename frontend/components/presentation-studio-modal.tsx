@@ -50,6 +50,8 @@ import {
 } from "@/components/presentation-sources-panel";
 import { PresentationStageViewer } from "@/components/presentation-stage-viewer";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./presentation-studio-modal.module.css";
 
 const DEFAULT_NANO_BANANA_PRO = "google/gemini-3-pro-image";
@@ -84,6 +86,7 @@ export function PresentationStudioModal({
   onCountChange,
 }: PresentationStudioModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
+  const { isOffline } = useOfflineMode();
   const [presets, setPresets] = useState<PresentationPresetCatalog | null>(null);
   const [presentations, setPresentations] = useState<PresentationSummary[]>([]);
   const [listLoading, setListLoading] = useState(false);
@@ -283,6 +286,10 @@ export function PresentationStudioModal({
   }
 
   async function handleGeneratePlanOnly() {
+    if (isOffline) {
+      setError(OFFLINE_DISABLED_REASON);
+      return;
+    }
     setBusyState("planning");
     setStreamStatusText("Analyse des sources et rédaction du plan des diapositives…");
     setError("");
@@ -302,6 +309,10 @@ export function PresentationStudioModal({
   }
 
   async function handleGenerateFullDeck() {
+    if (isOffline) {
+      setError(OFFLINE_DISABLED_REASON);
+      return;
+    }
     streamAbortRef.current?.abort();
     const ctrl = new AbortController();
     streamAbortRef.current = ctrl;
@@ -570,10 +581,12 @@ export function PresentationStudioModal({
           </div>
 
           <div className={styles.headerRight}>
+            <OfflineModeToggle variant="compact" />
             <button
               type="button"
               className={styles.newDeckBtn}
-              disabled={busyState !== "idle"}
+              disabled={busyState !== "idle" || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               onClick={handleStartFresh}
             >
               <Plus size={14} />

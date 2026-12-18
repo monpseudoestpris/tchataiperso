@@ -483,7 +483,9 @@ async def _fetch_google_embeddings(
 
 async def embed_single_query_gemini(settings: Any, query: str) -> np.ndarray | None:
     """Vectorise une requête courte via Vertex AI ou l'API Gemini (sans modèle local). Retourne None hors-ligne/démo."""
-    if getattr(settings, "demo_mode", False) or not (query or "").strip():
+    from .offline_mode import is_offline_mode
+
+    if getattr(settings, "demo_mode", False) or is_offline_mode(settings) or not (query or "").strip():
         return None
     vecs, _ = await _fetch_google_embeddings(
         settings,
@@ -506,8 +508,9 @@ async def maybe_cache_gemini_embeddings(
     """
     from .brain_index import connect_brain_db
     from .google_cloud import resolve_google_cloud_mode
+    from .offline_mode import is_offline_mode
 
-    if getattr(settings, "demo_mode", False):
+    if getattr(settings, "demo_mode", False) or is_offline_mode(settings):
         return 0
     if resolve_google_cloud_mode(settings) is None and not _resolve_gemini_api_secret(settings):
         return 0

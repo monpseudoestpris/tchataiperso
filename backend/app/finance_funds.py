@@ -253,6 +253,10 @@ async def sync_exchange_catalog_if_needed(
 
     db_path = warehouse_db_path(settings)
     meta = get_exchange_catalog_meta(db_path, exch)
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(settings):
+        return meta, ("Entrepôt SQLite" if meta["total"] > 0 else "Mode Hors-Ligne")
     ttl_sec = _exchange_ttl_seconds(settings)
     is_fresh = bool(
         meta["total"] > 0
@@ -363,20 +367,29 @@ async def list_eodhd_exchanges_catalog(
 ) -> list[dict[str, Any]]:
     """Récupère et met en cache (7j) la liste complète des bourses/listes EODHD (`/api/exchanges-list/` + annuaire officiel)."""
     from .finance_eodhd_exchanges import merge_eodhd_exchanges_catalog
+    from .offline_mode import is_offline_mode
 
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
     db_path = warehouse_db_path(settings)
     rows: list[dict[str, Any]] = []
     if not refresh:
-        snap = get_snapshot(db_path, "EXCHANGES_LIST", "eodhd_exchanges_list", max_age_seconds=_EXCHANGES_LIST_TTL_SEC)
+        snap = get_snapshot(
+            db_path,
+            "EXCHANGES_LIST",
+            "eodhd_exchanges_list",
+            max_age_seconds=None if offline else _EXCHANGES_LIST_TTL_SEC,
+        )
         if snap and isinstance(snap.get("normalized"), list):
             rows = snap["normalized"]
 
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
-        if settings.enabled(settings.eod_historical_data_key)
+        if (settings.enabled(settings.eod_historical_data_key) and not offline)
         else ""
     )
-    if not rows and eod_key and not settings.demo_mode:
+    if not rows and eod_key and not settings.demo_mode and not offline:
         url = f"https://eodhd.com/api/exchanges-list/?api_token={urllib.parse.quote(eod_key)}&fmt=json"
         try:
             async with httpx.AsyncClient(
@@ -415,6 +428,11 @@ async def list_eodhd_exchanges_catalog(
                             save_snapshot(db_path, "EXCHANGES_LIST", "eodhd", "eodhd_exchanges_list", None, rows)
         except Exception as exc:
             _logger.debug("EODHD exchanges-list fallback: %s", exc)
+
+    if not rows:
+        stale_snap = get_snapshot(db_path, "EXCHANGES_LIST", "eodhd_exchanges_list", max_age_seconds=None)
+        if stale_snap and isinstance(stale_snap.get("normalized"), list):
+            rows = stale_snap["normalized"]
 
     return merge_eodhd_exchanges_catalog(rows)
 
@@ -1648,7 +1666,13 @@ async def run_daily_exchange_catalog_sync_loop(settings: Settings) -> None:
         while True:
             sleep_sec = 15.0 * 60.0
             try:
-                if not settings.demo_mode and getattr(settings, "finance_exchange_auto_sync_enabled", True):
+                from .offline_mode import is_offline_mode
+
+                if (
+                    not settings.demo_mode
+                    and not is_offline_mode(settings)
+                    and getattr(settings, "finance_exchange_auto_sync_enabled", True)
+                ):
                     db_path = warehouse_db_path(settings)
                     prefs = get_sync_preferences(db_path)
                     sched = compute_auto_sync_schedule(
@@ -1661,7 +1685,11 @@ async def run_daily_exchange_catalog_sync_loop(settings: Settings) -> None:
                         try:
                             from .finance_user_backup import backup_finance_user_tables_json
 
-                            await asyncio.to_thread(backup_finance_user_tables_json, db_path)
+                            await asyncio.to_thread(
+                                backup_finance_user_tables_json,
+                                db_path,
+                                backup_dir=settings.resolved_finance_backup_dir,
+                            )
                         except Exception as bkp_exc:
                             _logger.warning("Échec sauvegarde pré-synchro finance_user_backup.json: %s", bkp_exc)
                         res = await run_daily_sync_now(settings, refresh=False, respect_enabled=True, trigger="auto")
@@ -1875,8 +1903,9 @@ async def search_eodhd_funds_live(
         else ""
     )
     source = "Entrepôt SQLite" if merged else "Aucun résultat"
+    from .offline_mode import is_offline_mode
 
-    if eod_key and not settings.demo_mode and len(clean_q) >= 2:
+    if eod_key and not settings.demo_mode and not is_offline_mode(settings) and len(clean_q) >= 2:
         url = (
             f"https://eodhd.com/api/search/{urllib.parse.quote(clean_q)}"
             f"?api_token={urllib.parse.quote(eod_key)}&type=fund&limit={max(10, min(50, limit * 2))}&fmt=json"

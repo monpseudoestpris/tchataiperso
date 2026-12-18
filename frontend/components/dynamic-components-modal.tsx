@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { OfflineModeToggle } from "./offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { useModalEscape } from "./studio-modal-controls";
 import { ModelModal } from "./model-modal";
 import { useModelFavorites } from "@/lib/model-favorites";
@@ -147,6 +149,7 @@ function DynamicComponentsModalInner({
   const [confirmSpec, setConfirmSpec] = useState<BrainInlineDialogSpec | null>(null);
   useModalEscape(true, onClose, { disabled: Boolean(confirmSpec) || headerModelModalOpen });
   const { isFavorite } = useModelFavorites("llm");
+  const { isOffline } = useOfflineMode();
   const headerModelInfo = useMemo(
     () => models.find((m) => m.id === selectedExecModel) ?? null,
     [models, selectedExecModel],
@@ -616,6 +619,8 @@ function DynamicComponentsModalInner({
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.btnPrimary}`}
+                  disabled={isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                   onClick={() => startNewComponent("wizard")}
                 >
                   <Wand2 size={14} />
@@ -642,6 +647,7 @@ function DynamicComponentsModalInner({
               </>
             )}
 
+            <OfflineModeToggle variant="compact" />
             <button
               type="button"
               className={styles.btn}
@@ -970,7 +976,13 @@ function DynamicComponentsModalInner({
                   generatingUi={generatingUi}
                   onChange={setDraft}
                   onSave={handleSaveDraft}
-                  onGenerateCustomUi={handleGenerateCustomUi}
+                  onGenerateCustomUi={async (notes) => {
+                    if (isOffline) {
+                      setError(OFFLINE_DISABLED_REASON);
+                      return;
+                    }
+                    await handleGenerateCustomUi(notes);
+                  }}
                   onRestoreVersion={handleRestoreVersion}
                 />
               </aside>

@@ -88,6 +88,8 @@ import { BrainSidebar, type BrainMainMode } from "./brain-sidebar";
 import { BrainSynthesisModal } from "./brain-synthesis-modal";
 import { BrainTimelineView } from "./brain-timeline-view";
 import { BrainZoomBar, BrainZoomReaderPane, type BrainZoomLevel } from "./brain-zoom-reader";
+import { OfflineModeToggle } from "./offline-mode-toggle";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./brain-studio.module.css";
 
 type BrainDynamicView = "knowledge" | "table" | "gallery" | "kanban" | "graph" | "canvas" | "timeline";
@@ -116,6 +118,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   const [dynamicView, setDynamicView] = useState<BrainDynamicView>(initialResolved.dynView);
   const [contextMode, setContextMode] = useState<BrainContextMode>("all");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const { isOffline } = useOfflineMode();
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [propsOpen, setPropsOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -842,6 +845,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
               </button>
             )}
 
+            <OfflineModeToggle variant="compact" />
             <button
               type="button"
               className={styles.kbdBtn}
@@ -1059,13 +1063,14 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
                         type="button"
                         className={styles.ghostIconBtn}
                         style={{ padding: "2px 6px", minHeight: 24 }}
+                        disabled={isOffline}
                         onClick={() => {
                           void (async () => {
                             if (isDirty) await saveCurrentNote();
                             setAnalyzeNoteId(activeNote.note_id);
                           })();
                         }}
-                        title="Analyser cette note avec Gemini 4 Hydrogen (propose titre, tags et liens)"
+                        title={isOffline ? OFFLINE_DISABLED_REASON : "Analyser cette note avec Gemini 4 Hydrogen (propose titre, tags et liens)"}
                       >
                         <Sparkles size={12} aria-hidden="true" />
                         <span>Analyser</span>
@@ -1159,39 +1164,47 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
                       zoomLevel={zoomLevel}
                       onChangeZoom={setZoomLevel}
                       generatingFlashcards={genFlashcardsBusy}
-                      onGenerateFlashcards={() => {
-                        void (async () => {
-                          if (genFlashcardsBusy) return;
-                          setGenFlashcardsBusy(true);
-                          try {
-                            if (isDirty) await saveCurrentNote();
-                            const res = await generateBrainNoteFlashcards(activeNote.note_id, 5);
-                            hydrateNote(res.note);
-                            await refreshAll();
-                            setToast(`${res.added_count} carte(s) mémoire ajoutée(s) à la note (mode Révision).`);
-                          } catch (err) {
-                            setError(err instanceof Error ? err.message : "Impossible de générer des cartes mémoire.");
-                          } finally {
-                            setGenFlashcardsBusy(false);
-                          }
-                        })();
-                      }}
+                      onGenerateFlashcards={
+                        isOffline
+                          ? undefined
+                          : () => {
+                              void (async () => {
+                                if (genFlashcardsBusy) return;
+                                setGenFlashcardsBusy(true);
+                                try {
+                                  if (isDirty) await saveCurrentNote();
+                                  const res = await generateBrainNoteFlashcards(activeNote.note_id, 5);
+                                  hydrateNote(res.note);
+                                  await refreshAll();
+                                  setToast(`${res.added_count} carte(s) mémoire ajoutée(s) à la note (mode Révision).`);
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : "Impossible de générer des cartes mémoire.");
+                                } finally {
+                                  setGenFlashcardsBusy(false);
+                                }
+                              })();
+                            }
+                      }
                       extractingKnowledge={extractKnBusy}
-                      onExtractKnowledge={() => {
-                        void (async () => {
-                          if (extractKnBusy) return;
-                          setExtractKnBusy(true);
-                          try {
-                            if (isDirty) await saveCurrentNote();
-                            const res = await extractBrainKnowledge({ note_id: activeNote.note_id });
-                            setToast(`${res.extracted_count} enseignement(s) extrait(s) dans la Base de Connaissances.`);
-                          } catch (err) {
-                            setError(err instanceof Error ? err.message : "Extraction des connaissances impossible.");
-                          } finally {
-                            setExtractKnBusy(false);
-                          }
-                        })();
-                      }}
+                      onExtractKnowledge={
+                        isOffline
+                          ? undefined
+                          : () => {
+                              void (async () => {
+                                if (extractKnBusy) return;
+                                setExtractKnBusy(true);
+                                try {
+                                  if (isDirty) await saveCurrentNote();
+                                  const res = await extractBrainKnowledge({ note_id: activeNote.note_id });
+                                  setToast(`${res.extracted_count} enseignement(s) extrait(s) dans la Base de Connaissances.`);
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : "Extraction des connaissances impossible.");
+                                } finally {
+                                  setExtractKnBusy(false);
+                                }
+                              })();
+                            }
+                      }
                     />
                   )}
 

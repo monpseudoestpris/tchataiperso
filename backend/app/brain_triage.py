@@ -43,7 +43,9 @@ async def call_brain_fast_llm(
     timeout_seconds: float = 30.0,
 ) -> str | None:
     """Appel rapide vers google/gemini-4-hydrogen (repli default_model) ; retourne None hors-ligne/demo."""
-    if getattr(settings, "demo_mode", False) or not has_llm_access(settings):
+    from .offline_mode import is_offline_mode
+
+    if getattr(settings, "demo_mode", False) or is_offline_mode(settings) or not has_llm_access(settings):
         return None
     candidates: list[str] = [BRAIN_PRIMARY_MODEL]
     for attr in ("skill_prompt_model", "default_model"):

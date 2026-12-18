@@ -13,6 +13,7 @@ import "./flashback-themes.css";
 import "./spatial-23c.css";
 import { InterfaceThemeSync } from "@/components/interface-theme-sync";
 import { MotionProvider } from "@/components/motion-provider";
+import { OnlineFontsLoader } from "@/components/offline-mode-toggle";
 import { interfaceThemeBootstrap } from "@/lib/interface-themes";
 
 const fontFunDisplay = localFont({
@@ -49,12 +50,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       suppressHydrationWarning
     >
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <script dangerouslySetInnerHTML={{ __html: interfaceThemeBootstrap }} />
       </head>
       <body>
         <InterfaceThemeSync />
+        <OnlineFontsLoader />
         <MotionProvider>{children}</MotionProvider>
       </body>
     </html>

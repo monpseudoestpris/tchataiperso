@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import { ChevronLeft, ChevronRight, Cpu, RotateCcw, RotateCw, ShieldCheck } from "lucide-react";
+import { ChevronLeft, ChevronRight, Cpu, Pencil, RotateCcw, RotateCw, ShieldCheck } from "lucide-react";
 import { formatAnchorShortLabel } from "@/lib/flashback/citationFormat";
 import { SPRING_SMOOTH, SPRING_SNAPPY, TAP_SCALE } from "@/lib/flashback/motion";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { SmartMathContent } from "./RichMarkdownMath";
 import styles from "./StudioShell.module.css";
 import wStyles from "./WorkshopsPanel.module.css";
@@ -84,6 +85,7 @@ export function FlashcardDeck3D({
   onNext,
   onRate,
   onCardPatched,
+  onEditCard,
   onError,
 }: {
   themeId: string;
@@ -98,8 +100,10 @@ export function FlashcardDeck3D({
   onNext: () => void;
   onRate: (rating: 1 | 2 | 3 | 4) => void;
   onCardPatched?: (cardId: string, front: string, back: string) => void;
+  onEditCard?: () => void;
   onError?: (msg: string) => void;
 }) {
+  const { isOffline } = useOfflineMode();
   const progressPct = Math.round(((cardIndex + 1) / Math.max(1, totalCards)) * 100);
   const cardIdentity = `${card.id}:${cardIndex}`;
   const [checkState, setCheckState] = useState<{
@@ -240,10 +244,24 @@ export function FlashcardDeck3D({
           {isWeaknessCopy && <span className={wStyles.weaknessBadge}>À consolider</span>}
         </span>
         <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+          {onEditCard && (
+            <button
+              type="button"
+              className={styles.btnGhost}
+              style={{ padding: "0.2rem 0.5rem", fontSize: "0.76rem" }}
+              onClick={onEditCard}
+              title="Modifier manuellement le recto et le verso de cette carte (disponible hors-ligne)"
+            >
+              <Pencil size={13} strokeWidth={1.9} aria-hidden="true" />
+              Modifier
+            </button>
+          )}
           <button
             type="button"
             className={styles.btnGhost}
             style={{ padding: "0.2rem 0.5rem", fontSize: "0.76rem" }}
+            disabled={isOffline}
+            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             onClick={() =>
               setCheckState({
                 identity: cardIdentity,
@@ -290,7 +308,8 @@ export function FlashcardDeck3D({
               type="button"
               className={styles.btnPrimary}
               style={{ padding: "0.38rem 0.72rem", fontSize: "0.8rem" }}
-              disabled={checking}
+              disabled={checking || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               onClick={() => void handleCheckCard()}
             >
               {checking ? "Vérif..." : "Vérifier IA"}

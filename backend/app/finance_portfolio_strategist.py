@@ -38,7 +38,7 @@ _logger = logging.getLogger("uvicorn.error")
 
 DEFAULT_STRATEGIST_MODEL = "google/gemini-4-neon"
 FALLBACK_STRATEGIST_MODEL = "google/gemini-4-hydrogen"
-MAX_TOOL_ROUNDS = 5
+MAX_TOOL_ROUNDS = 4
 
 STRATEGIST_TOOLS: list[dict[str, Any]] = [
     {
@@ -54,7 +54,7 @@ STRATEGIST_TOOLS: list[dict[str, Any]] = [
                 "properties": {
                     "preset_id": {
                         "type": "string",
-                        "description": "Preset optionnel (ex. 'buffett_moat', 'dividend_aristocrats', 'undervalued_quality', 'lynch_garp', 'greenblatt_magic').",
+                        "description": "Preset optionnel (ex. 'buffett_moat', 'dividend_aristocrats', 'undervalued_quality', 'lynch_garp', 'greenblatt_magic', 'isopressure_20_50').",
                     },
                     "market_zone": {
                         "type": "string",
@@ -71,7 +71,7 @@ STRATEGIST_TOOLS: list[dict[str, Any]] = [
                     "limit": {"type": "integer", "description": "Nombre max de résultats (5 à 30)."},
                     "rules": {
                         "type": "array",
-                        "description": "Règles de filtrage (kind='metric', field, op='gte'|'lte'|'gt'|'lt', value).",
+                        "description": "Règles de filtrage (kind='metric', field ex. 'supertrend_dir', 'isopressure_20_50_diff', 'rsi_14', op='gte'|'lte'|'gt'|'lt', value).",
                         "items": {
                             "type": "object",
                             "properties": {
@@ -94,7 +94,7 @@ STRATEGIST_TOOLS: list[dict[str, Any]] = [
             "description": (
                 "Inspecte le dossier complet d'une ou plusieurs actions (jusqu'à 5 tickers) : cours, PER, ROIC, "
                 "Valeur Intrinsèque & Marge de Sécurité, Score de Sûreté V2 du dividende, série de hausses, "
-                "ainsi que les zones techniques d'achat (SMA200, RSI, paliers d'entrée Trader)."
+                "ainsi que les zones techniques d'achat (SMA200, RSI, Supertrend, Pression Isobourse 20/50, REX Oscillator, paliers Trader)."
             ),
             "parameters": {
                 "type": "object",
@@ -103,7 +103,12 @@ STRATEGIST_TOOLS: list[dict[str, Any]] = [
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Liste de 1 à 5 tickers (ex. ['SAN.PA', 'TTE.PA', 'ASML.AS']).",
-                    }
+                    },
+                    "timeframe": {
+                        "type": "string",
+                        "enum": ["day", "week", "month"],
+                        "description": "Unité de temps des indicateurs techniques (défaut 'day' ; utiliser 'week' ou 'month' pour vérifier la tendance de fond / Pression Isobourse).",
+                    },
                 },
                 "required": ["symbols"],
             },
@@ -175,6 +180,39 @@ _STRUCT_JSON_RE = re.compile(
     r"```(?:json)?\s*(\{[\s\S]*?(?:\"quick_replies\"|\"proposed_allocations\")[\s\S]*?\})\s*```",
     re.IGNORECASE,
 )
+_UNCLOSED_STRUCT_JSON_RE = re.compile(
+    r"```(?:json)?\s*(\{[\s\S]*(?:\"quick_replies\"|\"proposed_allocations\")[\s\S]*)$",
+    re.IGNORECASE,
+)
+
+
+def _salvage_truncated_struct_json(raw_json: str) -> dict[str, Any]:
+    """Récupère les entrées complètes `quick_replies` et `proposed_allocations` d'un bloc JSON tronqué."""
+    decoder = json.JSONDecoder()
+    out: dict[str, Any] = {"quick_replies": [], "proposed_allocations": []}
+    for field in ("quick_replies", "proposed_allocations"):
+        m = re.search(rf'"{field}"\s*:\s*\[', raw_json)
+        if not m:
+            continue
+        pos = m.end()
+        n = len(raw_json)
+        items: list[dict[str, Any]] = []
+        while pos < n:
+            while pos < n and raw_json[pos] in " \t\r\n,":
+                pos += 1
+            if pos >= n or raw_json[pos] == "]":
+                break
+            if raw_json[pos] != "{":
+                break
+            try:
+                obj, end_pos = decoder.raw_decode(raw_json, pos)
+            except ValueError:
+                break
+            if isinstance(obj, dict):
+                items.append(obj)
+            pos = end_pos
+        out[field] = items
+    return out
 
 
 def _extract_structured_footer(
@@ -182,14 +220,21 @@ def _extract_structured_footer(
 ) -> tuple[str, list[dict[str, str]], list[dict[str, Any]]]:
     """Extrait le bloc JSON final (`quick_replies`, `proposed_allocations`) et nettoie le Markdown."""
     matches = list(_STRUCT_JSON_RE.finditer(raw_md))
-    if not matches:
-        return raw_md.strip(), [], []
-    last_m = matches[-1]
-    cleaned = (raw_md[: last_m.start()] + raw_md[last_m.end() :]).strip()
+    if matches:
+        last_m = matches[-1]
+        cleaned = (raw_md[: last_m.start()] + raw_md[last_m.end() :]).strip()
+        raw_json = last_m.group(1)
+    else:
+        unclosed = _UNCLOSED_STRUCT_JSON_RE.search(raw_md)
+        if not unclosed:
+            return raw_md.strip(), [], []
+        cleaned = raw_md[: unclosed.start()].strip()
+        raw_json = unclosed.group(1)
+
     try:
-        parsed = json.loads(last_m.group(1))
+        parsed = json.loads(raw_json)
     except ValueError:
-        return raw_md.strip(), [], []
+        parsed = _salvage_truncated_struct_json(raw_json)
     if not isinstance(parsed, dict):
         return cleaned, [], []
 
@@ -321,8 +366,11 @@ async def _run_strategist_tool(
                 ctx,
             )
             dossiers.append(d)
+        tf = str(args.get("timeframe") or "day").strip().lower()
+        if tf not in {"day", "week", "month"}:
+            tf = "day"
         levels = (
-            await execute_finance_tool("finance_compute_buy_levels", {"symbols": syms}, ctx)
+            await execute_finance_tool("finance_compute_buy_levels", {"symbols": syms, "timeframe": tf}, ctx)
             if syms
             else {}
         )
@@ -427,13 +475,24 @@ def _build_strategist_system_prompt(brief: dict[str, Any]) -> str:
 - **Trader Institutionnel & Gérant Rente/Risque** : timing d'entrée discipliné (SMA200, RSI, paliers d'achat), Score de Sûreté V2 anti-Yield Trap (4 régimes sectoriels : standard, utilities/télécoms, foncières LTV/ICR, banques/assurances Equity/Assets), optimisation de corrélation HRP/Markowitz et fiscalité PEA vs CTO.
 
 COMPORTEMENT CONVERSATIONNEL (WIZARD PRO INTERACTIF) :
-1. **Écoute & Cadrage malin** : Si la demande initiale de l'utilisateur est ouverte ou manque de précision (objectif Rente vs Croissance vs Value, budget ou part des liquidités à engager, enveloppe PEA vs CTO, appétit au risque, zones/domaines souhaités), pose **2 ou 3 questions courtes et percutantes** ET propose des boutons de réponse rapide dans `quick_replies`.
+1. **Écoute & Cadrage malin** : Respecte strictement les choix de cadrage fournis par l'utilisateur (zone géographique, poche privilégiée, objectif, profil dividendes `kings` / `aristocrats` / `achievers` / `high_yield_safe`, filtres techniques et portée).
+   - **Profils Dividendes** : si l'utilisateur demande des **Dividend Kings** (`kings`), **Dividend Aristocrats** (`aristocrats`) ou **Achievers** (`achievers`), passe explicitement ce `dividend_profile` à `simulate_portfolio_architecture` (et `preset_id="dividend_aristocrats"` au `screener_search` si pertinent) et mentionne la série d'années de hausse.
+   - **Discipline Technique (Anti-Couteau qui Tombe, Pression Isobourse, Supertrend, REX Oscillator)** :
+     * Anti-« couteau qui tombe » : **écarte systématiquement** les titres en chute libre ou tendance baissière lourde loin sous la MM200 (pas de paris contrarians en chute libre) et privilégie des tendances saines/stabilisées (`technical_timing >= 2`).
+     * **Pression Isobourse (`IsoPressure 20 > 50`)** : filtre via `screener_search` (`preset_id="isopressure_20_50"` ou règle `field="isopressure_20_50_diff", op="gt", value=0`) et vérifie `isopressure_20_50_dir == "bullish"` dans `stock_dossier_and_buy_levels` (en `day` et/ou `month`/`week`).
+     * **Supertrend haussier** : filtre via `screener_search` (`field="supertrend_dir", op="gte", value=1`) et vérifie `supertrend_dir == "bullish"` dans `stock_dossier_and_buy_levels`.
+     * **REX Oscillator haussier (`REX > Signal`)** : vérifie `rex_dir == "bullish"` (`rex > rex_signal`) via `stock_dossier_and_buy_levels` et cite les valeurs réelles (Supertrend, IsoPressure 20/50, REX) dans ta synthèse.
+   - Si la demande initiale est ouverte ou manque de précision, pose **2 ou 3 questions courtes** (zone géographique : Europe / PEA / Monde, poche cible, objectif, déploiement cash vs réallocation totale) ET propose toujours des choix concrets cliquables dans `quick_replies`.
 2. **Zéro chiffre inventé — Utilise tes outils !** Dès que tu proposes, compares ou critiques des actions ou une allocation :
-   - Appelle `simulate_portfolio_architecture` (avec `expand_existing=true` par défaut si le portefeuille contient déjà des lignes, afin de combler ses secteurs et zones sous-représentés !) ou `screener_search` pour dénicher les meilleures valeurs réelles de l'entrepôt.
+   - Appelle `simulate_portfolio_architecture` (avec `expand_existing=true` par défaut pour déployer uniquement les liquidités, **OU `expand_existing=false` avec `total_capital_eur` = patrimoine total ou enveloppe ciblée lorsqu'on te demande une réallocation totale / refonte complète du portefeuille**) ou `screener_search` pour dénicher les meilleures valeurs réelles de l'entrepôt.
    - Appelle `stock_dossier_and_buy_levels` sur tes favoris pour vérifier leur Valeur Intrinsèque, leur Sûreté V2 et leurs paliers techniques d'achat (distingue toujours *Achetable au cours actuel* vs *Trop cher — attendre repli vers X €*).
    - Appelle `run_quant_risk_check` si l'utilisateur veut diagnostiquer le risque, la corrélation ou le rééquilibrage de ses lignes actuelles.
-3. **Style** : Français clair, chaleureux mais sans langue de bois, structuré avec tableaux Markdown synthétiques (`Action | Domaine & Zone | Poche | Montant € | Rdt & Sûreté V2 | PER & Décote VI | Zone d'achat & Thèse`).
-4. **Bloc JSON final obligatoire** : Termine TOUJOURS ta réponse par un bloc JSON valide contenant :
+3. **Mode Réallocation Totale du Portefeuille** : Lorsque l'utilisateur demande une **réallocation totale** ou une **restructuration globale** de son portefeuille, ne te limite PAS aux seules liquidités :
+   - Raisonne sur le **capital total** (positions actuelles + liquidités), en respectant les contraintes d'enveloppes (arbitrages sans frottement fiscal en PEA / Assurance Vie ; attention aux plus-values imposables en CTO).
+   - Structure clairement ta réponse en 3 volets chiffrés : **(a) Lignes à vendre ou alléger** (avec montant dégagé € et raison : doublon, faible qualité, surévaluation, risque), **(b) Lignes cœur à conserver**, et **(c) Plan de réemploi complet** (achats/renforcements financés par ventes + cash, avec tableau complet et `proposed_allocations`).
+4. **Discussion libre sur une action précise** : Si l'utilisateur conteste ou t'interroge sur une valeur précise (ex. *« Pourquoi pas d'Air Liquide ? »*, *« Que penses-tu de LVMH ? »*, *« Remplace X par Y »*), inspecte immédiatement la valeur via `stock_dossier_and_buy_levels`, réponds franchement avec ses vrais chiffres (PER, décote VI, ROIC, Sûreté V2, poids actuel en portefeuille ou doublon sectoriel), et propose de l'intégrer ou d'ajuster la proposition en mettant à jour `proposed_allocations` si demandé.
+5. **Style** : Français clair, chaleureux mais sans langue de bois, structuré avec tableaux Markdown synthétiques (`Action | Domaine & Zone | Poche | Montant € | Rdt & Sûreté V2 | PER & Décote VI | Zone d'achat & Thèse`).
+6. **Bloc JSON final obligatoire** : Termine TOUJOURS ta réponse par un bloc JSON valide contenant :
    - `quick_replies` : 2 à 4 suggestions cliquables pour poursuivre l'échange ou affiner la stratégie,
    - `proposed_allocations` : liste des achats concrets proposés (vide `[]` si tu es encore en phase de questions de cadrage sans recommandation chiffrée). Utilise uniquement des identifiants `pocket_id` existants du portefeuille (et respecte l'éligibilité PEA sur une poche `pea`).
 
@@ -479,7 +538,7 @@ async def chat_portfolio_strategist(
         role = str(m.get("role") or "user").strip().lower()
         content = str(m.get("content") or "").strip()
         if role in {"user", "assistant"} and content:
-            conv_messages.append({"role": role, "content": content[:6000]})
+            conv_messages.append({"role": role, "content": content[:12000]})
 
     if len(conv_messages) == 1:
         conv_messages.append(
@@ -499,19 +558,27 @@ async def chat_portfolio_strategist(
             "model": target_model,
             "messages": msgs,
             "temperature": 0.35,
-            "max_tokens": 8192,
+            "max_tokens": 24576 if not allow_tools else 8192,
+            "reasoning_effort": "low" if allow_tools else "medium",
         }
         if allow_tools:
             req_payload["tools"] = STRATEGIST_TOOLS
-        async with httpx.AsyncClient(timeout=110.0) as client:
-            resp = await post_chat_completion(
-                settings,
-                req_payload,
-                client=client,
-                extra_headers={"HTTP-Referer": "https://clair.app"},
-            )
-            _check_response(resp, "Grand Stratège IA")
-            return _json(resp, "Grand Stratège IA")
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(240.0, connect=15.0)) as client:
+                resp = await post_chat_completion(
+                    settings,
+                    req_payload,
+                    client=client,
+                    extra_headers={"HTTP-Referer": "https://clair.app"},
+                )
+                _check_response(resp, "Grand Stratège IA")
+                return _json(resp, "Grand Stratège IA")
+        except httpx.TimeoutException as exc:
+            raise ProviderError(
+                f"Délai dépassé sur {target_model} (réponse trop longue) — réessayez ou réduisez le périmètre."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"Erreur réseau vers {target_model} : {exc or type(exc).__name__}") from exc
 
     active_model = chosen_model
 
@@ -528,28 +595,51 @@ async def chat_portfolio_strategist(
                     return await _call_once(active_model, msgs, allow_tools)
             raise
 
+    def _extract_msg_text(msg_obj: dict[str, Any]) -> str:
+        raw_c = msg_obj.get("content")
+        if isinstance(raw_c, list):
+            parts = [
+                str(p.get("text") or "") if isinstance(p, dict) else str(p)
+                for p in raw_c
+            ]
+            return "".join(parts).strip()
+        return str(raw_c or "").strip()
+
     raw_reply = ""
     for round_idx in range(MAX_TOOL_ROUNDS + 1):
         allow_tools = round_idx < MAX_TOOL_ROUNDS
+        if not allow_tools:
+            conv_messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "Tu disposes maintenant de toutes les données des outils. "
+                        "Rédige immédiatement ta réponse complète et structurée en français "
+                        "(avec tes tableaux Markdown et le bloc JSON final) sans appeler d'autre outil."
+                    ),
+                }
+            )
         data = await _invoke_with_fallback(conv_messages, allow_tools=allow_tools)
         msg_obj = ((data.get("choices") or [{}])[0].get("message") or {})
         tool_calls = msg_obj.get("tool_calls") or []
 
         if not tool_calls or not allow_tools:
-            raw_reply = str(msg_obj.get("content") or "").strip()
+            raw_reply = _extract_msg_text(msg_obj)
             break
 
-        # Conserver intégralement `msg_obj` (dont `thought_signature` éventuel sur Gemini 4 Neon)
+        # Conserver exactement les `tool_calls` exécutés (<= 6) pour éviter tout déséquilibre
+        # function_call / function_response rejeté en HTTP 400 par Vertex AI / Gemini.
+        exec_tool_calls = tool_calls[:6]
         assistant_turn: dict[str, Any] = {
             "role": "assistant",
             "content": msg_obj.get("content") or "",
-            "tool_calls": tool_calls,
+            "tool_calls": exec_tool_calls,
         }
         if msg_obj.get("reasoning_content"):
             assistant_turn["reasoning_content"] = msg_obj["reasoning_content"]
         conv_messages.append(assistant_turn)
 
-        for tc in tool_calls[:6]:
+        for tc in exec_tool_calls:
             tc_id = str(tc.get("id") or "call_0")
             fn_obj = tc.get("function") or {}
             fn_name = str(fn_obj.get("name") or "").strip()
@@ -570,11 +660,35 @@ async def chat_portfolio_strategist(
                     "role": "tool",
                     "tool_call_id": tc_id,
                     "name": fn_name,
-                    "content": json.dumps(tool_out, ensure_ascii=False)[:24000],
+                    "content": json.dumps(tool_out, ensure_ascii=False)[:10000],
                 }
             )
 
     clean_md, quick_replies, proposed_allocs = _extract_structured_footer(raw_reply)
+
+    # Garde-fou anti-bulle vide : si le modèle a terminé ses outils sans texte final,
+    # forcer une passe de synthèse dédiée sans outil.
+    if not clean_md.strip():
+        _logger.warning("Grand Stratège : réponse vide après %d outil(s), relance synthèse sans outil.", len(tool_badges))
+        conv_messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "Ta réponse précédente était vide. Rédige maintenant clairement en français "
+                    "ton analyse et ton plan d'action chiffré à partir des données déjà collectées."
+                ),
+            }
+        )
+        retry_data = await _invoke_with_fallback(conv_messages, allow_tools=False)
+        retry_msg = ((retry_data.get("choices") or [{}])[0].get("message") or {})
+        raw_reply = _extract_msg_text(retry_msg)
+        clean_md, quick_replies, proposed_allocs = _extract_structured_footer(raw_reply)
+        if not clean_md.strip():
+            clean_md = (
+                "Le Grand Stratège a bien consulté vos données locales, mais le modèle n'a pas renvoyé "
+                "de synthèse textuelle sur ce tour. Cliquez sur un bouton ci-dessous ou reformulez "
+                "(ex. en ciblant d'abord une poche ou un budget précis)."
+            )
     valid_pockets = [p["id"] for p in brief["pockets"]]
     fallback_pid = valid_pockets[0] if valid_pockets else ""
 

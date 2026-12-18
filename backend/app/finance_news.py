@@ -421,13 +421,22 @@ async def get_cached_or_fetch_eodhd_news_feed(
         else ""
     )
     prefer_eod = bool(eod_key and not settings.demo_mode)
+    from .offline_mode import is_offline_mode
+
+    offline = is_offline_mode(settings)
+    if offline:
+        refresh = False
 
     if not refresh:
+        effective_ttl = None if offline else news_ttl
         for snap_sym in (canonical, clean_sym):
             cached = (
-                get_snapshot(db_path, snap_sym, "news", provider="eodhd", max_age_seconds=news_ttl, include_raw=False)
+                (
+                    get_snapshot(db_path, snap_sym, "news", provider="eodhd", max_age_seconds=effective_ttl, include_raw=False)
+                    or (get_snapshot(db_path, snap_sym, "news", max_age_seconds=None, include_raw=False) if offline else None)
+                )
                 if prefer_eod
-                else get_snapshot(db_path, snap_sym, "news", max_age_seconds=news_ttl, include_raw=False)
+                else get_snapshot(db_path, snap_sym, "news", max_age_seconds=effective_ttl, include_raw=False)
             )
             if cached and isinstance(cached.get("normalized"), dict):
                 norm = cached["normalized"]
@@ -439,6 +448,8 @@ async def get_cached_or_fetch_eodhd_news_feed(
                         "updated_at": cached.get("updated_at"),
                         "items": cached_items[:limit],
                     }
+        if offline:
+            return {"source": "", "provider": "", "updated_at": None, "items": []}
 
     items: list[dict[str, Any]] = []
     provider = "yahoo_finance"
@@ -493,6 +504,19 @@ async def get_cached_or_fetch_eodhd_news_feed(
         source_label = "Démo EODHD"
 
     items = _deduplicate_articles(items, limit=limit)
+    if not items and not settings.demo_mode:
+        for snap_sym in (canonical, clean_sym):
+            stale = get_snapshot(db_path, snap_sym, "news", max_age_seconds=None, include_raw=False)
+            if stale and isinstance(stale.get("normalized"), dict):
+                norm = stale["normalized"]
+                stale_items = norm.get("items") or []
+                if stale_items:
+                    return {
+                        "source": norm.get("source") or "EOD Historical Data",
+                        "provider": norm.get("provider") or "eodhd",
+                        "updated_at": stale.get("updated_at"),
+                        "items": stale_items[:limit],
+                    }
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     if items:
         save_snapshot(

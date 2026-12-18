@@ -20,6 +20,7 @@ import {
   type EarningsCalendarStatus,
 } from "@/lib/finance-api";
 import styles from "./finance-earnings-calendar.module.css";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type HorizonKey = "7d" | "30d" | "90d" | "1y" | "reported_14d" | "reported_1y" | "pm_1y" | "custom";
 
@@ -102,6 +103,7 @@ export function FinanceEarningsCalendarPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hasAutoFallback, setHasAutoFallback] = useState(false);
+  const { isOffline } = useOfflineMode();
 
   const minDateIso = addDaysIso(-EARNINGS_MAX_WINDOW_DAYS);
   const maxDateIso = addDaysIso(EARNINGS_MAX_WINDOW_DAYS);
@@ -279,8 +281,8 @@ export function FinanceEarningsCalendarPanel({
                   type="button"
                   className={styles.syncBtn}
                   onClick={() => void handleSync("quick")}
-                  disabled={syncing}
-                  title="Télécharge toutes les publications mondiales de J-14 à J+90 en 1 seul crédit API EODHD"
+                  disabled={syncing || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : "Télécharge toutes les publications mondiales de J-14 à J+90 en 1 seul crédit API EODHD"}
                 >
                   <RefreshCw size={14} className={syncingMode === "quick" ? "spin" : undefined} aria-hidden="true" />
                   {syncingMode === "quick" ? "Synchronisation…" : "Actualiser (1 crédit)"}
@@ -289,8 +291,8 @@ export function FinanceEarningsCalendarPanel({
                   type="button"
                   className={styles.syncBtnSecondary}
                   onClick={() => void handleSync("year")}
-                  disabled={syncing}
-                  title="Télécharge toutes les publications mondiales sur ±1 an (J-365 → J+365) en 1 crédit API EODHD"
+                  disabled={syncing || isOffline}
+                  title={isOffline ? OFFLINE_DISABLED_REASON : "Télécharge toutes les publications mondiales sur ±1 an (J-365 → J+365) en 1 crédit API EODHD"}
                 >
                   <RefreshCw size={13} className={syncingMode === "year" ? "spin" : undefined} aria-hidden="true" />
                   {syncingMode === "year" ? "Synchro ±1 an…" : "Synchro ±1 an"}
@@ -464,7 +466,8 @@ export function FinanceEarningsCalendarPanel({
               type="button"
               className={styles.syncBtn}
               onClick={() => void handleSync()}
-              disabled={syncing}
+              disabled={syncing || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
             >
               <RefreshCw size={14} aria-hidden="true" />
               {syncing ? "Synchronisation…" : "Charger le calendrier EODHD (1 crédit)"}

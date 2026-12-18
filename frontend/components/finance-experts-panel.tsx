@@ -22,6 +22,7 @@ import {
   type Model,
 } from "@/lib/api";
 import { useModelFavorites } from "@/lib/model-favorites";
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
 type FinanceExpertsPanelProps = {
   symbol: string;
@@ -49,6 +50,7 @@ export function FinanceExpertsPanel({
   onInsertIntoChat,
 }: FinanceExpertsPanelProps) {
   const { isFavorite } = useModelFavorites();
+  const { isOffline } = useOfflineMode();
   const [loadedState, setLoadedState] = useState<{
     loadedSymbol: string;
     experts: FinanceExpertPersona[];
@@ -281,7 +283,8 @@ export function FinanceExpertsPanel({
             <button
               type="button"
               className="finance-expert-submit-btn"
-              disabled={Boolean(generatingId)}
+              disabled={Boolean(generatingId) || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
               onClick={() => void handleConsult(activeExpert.id)}
             >
               {isGeneratingCurrent ? (
@@ -314,15 +317,15 @@ export function FinanceExpertsPanel({
               className="finance-expert-question-input"
               value={question}
               onChange={e => setQuestion(e.target.value)}
-              placeholder={`Question ciblée pour ${activeExpert.name} (optionnel, ex. "À quel prix la marge de sécurité devient-elle irrésistible ?")…`}
+              placeholder={isOffline ? OFFLINE_DISABLED_REASON : `Question ciblée pour ${activeExpert.name} (optionnel, ex. "À quel prix la marge de sécurité devient-elle irrésistible ?")…`}
               maxLength={400}
-              disabled={Boolean(generatingId)}
+              disabled={Boolean(generatingId) || isOffline}
             />
             <button
               type="submit"
               className="finance-tf-btn active"
-              disabled={Boolean(generatingId) || !question.trim()}
-              title="Poser cette question précise avec l'ensemble des chiffres du dossier"
+              disabled={Boolean(generatingId) || !question.trim() || isOffline}
+              title={isOffline ? OFFLINE_DISABLED_REASON : "Poser cette question précise avec l'ensemble des chiffres du dossier"}
             >
               <Send size={13} />
               <span>Poser la question</span>

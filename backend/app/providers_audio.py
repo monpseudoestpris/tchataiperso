@@ -18,10 +18,13 @@ from .google_cloud import (
 )
 
 _AUDIO_PROMPT_TIMEOUT = httpx.Timeout(60.0, connect=10.0, pool=10.0)
-_MAX_SOUND_BYTES = 25 * 1024 * 1024  # 25 MiB audio limit
+_MAX_SOUND_BYTES = 60 * 1024 * 1024  # 60 MiB audio limit
 
 
 def _require_key(settings: Any, name: str, provider: str) -> str:
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, f"l'appel à {provider}")
     refresh = getattr(settings, "refresh_from_env_file", None)
     if callable(refresh):
         refresh()
@@ -437,3 +440,342 @@ async def generate_music(
         raise ProviderError("La composition musicale ElevenLabs a dépassé le délai autorisé.") from None
     except httpx.HTTPError as exc:
         raise ProviderError(f"Impossible de joindre le service ElevenLabs Music : {exc}") from None
+
+
+async def improve_lyria_music_prompt(
+    settings: Any,
+    model: str,
+    prompt: str,
+    *,
+    style_keywords: str | None = None,
+    duration_hint: float | None = None,
+    instrumental: bool | None = None,
+) -> str:
+    """Enrichit un prompt musical pour Google Lyria 4 / 3 (multilingue avec structure et chant optionnel)."""
+    if not should_route_to_google_cloud(settings, model):
+        _require_key(settings, "llm_api_key", "du fournisseur IA")
+    system_content = (
+        "Tu es un producteur et directeur musical expert pour Google Lyria 4 et Lyria 3.\n"
+        "Ta mission est de transformer l'idée brute de l'utilisateur en un prompt musical riche, structuré, cinématique et fidèle.\n\n"
+        "Directives impératives :\n"
+        "1. LANGUE : Rédige dans la langue de l'utilisateur (français si la demande est en français, anglais si en anglais) en employant un vocabulaire de production précis (genre, tempo BPM, tonalité, instrumentation, mixage).\n"
+        "2. STRUCTURE : Précise une progression claire ([Intro], [Couplet], [Refrain], [Pont], [Outro]) adaptée à la durée visée.\n"
+        "3. VOCAL VS INSTRUMENTAL : Si instrumental uniquement, précise explicitement une pièce 100 % instrumentale sans voix. Si avec chant, décris le timbre vocal, l'émotion et l'intention des paroles sans mentionner d'artistes protégés.\n"
+        "4. LONGUEUR : Entre 150 et 800 caractères (maximum 1200 caractères).\n"
+        "5. Retourne UNIQUEMENT le prompt final prêt à l'emploi, sans préambule ni guillemets."
+    )
+    extras: list[str] = []
+    if style_keywords and style_keywords.strip():
+        extras.append(f"Style souhaité : {style_keywords.strip()}")
+    if duration_hint is not None and duration_hint > 0:
+        extras.append(f"Durée visée : environ {int(duration_hint)} secondes")
+    if instrumental is True:
+        extras.append("Mode : instrumental pur sans voix")
+    elif instrumental is False:
+        extras.append("Mode : chanson avec chant expressif")
+    user_content = f"Idée musicale : {prompt}\n" + "\n".join(extras) if extras else prompt
+
+    messages = [
+        {"role": "system", "content": system_content},
+        {"role": "user", "content": user_content},
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=_AUDIO_PROMPT_TIMEOUT, follow_redirects=False) as client:
+            response = await post_chat_completion(
+                settings,
+                {
+                    "model": model,
+                    "messages": messages,
+                    "stream": False,
+                    "temperature": 0.25,
+                    "max_tokens": 1500,
+                    "reasoning_effort": "low",
+                },
+                client=client,
+            )
+            if response.status_code in (400, 404, 422):
+                alt_model = getattr(settings, "default_model", "")
+                if alt_model and can_fallback_to_model(settings, model, alt_model):
+                    response = await post_chat_completion(
+                        settings,
+                        {
+                            "model": alt_model,
+                            "messages": messages,
+                            "stream": False,
+                            "temperature": 0.25,
+                            "max_tokens": 1500,
+                            "reasoning_effort": "low",
+                        },
+                        client=client,
+                    )
+        _check_response(response, "Fournisseur IA")
+        payload = _json(response, "Fournisseur IA")
+        content = payload["choices"][0]["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError
+        cleaned = content.strip()
+        if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith("«") and cleaned.endswith("»")):
+            cleaned = cleaned[1:-1].strip()
+        return cleaned[:2000]
+    except (ValueError, TypeError, KeyError, IndexError):
+        raise ProviderError("Le fournisseur IA a renvoyé un prompt musical Lyria invalide.") from None
+    except httpx.TimeoutException:
+        raise ProviderError("L'amélioration du prompt musical a dépassé le délai autorisé.") from None
+    except httpx.HTTPError:
+        raise ProviderError("Impossible de joindre le fournisseur IA pour améliorer le prompt musical.") from None
+
+
+async def improve_voice_script(
+    settings: Any,
+    model: str,
+    prompt: str,
+    *,
+    speaker_mode: str = "single",
+    tone: str | None = None,
+    language_code: str = "fr-FR",
+) -> str:
+    """Met en scène et fluidifie un script vocal (Solo ou Dialogue 2 voix) pour Gemini TTS / Chirp 3."""
+    if not should_route_to_google_cloud(settings, model):
+        _require_key(settings, "llm_api_key", "du fournisseur IA")
+    is_dialogue = (speaker_mode or "").strip().lower() == "dialogue"
+    system_content = (
+        "Tu es un directeur artistique vocal et scénariste audio pour Google Gemini 3.8 TTS.\n"
+        "Améliore le texte fourni pour qu'il sonne extrêmement naturel à l'oral.\n\n"
+        "Directives :\n"
+        "1. Conserve fidèlement le sens et la langue du texte d'entrée.\n"
+        "2. Travaille le rythme, la ponctuation respiratoire (virgules, points de suspension légers) et l'oralité.\n"
+        + (
+            "3. FORMAT DIALOGUE OBLIGATOIRE : Formate le script en échanges vivants sur des lignes `Intervenant1: ...` et `Intervenant2: ...` (deux intervenants maximum, noms courts cohérents).\n"
+            if is_dialogue
+            else "3. FORMAT MONOLOGUE : Produis un texte parlé fluide en un ou plusieurs paragraphes sans didascalies lourdes.\n"
+        )
+        + "4. Tu peux insérer avec parcimonie des balises expressives entre crochets si pertinent ([rire], [soupir], [chuchoté], [pause]).\n"
+        "5. Retourne UNIQUEMENT le script prêt à être lu, sans introduction ni commentaire."
+    )
+    extras = [f"Langue cible : {language_code}"]
+    if tone and tone.strip() and tone.strip().lower() != "natural":
+        extras.append(f"Ton souhaité : {tone.strip()}")
+    user_content = f"Texte initial :\n{prompt}\n\n" + "\n".join(extras)
+    messages = [
+        {"role": "system", "content": system_content},
+        {"role": "user", "content": user_content},
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=_AUDIO_PROMPT_TIMEOUT, follow_redirects=False) as client:
+            response = await post_chat_completion(
+                settings,
+                {
+                    "model": model,
+                    "messages": messages,
+                    "stream": False,
+                    "temperature": 0.3,
+                    "max_tokens": 2000,
+                    "reasoning_effort": "low",
+                },
+                client=client,
+            )
+            if response.status_code in (400, 404, 422):
+                alt_model = getattr(settings, "default_model", "")
+                if alt_model and can_fallback_to_model(settings, model, alt_model):
+                    response = await post_chat_completion(
+                        settings,
+                        {
+                            "model": alt_model,
+                            "messages": messages,
+                            "stream": False,
+                            "temperature": 0.3,
+                            "max_tokens": 2000,
+                            "reasoning_effort": "low",
+                        },
+                        client=client,
+                    )
+        _check_response(response, "Fournisseur IA")
+        payload = _json(response, "Fournisseur IA")
+        content = payload["choices"][0]["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError
+        cleaned = content.strip()
+        if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith("«") and cleaned.endswith("»")):
+            cleaned = cleaned[1:-1].strip()
+        return cleaned[:7500]
+    except (ValueError, TypeError, KeyError, IndexError):
+        raise ProviderError("Le fournisseur IA a renvoyé un script vocal invalide.") from None
+    except httpx.TimeoutException:
+        raise ProviderError("L'amélioration du script vocal a dépassé le délai autorisé.") from None
+    except httpx.HTTPError:
+        raise ProviderError("Impossible de joindre le fournisseur IA pour améliorer le script vocal.") from None
+
+
+_LYRICS_ORPHAN_BRACKET_RE = re.compile(
+    r"(?im)^[\s\-*]*(Intro|Outro|Couplet(?:\s+\d+)?|Refrain(?:\s+final)?|Pont|Pré-?refrain|Verse(?:\s+\d+)?|Chorus|Bridge|Pre-?chorus)\]\s*$"
+)
+_LYRICS_SECTION_HEADER_RE = re.compile(
+    r"^(?:Intro|Outro|Couplet(?:\s+\d+)?|Refrain(?:\s+final)?|Pont|Pré-?refrain|Verse(?:\s+\d+)?|Chorus|Bridge|Pre-?chorus)\s*:?\s*$",
+    flags=re.IGNORECASE,
+)
+_INSTRUMENTAL_CONTRADICTIONS_RE = re.compile(
+    r"\b(?:strictly\s+instrumental(?:\s+only)?|instrumental(?:\s+only|\s+pur)?|no\s+vocals?|no\s+singing|no\s+lyrics|without\s+vocals?|sans\s+voix|sans\s+paroles?)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _strip_instrumental_contradictions(prompt: str) -> str:
+    """Retire d'un prompt musical les mentions contradictoires 'instrumental / sans voix' lors de l'écriture des paroles."""
+    cleaned = _INSTRUMENTAL_CONTRADICTIONS_RE.sub(" ", prompt or "")
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,;:-")
+    return cleaned or (prompt or "").strip()
+
+
+def _normalize_lyrics_output(raw: str) -> str:
+    """Nettoie les balises markdown/guillemets et répare les en-têtes tronqués (ex: 'Intro]' -> '[Intro]')."""
+    cleaned = (raw or "").strip()
+    if cleaned.startswith("```") and cleaned.endswith("```"):
+        cleaned = re.sub(r"^```(?:markdown|text)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith("«") and cleaned.endswith("»")):
+        cleaned = cleaned[1:-1].strip()
+    cleaned = _LYRICS_ORPHAN_BRACKET_RE.sub(lambda m: f"[{m.group(1)}]", cleaned)
+    return cleaned.strip()[:3800]
+
+
+def _has_real_sung_lyrics(text: str) -> bool:
+    """Vérifie qu'il existe au moins 4 vrais vers chantés hors indications instrumentales entre crochets."""
+    sung_lines = 0
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Retirer toute didascalie entre crochets [...] ou parenthèses (...)
+        without_cues = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", line)
+        without_cues = re.sub(r"\s+", " ", without_cues).strip(" -*•:")
+        if not without_cues:
+            continue
+        if _LYRICS_SECTION_HEADER_RE.match(without_cues):
+            continue
+        letters = re.findall(r"[A-Za-zÀ-ÿœŒæÆ]+", without_cues)
+        if len(letters) >= 2 or len("".join(letters)) >= 6:
+            sung_lines += 1
+    return sung_lines >= 4
+
+
+async def generate_music_lyrics(
+    settings: Any,
+    model: str,
+    prompt: str,
+    *,
+    duration_seconds: float | None = None,
+    existing_lyrics: str | None = None,
+    revision_note: str | None = None,
+    language: str | None = None,
+) -> str:
+    """Génère ou ajuste de vraies paroles chantées structurées avant la composition musicale."""
+    if not should_route_to_google_cloud(settings, model):
+        _require_key(settings, "llm_api_key", "du fournisseur IA")
+
+    dur_val = float(duration_seconds) if duration_seconds is not None else 60.0
+    if dur_val <= 35:
+        length_guidance = "Format court (~30 s) : [Couplet 1] (4 vrais vers chantés) + [Refrain] (4 vrais vers chantés)."
+    elif dur_val <= 90:
+        length_guidance = "Format chanson (~45 à 90 s) : [Couplet 1], [Refrain], [Couplet 2], [Refrain], [Outro] chantée."
+    else:
+        length_guidance = "Format complet (> 90 s) : [Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Refrain final], [Outro] chantée."
+
+    lang_rule = (
+        f"Rédige impérativement les paroles en {language.strip()}."
+        if language and language.strip()
+        else "Rédige les paroles dans la même langue que l'idée musicale (français si le prompt est en français, anglais si le prompt est en anglais)."
+    )
+    system_content = (
+        "Tu es un auteur-parolier professionnel qui écrit de VRAIES PAROLES CHANTÉES par une voix humaine pour Google Lyria 4 et ElevenLabs Music.\n"
+        "Directives impératives :\n"
+        f"1. {lang_rule}\n"
+        f"2. CALIBRAGE DURÉE : {length_guidance}\n"
+        "3. VRAIS VERS CHANTÉS OBLIGATOIRES : Sous chaque section ([Couplet 1], [Refrain], [Couplet 2], [Pont], [Outro]), écris de VRAIS VERS POÉTIQUES CHANTÉS en texte normal (hors crochets).\n"
+        "4. INTERDICTION ABSOLUE DE DIDASCALIES INSTRUMENTALES : N'écris JAMAIS d'indications d'instruments, d'accords ou de mise en scène entre crochets (ex. INTERDIT : [Guitare seule], [Arpèges réguliers], [Montée dramatique]). Les crochets [...] servent UNIQUEMENT aux noms de sections, et commence directement par [Couplet 1] (pas d'[Intro] instrumentale).\n"
+        "5. INTERPRÉTATION DU PROMPT : Même si le prompt mentionne surtout des instruments ou un style sonore, transforme cette atmosphère en une chanson chantée (histoire, images, émotions) portée par la voix.\n"
+        "6. FORMAT DE SORTIE : Retourne UNIQUEMENT les paroles chantées structurées, sans préambule, sans explication, sans bloc markdown (```) ni guillemets."
+    )
+
+    lyric_theme = _strip_instrumental_contradictions(prompt)
+    parts = [f"Thème / ambiance de la chanson à chanter : {lyric_theme}"]
+    if existing_lyrics and existing_lyrics.strip() and revision_note and revision_note.strip():
+        parts.append(f"Paroles actuelles à modifier :\n{existing_lyrics.strip()[:3500]}")
+        parts.append(
+            f"Consigne de modification demandée : {revision_note.strip()[:500]}\n"
+            "Applique cette retouche avec précision en conservant de vrais vers chantés."
+        )
+    elif existing_lyrics and existing_lyrics.strip():
+        parts.append(
+            f"Écris une nouvelle proposition de paroles chantées originale et différente de la version précédente :\n{existing_lyrics.strip()[:1200]}"
+        )
+
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": system_content},
+        {"role": "user", "content": "\n\n".join(parts)},
+    ]
+
+    async def _call_llm(client: httpx.AsyncClient, msgs: list[dict[str, str]]) -> str:
+        response = await post_chat_completion(
+            settings,
+            {
+                "model": model,
+                "messages": msgs,
+                "stream": False,
+                "temperature": 0.65,
+                "max_tokens": 2000,
+                "reasoning_effort": "low",
+            },
+            client=client,
+        )
+        if response.status_code in (400, 404, 422):
+            alt_model = getattr(settings, "default_model", "")
+            if alt_model and can_fallback_to_model(settings, model, alt_model):
+                response = await post_chat_completion(
+                    settings,
+                    {
+                        "model": alt_model,
+                        "messages": msgs,
+                        "stream": False,
+                        "temperature": 0.65,
+                        "max_tokens": 2000,
+                        "reasoning_effort": "low",
+                    },
+                    client=client,
+                )
+        _check_response(response, "Fournisseur IA")
+        payload = _json(response, "Fournisseur IA")
+        content = payload["choices"][0]["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError
+        return _normalize_lyrics_output(content)
+
+    try:
+        async with httpx.AsyncClient(timeout=_AUDIO_PROMPT_TIMEOUT, follow_redirects=False) as client:
+            cleaned = await _call_llm(client, messages)
+            if not _has_real_sung_lyrics(cleaned):
+                retry_messages = [
+                    *messages,
+                    {"role": "assistant", "content": cleaned},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Tu n'as écrit que des indications instrumentales entre crochets, aucune parole chantée ! "
+                            "Réécris immédiatement de VRAIES PAROLES CHANTÉES (des phrases poétiques complètes hors crochets) "
+                            "sous [Couplet 1], [Refrain], [Couplet 2], [Refrain], sans aucune didascalie entre crochets."
+                        ),
+                    },
+                ]
+                cleaned = await _call_llm(client, retry_messages)
+        if not _has_real_sung_lyrics(cleaned):
+            raise ProviderError(
+                "L'IA n'a renvoyé que des indications instrumentales sans paroles chantées ; "
+                "précisez un thème de chanson et réessayez."
+            )
+        return cleaned
+    except ProviderError:
+        raise
+    except (ValueError, TypeError, KeyError, IndexError):
+        raise ProviderError("Le fournisseur IA a renvoyé des paroles invalides.") from None
+    except httpx.TimeoutException:
+        raise ProviderError("La génération des paroles a dépassé le délai autorisé.") from None
+    except httpx.HTTPError:
+        raise ProviderError("Impossible de joindre le fournisseur IA pour générer les paroles.") from None

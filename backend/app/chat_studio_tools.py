@@ -37,6 +37,14 @@ from .brain_chat_tools import StudioNotesInput, exec_studio_notes
 from .config import Settings
 from .finance_commodities import resolve_commodity_alias
 from .finance_warehouse import resolve_canonical_symbol, warehouse_db_path
+from .google_audio_vertex import (
+    generate_vertex_music,
+    generate_vertex_sound_effect,
+    generate_vertex_voice,
+    has_elevenlabs_audio_access,
+    has_google_audio_access,
+    is_google_audio_model,
+)
 from .google_cloud import ProviderError, is_google_model
 from .models import (
     AgentTeam,
@@ -271,15 +279,16 @@ class StudioSoundInput(BaseModel):
 
     operation: Literal["open_studio", "generate", "list"] = Field(
         default="open_studio",
-        description="`open_studio` ouvre le Studio Son & Musique pré-rempli ; `generate` génère immédiatement l'audio si ElevenLabs est actif ; `list` consulte la bibliothèque audio.",
+        description="`open_studio` ouvre le Studio Son, Voix & Musique pré-rempli ; `generate` génère immédiatement l'audio via Google Vertex AI ou ElevenLabs ; `list` consulte la bibliothèque audio.",
     )
-    tab: Literal["effects", "music", "library"] = Field(
+    tab: Literal["effects", "music", "voice", "library"] = Field(
         default="music",
-        description="`music` pour composer une piste musicale, `effects` pour un bruitage/effet sonore, `library` pour les pistes enregistrées.",
+        description="`music` pour composer une piste musicale (Lyria 4 / Eleven Music), `voice` pour la synthèse vocale (Gemini TTS / Chirp 3), `effects` pour un bruitage/ambiance, `library` pour les pistes enregistrées.",
     )
-    prompt: str = Field(default="", max_length=2000, description="Description du son ou de la musique souhaitée.")
+    prompt: str = Field(default="", max_length=2000, description="Description du son, script vocal ou musique souhaitée.")
     duration_seconds: float | None = Field(default=None, ge=0.5, le=180.0)
     instrumental: bool = True
+    model_id: str | None = Field(default=None, max_length=50)
     auto_open: bool = True
 
 
@@ -883,50 +892,98 @@ async def _exec_sound(args: StudioSoundInput, ctx: StudioToolContext) -> dict[st
 
     clean_prompt = args.prompt.strip()
     is_music = args.tab == "music"
+    is_voice = args.tab == "voice"
+    has_el = has_elevenlabs_audio_access(ctx.settings)
+    has_gc = has_google_audio_access(ctx.settings)
     can_generate_live = (
         args.operation == "generate"
         and bool(clean_prompt)
         and not ctx.settings.demo_mode
-        and ctx.settings.enabled(ctx.settings.eleven_labs_key)
+        and (has_gc if is_voice else (has_el or has_gc))
         and ctx.upload_dir is not None
     )
     if can_generate_live and ctx.upload_dir is not None:
         try:
-            if is_music:
-                eng_prompt = await providers.translate_music_prompt_to_english(ctx.settings, clean_prompt)
-                content, mime = await providers.generate_music(
+            chosen_model: str | None = args.model_id.strip() if args.model_id and args.model_id.strip() else None
+            meta: dict[str, Any] = {}
+            if is_voice:
+                chosen_model = chosen_model or "google/gemini-3.8-flash-tts"
+                content, mime, meta = await generate_vertex_voice(
                     ctx.settings,
-                    eng_prompt,
-                    duration_seconds=args.duration_seconds,
-                    force_instrumental=args.instrumental,
-                    model_id="music_v1",
-                    output_format="mp3_44100_128",
+                    clean_prompt,
+                    model_id=chosen_model,
                 )
+                sound_type = "voice"
+            elif is_music:
+                use_gc_music = (chosen_model is not None and is_google_audio_model(chosen_model)) or (
+                    chosen_model is None and has_gc and not has_el
+                )
+                if use_gc_music and has_gc:
+                    chosen_model = chosen_model or "google/lyria-4"
+                    content, mime, meta = await generate_vertex_music(
+                        ctx.settings,
+                        clean_prompt,
+                        model_id=chosen_model,
+                        duration_seconds=args.duration_seconds,
+                        force_instrumental=args.instrumental,
+                    )
+                else:
+                    chosen_model = chosen_model or "music_v1"
+                    eng_prompt = await providers.translate_music_prompt_to_english(ctx.settings, clean_prompt)
+                    content, mime = await providers.generate_music(
+                        ctx.settings,
+                        eng_prompt,
+                        duration_seconds=args.duration_seconds,
+                        force_instrumental=args.instrumental,
+                        model_id=chosen_model,
+                        output_format="mp3_44100_128",
+                    )
+                    meta = {"provider": "elevenlabs"}
+                sound_type = "music"
             else:
-                eng_prompt = await providers.translate_sound_prompt_to_english(ctx.settings, clean_prompt)
-                content, mime = await providers.generate_sound_effect(
-                    ctx.settings,
-                    eng_prompt,
-                    duration_seconds=args.duration_seconds,
-                    prompt_influence=0.4,
-                    output_format="mp3_44100_128",
-                    loop=False,
+                use_gc_sfx = (chosen_model is not None and is_google_audio_model(chosen_model)) or (
+                    chosen_model is None and not has_el and has_gc
                 )
+                if use_gc_sfx and has_gc:
+                    chosen_model = chosen_model or "google/lyria-3-clip-preview"
+                    content, mime, meta = await generate_vertex_sound_effect(
+                        ctx.settings,
+                        clean_prompt,
+                        model_id=chosen_model,
+                        duration_seconds=args.duration_seconds,
+                    )
+                else:
+                    chosen_model = chosen_model or "eleven_text_to_sound_v2"
+                    eng_prompt = await providers.translate_sound_prompt_to_english(ctx.settings, clean_prompt)
+                    content, mime = await providers.generate_sound_effect(
+                        ctx.settings,
+                        eng_prompt,
+                        duration_seconds=args.duration_seconds,
+                        prompt_influence=0.4,
+                        output_format="mp3_44100_128",
+                        loop=False,
+                    )
+                    meta = {"provider": "elevenlabs"}
+                sound_type = "sound_effect"
+            ext = "wav" if "wav" in mime.lower() else "mp3"
             storage_name = str(uuid4())
             (ctx.upload_dir / storage_name).write_bytes(content)
-            safe_prefix = re.sub(r"[^a-zA-Z0-9_-]", "-", clean_prompt[:16]).strip("-") or ("music" if is_music else "sound")
+            safe_prefix = re.sub(r"[^a-zA-Z0-9_-]", "-", clean_prompt[:16]).strip("-") or (
+                "voice" if is_voice else ("music" if is_music else "sound")
+            )
             sound_id = str(uuid4())
             with ctx.sessions() as db:
                 item = GeneratedSound(
                     id=sound_id,
                     user_id=ctx.user_id,
-                    sound_type="music" if is_music else "sound_effect",
+                    sound_type=sound_type,
                     prompt=clean_prompt,
                     duration_seconds=args.duration_seconds,
-                    output_format="mp3_44100_128",
+                    output_format="wav_24000" if ext == "wav" else "mp3_44100_128",
                     instrumental=args.instrumental if is_music else None,
-                    model_id="music_v1" if is_music else None,
-                    filename=f"{safe_prefix}-{sound_id[:8]}.mp3",
+                    model_id=chosen_model,
+                    metadata_json=json.dumps(meta, ensure_ascii=False) if meta else None,
+                    filename=f"{safe_prefix}-{sound_id[:8]}.{ext}",
                     mime_type=mime,
                     size=len(content),
                     storage_name=storage_name,
@@ -934,12 +991,13 @@ async def _exec_sound(args: StudioSoundInput, ctx: StudioToolContext) -> dict[st
                 db.add(item)
                 db.commit()
             file_url = f"/api/sounds/{sound_id}/file"
+            title_prefix = "Voix générée" if is_voice else ("Musique générée" if is_music else "Effet sonore généré")
             act = ctx.record_action(
                 ChatToolAction(
                     studio="sound",
                     action="generated",
-                    title=f"{'Musique générée' if is_music else 'Effet sonore généré'} · {clean_prompt[:70]}",
-                    subtitle="Écoute directe dans le tchat ou édition dans Sons & Musique",
+                    title=f"{title_prefix} · {clean_prompt[:70]}",
+                    subtitle="Écoute directe dans le tchat ou édition dans Sons, Voix & Musique",
                     cta_label="Ouvrir Sons & Musique",
                     resource_id=sound_id,
                     tab="library",
@@ -953,13 +1011,13 @@ async def _exec_sound(args: StudioSoundInput, ctx: StudioToolContext) -> dict[st
         except Exception as exc:
             _logger.warning("Génération audio directe échouée, ouverture du Studio Son: %s", exc)
 
-    label = "Composition Musicale" if is_music else "Effets Sonores"
+    label = "Voix & Narration" if is_voice else ("Composition Musicale" if is_music else "Effets Sonores")
     act = ctx.record_action(
         ChatToolAction(
             studio="sound",
             action="open",
             title=f"Sons & Musique · {label}",
-            subtitle=clean_prompt[:140] if clean_prompt else "Studio audio ElevenLabs (SFX & Musique IA)",
+            subtitle=clean_prompt[:140] if clean_prompt else "Studio audio Google Vertex AI (Lyria / Gemini TTS) & ElevenLabs",
             cta_label="Ouvrir Sons & Musique",
             tab=args.tab,
             prompt=clean_prompt or None,

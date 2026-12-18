@@ -46,7 +46,9 @@ export interface VoiceRecorderButtonProps {
   language?: string;
   /** Optionnel : reçoit le blob audio enregistré (utile pour l'analyse fine de prononciation). */
   onRecordedBlob?: (blob: Blob, filename: string) => void;
-  onTranscribed: (text: string) => void;
+  /** Optionnel : saute l'appel `/api/voice/transcribe` (utile quand le blob est analysé directement par Gemini Audio). */
+  skipTranscription?: boolean;
+  onTranscribed?: (text: string) => void;
   onError: (message: string) => void;
 }
 
@@ -56,6 +58,7 @@ export function VoiceRecorderButton({
   sttProvider,
   language = "fr",
   onRecordedBlob,
+  skipTranscription = false,
   onTranscribed,
   onError,
 }: VoiceRecorderButtonProps) {
@@ -149,15 +152,20 @@ export function VoiceRecorderButton({
           return;
         }
 
-        setPhase("transcribing");
         const ext = extensionForMime(recordedMime);
         const recordedName = `dictation.${ext}`;
         onRecordedBlob?.(audioBlob, recordedName);
+        if (skipTranscription) {
+          setPhase("idle");
+          setElapsedSeconds(0);
+          return;
+        }
+        setPhase("transcribing");
         void transcribeAudio(audioBlob, recordedName, language)
           .then((result) => {
             const text = (result.text || "").trim();
             if (text) {
-              onTranscribed(text);
+              onTranscribed?.(text);
             } else {
               onError("Aucune parole détectée dans l'enregistrement.");
             }
