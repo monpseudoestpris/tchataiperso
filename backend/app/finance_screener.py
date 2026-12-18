@@ -14,6 +14,7 @@ personnalisées en V2 sans modification de schéma ni d'API :
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import json
 import logging
 import math
@@ -1312,8 +1313,10 @@ def rebuild_screener_snapshots_from_warehouse(
         from .finance_annual_store import ensure_annual_computed_backfill_async
 
         ensure_annual_computed_backfill_async(db_path)
-    except Exception:
-        pass
+    except (OSError, RuntimeError) as exc:
+        logging.getLogger("uvicorn.error").warning(
+            "finance_screener.annual_backfill_trigger_failed err=%s", exc
+        )
     return {"indexed_count": indexed, "coverage": get_screener_coverage(db_path)}
 
 
@@ -1510,17 +1513,17 @@ def _row_to_screener_dict(row: Any, *, main_tf: str) -> dict[str, Any]:
     d = dict(row)
     try:
         d["sparkline"] = json.loads(d.pop("sparkline_json", "[]") or "[]")
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         d["sparkline"] = []
     try:
         scores_obj = json.loads(d.pop("scores_json", "{}") or "{}")
         d["scores"] = scores_obj if isinstance(scores_obj, dict) else {}
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         d["scores"] = {}
     try:
         metrics_obj = json.loads(d.pop("metrics_json", "{}") or "{}")
         metrics_map = metrics_obj if isinstance(metrics_obj, dict) else {}
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         metrics_map = {}
 
     for mk in METRICS_JSON_KEYS:
@@ -1571,8 +1574,10 @@ def _ensure_extended_metrics_backfilled_if_needed(db_path: Path) -> bool:
         from .finance_annual_store import ensure_annual_computed_backfill_async
 
         ensure_annual_computed_backfill_async(db_path)
-    except Exception:
-        pass
+    except (OSError, RuntimeError) as exc:
+        logging.getLogger("uvicorn.error").warning(
+            "finance_screener.annual_backfill_trigger_failed err=%s", exc
+        )
     return False
 
 
@@ -1691,9 +1696,55 @@ def _sort_candidates_in_python(items: list[dict[str, Any]], sort_by: str, sort_d
     items.sort(key=_key)
 
 
+@dataclass(frozen=True)
+class ScreenerQueryParams:
+    """Paramètres typés d'une requête Screener (alternative lisible aux 39 arguments nommés de `query_screener`)."""
+
+    timeframe: str = "day"
+    asset_type: str = ""
+    universe_type: str = "all"
+    universe_value: str | None = None
+    watchlist_symbols: list[str] | None = None
+    index_code: str = ""
+    index_codes: list[str] | None = None
+    market_zone: str = ""
+    market_zones: list[str] | None = None
+    country: str = ""
+    countries: list[str] | None = None
+    cap_category: str = ""
+    search: str = ""
+    sector: str = ""
+    exchange: str = ""
+    exchanges: list[str] | None = None
+    currency: str = ""
+    only_with_fundamentals: bool = False
+    only_missing_data: bool = False
+    preset_id: str = ""
+    preset_mode: str = "strict"
+    apply_preset_rules: bool = False
+    custom_preset: dict[str, Any] | None = None
+    ranking_weights: list[dict[str, Any]] | None = None
+    scoring_method: str = "percentile"
+    sector_neutral: bool = False
+    anti_value_trap_gate: bool = False
+    min_turnover_3m_eur: float | None = None
+    exclude_financials_reits: bool = False
+    exclude_utilities: bool = False
+    beneish_guardrail: bool = False
+    advice_filter: str = ""
+    category_filter: str = ""
+    rules: list[dict[str, Any]] | None = None
+    sort_by: str = "market_cap"
+    sort_dir: str = "desc"
+    limit: int = 100
+    offset: int = 0
+    auto_backfill: bool = True
+
+
 def query_screener(
     settings: Settings,
     *,
+    params: ScreenerQueryParams | None = None,
     timeframe: str = "day",
     asset_type: str = "",
     universe_type: str = "all",
@@ -1734,7 +1785,53 @@ def query_screener(
     offset: int = 0,
     auto_backfill: bool = True,
 ) -> dict[str, Any]:
-    """Exécute une requête multi-critères, multi-marchés & multi-unités (`day`/`week`/`month`/`quarter`) sur le Screener."""
+    """Exécute une requête multi-critères, multi-marchés & multi-unités (`day`/`week`/`month`/`quarter`) sur le Screener.
+
+    Accepte soit `params: ScreenerQueryParams`, soit les arguments nommés historiques (rétro-compatibilité).
+    """
+    if params is not None:
+        return query_screener(
+            settings,
+            timeframe=params.timeframe,
+            asset_type=params.asset_type,
+            universe_type=params.universe_type,
+            universe_value=params.universe_value,
+            watchlist_symbols=params.watchlist_symbols,
+            index_code=params.index_code,
+            index_codes=params.index_codes,
+            market_zone=params.market_zone,
+            market_zones=params.market_zones,
+            country=params.country,
+            countries=params.countries,
+            cap_category=params.cap_category,
+            search=params.search,
+            sector=params.sector,
+            exchange=params.exchange,
+            exchanges=params.exchanges,
+            currency=params.currency,
+            only_with_fundamentals=params.only_with_fundamentals,
+            only_missing_data=params.only_missing_data,
+            preset_id=params.preset_id,
+            preset_mode=params.preset_mode,
+            apply_preset_rules=params.apply_preset_rules,
+            custom_preset=params.custom_preset,
+            ranking_weights=params.ranking_weights,
+            scoring_method=params.scoring_method,
+            sector_neutral=params.sector_neutral,
+            anti_value_trap_gate=params.anti_value_trap_gate,
+            min_turnover_3m_eur=params.min_turnover_3m_eur,
+            exclude_financials_reits=params.exclude_financials_reits,
+            exclude_utilities=params.exclude_utilities,
+            beneish_guardrail=params.beneish_guardrail,
+            advice_filter=params.advice_filter,
+            category_filter=params.category_filter,
+            rules=params.rules,
+            sort_by=params.sort_by,
+            sort_dir=params.sort_dir,
+            limit=params.limit,
+            offset=params.offset,
+            auto_backfill=params.auto_backfill,
+        )
     main_tf = _normalize_timeframe(timeframe, default="day")
     clean_asset = str(asset_type or "").strip().lower()
     if clean_asset not in ("stock", "etf"):

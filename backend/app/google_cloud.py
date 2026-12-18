@@ -1,4 +1,12 @@
-"""Routage unifié des modèles Google vers Google Cloud (Vertex AI OAuth2/ADC, Vertex API Key, Gemini Developer API)."""
+"""Routage unifié des modèles Google vers Google Cloud (Vertex AI OAuth2/ADC, Vertex API Key, Gemini Developer API).
+
+Invariants (ADR-0003) :
+- Priorité de transport : `vertex_oauth` (ADC `/run/secrets/gcp-adc.json` ou `GOOGLE_APPLICATION_CREDENTIALS`)
+  > `vertex_api_key` > `gemini_api`.
+- Sur HTTP 404 régional en `vertex_oauth`, retente automatiquement `locations/global` (et suffixe `-preview`
+  pour `gemini-3*`/`gemini-4*`) avant tout échec ; aucun repli silencieux vers OpenRouter sans opt-in explicite.
+- Tout appel réseau vérifie `is_offline_mode(settings)` et lève immédiatement `OfflineModeError` (503) hors-ligne.
+"""
 
 from __future__ import annotations
 

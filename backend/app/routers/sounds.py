@@ -185,6 +185,11 @@ async def create_sound_effect(
     settings: Settings = Depends(get_settings),
     sessions: sessionmaker = Depends(get_sessions),
 ):
+    """Génère un média du Studio Audio (bruitage SFX, musique ou voix/narration) via Google Vertex AI ou ElevenLabs.
+
+    Le nom historique `create_sound_effect` est conservé pour compatibilité ; `body.sound_type` dispatche
+    vers SFX (`sfx`), Musique (`music`, Lyria 4/3/2 ou ElevenLabs) ou Voix (`voice`, Gemini TTS / Chirp 3 HD).
+    """
     effective_model = (body.model_id or "").strip() or resolve_default_sound_model(settings, body.sound_type)
     use_google = body.sound_type == "voice" or is_google_audio_model(effective_model)
 

@@ -675,139 +675,31 @@ def _utc_iso(ts: float | None = None) -> str:
 
 
 def init_warehouse(db_path: Path) -> None:
-    """Crée le répertoire cible et initialise le schéma SQLite en mode WAL (thread-safe)."""
+    """Crée le répertoire cible et initialise le schéma SQLite en mode WAL (thread-safe, mono-processus).
+
+    Invariants :
+    - `_INITIALIZED_PATHS` mémorise les chemins déjà migrés dans le processus courant pour éviter
+      les `PRAGMA` redondants à chaque `_connect`.
+    - Les PRAGMA WAL anti-corruption (`synchronous=FULL`, `mmap_size=0`) et migrations additives
+      idempotentes sont délégués à `finance_warehouse_schema`.
+    """
     key = str(db_path)
     if key in _INITIALIZED_PATHS and db_path.exists():
         return
     with _INIT_LOCK:
         if key in _INITIALIZED_PATHS and db_path.exists():
             return
+        from .finance_warehouse_schema import (
+            apply_warehouse_additive_migrations,
+            configure_warehouse_wal_pragmas,
+        )
+
         db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(db_path, timeout=30.0)
         try:
-            conn.execute("PRAGMA busy_timeout=30000;")
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA synchronous=FULL;")
-            conn.execute("PRAGMA wal_autocheckpoint=1000;")
-            conn.execute("PRAGMA temp_store=MEMORY;")
-            conn.execute("PRAGMA cache_size=-32768;")
-            conn.execute("PRAGMA mmap_size=0;")
+            configure_warehouse_wal_pragmas(conn)
             conn.executescript(_SCHEMA_SQL)
-            inst_cols = {
-                str(r[1])
-                for r in conn.execute("PRAGMA table_info(finance_instruments)").fetchall()
-            }
-            if "eod_synced_date" not in inst_cols:
-                conn.execute("ALTER TABLE finance_instruments ADD COLUMN eod_synced_date TEXT")
-            if "eod_synced_at" not in inst_cols:
-                conn.execute("ALTER TABLE finance_instruments ADD COLUMN eod_synced_at TEXT")
-            if "eod_synced_bars" not in inst_cols:
-                conn.execute("ALTER TABLE finance_instruments ADD COLUMN eod_synced_bars INTEGER DEFAULT 0")
-            wl_cols = {
-                str(r[1])
-                for r in conn.execute("PRAGMA table_info(finance_user_watchlist_items)").fetchall()
-            }
-            if "note" not in wl_cols:
-                conn.execute("ALTER TABLE finance_user_watchlist_items ADD COLUMN note TEXT NOT NULL DEFAULT ''")
-            exch_cols = {
-                str(r[1])
-                for r in conn.execute("PRAGMA table_info(finance_exchange_symbols)").fetchall()
-            }
-            if "fund_family" not in exch_cols:
-                conn.execute("ALTER TABLE finance_exchange_symbols ADD COLUMN fund_family TEXT")
-            sync_cols = {
-                str(r[1])
-                for r in conn.execute("PRAGMA table_info(finance_sync_preferences)").fetchall()
-            }
-            if "last_fundamentals_run_at" not in sync_cols:
-                conn.execute("ALTER TABLE finance_sync_preferences ADD COLUMN last_fundamentals_run_at TEXT")
-            ai_cols = {
-                str(r[1])
-                for r in conn.execute("PRAGMA table_info(finance_ai_analyses)").fetchall()
-            }
-            if "user_id" not in ai_cols:
-                conn.execute("ALTER TABLE finance_ai_analyses ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_ai_user_date ON finance_ai_analyses (user_id, created_at DESC)"
-            )
-            scr_cols = {
-                str(r[1])
-                for r in conn.execute("PRAGMA table_info(finance_screener_snapshots)").fetchall()
-            }
-            if "market_zone" not in scr_cols:
-                conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN market_zone TEXT NOT NULL DEFAULT ''")
-            if "metrics_json" not in scr_cols:
-                conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN metrics_json TEXT NOT NULL DEFAULT '{}'")
-            added_asset_type = "asset_type" not in scr_cols
-            if added_asset_type:
-                conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN asset_type TEXT NOT NULL DEFAULT 'stock'")
-            if "isin" not in scr_cols:
-                conn.execute("ALTER TABLE finance_screener_snapshots ADD COLUMN isin TEXT NOT NULL DEFAULT ''")
-            if "is_primary_listing" not in scr_cols:
-                conn.execute(
-                    "ALTER TABLE finance_screener_snapshots ADD COLUMN is_primary_listing INTEGER NOT NULL DEFAULT 1"
-                )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_scr_geo ON finance_screener_snapshots (market_zone, country, exchange)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_scr_eod ON finance_screener_snapshots (eod_ticker)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_scr_asset_exch ON finance_screener_snapshots (asset_type, exchange)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_scr_asset_sec_ind ON finance_screener_snapshots (asset_type, sector, industry)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_scr_primary ON finance_screener_snapshots (is_primary_listing, asset_type)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_scr_isin ON finance_screener_snapshots (isin)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS finance_manager_13f_holdings (
-                    manager_cik TEXT NOT NULL,
-                    manager_name TEXT NOT NULL,
-                    manager_style TEXT NOT NULL DEFAULT '',
-                    filing_date TEXT NOT NULL,
-                    report_period TEXT NOT NULL DEFAULT '',
-                    cusip TEXT NOT NULL DEFAULT '',
-                    symbol TEXT NOT NULL,
-                    issuer_name TEXT NOT NULL DEFAULT '',
-                    value_usd REAL NOT NULL DEFAULT 0,
-                    shares REAL NOT NULL DEFAULT 0,
-                    weight_pct REAL NOT NULL DEFAULT 0,
-                    position_rank INTEGER NOT NULL DEFAULT 0,
-                    synced_at TEXT NOT NULL,
-                    PRIMARY KEY (manager_cik, symbol)
-                ) WITHOUT ROWID
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_13f_sym ON finance_manager_13f_holdings (symbol)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_exch_sym_type ON finance_exchange_symbols (exchange_code, type)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fin_exch_sym_family ON finance_exchange_symbols (exchange_code, fund_family)"
-            )
-            if added_asset_type:
-                conn.execute(
-                    """
-                    UPDATE finance_screener_snapshots
-                    SET asset_type = 'etf'
-                    WHERE COALESCE(asset_type, 'stock') != 'etf'
-                      AND EXISTS (
-                          SELECT 1 FROM finance_exchange_symbols e
-                          WHERE (e.eod_ticker = finance_screener_snapshots.symbol
-                                 OR e.eod_ticker = finance_screener_snapshots.eod_ticker)
-                            AND LOWER(COALESCE(e.type, '')) = 'etf'
-                      )
-                    """
-                )
+            apply_warehouse_additive_migrations(conn)
             _ensure_exchange_fts(conn)
             conn.commit()
         except Exception:
@@ -2019,11 +1911,11 @@ def load_user_saved_screeners_from_warehouse(db_path: Path, user_id: str) -> lis
 def _row_to_ai_analysis(row: sqlite3.Row) -> dict[str, Any]:
     try:
         news_sources = json.loads(row["news_sources_json"]) if row["news_sources_json"] else []
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         news_sources = []
     try:
         news_articles = json.loads(row["news_articles_json"]) if row["news_articles_json"] else []
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         news_articles = []
     row_map = dict(row)
     return {
@@ -2809,11 +2701,11 @@ def get_sync_preferences(db_path: Path, pref_key: str = "default") -> dict[str, 
         }
     try:
         cfg = _normalize_sync_preferences(json.loads(row["config_json"] or "{}"))
-    except Exception:
+    except (json.JSONDecodeError, TypeError, ValueError):
         cfg = dict(DEFAULT_SYNC_PREFERENCES)
     try:
         last_status = json.loads(row["last_status_json"]) if row["last_status_json"] else None
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         last_status = None
     return {
         **cfg,

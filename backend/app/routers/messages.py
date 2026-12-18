@@ -101,6 +101,13 @@ async def send_message(
     settings: Settings = Depends(get_settings),
     sessions: sessionmaker = Depends(get_sessions),
 ):
+    """Point d'entrée SSE principal du tchat multi-fournisseurs (texte, pièces jointes, outils Studios/Finance, DeepSearch, Learn).
+
+    Invariants :
+    - Verrou `asyncio.Lock` par `"{user.id}:{conversation_id}"` (`409` en cas de double envoi simultané),
+      libéré impérativement dans le `finally` du générateur SSE `stream()` (ou avant `StreamingResponse` en cas d'erreur).
+    - Toutes les lectures/écritures DB et pièces jointes sont cloisonnées par `user.id`.
+    """
     upload_dir = get_upload_dir(request)
     has_google_dr_key = bool(
         body.model

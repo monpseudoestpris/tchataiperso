@@ -7,6 +7,7 @@ créés par l'utilisateur dans le graphique TradingView.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from typing import Any
@@ -31,6 +32,22 @@ Num = float | None
 
 _TWO_CHAR_OPS = {">=", "<=", "==", "!=", "&&", "||"}
 _ONE_CHAR_OPS = {"+", "-", "*", "/", "%", ">", "<", "!"}
+
+_BINARY_OPS: dict[str, Callable[[float, float], Num]] = {
+    "+": lambda a, b: a + b,
+    "-": lambda a, b: a - b,
+    "*": lambda a, b: a * b,
+    "/": lambda a, b: None if b == 0 else a / b,
+    "%": lambda a, b: None if b == 0 else a % b,
+    ">": lambda a, b: 1.0 if a > b else 0.0,
+    ">=": lambda a, b: 1.0 if a >= b else 0.0,
+    "<": lambda a, b: 1.0 if a < b else 0.0,
+    "<=": lambda a, b: 1.0 if a <= b else 0.0,
+    "==": lambda a, b: 1.0 if a == b else 0.0,
+    "!=": lambda a, b: 1.0 if a != b else 0.0,
+    "&&": lambda a, b: 1.0 if (a != 0 and b != 0) else 0.0,
+    "||": lambda a, b: 1.0 if (a != 0 or b != 0) else 0.0,
+}
 
 
 @dataclass(frozen=True)
@@ -373,7 +390,20 @@ def evaluate_custom_formula_on_bars(
             if norm_k and norm_k not in sources and len(vec) == n:
                 sources[norm_k] = vec
 
+    def _apply_binary_op(op: str, left: list[Num], right: list[Num]) -> list[Num]:
+        """Évalue un opérateur binaire élément par élément via une table de dispatch pure (zéro `eval`)."""
+        fn = _BINARY_OPS.get(op)
+        if fn is None:
+            return [None] * n
+        out_bin: list[Num] = [None] * n
+        for i in range(n):
+            a, b = left[i], right[i]
+            if a is not None and b is not None:
+                out_bin[i] = fn(a, b)
+        return out_bin
+
     def eval_node(node: dict[str, Any]) -> list[Num]:
+        """Évalue récursivement un nœud AST typé sur la fenêtre OHLCV + séries fondamentales PIT."""
         kind = node["kind"]
         if kind == "number":
             return [float(node["value"])] * n
@@ -395,41 +425,7 @@ def evaluate_custom_formula_on_bars(
                 return [None if v is None else -v for v in inner]
             return [None if v is None else (1.0 if v == 0 else 0.0) for v in inner]
         if kind == "binary":
-            left = eval_node(node["left"])
-            right = eval_node(node["right"])
-            op = node["op"]
-            out: list[Num] = [None] * n
-            for i in range(n):
-                a, b = left[i], right[i]
-                if a is None or b is None:
-                    continue
-                if op == "+":
-                    out[i] = a + b
-                elif op == "-":
-                    out[i] = a - b
-                elif op == "*":
-                    out[i] = a * b
-                elif op == "/":
-                    out[i] = None if b == 0 else a / b
-                elif op == "%":
-                    out[i] = None if b == 0 else a % b
-                elif op == ">":
-                    out[i] = 1.0 if a > b else 0.0
-                elif op == ">=":
-                    out[i] = 1.0 if a >= b else 0.0
-                elif op == "<":
-                    out[i] = 1.0 if a < b else 0.0
-                elif op == "<=":
-                    out[i] = 1.0 if a <= b else 0.0
-                elif op == "==":
-                    out[i] = 1.0 if a == b else 0.0
-                elif op == "!=":
-                    out[i] = 1.0 if a != b else 0.0
-                elif op == "&&":
-                    out[i] = 1.0 if (a != 0 and b != 0) else 0.0
-                elif op == "||":
-                    out[i] = 1.0 if (a != 0 or b != 0) else 0.0
-            return out
+            return _apply_binary_op(node["op"], eval_node(node["left"]), eval_node(node["right"]))
 
         args: list[dict[str, Any]] = node["args"]
         fn_name: str = node["name"]
@@ -482,12 +478,11 @@ def evaluate_custom_formula_on_bars(
                     return bb["mid"]
                 if fn_name in {"boll_lower", "bb_lower"}:
                     return bb["lower"]
-                return [
-                    ((bb["upper"][i] - bb["lower"][i]) / bb["mid"][i]) * 100.0  # type: ignore[operator]
-                    if bb["mid"][i] and bb["upper"][i] is not None and bb["lower"][i] is not None
-                    else None
-                    for i in range(len(vals))
-                ]
+                out_w: list[Num] = []
+                for i in range(len(vals)):
+                    u_v, lo_v, m_v = bb["upper"][i], bb["lower"][i], bb["mid"][i]
+                    out_w.append(((u_v - lo_v) / m_v) * 100.0 if (m_v and u_v is not None and lo_v is not None) else None)
+                return out_w
 
             return _map_valid_tail(src, _calc_bb)
         if fn_name in {"macd", "macd_line", "macd_signal", "macd_hist"}:
@@ -526,13 +521,16 @@ def evaluate_custom_formula_on_bars(
         if fn_name == "change":
             src = src_or_close(0)
             prev = _shift_series(src, _as_int(args[1] if len(args) > 1 else None, 1, 1, 500))
-            return [None if (src[i] is None or prev[i] is None) else src[i] - prev[i] for i in range(n)]  # type: ignore[operator]
+            return [
+                None if (s_v is None or p_v is None) else (s_v - p_v)
+                for s_v, p_v in zip(src, prev)
+            ]
         if fn_name == "pct_change":
             src = src_or_close(0)
             prev = _shift_series(src, _as_int(args[1] if len(args) > 1 else None, 1, 1, 500))
             return [
-                None if (src[i] is None or prev[i] is None or prev[i] == 0) else ((src[i] - prev[i]) / prev[i]) * 100.0  # type: ignore[operator]
-                for i in range(n)
+                None if (s_v is None or p_v is None or p_v == 0) else ((s_v - p_v) / p_v) * 100.0
+                for s_v, p_v in zip(src, prev)
             ]
         if fn_name in {"crossover", "crossunder"}:
             if len(args) < 2:
@@ -558,7 +556,7 @@ def evaluate_custom_formula_on_bars(
             sa = eval_node(args[0]) if args else [0.0] * n
             sb = eval_node(args[1]) if len(args) > 1 else [0.0] * n
             comb = max if fn_name == "max" else min
-            return [None if (sa[i] is None or sb[i] is None) else comb(sa[i], sb[i]) for i in range(n)]  # type: ignore[arg-type]
+            return [None if (a_v is None or b_v is None) else comb(a_v, b_v) for a_v, b_v in zip(sa, sb)]
         if fn_name == "nz":
             fb = _as_num(args[1] if len(args) > 1 else None, 0.0)
             return [fb if (v is None or not math.isfinite(v)) else v for v in src_or_close(0)]

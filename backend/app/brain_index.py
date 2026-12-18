@@ -1,4 +1,11 @@
-"""Index SQLite WAL reconstructible (FTS5, liens typés, tâches, graphe, patchs) pour le Deuxième Cerveau."""
+"""Index SQLite WAL reconstructible (FTS5, liens typés, tâches, graphe, patchs) pour le Deuxième Cerveau.
+
+Invariants (ADR-0016) :
+- Les fichiers Markdown du coffre (`BRAIN_DATA_DIR/<safe_user_id>/`) restent la source de vérité ;
+  cet index (`brain_index.db`) peut être détruit et reconstruit intégralement via `sync_user_vault`.
+- Toutes les tables et requêtes FTS5 filtrent strictement par `user_id` pour l'isolation multi-utilisateurs.
+- `_DB_LOCK` (`RLock` mono-processus) sérialise l'initialisation DDL et les transactions d'indexation.
+"""
 
 from __future__ import annotations
 

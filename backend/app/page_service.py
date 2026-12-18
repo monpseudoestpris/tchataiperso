@@ -1,4 +1,4 @@
-"""Service partagé de création de brouillons monClair Pages.
+"""Service partagé de création de brouillons clAIr Pages.
 
 Réutilisé par le routeur `/api/pages` et par l'outil agentique `clair_create_page`
 pour garantir une logique unique, la création stricte en brouillon (`is_published=False`),
@@ -18,6 +18,7 @@ from .models import Conversation, WebPage, WebPageVersion, now
 from .page_bricks import build_bricks_prompt_context, normalize_bricks
 from .page_generator import extract_title_from_html, generate_page_html, slugify
 from .page_multipass import generate_multipass_page_html
+from .page_options import PageGenerationOptions
 from .page_runtime import sanitize_and_enhance_html
 from .serializers import web_page_json
 
@@ -57,8 +58,31 @@ async def create_draft_web_page(
     bricks: list[dict[str, Any]] | None = None,
     web_search: bool = True,
     multipass_exhaustive: bool = False,
+    options: PageGenerationOptions | None = None,
 ) -> dict[str, Any]:
-    """Génère et enregistre une nouvelle page Web ou App monClair strictement en brouillon."""
+    """Génère et enregistre une nouvelle page Web ou App clAIr strictement en brouillon."""
+    if options is not None:
+        page_type = options.page_type
+        target_audience = options.target_audience
+        editorial_tone = options.editorial_tone
+        format_priorities = list(options.format_priorities) or None
+        mandatory_sections = list(options.mandatory_sections) or None
+        author_persona = options.author_persona
+        visual_description = options.visual_description
+        creative_freedom = options.creative_freedom
+        orientation = options.orientation
+        layout_style = options.layout_style
+        text_density = options.text_density
+        interactivity = options.interactivity
+        include_quiz = options.include_quiz
+        include_svg = options.include_svg
+        theme_palette = options.theme_palette
+        visual_style = options.visual_style
+        animation_engine = options.animation_engine
+        font_family = options.font_family
+        text_effects = list(options.text_effects) or None
+        selected_topics = list(options.selected_topics) or None
+        web_search = options.web_search
     resolved_kind = "app" if kind == "app" else "page"
     normalized_bricks = normalize_bricks(bricks)
     normalized_canvas_files = [

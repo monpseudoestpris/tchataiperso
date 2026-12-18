@@ -51,10 +51,8 @@ import {
   type BrainConnections,
   type BrainGitCommit,
   type BrainJob,
-  type BrainNoteDetail,
   type BrainNoteSummary,
   type BrainTreeSummary,
-  type EpistemicStatus,
 } from "@/lib/brain-api";
 import { BrainAnalyzeModal } from "./brain-analyze-modal";
 import { BrainCanvasView } from "./brain-canvas-view";
@@ -72,7 +70,7 @@ import {
 import { BrainGraphView } from "./brain-graph-view";
 import { BrainHandwritingModal } from "./brain-handwriting-modal";
 import { BrainHtmlModal } from "./brain-html-modal";
-import { BrainInlineDialog, type BrainInlineDialogSpec } from "./brain-inline-dialog";
+import { BrainInlineDialog } from "./brain-inline-dialog";
 import { BrainInsertMenu, type BrainResourceAddActions } from "./brain-insert-menu";
 import { BrainInspectorDrawer } from "./brain-inspector-drawer";
 import { BrainKanbanView } from "./brain-kanban-view";
@@ -90,9 +88,13 @@ import { BrainTimelineView } from "./brain-timeline-view";
 import { BrainZoomBar, BrainZoomReaderPane, type BrainZoomLevel } from "./brain-zoom-reader";
 import { OfflineModeToggle } from "./offline-mode-toggle";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
+import {
+  resolveBrainInitialState,
+  useBrainModals,
+  useBrainNoteDraft,
+  type BrainDynamicView,
+} from "@/lib/use-brain-studio-state";
 import styles from "./brain-studio.module.css";
-
-type BrainDynamicView = "knowledge" | "table" | "gallery" | "kanban" | "graph" | "canvas" | "timeline";
 
 export interface BrainStudioProps {
   initialTab?: string | null;
@@ -100,38 +102,22 @@ export interface BrainStudioProps {
   initialQuery?: string | null;
 }
 
-function resolveInitialState(tab: string | null | undefined): {
-  mode: BrainMainMode;
-  dynView: BrainDynamicView;
-} {
-  if (tab === "flux" || tab === "inbox") return { mode: "flux", dynView: "knowledge" };
-  if (tab === "review" || tab === "revision") return { mode: "review", dynView: "knowledge" };
-  if (tab === "knowledge" || tab === "connaissances" || tab === "table" || tab === "gallery" || tab === "kanban" || tab === "graph" || tab === "canvas" || tab === "timeline") {
-    return { mode: "views", dynView: tab === "connaissances" ? "knowledge" : tab };
-  }
-  return { mode: "workspace", dynView: "knowledge" };
-}
-
 export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainStudioProps) {
-  const initialResolved = resolveInitialState(initialTab);
+  const initialResolved = resolveBrainInitialState(initialTab);
   const [mainMode, setMainMode] = useState<BrainMainMode>(initialResolved.mode);
   const [dynamicView, setDynamicView] = useState<BrainDynamicView>(initialResolved.dynView);
   const [contextMode, setContextMode] = useState<BrainContextMode>("all");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const { isOffline } = useOfflineMode();
-  const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const [propsOpen, setPropsOpen] = useState(false);
-  const [captureOpen, setCaptureOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(Boolean(initialQuery));
-  const [handwritingOpen, setHandwritingOpen] = useState(false);
-  const [audioModalOpen, setAudioModalOpen] = useState(false);
-  const [savedVideosModalTarget, setSavedVideosModalTarget] = useState<"note" | "new" | null>(null);
-  const [dialogSpec, setDialogSpec] = useState<BrainInlineDialogSpec | null>(null);
   const [extractKnBusy, setExtractKnBusy] = useState(false);
-  const [synthesisOpen, setSynthesisOpen] = useState(false);
-  const [htmlModalScope, setHtmlModalScope] = useState<"note" | "folder" | "all" | null>(null);
-  const [analyzeNoteId, setAnalyzeNoteId] = useState<string | null>(null);
-  const [briefingDismissed, setBriefingDismissed] = useState(false);
+  const {
+    sidebarOpen, setSidebarOpen, connectionsOpen, setConnectionsOpen,
+    propsOpen, setPropsOpen, captureOpen, setCaptureOpen,
+    paletteOpen, setPaletteOpen, handwritingOpen, setHandwritingOpen,
+    audioModalOpen, setAudioModalOpen, savedVideosModalTarget, setSavedVideosModalTarget,
+    dialogSpec, setDialogSpec, synthesisOpen, setSynthesisOpen,
+    htmlModalScope, setHtmlModalScope, analyzeNoteId, setAnalyzeNoteId,
+    briefingDismissed, setBriefingDismissed,
+  } = useBrainModals(initialQuery);
 
   const [tree, setTree] = useState<BrainTreeSummary | null>(null);
   const [notes, setNotes] = useState<BrainNoteSummary[]>([]);
@@ -154,17 +140,13 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   const audioAttachInputRef = useRef<HTMLInputElement | null>(null);
   const imageAttachInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [activeNoteId, setActiveNoteId] = useState<string | null>(initialNoteId ?? null);
-  const [activeNote, setActiveNote] = useState<BrainNoteDetail | null>(null);
-  const [draftTitle, setDraftTitle] = useState("");
-  const [draftBody, setDraftBody] = useState("");
-  const [draftFolder, setDraftFolder] = useState("");
-  const [draftStatus, setDraftStatus] = useState<EpistemicStatus>("seed");
-  const [draftTagsText, setDraftTagsText] = useState("");
-  const [saving, setSaving] = useState(false);
-  const draftStateRef = useRef({ version: 0, noteId: initialNoteId ?? null as string | null });
-  useEffect(() => { draftStateRef.current.noteId = activeNoteId; }, [activeNoteId]);
-  useEffect(() => { draftStateRef.current.version += 1; }, [draftTitle, draftBody, draftFolder, draftStatus, draftTagsText]);
+  const {
+    activeNoteId, setActiveNoteId, activeNote, setActiveNote,
+    draftTitle, setDraftTitle, draftBody, setDraftBody,
+    draftFolder, setDraftFolder, draftStatus, setDraftStatus,
+    draftTagsText, setDraftTagsText, saving, setSaving,
+    draftStateRef, hydrateNote,
+  } = useBrainNoteDraft(initialNoteId);
 
   const [connections, setConnections] = useState<BrainConnections | null>(null);
   const [connectionsBusy, setConnectionsBusy] = useState(false);
@@ -184,16 +166,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  const hydrateNote = useCallback((detail: BrainNoteDetail) => {
-    setActiveNote(detail);
-    setDraftTitle(detail.title);
-    setDraftBody(detail.body);
-    setDraftFolder(detail.folder);
-    setDraftStatus(detail.status);
-    setDraftTagsText(detail.tags.join(", "));
-  }, []);
+  }, [setCaptureOpen, setPaletteOpen]);
 
   const refreshAll = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -244,7 +217,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
       const timer = window.setTimeout(() => setActiveNoteId(notes[0].note_id), 0);
       return () => window.clearTimeout(timer);
     }
-  }, [activeNoteId, notes]);
+  }, [activeNoteId, notes, setActiveNoteId]);
 
   // Charger la note active + ses 3 connexions auto + historique Git
   useEffect(() => {
@@ -351,7 +324,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
     } finally {
       setSaving(false);
     }
-  }, [activeNote, isDirty, saving, draftTagsText, draftTitle, draftBody, draftFolder, draftStatus, hydrateNote, refreshAll]);
+  }, [activeNote, isDirty, saving, draftTagsText, draftTitle, draftBody, draftFolder, draftStatus, hydrateNote, refreshAll, draftStateRef, setActiveNote, setSaving]);
 
   // Auto-save discret après 900 ms d'inactivité
   useEffect(() => {
@@ -523,7 +496,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
         }
       }
     },
-    [notes],
+    [notes, setActiveNoteId],
   );
 
   const handlePasteTextButton = async () => {

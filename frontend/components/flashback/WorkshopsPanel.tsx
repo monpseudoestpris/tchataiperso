@@ -48,6 +48,7 @@ import {
   replayQuizQuestions,
   updateCustomFlashcard,
 } from "@/lib/flashback/workshopReplay";
+import { safeGetStorageItem, safeSetStorageItem } from "@/lib/safe-storage";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import wStyles from "./WorkshopsPanel.module.css";
 
@@ -84,22 +85,14 @@ const VALID_SUBTABS = new Set<ActiveSubWorkshop>([
 ]);
 
 function readStoredSubTab(themeId: string): ActiveSubWorkshop {
-  try {
-    const raw = window.localStorage.getItem(`clair_fb_subtab_${themeId}`) as ActiveSubWorkshop | null;
-    if (raw && VALID_SUBTABS.has(raw)) return raw;
-  } catch {
-    // ignore CSP sandbox
-  }
+  const raw = safeGetStorageItem(`clair_fb_subtab_${themeId}`) as ActiveSubWorkshop | null;
+  if (raw && VALID_SUBTABS.has(raw)) return raw;
   return "flashcards";
 }
 
 function readStoredDifficulty(themeId: string): number {
-  try {
-    const raw = Number(window.localStorage.getItem(`clair_fb_diff_${themeId}`));
-    if (Number.isFinite(raw) && raw >= 1 && raw <= 10) return Math.round(raw);
-  } catch {
-    // ignore CSP sandbox
-  }
+  const raw = Number(safeGetStorageItem(`clair_fb_diff_${themeId}`));
+  if (Number.isFinite(raw) && raw >= 1 && raw <= 10) return Math.round(raw);
   return 5;
 }
 
@@ -260,11 +253,7 @@ function WorkshopsPanelScoped({
     (next: ActiveSubWorkshop) => {
       setSubTabState(next);
       setLabsMenuOpen(false);
-      try {
-        window.localStorage.setItem(`clair_fb_subtab_${themeId}`, next);
-      } catch {
-        // ignore CSP sandbox
-      }
+      safeSetStorageItem(`clair_fb_subtab_${themeId}`, next);
     },
     [themeId],
   );
@@ -272,11 +261,7 @@ function WorkshopsPanelScoped({
   const setDifficultyLevel = useCallback(
     (next: number) => {
       setDifficultyLevelState(next);
-      try {
-        window.localStorage.setItem(`clair_fb_diff_${themeId}`, String(next));
-      } catch {
-        // ignore CSP sandbox
-      }
+      safeSetStorageItem(`clair_fb_diff_${themeId}`, String(next));
     },
     [themeId],
   );

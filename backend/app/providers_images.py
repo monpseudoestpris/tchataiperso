@@ -527,6 +527,10 @@ async def generate_image(
     typography_font: str | None = None,
     out_metadata: dict[str, Any] | None = None,
 ) -> tuple[bytes, str]:
+    """Génère ou édite une image via Ideogram, Google Cloud (Nano Banana / Imagen, ADR-0003) ou OpenRouter.
+
+    Retourne `(image_bytes, mime_type)`. En mode hors-ligne, lève immédiatement `OfflineModeError`.
+    """
     if mask_image is not None and reference_image is None:
         raise ProviderError("Une image source est requise pour appliquer un masque d'inpainting.")
     if (

@@ -802,8 +802,143 @@ def _compute_minervini_daily_score(closes: list[float]) -> list[float | None]:
     return out
 
 
+def _compute_bollinger_series(closes: list[float], kl: str) -> list[float | None]:
+    """Calcule la bande ou le ratio de Bollinger demandé (`upper`, `mid`, `lower`, `pct_b`, `width_pct`)."""
+    bb = bollinger(closes, 20, 2.0)
+    if kl in {"boll_upper", "boll_mid", "boll_lower"}:
+        return bb[kl.split("_")[1]]
+    if kl == "boll_pct_b":
+        out_b: list[float | None] = []
+        for i, c_val in enumerate(closes):
+            u_val, lo_val = bb["upper"][i], bb["lower"][i]
+            out_b.append(((c_val - lo_val) / (u_val - lo_val)) * 100.0 if (u_val is not None and lo_val is not None and u_val != lo_val) else None)
+        return out_b
+    out_w: list[float | None] = []
+    for i in range(len(closes)):
+        u_val, lo_val, m_val = bb["upper"][i], bb["lower"][i], bb["mid"][i]
+        out_w.append(((u_val - lo_val) / m_val) * 100.0 if (u_val is not None and lo_val is not None and m_val) else None)
+    return out_w
+
+
+def _compute_ttm_squeeze_series(highs: list[float], lows: list[float], closes: list[float]) -> list[float | None]:
+    """Retourne `1.0` lorsque les bandes de Bollinger sont comprimées dans le canal de Keltner (`1.5 * ATR`), sinon `0.0`."""
+    bb = bollinger(closes, 20, 2.0)
+    kc_mid = ema(closes, 20)
+    kc_atr = atr(highs, lows, closes, 20)
+    out: list[float | None] = []
+    for i in range(len(closes)):
+        u_val, lo_val, mid_val, atr_val = bb["upper"][i], bb["lower"][i], kc_mid[i], kc_atr[i]
+        is_on = (
+            u_val is not None
+            and lo_val is not None
+            and mid_val is not None
+            and atr_val is not None
+            and u_val < mid_val + 1.5 * atr_val
+            and lo_val > mid_val - 1.5 * atr_val
+        )
+        out.append(1.0 if is_on else 0.0)
+    return out
+
+
+def _compute_symbol_technical_series(
+    panel: BacktestMarketPanel,
+    sym: str,
+    key: str,
+    kl: str,
+    vecs: dict[str, Any],
+) -> list[float | None]:
+    """Calcule la série technique d'un titre par clauses de garde (zéro look-ahead sur `highest_`/`lowest_`)."""
+    opens, highs, lows, closes, volumes = vecs["open"], vecs["high"], vecs["low"], vecs["close"], vecs["volume"]
+
+    if key.startswith("custom:") or key.startswith("formula:"):
+        if key.startswith("custom:"):
+            cid = key[7:]
+            formula = panel.custom_formulas.get(cid)
+            if not formula:
+                raise ValueError(f"Indicateur personnalisé introuvable : {cid}")
+        else:
+            formula = key[8:]
+        extra_series: dict[str, list[float | None]] = {}
+        if panel.fundamental_cache:
+            for ident in extract_formula_identifiers(formula):
+                f_df = panel.fundamental_cache.get(ident)
+                if f_df is not None and sym in f_df.columns:
+                    col_vals = f_df[sym].to_numpy(dtype=float)
+                    extra_series[ident] = [float(v) if math.isfinite(float(v)) else None for v in col_vals]
+        return evaluate_custom_formula_on_bars(
+            formula, opens, highs, lows, closes, volumes, extra_series=extra_series or None
+        )
+
+    if kl.startswith("sma_") or (kl.startswith("sma") and kl[3:].isdigit()):
+        per = int(kl.split("_")[1] if "_" in kl else kl[3:])
+        return sma(closes, max(1, min(500, per)))
+    if kl.startswith("ema_") or (kl.startswith("ema") and kl[3:].isdigit()):
+        per = int(kl.split("_")[1] if "_" in kl else kl[3:])
+        return ema(closes, max(1, min(500, per)))
+    if kl.startswith("wma_"):
+        return wma(closes, max(1, min(500, int(kl.split("_")[1]))))
+    if kl.startswith("rsi"):
+        per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
+        return rsi(closes, per)
+    if kl.startswith("roc"):
+        per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 12
+        return roc(closes, per)
+    if kl.startswith("atr_pct"):
+        per = int(kl.split("_")[-1]) if kl.split("_")[-1].isdigit() else 14
+        a_v = atr(highs, lows, closes, per)
+        return [((a_v[i] / closes[i]) * 100.0) if (a_v[i] is not None and closes[i] > 0) else None for i in range(len(closes))]
+    if kl.startswith("atr"):
+        per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
+        return atr(highs, lows, closes, per)
+    if kl.startswith("adx"):
+        per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
+        return adx(highs, lows, closes, per)["adx"]
+    if kl == "plus_di":
+        return adx(highs, lows, closes, 14)["plus_di"]
+    if kl == "minus_di":
+        return adx(highs, lows, closes, 14)["minus_di"]
+    if kl in {"macd_line", "macd_signal", "macd_hist"}:
+        sub = "line" if kl == "macd_line" else ("signal" if kl == "macd_signal" else "hist")
+        return macd(closes, 12, 26, 9)[sub]
+    if kl in {"boll_upper", "boll_mid", "boll_lower", "boll_pct_b", "boll_width_pct"}:
+        return _compute_bollinger_series(closes, kl)
+    if kl == "supertrend_dir":
+        return [float(x) if x is not None else None for x in supertrend(highs, lows, closes, 10, 3.0)["direction"]]
+    if kl in {"stoch_k", "stoch_d"}:
+        return stochastic(highs, lows, closes, 14, 3)["k" if kl == "stoch_k" else "d"]
+    if kl.startswith("isopressure"):
+        iso = iso_pressure(highs, lows, closes, volumes)
+        if kl == "isopressure_20_50_diff":
+            p20, p50 = iso["p20"], iso["p50"]
+            return [(p20[i] - p50[i]) if (p20[i] is not None and p50[i] is not None) else None for i in range(len(closes))]
+        sub_k = kl.replace("isopressure_", "")
+        return iso.get(sub_k if sub_k in iso else "p20", iso["p20"])
+    if kl == "weinstein_stage":
+        return _compute_weinstein_daily_series(closes)
+    if kl == "minervini_score":
+        return _compute_minervini_daily_score(closes)
+    if kl == "ttm_squeeze_on":
+        return _compute_ttm_squeeze_series(highs, lows, closes)
+    if kl.startswith("highest_"):
+        per = max(2, min(500, int(kl.split("_")[1])))
+        # Plus haut des `per` séances précédentes (exclut la barre courante pour cassure sans look-ahead)
+        return [None] * per + [max(highs[i - per : i]) for i in range(per, len(closes))]
+    if kl.startswith("lowest_"):
+        per = max(2, min(500, int(kl.split("_")[1])))
+        return [None] * per + [min(lows[i - per : i]) for i in range(per, len(closes))]
+    if kl in {"dist_sma50_pct", "dist_sma200_pct"}:
+        m_v = sma(closes, 50 if "50" in kl else 200)
+        return [((closes[i] - m_v[i]) / m_v[i]) * 100.0 if (m_v[i] is not None and m_v[i] > 0) else None for i in range(len(closes))]
+    raise ValueError(f"Indicateur ou facteur de backtest inconnu : {key!r}")
+
+
 def _compute_technical_feature_matrix(panel: BacktestMarketPanel, key: str) -> pd.DataFrame:
-    """Calcule une matrice `(dates × symbols)` pour tout indicateur technique supporté."""
+    """Calcule une matrice `(dates × symbols)` pour tout indicateur technique supporté.
+
+    Invariants :
+    - Les rendements et distances (`*_pct`) sont exprimés en pourcentage (`10.0` = +10 %).
+    - `valid_mask` masque les dates sans cotation réelle pour éviter toute fuite de prix forward-fillé.
+    """
     k = key.strip()
     kl = k.lower()
     if kl in {"close", "price"}:
@@ -846,139 +981,8 @@ def _compute_technical_feature_matrix(panel: BacktestMarketPanel, key: str) -> p
     cols: dict[str, list[float | None]] = {}
     for sym in panel.symbols:
         vecs = panel.bars_by_symbol[sym]
-        opens = vecs["open"]
-        highs = vecs["high"]
-        lows = vecs["low"]
-        closes = vecs["close"]
-        volumes = vecs["volume"]
         valid_mask = vecs["valid_mask"]
-
-        series_out: list[float | None]
-        if k.startswith("custom:") or k.startswith("formula:"):
-            if k.startswith("custom:"):
-                cid = k[7:]
-                formula = panel.custom_formulas.get(cid)
-                if not formula:
-                    raise ValueError(f"Indicateur personnalisé introuvable : {cid}")
-            else:
-                formula = k[8:]
-            extra_series: dict[str, list[float | None]] = {}
-            if panel.fundamental_cache:
-                for ident in extract_formula_identifiers(formula):
-                    f_df = panel.fundamental_cache.get(ident)
-                    if f_df is not None and sym in f_df.columns:
-                        col_vals = f_df[sym].to_numpy(dtype=float)
-                        extra_series[ident] = [
-                            float(v) if math.isfinite(float(v)) else None for v in col_vals
-                        ]
-            series_out = evaluate_custom_formula_on_bars(
-                formula,
-                opens,
-                highs,
-                lows,
-                closes,
-                volumes,
-                extra_series=extra_series or None,
-            )
-        elif kl.startswith("sma_") or (kl.startswith("sma") and kl[3:].isdigit()):
-            per = int(kl.split("_")[1] if "_" in kl else kl[3:])
-            series_out = sma(closes, max(1, min(500, per)))
-        elif kl.startswith("ema_") or (kl.startswith("ema") and kl[3:].isdigit()):
-            per = int(kl.split("_")[1] if "_" in kl else kl[3:])
-            series_out = ema(closes, max(1, min(500, per)))
-        elif kl.startswith("wma_"):
-            series_out = wma(closes, max(1, min(500, int(kl.split("_")[1]))))
-        elif kl.startswith("rsi"):
-            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
-            series_out = rsi(closes, per)
-        elif kl.startswith("roc"):
-            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 12
-            series_out = roc(closes, per)
-        elif kl.startswith("atr_pct"):
-            per = int(kl.split("_")[-1]) if kl.split("_")[-1].isdigit() else 14
-            a_v = atr(highs, lows, closes, per)
-            series_out = [((a_v[i] / closes[i]) * 100.0) if (a_v[i] is not None and closes[i] > 0) else None for i in range(len(closes))]
-        elif kl.startswith("atr"):
-            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
-            series_out = atr(highs, lows, closes, per)
-        elif kl.startswith("adx"):
-            per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
-            series_out = adx(highs, lows, closes, per)["adx"]
-        elif kl == "plus_di":
-            series_out = adx(highs, lows, closes, 14)["plus_di"]
-        elif kl == "minus_di":
-            series_out = adx(highs, lows, closes, 14)["minus_di"]
-        elif kl in {"macd_line", "macd_signal", "macd_hist"}:
-            m_res = macd(closes, 12, 26, 9)
-            sub = "line" if kl == "macd_line" else ("signal" if kl == "macd_signal" else "hist")
-            series_out = m_res[sub]
-        elif kl in {"boll_upper", "boll_mid", "boll_lower", "boll_pct_b", "boll_width_pct"}:
-            bb = bollinger(closes, 20, 2.0)
-            if kl in {"boll_upper", "boll_mid", "boll_lower"}:
-                series_out = bb[kl.split("_")[1]]
-            elif kl == "boll_pct_b":
-                series_out = [
-                    ((closes[i] - bb["lower"][i]) / (bb["upper"][i] - bb["lower"][i])) * 100.0  # type: ignore[operator]
-                    if (bb["upper"][i] is not None and bb["lower"][i] is not None and bb["upper"][i] != bb["lower"][i])
-                    else None
-                    for i in range(len(closes))
-                ]
-            else:
-                series_out = [
-                    ((bb["upper"][i] - bb["lower"][i]) / bb["mid"][i]) * 100.0  # type: ignore[operator]
-                    if (bb["upper"][i] is not None and bb["lower"][i] is not None and bb["mid"][i])
-                    else None
-                    for i in range(len(closes))
-                ]
-        elif kl == "supertrend_dir":
-            st = supertrend(highs, lows, closes, 10, 3.0)["direction"]
-            series_out = [float(x) if x is not None else None for x in st]
-        elif kl in {"stoch_k", "stoch_d"}:
-            st_res = stochastic(highs, lows, closes, 14, 3)
-            series_out = st_res["k" if kl == "stoch_k" else "d"]
-        elif kl.startswith("isopressure"):
-            iso = iso_pressure(highs, lows, closes, volumes)
-            if kl == "isopressure_20_50_diff":
-                p20, p50 = iso["p20"], iso["p50"]
-                series_out = [(p20[i] - p50[i]) if (p20[i] is not None and p50[i] is not None) else None for i in range(len(closes))]
-            else:
-                sub_k = kl.replace("isopressure_", "")
-                series_out = iso.get(sub_k if sub_k in iso else "p20", iso["p20"])
-        elif kl == "weinstein_stage":
-            series_out = _compute_weinstein_daily_series(closes)
-        elif kl == "minervini_score":
-            series_out = _compute_minervini_daily_score(closes)
-        elif kl == "ttm_squeeze_on":
-            bb = bollinger(closes, 20, 2.0)
-            kc_mid = ema(closes, 20)
-            kc_atr = atr(highs, lows, closes, 20)
-            series_out = [
-                1.0
-                if (
-                    bb["upper"][i] is not None
-                    and bb["lower"][i] is not None
-                    and kc_mid[i] is not None
-                    and kc_atr[i] is not None
-                    and bb["upper"][i] < kc_mid[i] + 1.5 * kc_atr[i]  # type: ignore[operator]
-                    and bb["lower"][i] > kc_mid[i] - 1.5 * kc_atr[i]  # type: ignore[operator]
-                )
-                else 0.0
-                for i in range(len(closes))
-            ]
-        elif kl.startswith("highest_"):
-            per = max(2, min(500, int(kl.split("_")[1])))
-            # Plus haut des `per` séances précédentes (exclut la barre courante pour cassure propre !)
-            series_out = [None] * per + [max(highs[i - per : i]) for i in range(per, len(closes))]
-        elif kl.startswith("lowest_"):
-            per = max(2, min(500, int(kl.split("_")[1])))
-            series_out = [None] * per + [min(lows[i - per : i]) for i in range(per, len(closes))]
-        elif kl in {"dist_sma50_pct", "dist_sma200_pct"}:
-            per = 50 if "50" in kl else 200
-            m_v = sma(closes, per)
-            series_out = [((closes[i] - m_v[i]) / m_v[i]) * 100.0 if (m_v[i] is not None and m_v[i] > 0) else None for i in range(len(closes))]
-        else:
-            raise ValueError(f"Indicateur ou facteur de backtest inconnu : {key!r}")
-
-        cols[sym] = [series_out[i] if valid_mask[i] else None for i in range(len(closes))]
+        series_out = _compute_symbol_technical_series(panel, sym, k, kl, vecs)
+        cols[sym] = [series_out[i] if valid_mask[i] else None for i in range(len(vecs["close"]))]
 
     return pd.DataFrame(cols, index=panel.dates, dtype=np.float64)

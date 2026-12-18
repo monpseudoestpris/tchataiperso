@@ -12,7 +12,9 @@
 - **Dépendances d'infrastructure** via `deps.py` : `get_settings`, `get_sessions`/`get_db`, `get_upload_dir`.
 - **SSE** : événements produits avec `serializers.sse(name, payload)` et renvoyés par `StreamingResponse`.
 - **Logs** : `logging.getLogger("uvicorn.error")`.
-- **Docstrings et commentaires en français**, identifiants en anglais.
+- **Docstrings et commentaires en français**, identifiants en anglais. Commenter le **pourquoi** (invariants métier, unités `EUR`/`GBX`, règles `user_id`/verrous/SSE/hors-ligne, compromis), jamais le « quoi » déjà lisible dans la syntaxe.
+- **Arité & lisibilité** : au-delà de **6 paramètres** sur une nouvelle fonction métier, regrouper les options dans un `@dataclass(frozen=True)` (ou un modèle Pydantic) ; garder une façade rétro-compatible si la signature existante est patchée en tests.
+- **Exceptions** : ne jamais masquer `(TypeError, KeyError, AttributeError)` dans un `except Exception:` silencieux ; journaliser les replis opérationnels avec contexte (`uvicorn.error`).
 
 ## Migrations
 - Alembic, `backend/migrations/versions/NNNN_<verbe>_<objet>.py` (ex. `0052_add_finance_stock_slide_decks.py`), numérotation séquentielle.
@@ -27,6 +29,7 @@
 ## Frontend (Next.js 16, React 19, TypeScript)
 - **TypeScript `strict`**, alias `@/*` ; `npm run lint` doit passer avec **0 warning** (`--max-warnings 0`).
 - **Fichiers** en kebab-case (`finance-slides-panel.tsx`), composants en PascalCase et **exports nommés** (`export function FinanceSlidesPanel`), `"use client"` en tête des composants.
+  - *Exception historique documentée (décision 3A)* : les sous-arborescences `components/flashback/`, `lib/flashback/` et `components/diagrams/` conservent leurs noms existants `PascalCase`/`camelCase` pour préserver les imports et les tests statiques `fs.readFileSync` ; ne pas les renommer en masse, et appliquer `kebab-case` pour tout nouveau fichier hors de ces trois dossiers.
 - **Clients API** : un module typé par fonctionnalité `lib/<fonction>-api.ts`, construit sur `lib/api.ts` ; types exportés avec `type` et unions de littéraux pour les identifiants fermés.
 - **Styles** : CSS Modules (`<composant>.module.css`) à côté du composant pour les nouveaux composants ; jetons globaux dans `app/design-tokens.css`.
 - **Icônes** : `lucide-react`.

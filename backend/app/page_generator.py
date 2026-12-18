@@ -12,6 +12,7 @@ from .config import Settings
 from .google_cloud import can_fallback_to_model, has_llm_access, post_chat_completion
 from .providers import ProviderError, _check_response, _json
 from .motion_fx import MOTION_FX_CSS, MOTION_FX_JS, inject_motion_fx
+from .page_options import PageGenerationOptions
 from .page_runtime import CLAIR_PAGE_RUNTIME_JS, sanitize_and_enhance_html
 from .page_web_search import gather_page_web_context
 from .svg_assets import inject_svg_placeholders, render_svg_asset
@@ -1217,11 +1218,35 @@ async def generate_page_html(
     selected_topics: list[dict[str, Any]] | None = None,
     web_search: bool = True,
     raise_on_failure: bool = False,
+    options: PageGenerationOptions | None = None,
 ) -> tuple[str, str]:
+    """Génère un document HTML5 autonome à partir d'un prompt ou d'une transcription de tchat.
+
+    Accepte soit les arguments nommés historiques (rétro-compatibilité), soit un objet
+    `PageGenerationOptions` qui prévaut sur les valeurs par défaut. Retourne `(titre_resolu, html)`.
     """
-    Generates a full standalone HTML5 document from a prompt or chat transcript.
-    Returns (resolved_title, html_content).
-    """
+    if options is not None:
+        page_type = options.page_type
+        target_audience = options.target_audience
+        editorial_tone = options.editorial_tone
+        format_priorities = list(options.format_priorities) or None
+        mandatory_sections = list(options.mandatory_sections) or None
+        author_persona = options.author_persona
+        visual_description = options.visual_description
+        creative_freedom = options.creative_freedom
+        orientation = options.orientation
+        layout_style = options.layout_style
+        text_density = options.text_density
+        interactivity = options.interactivity
+        include_quiz = options.include_quiz
+        include_svg = options.include_svg
+        theme_palette = options.theme_palette
+        visual_style = options.visual_style
+        animation_engine = options.animation_engine
+        font_family = options.font_family
+        text_effects = list(options.text_effects) or None
+        selected_topics = list(options.selected_topics) or None
+        web_search = options.web_search
     clean_prompt = prompt.strip()
     target_model = model or getattr(settings, "page_model", None) or getattr(settings, "default_model", None) or "google/gemini-2.5-flash"
 
@@ -1741,6 +1766,8 @@ async def generate_page_html(
         return resolved_title, html_code
 
     except Exception as exc:
+        if isinstance(exc, (TypeError, KeyError, AttributeError)):
+            raise
         _logger.warning(
             "Erreur lors de la génération de page HTML par IA (model=%s, %s): %r",
             target_model,
@@ -1901,6 +1928,8 @@ async def refine_page_html(
         )
 
     except Exception as exc:
+        if isinstance(exc, (TypeError, KeyError, AttributeError)):
+            raise
         _logger.warning(
             "Erreur lors de l'affinage de page HTML par IA (model=%s, %s): %r",
             target_model,
