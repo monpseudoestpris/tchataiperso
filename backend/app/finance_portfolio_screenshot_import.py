@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import datetime
 import json
 import logging
 import math
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -25,11 +27,9 @@ from .config import Settings
 from .finance_portfolio import (
     _clean_account_type,
     _clean_asset_type,
-    add_portfolio_holding,
+    _resolve_holding_identity,
     compute_portfolio_snapshot,
     list_user_portfolios,
-    update_portfolio_holding,
-    update_user_portfolio,
 )
 from .finance_portfolio_import_sources import (
     MAX_DOCUMENT_BYTES,
@@ -746,7 +746,7 @@ def bulk_import_portfolio_holdings(
     mode: str = "merge",
     update_cash_balance: float | None = None,
 ) -> dict[str, Any]:
-    """Importe en masse une liste de positions validées dans `portfolio_id` (isolé `user_id`)."""
+    """Importe en masse de façon atomique une liste de positions validées dans `portfolio_id`."""
     owned = {p["id"]: p for p in list_user_portfolios(db_path, user_id)}
     if portfolio_id not in owned:
         raise KeyError("Poche de portefeuille introuvable.")
@@ -754,37 +754,11 @@ def bulk_import_portfolio_holdings(
     if not items and update_cash_balance is None:
         raise ValueError("Aucune ligne à importer.")
 
-    if update_cash_balance is not None:
-        update_user_portfolio(
-            db_path,
-            user_id,
-            portfolio_id,
-            cash_balance=max(0.0, float(update_cash_balance)),
-        )
-
-    if mode == "replace":
-        with _connect(db_path) as conn:
-            conn.execute(
-                "DELETE FROM finance_user_portfolio_holdings WHERE portfolio_id = ? AND user_id = ?",
-                (portfolio_id, user_id),
-            )
-            conn.commit()
-
-    # Cartographie des positions déjà présentes pour le mode `merge`
-    existing_by_key: dict[str, dict[str, Any]] = {}
-    if mode != "replace":
-        snap = compute_portfolio_snapshot(db_path, user_id, portfolio_id=portfolio_id, range_key="1m")
-        for h in snap.get("holdings") or []:
-            for k in ("isin", "symbol", "eod_ticker"):
-                v = str(h.get(k) or "").strip().upper()
-                if v:
-                    existing_by_key[v] = h
-
-    imported_count = 0
-    updated_count = 0
+    # Pré-résolution hors transaction d'écriture
+    prepared: list[dict[str, Any]] = []
     for raw in items:
         qty = float(raw.get("quantity") or 0.0)
-        if qty <= 0:
+        if not math.isfinite(qty) or qty <= 0:
             continue
         sym = str(raw.get("symbol") or "").strip()
         isin = str(raw.get("isin") or "").strip()
@@ -798,47 +772,143 @@ def bulk_import_portfolio_holdings(
         manual_price = raw.get("manual_price")
         manual_price_val = float(manual_price) if manual_price is not None else None
         note = str(raw.get("note") or "").strip()[:300]
+        ident = _resolve_holding_identity(
+            db_path,
+            symbol=sym or name[:24],
+            isin=isin,
+            name=name,
+            asset_type=asset_type,
+            cost_currency=curr,
+        )
+        prepared.append(
+            {
+                "sym": sym,
+                "isin": isin,
+                "qty": qty,
+                "avg_cost_val": avg_cost_val,
+                "manual_price_val": manual_price_val,
+                "note": note,
+                "ident": ident,
+            }
+        )
 
-        match_existing = None
-        if mode != "replace":
-            for candidate_key in (isin.upper(), sym.upper()):
-                if candidate_key and candidate_key in existing_by_key:
-                    match_existing = existing_by_key[candidate_key]
-                    break
+    existing_by_key: dict[str, str] = {}
+    if mode != "replace":
+        snap = compute_portfolio_snapshot(db_path, user_id, portfolio_id=portfolio_id, range_key="1m")
+        for h in snap.get("holdings") or []:
+            hid = str(h.get("id") or "")
+            if not hid:
+                continue
+            for k in ("isin", "symbol", "eod_ticker"):
+                v = str(h.get(k) or "").strip().upper()
+                if v:
+                    existing_by_key[v] = hid
 
-        if match_existing is not None:
-            update_portfolio_holding(
-                db_path,
-                user_id,
-                str(match_existing["id"]),
-                symbol=sym or None,
-                isin=isin or None,
-                name=name or None,
-                asset_type=asset_type or None,
-                quantity=qty,
-                avg_cost=avg_cost_val,
-                cost_currency=curr,
-                manual_price=manual_price_val,
-                note=note,
-            )
-            updated_count += 1
-        else:
-            # Si ni ticker ni ISIN résolu (ex: fonds euro maison), utiliser le nom comme identifiant propre
-            add_portfolio_holding(
-                db_path,
-                user_id,
-                portfolio_id,
-                symbol=sym or name[:24],
-                isin=isin,
-                name=name,
-                asset_type=asset_type,
-                quantity=qty,
-                avg_cost=avg_cost_val,
-                cost_currency=curr,
-                manual_price=manual_price_val,
-                note=note,
-            )
-            imported_count += 1
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+    imported_count = 0
+    updated_count = 0
+
+    with _connect(db_path) as conn:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if update_cash_balance is not None:
+                conn.execute(
+                    """
+                    UPDATE finance_user_portfolios
+                    SET cash_balance = ?, updated_at = ?
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (max(0.0, float(update_cash_balance)), now, portfolio_id, user_id),
+                )
+
+            if mode == "replace":
+                conn.execute(
+                    "DELETE FROM finance_user_portfolio_holdings WHERE portfolio_id = ? AND user_id = ?",
+                    (portfolio_id, user_id),
+                )
+
+            for row in prepared:
+                ident = row["ident"]
+                match_hid: str | None = None
+                if mode != "replace":
+                    for candidate_key in (
+                        row["isin"].upper(),
+                        ident["isin"].upper(),
+                        ident["eod_ticker"].upper(),
+                        ident["symbol"].upper(),
+                        row["sym"].upper(),
+                    ):
+                        if candidate_key and candidate_key in existing_by_key:
+                            match_hid = existing_by_key[candidate_key]
+                            break
+
+                if match_hid is not None:
+                    conn.execute(
+                        """
+                        UPDATE finance_user_portfolio_holdings
+                        SET symbol = ?, eod_ticker = ?, yahoo_symbol = ?, isin = ?, name = ?,
+                            asset_type = ?, quantity = ?, avg_cost = ?, cost_currency = ?,
+                            manual_price = ?, note = ?, updated_at = ?
+                        WHERE id = ? AND user_id = ?
+                        """,
+                        (
+                            ident["symbol"],
+                            ident["eod_ticker"],
+                            ident["yahoo_symbol"],
+                            ident["isin"],
+                            ident["name"],
+                            ident["asset_type"],
+                            row["qty"],
+                            row["avg_cost_val"],
+                            ident["cost_currency"],
+                            row["manual_price_val"],
+                            row["note"],
+                            now,
+                            match_hid,
+                            user_id,
+                        ),
+                    )
+                    updated_count += 1
+                else:
+                    new_hid = uuid.uuid4().hex
+                    conn.execute(
+                        """
+                        INSERT INTO finance_user_portfolio_holdings (
+                            id, portfolio_id, user_id, symbol, eod_ticker, yahoo_symbol, isin, name,
+                            asset_type, quantity, avg_cost, cost_currency, purchase_date,
+                            manual_price, manual_dividend_yield_pct, note, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?)
+                        """,
+                        (
+                            new_hid,
+                            portfolio_id,
+                            user_id,
+                            ident["symbol"],
+                            ident["eod_ticker"],
+                            ident["yahoo_symbol"],
+                            ident["isin"],
+                            ident["name"],
+                            ident["asset_type"],
+                            row["qty"],
+                            row["avg_cost_val"],
+                            ident["cost_currency"],
+                            row["manual_price_val"],
+                            row["note"],
+                            now,
+                            now,
+                        ),
+                    )
+                    for k_val in (ident["isin"], ident["eod_ticker"], ident["symbol"]):
+                        v = str(k_val or "").strip().upper()
+                        if v:
+                            existing_by_key[v] = new_hid
+                    imported_count += 1
+
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
 
     return {
         "portfolio_id": portfolio_id,

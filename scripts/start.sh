@@ -68,6 +68,9 @@ case "$mode" in
     exec "$repo_dir/scripts/dev.sh" ${lan_flag[@]+"${lan_flag[@]}"} ${extra_args[@]+"${extra_args[@]}"}
     ;;
   stop)
+    if [[ -x "$repo_dir/scripts/backup.sh" ]]; then
+      "$repo_dir/scripts/backup.sh" || true
+    fi
     exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} stop ${extra_args[@]+"${extra_args[@]}"}
     ;;
   logs)

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from pydantic import BaseModel, Field, ValidationError
 
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings
@@ -219,6 +219,8 @@ async def bulk_import_holdings_endpoint(
 
     db_path = warehouse_db_path(settings)
     try:
+        if payload.mode == "replace":
+            trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
         res = bulk_import_portfolio_holdings(
             db_path,
             user.id,
@@ -233,6 +235,9 @@ async def bulk_import_holdings_endpoint(
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+MAX_PORTFOLIO_IMPORT_JSON_BYTES = 5 * 1024 * 1024
 
 
 class PortfolioJsonImportIn(BaseModel):
@@ -274,15 +279,28 @@ async def export_portfolios_json_endpoint(
 
 @router.post("/import-json")
 async def import_portfolios_json_endpoint(
-    payload: PortfolioJsonImportIn,
+    request: Request,
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     """Réimporte un fichier JSON sauvegardé (natif ou backup serveur) sans IA, actif hors-ligne."""
     from ..finance_portfolio_backup_io import import_user_portfolios_json
 
+    content_len = request.headers.get("content-length")
+    if content_len and content_len.isdigit() and int(content_len) > MAX_PORTFOLIO_IMPORT_JSON_BYTES:
+        raise HTTPException(413, "Fichier JSON trop volumineux (maximum 5 Mo).")
+    raw_body = await request.body()
+    if len(raw_body) > MAX_PORTFOLIO_IMPORT_JSON_BYTES:
+        raise HTTPException(413, "Fichier JSON trop volumineux (maximum 5 Mo).")
+    try:
+        payload = PortfolioJsonImportIn.model_validate_json(raw_body)
+    except ValidationError as exc:
+        raise HTTPException(422, f"Payload JSON invalide : {exc.errors()[0].get('msg', 'format incorrect')}") from exc
+
     db_path = warehouse_db_path(settings)
     try:
+        if payload.mode == "replace":
+            trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
         res = import_user_portfolios_json(db_path, user.id, payload.data, mode=payload.mode)
         trigger_finance_user_backup_safe(db_path, settings.resolved_finance_backup_dir)
         return res

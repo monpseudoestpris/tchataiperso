@@ -1156,7 +1156,15 @@ async def update_finance_sync_preferences_endpoint(
     user: User = Depends(require_admin),
 ) -> dict[str, Any]:
     """Enregistre ce que l'utilisateur souhaite synchroniser quotidiennement en arrière-plan."""
-    return await update_daily_sync_preferences(settings, body)
+    res = await update_daily_sync_preferences(settings, body)
+    from ..finance_user_backup import trigger_finance_user_backup_safe
+
+    trigger_finance_user_backup_safe(
+        warehouse_db_path(settings),
+        settings.resolved_finance_backup_dir,
+        reason="sync_preferences",
+    )
+    return res
 
 
 @router.get("/sync-preferences/status")
@@ -2127,11 +2135,14 @@ def download_quarterly_report_file(
                 FinanceQuarterlyReport.user_id == user.id,
             )
         )
-        if not item or not item.storage_name or not (upload_dir / item.storage_name).is_file():
+        if not item or not item.storage_name or Path(item.storage_name).name != item.storage_name:
+            raise HTTPException(404, "Fichier source du rapport introuvable.")
+        resolved_file = (upload_dir / item.storage_name).resolve()
+        if resolved_file.parent != upload_dir.resolve() or not resolved_file.is_file():
             raise HTTPException(404, "Fichier source du rapport introuvable.")
         media = "application/pdf" if item.source_type == "pdf" else "text/plain"
         return FileResponse(
-            upload_dir / item.storage_name,
+            resolved_file,
             media_type=media,
             filename=item.filename or f"{item.symbol}-rapport.txt",
             content_disposition_type="attachment",
@@ -2357,8 +2368,10 @@ def delete_quarterly_report(
         storage_name = item.storage_name
         db.delete(item)
         db.commit()
-    if storage_name:
-        (upload_dir / storage_name).unlink(missing_ok=True)
+    if storage_name and Path(storage_name).name == storage_name:
+        resolved_del = (upload_dir / storage_name).resolve()
+        if resolved_del.parent == upload_dir.resolve():
+            resolved_del.unlink(missing_ok=True)
     return Response(status_code=204)
 
 

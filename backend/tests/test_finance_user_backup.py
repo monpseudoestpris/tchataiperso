@@ -142,3 +142,43 @@ def test_exchange_catalog_meta_tolerates_iso_text_fetched_at(tmp_path: Path) -> 
     by_code = {row["code"]: row for row in etf_counts}
     assert by_code["PA"]["total_symbols"] == 1
     assert by_code["PA"]["synced_at"] is not None
+
+
+def test_backup_sha256_integrity_permissions_and_per_user_empty_guard(tmp_path: Path) -> None:
+    """Vérifie SHA-256, rejet si altération, droits 0600 et garde anti-vide scopée par user_id."""
+    import os
+    import stat
+
+    db_path = tmp_path / "finance" / "finance_warehouse.db"
+    backup_dir = tmp_path / "host_backups"
+    init_warehouse(db_path)
+
+    create_user_portfolio(db_path, "u1", name="PEA U1", account_type="pea")
+    create_user_portfolio(db_path, "u2", name="CTO U2", account_type="cto")
+
+    latest = backup_finance_user_tables_json(db_path, backup_dir=backup_dir, reason="test")
+    assert latest is not None
+    mode = stat.S_IMODE(os.stat(latest).st_mode)
+    assert mode == 0o600
+
+    payload = json.loads(latest.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == 3
+    assert payload["reason"] == "test"
+    assert len(payload["sha256"]) == 64
+
+    # Si u2 perd tous ses portefeuilles alors que u1 en a encore, la garde DOIT bloquer !
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM finance_user_portfolios WHERE user_id = ?", ("u2",))
+    blocked = backup_finance_user_tables_json(db_path, backup_dir=backup_dir, allow_empty_overwrite=False)
+    assert blocked is None
+
+    # Altération du fichier JSON : la restauration DOIT rejeter le SHA-256 invalide
+    tampered = tmp_path / "tampered.json"
+    bad_payload = dict(payload)
+    bad_payload["tables"] = {**payload["tables"], "finance_user_portfolios": []}
+    tampered.write_text(json.dumps(bad_payload), encoding="utf-8")
+    try:
+        restore_finance_user_tables_json(db_path, tampered, dry_run=True)
+        raise AssertionError("La restauration aurait dû rejeter le SHA-256 invalide.")
+    except ValueError as exc:
+        assert "SHA-256" in str(exc)

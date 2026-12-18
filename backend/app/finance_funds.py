@@ -1660,13 +1660,37 @@ def compute_auto_sync_schedule(
 
 
 async def run_daily_exchange_catalog_sync_loop(settings: Settings) -> None:
-    """Tâche de fond quotidienne planifiée à 04h00 (heure locale configurée, Europe/Paris par défaut)."""
+    """Tâche de fond quotidienne planifiée à 04h00 (heure locale configurée, Europe/Paris par défaut).
+
+    Le backup JSON utilisateur quotidien reste exécuté même si la synchro réseau est désactivée
+    ou si le Mode Hors-Ligne est actif.
+    """
+    last_daily_backup_day = ""
     try:
         await asyncio.sleep(15.0)
         while True:
             sleep_sec = 15.0 * 60.0
             try:
                 from .offline_mode import is_offline_mode
+
+                if not settings.demo_mode:
+                    db_path = warehouse_db_path(settings)
+                    today_local = datetime.datetime.now().date().isoformat()
+                    now_hour = datetime.datetime.now().hour
+                    target_hour = int(getattr(settings, "finance_daily_sync_hour", 4) or 4)
+                    if now_hour >= target_hour and last_daily_backup_day != today_local:
+                        try:
+                            from .finance_user_backup import backup_finance_user_tables_json
+
+                            await asyncio.to_thread(
+                                backup_finance_user_tables_json,
+                                db_path,
+                                backup_dir=settings.resolved_finance_backup_dir,
+                                reason="daily_04h",
+                            )
+                            last_daily_backup_day = today_local
+                        except Exception as bkp_exc:
+                            _logger.warning("Échec sauvegarde quotidienne finance_user_backup.json: %s", bkp_exc)
 
                 if (
                     not settings.demo_mode
@@ -1689,6 +1713,7 @@ async def run_daily_exchange_catalog_sync_loop(settings: Settings) -> None:
                                 backup_finance_user_tables_json,
                                 db_path,
                                 backup_dir=settings.resolved_finance_backup_dir,
+                                reason="pre_sync",
                             )
                         except Exception as bkp_exc:
                             _logger.warning("Échec sauvegarde pré-synchro finance_user_backup.json: %s", bkp_exc)

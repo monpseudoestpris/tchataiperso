@@ -29,6 +29,7 @@ from ..finance_backtest_store import (
     backtest_user_lock,
     get_backtest_run_detail,
     list_backtest_runs,
+    load_user_backtest_strategies_from_warehouse,
     resolve_universe_symbols,
     save_backtest_run,
     sync_user_backtest_strategies_to_warehouse,
@@ -96,6 +97,44 @@ def _list_and_sync_strategies(db: Session, user_id: str, settings: Settings) -> 
         .scalars()
         .all()
     )
+    db_path = warehouse_db_path(settings)
+    if not rows:
+        # Si PostgreSQL est vide mais que le miroir SQLite contient des stratégies, restaurer PG
+        # au lieu d'écraser le miroir SQLite.
+        mirrored = load_user_backtest_strategies_from_warehouse(db_path, user_id)
+        if mirrored:
+            for item in mirrored:
+                db.add(
+                    FinanceBacktestStrategy(
+                        id=str(item["id"]),
+                        user_id=user_id,
+                        name=str(item["name"])[:120],
+                        category=str(item["category"])[:60],
+                        mode=str(item["mode"])[:24],
+                        description=str(item["description"])[:500],
+                        position=int(item["position"]),
+                        is_pinned=bool(item["is_pinned"]),
+                        config_json=item["config_json"],
+                        last_summary_json=item["last_summary_json"],
+                    )
+                )
+            db.commit()
+            rows = (
+                db.execute(
+                    select(FinanceBacktestStrategy)
+                    .where(FinanceBacktestStrategy.user_id == user_id)
+                    .order_by(
+                        FinanceBacktestStrategy.is_pinned.desc(),
+                        FinanceBacktestStrategy.position.asc(),
+                        FinanceBacktestStrategy.created_at.desc(),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        else:
+            return []
+
     items = [
         {
             "id": r.id,
@@ -112,7 +151,7 @@ def _list_and_sync_strategies(db: Session, user_id: str, settings: Settings) -> 
         }
         for r in rows
     ]
-    sync_user_backtest_strategies_to_warehouse(warehouse_db_path(settings), user_id, items)
+    sync_user_backtest_strategies_to_warehouse(db_path, user_id, items)
     return [_serialize_strategy(r) for r in rows]
 
 

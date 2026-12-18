@@ -617,9 +617,10 @@ def _lookup_instrument_in_warehouse(settings: Settings, query: str) -> dict[str,
     if not db_path.exists():
         return None
     clean = query.strip().upper()
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30.0)
     conn.row_factory = sqlite3.Row
     try:
+        conn.execute("PRAGMA mmap_size=0;")
         row = conn.execute(
             """
             SELECT symbol, eod_ticker, yahoo_symbol, name, exchange, currency
@@ -686,6 +687,13 @@ def _backup_watchlists(settings: Settings, db: Any, user_id: str) -> None:
                 for it in its
                 if it.list_id
             ],
+        )
+        from .finance_user_backup import trigger_finance_user_backup_safe
+
+        trigger_finance_user_backup_safe(
+            warehouse_db_path(settings),
+            settings.resolved_finance_backup_dir,
+            reason="chat_watchlist",
         )
     except Exception as exc:
         _logger.debug("Backup watchlist ignoré: %s", exc)

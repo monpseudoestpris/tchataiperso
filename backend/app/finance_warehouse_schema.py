@@ -108,6 +108,52 @@ def apply_warehouse_additive_migrations(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_fin_exch_sym_family ON finance_exchange_symbols (exchange_code, fund_family)"
     )
 
+    # Tables utilisateur Backtest créées dès init_warehouse pour couverture backup immédiate
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS finance_user_backtest_strategies (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Mes stratégies',
+            mode TEXT NOT NULL DEFAULT 'hybrid',
+            description TEXT NOT NULL DEFAULT '',
+            position INTEGER NOT NULL DEFAULT 0,
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            config_json TEXT NOT NULL DEFAULT '{}',
+            last_summary_json TEXT,
+            created_at TEXT,
+            updated_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_fin_user_bt_strat_user ON finance_user_backtest_strategies (user_id, is_pinned DESC, position ASC)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS finance_backtest_runs (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            strategy_id TEXT,
+            strategy_name TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            engine_used TEXT NOT NULL,
+            universe_label TEXT NOT NULL DEFAULT '',
+            symbols_count INTEGER NOT NULL DEFAULT 0,
+            start_date TEXT NOT NULL DEFAULT '',
+            end_date TEXT NOT NULL DEFAULT '',
+            summary_json TEXT NOT NULL DEFAULT '{}',
+            config_json TEXT NOT NULL DEFAULT '{}',
+            payload_zlib BLOB,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_fin_bt_runs_user_created ON finance_backtest_runs (user_id, created_at DESC)"
+    )
+
     if added_asset_type:
         conn.execute(
             """

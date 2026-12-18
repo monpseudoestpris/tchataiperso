@@ -144,3 +144,138 @@ def test_export_delete_restore_roundtrip_and_offline_and_bola(tmp_path: Path) ->
     finally:
         set_offline_mode(s, False)
         app.dependency_overrides.clear()
+
+
+def test_import_json_multi_user_latest_isolates_user_id_and_enforces_size_limit(tmp_path: Path) -> None:
+    """Un import de `latest.json` multi-utilisateurs ne doit JAMAIS injecter les poches d'un autre compte."""
+    s = _make_settings(tmp_path)
+    db_path = warehouse_db_path(s)
+    init_warehouse(db_path)
+
+    p1 = create_user_portfolio(db_path, "user-1", name="PEA User 1", account_type="pea", currency="EUR")
+    add_portfolio_holding(db_path, "user-1", p1["id"], symbol="AI.PA", name="Air Liquide", quantity=5.0, avg_cost=160.0)
+    p2 = create_user_portfolio(db_path, "user-2", name="CTO Secret User 2", account_type="cto", currency="USD")
+    add_portfolio_holding(db_path, "user-2", p2["id"], symbol="AAPL.US", name="Apple", quantity=20.0, avg_cost=200.0)
+
+    from app.finance_user_backup import backup_finance_user_tables_json
+
+    backup_finance_user_tables_json(db_path, backup_dir=s.resolved_finance_backup_dir)
+    multi_user_backup = json.loads((s.resolved_finance_backup_dir / "latest.json").read_text(encoding="utf-8"))
+
+    user1 = SimpleNamespace(id="user-1", username="u1", is_admin=False, active=True)
+    user3 = SimpleNamespace(id="user-3", username="u3", is_admin=False, active=True)
+    active = {"u": user1}
+
+    app.dependency_overrides[get_settings] = lambda: s
+    app.dependency_overrides[current_user] = lambda: active["u"]
+    try:
+        client = TestClient(app, headers={"Origin": "http://localhost:3001"})
+
+        # user-1 importe latest.json : ne doit restaurer QUE sa poche, jamais celle de user-2
+        res1 = client.post(
+            "/api/finance/portfolios/import-json",
+            json={"mode": "replace", "data": multi_user_backup},
+        )
+        assert res1.status_code == 200
+        exp1 = client.get("/api/finance/portfolios/export?portfolio_id=all").json()
+        assert len(exp1["portfolios"]) == 1
+        assert exp1["portfolios"][0]["name"] == "PEA User 1"
+
+        # user-3 (absent du backup) importe latest.json : rejet 400 (aucun portefeuille pour son compte)
+        active["u"] = user3
+        res3 = client.post(
+            "/api/finance/portfolios/import-json",
+            json={"mode": "merge", "data": multi_user_backup},
+        )
+        assert res3.status_code == 400
+
+        # Rejet 413 si le corps dépasse MAX_PORTFOLIO_IMPORT_JSON_BYTES (5 Mo)
+        oversized = '{"mode":"merge","data":{"portfolios":[{"name":"' + ("A" * (5 * 1024 * 1024 + 64)) + '"}]}}'
+        res_big = client.post(
+            "/api/finance/portfolios/import-json",
+            content=oversized.encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "http://localhost:3001"},
+        )
+        assert res_big.status_code == 413
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_import_json_replace_is_atomic_on_error(tmp_path: Path, monkeypatch) -> None:
+    """En cas d'échec en cours d'import `replace`, la transaction rollback et préserve les poches existantes."""
+    from app import finance_portfolio_backup_io as bio
+
+    s = _make_settings(tmp_path)
+    db_path = warehouse_db_path(s)
+    init_warehouse(db_path)
+
+    p1 = create_user_portfolio(db_path, "user-1", name="PEA Intact", account_type="pea", currency="EUR")
+    add_portfolio_holding(db_path, "user-1", p1["id"], symbol="MC.PA", name="LVMH", quantity=2.0, avg_cost=700.0)
+
+    # Forcer un échec SQLite après le DELETE (ex. contrainte NOT NULL simulée via uuid retournant None)
+    class _BrokenUuid:
+        hex = None
+
+    monkeypatch.setattr(bio.uuid, "uuid4", lambda: _BrokenUuid())
+    try:
+        bio.import_user_portfolios_json(
+            db_path,
+            "user-1",
+            {"portfolios": [{"name": "Nouveau", "holdings": [{"symbol": "AI.PA", "quantity": 1}]}]},
+            mode="replace",
+        )
+        raise AssertionError("Une exception SQLite aurait dû être levée.")
+    except Exception:
+        pass
+
+    # La poche existante et sa position doivent être 100 % intactes après rollback
+    exported = bio.export_user_portfolios_json(db_path, "user-1")
+    assert exported["counts"] == {"portfolios": 1, "holdings": 1}
+    assert exported["portfolios"][0]["name"] == "PEA Intact"
+
+
+def test_backtest_list_restores_pg_from_sqlite_mirror_instead_of_wiping(tmp_path: Path) -> None:
+    """Ouvrir Backtest avec PG vide doit restaurer depuis le miroir SQLite au lieu de l'effacer."""
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import sessionmaker
+
+    from app.finance_backtest_store import (
+        load_user_backtest_strategies_from_warehouse,
+        sync_user_backtest_strategies_to_warehouse,
+    )
+    from app.models import Base, FinanceBacktestStrategy, User
+    from app.routers.finance_backtest import _list_and_sync_strategies
+
+    s = _make_settings(tmp_path)
+    db_path = warehouse_db_path(s)
+    init_warehouse(db_path)
+
+    sync_user_backtest_strategies_to_warehouse(
+        db_path,
+        "user-bt",
+        [
+            {
+                "id": "strat-1",
+                "name": "Momentum Qualité",
+                "category": "Perso",
+                "mode": "hybrid",
+                "description": "Test miroir",
+                "position": 0,
+                "is_pinned": True,
+                "config_json": {"mode": "hybrid"},
+            }
+        ],
+    )
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'pg_sim.db'}")
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine)
+    with SessionLocal() as db:
+        db.add(User(id="user-bt", username="bt", password_hash="x", is_admin=False, active=True))
+        db.commit()
+        restored = _list_and_sync_strategies(db, "user-bt", s)
+        assert len(restored) == 1
+        assert restored[0]["name"] == "Momentum Qualité"
+        pg_rows = db.execute(select(FinanceBacktestStrategy).where(FinanceBacktestStrategy.user_id == "user-bt")).scalars().all()
+        assert len(pg_rows) == 1
+    assert len(load_user_backtest_strategies_from_warehouse(db_path, "user-bt")) == 1

@@ -388,6 +388,12 @@ async def resume_after_shutdown(
         request.app.state.fb_worker_task = asyncio.create_task(
             run_flashback_worker_loop(request.app.state.engine, request.app.state.sessions, settings)
         )
+    if not settings.demo_mode and settings.finance_exchange_auto_sync_enabled:
+        sync_task = getattr(request.app.state, "sync_task", None)
+        if sync_task is None or sync_task.done():
+            from ..finance_funds import run_daily_exchange_catalog_sync_loop
+
+            request.app.state.sync_task = asyncio.create_task(run_daily_exchange_catalog_sync_loop(settings))
     return {"status": "running", "shutting_down": False}
 
 

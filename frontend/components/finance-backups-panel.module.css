@@ -1,0 +1,329 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.loadingState {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--ink-muted, var(--muted-foreground));
+  font-size: 0.9rem;
+}
+
+.errorBanner,
+.noticeBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.errorBanner {
+  background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent);
+  color: var(--danger, #dc2626);
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 35%, transparent);
+}
+
+.noticeBanner {
+  background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent);
+  color: var(--success, #16a34a);
+  border-color: color-mix(in srgb, var(--success, #16a34a) 35%, transparent);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--bg-surface, var(--card));
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.titleBlock {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--ink-primary, var(--foreground));
+}
+
+.titleBlock h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.sub {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-muted, var(--muted-foreground));
+  line-height: 1.45;
+  max-width: 72ch;
+}
+
+.statusOk,
+.statusWarn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.statusOk {
+  background: color-mix(in srgb, var(--success, #16a34a) 14%, transparent);
+  color: var(--success, #16a34a);
+}
+
+.statusWarn {
+  background: color-mix(in srgb, var(--warning, #d97706) 14%, transparent);
+  color: var(--warning, #d97706);
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.metaItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle, var(--muted));
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.metaLabel {
+  font-size: 0.75rem;
+  color: var(--ink-muted, var(--muted-foreground));
+}
+
+.metaVal {
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary, var(--foreground));
+}
+
+.metaHint {
+  font-size: 0.75rem;
+  color: var(--ink-muted, var(--muted-foreground));
+}
+
+.twoCols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.countsPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.countPill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-subtle, var(--muted));
+  color: var(--ink-secondary, var(--foreground));
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.checkList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.checkRow,
+.radioLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--ink-primary, var(--foreground));
+  cursor: pointer;
+}
+
+.actionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.primaryBtn,
+.secondaryBtn,
+.ghostBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  font-size: 0.83rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.primaryBtn {
+  background: var(--accent-primary, var(--primary));
+  color: var(--accent-contrast, var(--primary-foreground));
+  border: 1px solid transparent;
+}
+
+.secondaryBtn {
+  background: var(--bg-subtle, var(--muted));
+  color: var(--ink-primary, var(--foreground));
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.ghostBtn {
+  background: transparent;
+  color: var(--ink-muted, var(--muted-foreground));
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.primaryBtn:disabled,
+.secondaryBtn:disabled,
+.ghostBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.previewBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle, var(--muted));
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.previewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.previewMeta {
+  font-size: 0.78rem;
+  color: var(--ink-muted, var(--muted-foreground));
+}
+
+.diffTable {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.diffHead,
+.diffRow {
+  display: grid;
+  grid-template-columns: 1fr 76px 96px;
+  gap: 8px;
+  padding: 4px 6px;
+}
+
+.diffHead {
+  font-weight: 600;
+  color: var(--ink-muted, var(--muted-foreground));
+  border-bottom: 1px solid var(--border-subtle, var(--border));
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.modeRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.historyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle, var(--muted));
+  border: 1px solid var(--border-subtle, var(--border));
+}
+
+.historyMain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.reasonBadge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  background: var(--bg-surface, var(--card));
+  border: 1px solid var(--border-subtle, var(--border));
+  color: var(--ink-secondary, var(--foreground));
+}
+
+.historyMeta {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted, var(--muted-foreground));
+}
+
+.historyActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ink-muted, var(--muted-foreground));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryBtn,
+  .secondaryBtn,
+  .ghostBtn {
+    transition: none;
+  }
+}

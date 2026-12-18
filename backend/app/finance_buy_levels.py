@@ -82,9 +82,10 @@ def _resolve_symbol_in_warehouse(db_path: Path, raw_symbol: str) -> tuple[str, d
     clean = str(raw_symbol or "").strip().upper()
     if not clean or not db_path.exists():
         return clean, {}
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30.0)
     conn.row_factory = sqlite3.Row
     try:
+        conn.execute("PRAGMA mmap_size=0;")
         row = conn.execute(
             """
             SELECT symbol, eod_ticker, yahoo_symbol, name, currency, sector,

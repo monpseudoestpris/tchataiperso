@@ -5,7 +5,12 @@ cd "$repo_dir"
 export BUILDX_CONFIG="${BUILDX_CONFIG:-$repo_dir/../.cache/buildx}"
 export CLAIR_MCP_URL="${CLAIR_MCP_URL:-http://clair-api:8001/api/hermes/mcp}"
 mkdir -p "$repo_dir/data/finance_backups"
-chmod 0777 "$repo_dir/data/finance_backups" 2>/dev/null || true
+if command -v setfacl >/dev/null 2>&1; then
+  chmod 0700 "$repo_dir/data/finance_backups" 2>/dev/null || true
+  setfacl -m u:10001:rwx,d:u:10001:rwx "$repo_dir/data/finance_backups" 2>/dev/null || chmod 1777 "$repo_dir/data/finance_backups" 2>/dev/null || true
+else
+  chmod 1777 "$repo_dir/data/finance_backups" 2>/dev/null || true
+fi
 # shellcheck source=scripts/env_file.sh
 source "$repo_dir/scripts/env_file.sh"
 resolve_clair_env_file "$repo_dir"

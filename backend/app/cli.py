@@ -104,11 +104,18 @@ def restore_finance_backup(settings: Settings, file_arg: str, dry_run: bool) -> 
 
     db_path = warehouse_db_path(settings)
     backup_file = Path(file_arg).expanduser().resolve() if file_arg else (settings.resolved_finance_backup_dir / "latest.json")
-    result = restore_finance_user_tables_json(db_path, backup_file, dry_run=dry_run)
+    engine = create_engine(settings.db_url, pool_pre_ping=True)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    try:
+        result = restore_finance_user_tables_json(db_path, backup_file, dry_run=dry_run, sessions=sessions)
+    finally:
+        engine.dispose()
     mode_label = "[DRY-RUN] " if dry_run else ""
     print(f"{mode_label}Sauvegarde lue : {result['backup_file']} (exportée le {result['exported_at']})")
     for tbl, cnt in result["restored_counts"].items():
         print(f"  - {tbl}: {cnt} ligne(s)")
+    for tbl, cnt in (result.get("pg_restored_counts") or {}).items():
+        print(f"  - [PG] {tbl}: {cnt} ligne(s)")
 
 
 def main() -> None:

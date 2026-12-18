@@ -297,6 +297,11 @@ if [[ "$no_restart" == true ]]; then
   exit 0
 fi
 
+echo "-> Sauvegarde préalable (PostgreSQL + Finance) avant redémarrage..."
+if [[ -x "$repo_dir/scripts/backup.sh" ]]; then
+  "$repo_dir/scripts/backup.sh" || true
+fi
+
 echo "-> Redémarrage de la stack Docker pour appliquer les mises à jour..."
 # scripts/compose.sh exécute `down --remove-orphans` avant `up`, donc on relance
 # l'ensemble des services qui tournaient (ou toute la stack si aucun ne tournait).

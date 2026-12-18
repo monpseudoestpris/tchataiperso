@@ -30,6 +30,7 @@ from .routers import (
     courses,
     family,
     finance as finance_router,
+    finance_backups as finance_backups_router,
     finance_game as finance_game_router,
     finance_portfolio as finance_portfolio_router,
     finance_slides as finance_slides_router,
@@ -96,6 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         def sqlite_pragmas(connection, _):
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("PRAGMA mmap_size=0")
 
     sessions = sessionmaker(engine, expire_on_commit=False)
     vault = ApiKeyVault(sessions=sessions, app_data_dir=settings.app_data_dir)
@@ -165,6 +168,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.wait_for(
                     asyncio.to_thread(shutdown_finance_worker, wait=True),
                     timeout=15.0,
+                )
+            with suppress(Exception):
+                from .finance_user_backup import backup_finance_user_tables_json
+
+                await asyncio.to_thread(
+                    backup_finance_user_tables_json,
+                    fin_db_path,
+                    backup_dir=settings.resolved_finance_backup_dir,
+                    reason="shutdown",
                 )
             with suppress(Exception):
                 ckpt = await asyncio.to_thread(checkpoint_warehouse, fin_db_path)
@@ -261,6 +273,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(finance_game_router.router, prefix="/api/finance/game", tags=["finance-game"])
     app.include_router(finance_portfolio_router.router, prefix="/api/finance/portfolios", tags=["finance-portfolio"])
     app.include_router(finance_slides_router.router, prefix="/api/finance/slides", tags=["finance-slides"])
+    app.include_router(finance_backups_router.router, prefix="/api/finance/backups", tags=["finance-backups"])
     from .flashback.routers import include_flashback_routers
 
     include_flashback_routers(app)

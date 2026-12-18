@@ -305,27 +305,35 @@ def _ensure_user_watchlists_synced(
                 .order_by(FinanceWatchlistItem.position.asc())
                 .all()
             )
-            by_list: dict[str, list[dict[str, Any]]] = {}
-            for it in items:
-                by_list.setdefault(it.list_id, []).append(
-                    {
-                        "symbol": it.symbol,
-                        "name": it.name,
-                        "exchange": it.exchange,
-                        "currency": it.currency,
-                        "position": it.position,
-                    }
-                )
-            payload = [
+            watchlists_payload = [
                 {
                     "id": w.id,
                     "name": w.name,
                     "position": w.position,
-                    "items": by_list.get(w.id, []),
+                    "created_at": w.created_at.isoformat() if w.created_at else "",
+                    "updated_at": w.updated_at.isoformat() if w.updated_at else "",
                 }
                 for w in wls
             ]
-            sync_user_watchlists_to_warehouse(db_path, user_id, payload)
+            items_payload = [
+                {
+                    "id": it.id,
+                    "list_id": it.list_id,
+                    "symbol": it.symbol,
+                    "yahoo_symbol": it.yahoo_symbol or "",
+                    "eod_ticker": it.eod_ticker or "",
+                    "name": it.name or it.symbol,
+                    "exchange": it.exchange or "",
+                    "currency": it.currency or "",
+                    "note": it.note or "",
+                    "position": it.position,
+                    "created_at": it.created_at.isoformat() if it.created_at else "",
+                }
+                for it in items
+            ]
+            sync_user_watchlists_to_warehouse(db_path, user_id, watchlists_payload, items_payload)
+    except (TypeError, KeyError, AttributeError):
+        raise
     except Exception as exc:
         _logger.debug("Resync watchlists pour Journal ignorée (%s): %s", user_id, exc)
 

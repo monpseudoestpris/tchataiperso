@@ -740,6 +740,7 @@ def checkpoint_warehouse(db_path: Path) -> dict[str, Any]:
     conn = sqlite3.connect(db_path, timeout=30.0)
     try:
         conn.execute("PRAGMA busy_timeout=30000;")
+        conn.execute("PRAGMA mmap_size=0;")
         row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE);").fetchone()
         conn.execute("PRAGMA optimize;")
         conn.commit()

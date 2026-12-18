@@ -376,6 +376,13 @@ def _backup_to_warehouse(settings: Settings | None, db: Session, user_id: str) -
                 for r in all_rows
             ],
         )
+        from .finance_user_backup import trigger_finance_user_backup_safe
+
+        trigger_finance_user_backup_safe(
+            warehouse_db_path(settings),
+            settings.resolved_finance_backup_dir,
+            reason="saved_screener",
+        )
     except (sqlite3.Error, OSError) as exc:
         _logger.warning("Synchronisation miroir des filtres persos vers l'entrepôt ignorée : %s", exc)
 

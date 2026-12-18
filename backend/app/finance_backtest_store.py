@@ -90,6 +90,53 @@ def ensure_backtest_warehouse_tables(db_path: Path) -> None:
         _BT_SCHEMA_INITIALIZED.add(key)
 
 
+def load_user_backtest_strategies_from_warehouse(
+    db_path: Path,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """Lit les stratégies backtest sauvegardées en miroir SQLite pour `user_id`."""
+    ensure_backtest_warehouse_tables(db_path)
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, name, category, mode, description, position, is_pinned,
+                   config_json, last_summary_json, created_at, updated_at
+            FROM finance_user_backtest_strategies
+            WHERE user_id = ?
+            ORDER BY is_pinned DESC, position ASC, created_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    result: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            cfg = json.loads(r["config_json"] or "{}")
+        except (TypeError, ValueError):
+            cfg = {}
+        last_sum = None
+        if r["last_summary_json"]:
+            try:
+                last_sum = json.loads(r["last_summary_json"])
+            except (TypeError, ValueError):
+                last_sum = None
+        result.append(
+            {
+                "id": str(r["id"]),
+                "name": str(r["name"] or "Stratégie"),
+                "category": str(r["category"] or "Mes stratégies"),
+                "mode": str(r["mode"] or "hybrid"),
+                "description": str(r["description"] or ""),
+                "position": int(r["position"] or 0),
+                "is_pinned": bool(r["is_pinned"]),
+                "config_json": cfg if isinstance(cfg, dict) else {},
+                "last_summary_json": last_sum if isinstance(last_sum, dict) else None,
+                "created_at": str(r["created_at"] or ""),
+                "updated_at": str(r["updated_at"] or ""),
+            }
+        )
+    return result
+
+
 def sync_user_backtest_strategies_to_warehouse(
     db_path: Path,
     user_id: str,
