@@ -36,6 +36,7 @@ from .jarvis_tools import (
 from .models import Conversation, ConversationSkill, ConversationVisualDoc, Memory, Message, TopicMemory, TopicSpace, User, now
 from .serializers import attachment_json, conversation_json, message_json, skill_json, sse, visual_doc_json
 from .topic_agent import build_topic_prompt_context
+from .user_modules import normalize_disabled_modules
 from .voice import (
     MAX_STT_AUDIO_BYTES,
     has_stt_access,
@@ -470,6 +471,7 @@ def _load_conversation_snapshot(
             "user_system_prompt": (getattr(user_obj, "system_prompt", "") or "") if user_obj else "",
             "prompt_cache_enabled": bool(getattr(user_obj, "prompt_cache_enabled", True)) if user_obj else True,
             "default_voice": getattr(user_obj, "default_voice", None) if user_obj else None,
+            "disabled_modules": normalize_disabled_modules(getattr(user_obj, "disabled_modules", None)) if user_obj else [],
             "memories": memories,
             "topic_context": topic_ctx,
             "messages": history_msgs,
@@ -791,6 +793,7 @@ async def stream_jarvis_turn(
                         sampling_params=sampling_params,
                         on_speech_ack=_emit_speech_ack if can_speak else None,
                         ack_delay_seconds=ack_delay_seconds,
+                        disabled_modules=snapshot.get("disabled_modules"),
                     ):
                         ev_type = agent_ev.get("type")
                         if ev_type == "delta":

@@ -61,7 +61,7 @@ from .finance_statements import (
 )
 from .finance_technicals import normalize_split_adjusted_bars
 
-METRICS_SCHEMA_VERSION = 14
+METRICS_SCHEMA_VERSION = 15
 _logger = logging.getLogger("uvicorn.error")
 _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_RUNNING_PATHS: set[str] = set()
@@ -1075,7 +1075,11 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
 
     from .finance_dossier import _compute_annual_dossier_tables, _dedupe_annual_series_by_year
     from .finance_eodhd_extras import resolve_country_iso3
-    from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
+    from .finance_intrinsic import (
+        compute_intrinsic_valuations,
+        extract_consensus_revenue_growth,
+        resolve_domicile_country_iso2,
+    )
     from .finance_scores import compute_uncle_stock_scores
     from .finance_warehouse import (
         _connect,
@@ -1232,6 +1236,7 @@ def backfill_extended_metrics_fast(db_path: Path, *, track_progress: bool = Fals
                                 industry=_gen_iv.get("Industry") or r["industry"],
                                 consensus_rev_growth=_cons_rg,
                                 consensus_analysts=_cons_n,
+                                domicile_country_iso2=resolve_domicile_country_iso2(eod_fund),
                             )
                         except Exception:
                             intr_val = None

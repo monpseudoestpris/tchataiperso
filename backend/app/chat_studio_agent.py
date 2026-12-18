@@ -40,6 +40,7 @@ from .finance_chat_tools import (
     execute_finance_tool,
     format_tool_status_label,
 )
+from .finance_write_tools import FINANCE_WRITE_CHAT_TOOLS
 from .google_cloud import post_chat_completion
 
 _logger = logging.getLogger("uvicorn.error")
@@ -52,7 +53,7 @@ _MAX_TOOL_OUTPUT_CHARS = 24000
 _ROUTER_TIMEOUT = httpx.Timeout(25.0, connect=8.0, pool=8.0)
 
 _FINANCE_TOOL_NAMES: frozenset[str] = frozenset(
-    t["function"]["name"] for t in FINANCE_CHAT_TOOLS
+    t["function"]["name"] for t in [*FINANCE_CHAT_TOOLS, *FINANCE_WRITE_CHAT_TOOLS]
 )
 _STUDIO_TOOL_NAMES: frozenset[str] = frozenset(STUDIO_TOOLS_BY_NAME.keys())
 
@@ -80,6 +81,11 @@ _SLASH_COMMAND_MAP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "atelier": ("components", "studio_components", {"operation": "open_wizard"}),
     "finance": ("finance", "studio_finance", {"tab": "search_indices"}),
     "bourse": ("finance", "studio_finance", {"tab": "search_indices"}),
+    "cockpit": ("finance", "studio_finance", {"tab": "cockpit"}),
+    "journal": ("finance", "studio_finance", {"tab": "journal"}),
+    "portefeuille": ("finance", "studio_finance", {"tab": "portfolio"}),
+    "portefeuilles": ("finance", "studio_finance", {"tab": "portfolio"}),
+    "backtest": ("finance", "studio_finance", {"tab": "backtest"}),
     "screener": ("finance", "studio_finance", {"tab": "screener"}),
     "watchlist": ("finance", "studio_finance", {"tab": "search_indices"}),
     "synchro": ("finance", "studio_finance", {"tab": "data_sync"}),
@@ -88,10 +94,14 @@ _SLASH_COMMAND_MAP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "video": ("videos", "studio_videos", {"operation": "open_library"}),
     "musique": ("sound", "studio_sound", {"operation": "open_studio", "tab": "music"}),
     "music": ("sound", "studio_sound", {"operation": "open_studio", "tab": "music"}),
+    "voix": ("sound", "studio_sound", {"operation": "open_studio", "tab": "voice"}),
+    "narration": ("sound", "studio_sound", {"operation": "open_studio", "tab": "voice"}),
     "son": ("sound", "studio_sound", {"operation": "open_studio", "tab": "effects"}),
     "sons": ("sound", "studio_sound", {"operation": "list", "tab": "library"}),
     "audio": ("sound", "studio_sound", {"operation": "open_studio", "tab": "music"}),
     "image": ("images", "studio_images", {"operation": "open_studio", "mode": "generate"}),
+    "bd": ("images", "studio_images", {"operation": "open_studio", "mode": "comic"}),
+    "comic": ("images", "studio_images", {"operation": "open_studio", "mode": "comic"}),
     "illustration": ("images", "studio_images", {"operation": "generate", "mode": "illustration_nb3", "auto_open": False}),
     "nb3": ("images", "studio_images", {"operation": "generate", "mode": "illustration_nb3", "auto_open": False}),
     "planche": ("images", "studio_images", {"operation": "generate", "mode": "illustration_nb3", "auto_open": False}),
@@ -101,8 +111,19 @@ _SLASH_COMMAND_MAP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "docs": ("visual_docs", "studio_visual_docs", {"operation": "open_reader"}),
     "liseuse": ("visual_docs", "studio_visual_docs", {"operation": "open_reader"}),
     "deepsearch": ("workspace", "studio_workspace", {"target": "deep_search", "operation": "open"}),
-    "cours": ("workspace", "studio_workspace", {"target": "learn", "operation": "open"}),
-    "apprendre": ("workspace", "studio_workspace", {"target": "learn", "operation": "open"}),
+    "cours": ("courses", "studio_courses", {"operation": "open_studio", "tab": "course"}),
+    "apprendre": ("courses", "studio_courses", {"operation": "open_studio", "tab": "course"}),
+    "oscours": ("courses", "studio_courses", {"operation": "open_oscours"}),
+    "exos": ("courses", "studio_courses", {"operation": "open_studio", "tab": "exercises"}),
+    "exercices": ("courses", "studio_courses", {"operation": "open_studio", "tab": "exercises"}),
+    "methodo": ("courses", "studio_courses", {"operation": "open_studio", "tab": "methodo"}),
+    "automatismes": ("courses", "studio_courses", {"operation": "open_studio", "tab": "methodo"}),
+    "langue": ("language", "studio_language", {"operation": "open_studio", "tab": "conversation"}),
+    "langues": ("language", "studio_language", {"operation": "open_studio", "tab": "conversation"}),
+    "prononciation": ("language", "studio_language", {"operation": "open_studio", "tab": "pronunciation"}),
+    "code": ("code", "studio_code", {"operation": "open_studio"}),
+    "arene": ("arena", "studio_arena", {"operation": "open_studio"}),
+    "arena": ("arena", "studio_arena", {"operation": "open_studio"}),
     "reviser": ("workspace", "studio_workspace", {"target": "study", "operation": "open"}),
     "flashcards": ("workspace", "studio_workspace", {"target": "study", "operation": "open", "sub_mode": "flashcards"}),
     "quiz": ("workspace", "studio_workspace", {"target": "study", "operation": "open", "sub_mode": "quiz"}),
@@ -153,11 +174,14 @@ _COMPONENTS_RE = re.compile(
 )
 
 _FINANCE_UI_RE = re.compile(
-    r"(?:(?:ouvre(?:-moi)?|ouvrir|lance(?:-moi)?|lancer|affiche(?:-moi)?|afficher|montre(?:-moi)?|montrer|voir)\b"
+    r"(?:(?:ouvre(?:-moi)?|ouvrir|lance(?:-moi)?|lancer|affiche(?:-moi)?|afficher|montre(?:-moi)?|montrer|voir|consulte|lis)\b"
     r"[^\n.!?]{0,55}\b(?:l['']outil\s+finances?|marches?\s+financiers?|tableau\s+de\s+bord\s+financier|"
     r"le\s+screener|mes\s+watchlists?|ma\s+watchlist|mes\s+listes?\s+de\s+suivi|"
+    r"le\s+cockpit(?:\s+pro)?|uncle\s+stock|le\s+journal\s+de\s+la\s+bourse|journal\s+bourse|"
+    r"mes\s+portefeuilles?|mon\s+portefeuille|grand\s+stratege|generateur\s+de\s+portefeuilles?|mes\s+fiches?\s+slides?|"
     r"donnees?\s+(?:et|&)\s+synchro|synchro(?:nisation)?\s+eodhd|trading\s+replay|defi\s+replay|"
-    r"(?:la\s+)?courbe\s+(?:de|du|d[''])|(?:le\s+)?graphique\s+(?:de|du|d[''])|(?:la\s+)?fiche\s+(?:boursiere|valeur|de\s+l['']action)))",
+    r"(?:la\s+)?courbe\s+(?:de|du|d[''])|(?:le\s+)?graphique\s+(?:de|du|d[''])|(?:la\s+)?fiche\s+(?:boursiere|valeur|de\s+l['']action))|"
+    r"\b(?:journal\s+de\s+la\s+bourse|cockpit\s+pro|mon\s+portefeuille\s+(?:pea|cto|bourse)|mes\s+portefeuilles)\b)",
     re.IGNORECASE,
 )
 
@@ -172,16 +196,16 @@ _VIDEOS_RE = re.compile(
 )
 
 _SOUND_RE = re.compile(
-    rf"(?:studio\s+son|sons?\s+(?:et|&)\s+musiques?|bibliotheque\s+(?:audio|de\s+sons)|mes\s+sons|mes\s+musiques|"
+    rf"(?:studio\s+(?:son|audio)|sons?\s+(?:et|&)\s+musiques?|bibliotheque\s+(?:audio|de\s+sons)|mes\s+sons|mes\s+musiques|lyria\s*[234]?|chirp\s*3|"
     rf"{_ACTION_VERB}\b[^\n.!?]{{0,65}}\b(?:une?\s+musique|un\s+morceau|une?\s+piste\s+(?:audio|musicale)|"
-    rf"une?\s+instru(?:mentale?)?|un\s+effet\s+sonore|un\s+bruitage|un\s+son\s+d[''e]|du\s+son))",
+    rf"une?\s+instru(?:mentale?)?|un\s+effet\s+sonore|un\s+bruitage|un\s+son\s+d[''e]|du\s+son|une?\s+narration|une?\s+voix\s+off|un\s+dialogue\s+audio))",
     re.IGNORECASE,
 )
 
 _IMAGES_RE = re.compile(
     rf"(?:studio\s+image|galerie\s+d['']images|mes\s+images\s+generees|nano\s+banana(?:\s*3)?|"
     rf"{_ACTION_VERB}\b[^\n.!?]{{0,65}}\b(?:une?\s+image|une?\s+illustration|une?\s+planche\s+illustree|une?\s+affiche|un\s+poster|"
-    rf"un\s+(?:logo|icone|vecteur|fichier)\s+svg|en\s+svg|un\s+upscale)|"
+    rf"une?\s+(?:bd|bande\s+dessinee)|un\s+storyboard|un\s+(?:logo|icone|vecteur|fichier)\s+svg|en\s+svg|un\s+upscale)|"
     rf"\b(?:vectorise|vectoriser|upscale|agrandir\s+l['']image)\b)",
     re.IGNORECASE,
 )
@@ -196,6 +220,29 @@ _VISUAL_DOCS_RE = re.compile(
 _NOTES_RE = re.compile(
     r"(?:deuxieme\s+cerveau|second\s+brain|coffre\s+markdown|mes\s+notes\b|"
     r"(?:cherche|recherche|retrouve|lis|ouvre|cree|ajoute|note|enregistre)\b[^\n.!?]{0,55}\b(?:dans\s+(?:mes\s+notes|mon\s+deuxieme\s+cerveau)|une?\s+note\b))",
+    re.IGNORECASE,
+)
+
+_COURSES_RE = re.compile(
+    r"(?:studio\s+cours|flashback|mode\s+oscours|\boscours\b|fiches?\s+methodo|flash\s+reflexe|"
+    r"(?:mes\s+flashcards?\s+(?:dues?|a\s+reviser)|quelles?\s+flashcards?)|"
+    r"(?:ouvre(?:-moi)?|ouvrir|lance(?:-moi)?|lancer|liste|montre|voir)\b[^\n.!?]{0,55}\b(?:mes\s+cours|mes\s+chapitres|studio\s+cours|mes\s+exercices|methodo))",
+    re.IGNORECASE,
+)
+
+_LANGUAGE_RE = re.compile(
+    r"(?:studio\s+langues?|mode\s+prononciation|travailler\s+ma\s+prononciation|"
+    r"(?:ouvre(?:-moi)?|ouvrir|lance(?:-moi)?|lancer|pratique|pratiquer|liste|montre)\b[^\n.!?]{0,55}\b(?:studio\s+langues?|ma\s+prononciation|mes\s+langues|mon\s+profil\s+de\s+langue))",
+    re.IGNORECASE,
+)
+
+_CODE_STUDIO_RE = re.compile(
+    r"(?:studio\s+code|(?:ouvre(?:-moi)?|ouvrir|lance(?:-moi)?|lancer|liste|montre)\b[^\n.!?]{0,55}\b(?:studio\s+code|mes\s+parcours\s+code|mes\s+exercices?\s+de\s+code))",
+    re.IGNORECASE,
+)
+
+_ARENA_RE = re.compile(
+    r"(?:arene\s+de\s+reflexion|l['']arene\b|(?:ouvre(?:-moi)?|ouvrir|lance(?:-moi)?|lancer|liste|montre|lis)\b[^\n.!?]{0,55}\b(?:l['']arene|mes\s+debats?|le\s+verdict\s+du\s+debat))",
     re.IGNORECASE,
 )
 
@@ -336,6 +383,14 @@ def parse_explicit_slash_command(
         elif tool_name == "studio_visual_docs":
             args["operation"] = "list_or_search"
             args["search_query"] = rest
+        elif tool_name == "studio_courses":
+            args["query"] = rest
+        elif tool_name == "studio_language":
+            args["language"] = rest
+        elif tool_name == "studio_code":
+            args["tech"] = rest
+        elif tool_name == "studio_arena":
+            args["query"] = rest
         elif tool_name == "studio_workspace":
             if args.get("target") in ("topics",):
                 args["query"] = rest
@@ -389,6 +444,14 @@ def detect_studio_tool_domains(
         domains.add("visual_docs")
     if "notes" not in excluded_domains and _NOTES_RE.search(folded):
         domains.add("notes")
+    if "courses" not in excluded_domains and _COURSES_RE.search(folded):
+        domains.add("courses")
+    if "language" not in excluded_domains and _LANGUAGE_RE.search(folded):
+        domains.add("language")
+    if "code" not in excluded_domains and _CODE_STUDIO_RE.search(folded):
+        domains.add("code")
+    if "arena" not in excluded_domains and _ARENA_RE.search(folded):
+        domains.add("arena")
     for sub, pat in _WORKSPACE_PATTERNS:
         if sub in excluded_ws_targets:
             continue
@@ -406,6 +469,26 @@ def infer_fallback_studio_call(content: str, domains: set[str]) -> tuple[str, di
 
     clean = (content or "").strip()
     folded = _fold(clean)
+
+    if "courses" in domains:
+        if "oscours" in folded:
+            return "studio_courses", {"operation": "open_oscours", "query": clean}
+        if "flashcard" in folded:
+            return "studio_courses", {"operation": "list_due_flashcards"}
+        return "studio_courses", {"operation": "list_courses", "query": clean}
+
+    if "language" in domains:
+        if "prononciation" in folded:
+            return "studio_language", {"operation": "open_studio", "tab": "pronunciation"}
+        return "studio_language", {"operation": "list_profiles"}
+
+    if "code" in domains:
+        return "studio_code", {"operation": "list_profiles"}
+
+    if "arena" in domains:
+        if "verdict" in folded:
+            return "studio_arena", {"operation": "read_verdict", "query": clean}
+        return "studio_arena", {"operation": "list_debates"}
 
     if "presentations" in domains:
         is_list_only = bool(re.search(r"\b(?:mes\s+presentations|liste|quelles?\s+presentations)\b", folded)) and not re.search(
@@ -428,7 +511,17 @@ def infer_fallback_studio_call(content: str, domains: set[str]) -> tuple[str, di
 
     if "finance" in domains:
         tab = "search_indices"
-        if "screener" in folded:
+        if "cockpit" in folded or "uncle stock" in folded:
+            tab = "cockpit"
+        elif "journal" in folded:
+            tab = "journal"
+        elif "generateur" in folded and "portefeuille" in folded:
+            tab = "portfolio_generator"
+        elif "portefeuille" in folded or "stratege" in folded:
+            tab = "portfolio"
+        elif "backtest" in folded:
+            tab = "backtest"
+        elif "screener" in folded:
             tab = "screener"
         elif "synchro" in folded or "donnees" in folded:
             tab = "data_sync"
@@ -622,6 +715,7 @@ async def stream_studio_chat_turn(
     combined_tools: list[dict[str, Any]] = list(studio_tools)
     if include_finance_tools or "finance" in domains:
         combined_tools.extend(FINANCE_CHAT_TOOLS)
+        combined_tools.extend(FINANCE_WRITE_CHAT_TOOLS)
 
     slash_cmd = parse_explicit_slash_command(user_content)
     working_messages: list[dict[str, Any]] = [dict(m) for m in messages]

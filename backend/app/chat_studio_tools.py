@@ -34,6 +34,16 @@ from . import providers
 from .blog import generate_blog_edition
 from .blog_themes import normalize_blog_theme_category
 from .brain_chat_tools import StudioNotesInput, exec_studio_notes
+from .learning_chat_tools import (
+    StudioArenaInput,
+    StudioCodeInput,
+    StudioCoursesInput,
+    StudioLanguageInput,
+    exec_studio_arena,
+    exec_studio_code,
+    exec_studio_courses,
+    exec_studio_language,
+)
 from .config import Settings
 from .finance_commodities import resolve_commodity_alias
 from .finance_warehouse import resolve_canonical_symbol, warehouse_db_path
@@ -95,6 +105,8 @@ StudioId = Literal[
     "deep_search",
     "learn",
     "language",
+    "code",
+    "arena",
     "study",
     "canvas",
     "blogs",
@@ -110,9 +122,18 @@ StudioId = Literal[
 
 FinanceTabLiteral = Literal[
     "search_indices",
+    "cockpit",
+    "journal",
     "fundamentals",
     "chart_tech",
     "screener",
+    "portfolio",
+    "portfolio_generator",
+    "backtest",
+    "sectors",
+    "earnings",
+    "insiders",
+    "thematic_reports",
     "data_sync",
     "trading_game",
 ]
@@ -232,7 +253,15 @@ class StudioFinanceInput(BaseModel):
 
     tab: FinanceTabLiteral = Field(
         default="search_indices",
-        description="Onglet à ouvrir : `search_indices` (Recherche, Indices, Matières premières, Watchlists), `fundamentals` (Fiche fondamentale), `chart_tech` (Graphique & Technique), `screener` (Screener multi-critères), `data_sync` (Données & Synchro EODHD), `trading_game` (Défi Trading Replay).",
+        description=(
+            "Onglet à ouvrir : `search_indices` (Recherche, Indices, Matières premières, Watchlists), "
+            "`cockpit` (Cockpit Pro Uncle Stock 4 colonnes), `journal` (Le Journal de la Bourse FR), "
+            "`fundamentals` (Dossier Fondamental, 31 Scores, Fiches Slides), `chart_tech` (Graphique & Technique), "
+            "`screener` (Screener multi-critères), `portfolio` (Portefeuilles & Grand Stratège IA), "
+            "`portfolio_generator` (Générateur de Portefeuilles), `backtest` (Backtest VectorBT PRO), "
+            "`sectors` (Secteurs), `earnings` (Calendrier Résultats), `insiders` (Transactions Insiders), "
+            "`thematic_reports` (Rapports Thématiques), `data_sync` (Données & Synchro EODHD), `trading_game` (Défi Trading Replay)."
+        ),
     )
     symbol_or_query: str = Field(
         default="",
@@ -299,7 +328,7 @@ class StudioImagesInput(BaseModel):
         default="open_studio",
         description="`open_studio` ouvre le Studio Image pré-rempli ; `generate` génère directement l'image si le fournisseur est configuré ; `list` liste les images créées.",
     )
-    mode: Literal["generate", "svg", "upscale", "edit", "illustration_nb3"] = "generate"
+    mode: Literal["generate", "svg", "upscale", "edit", "illustration_nb3", "comic"] = "generate"
     prompt: str = Field(default="", max_length=3000, description="Description visuelle détaillée de l'image ou du SVG.")
     aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"] = "1:1"
     auto_open: bool = True
@@ -704,9 +733,18 @@ async def _exec_finance(args: StudioFinanceInput, ctx: StudioToolContext) -> dic
 
     tab_labels: dict[str, str] = {
         "search_indices": "Recherche, Indices, Matières premières & Watchlists",
-        "fundamentals": "Dossier Fondamental & États Financiers",
+        "cockpit": "Cockpit Pro (Vue Uncle Stock Classic)",
+        "journal": "Le Journal de la Bourse (FR, Entreprises, Presse & Macro)",
+        "fundamentals": "Dossier Fondamental, 31 Scores & Fiches Slides",
         "chart_tech": "Graphique Interactif & Analyse Technique",
         "screener": "Screener Multi-Critères (Actions & ETFs)",
+        "portfolio": "Portefeuilles & Grand Stratège IA",
+        "portfolio_generator": "Générateur de Portefeuilles",
+        "backtest": "Backtest Quantitatif VectorBT PRO",
+        "sectors": "Analyse Sectorielle & Rotation",
+        "earnings": "Calendrier des Résultats",
+        "insiders": "Transactions d'Insiders",
+        "thematic_reports": "Rapports Thématiques IA",
         "data_sync": "Données & Synchronisation EODHD",
         "trading_game": "Défi Trading Replay",
     }
@@ -1174,6 +1212,7 @@ async def _exec_images(args: StudioImagesInput, ctx: StudioToolContext) -> dict[
         "upscale": "Agrandissement & Upscale HD",
         "edit": "Retouche & Inpainting",
         "illustration_nb3": "Planche Illustrée (Nano Banana 3 HD)",
+        "comic": "Mode BD & Storyboard (Nano Banana 3)",
     }
     act = ctx.record_action(
         ChatToolAction(
@@ -1792,7 +1831,7 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
         _exec_finance,
         _tool_spec(
             "studio_finance",
-            "Ouvre l'outil Marchés Financiers sur le bon onglet (graphique d'une action ou matière première Or/Argent/Brent/WTI, Screener, Watchlists, Données & Synchro EODHD, ou jeu Trading Replay).",
+            "Ouvre l'outil Marchés Financiers sur le bon onglet : Cockpit Pro Uncle Stock (`cockpit`), Le Journal de la Bourse (`journal`), Portefeuilles & Grand Stratège (`portfolio`), Générateur (`portfolio_generator`), Graphique (`chart_tech`), Dossier & Fiches Slides (`fundamentals`), Screener (`screener`), Backtest (`backtest`), Secteurs, Résultats, Insiders, Synchro EODHD ou Trading Replay.",
             StudioFinanceInput,
         ),
     ),
@@ -1812,7 +1851,7 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
         _exec_sound,
         _tool_spec(
             "studio_sound",
-            "Ouvre le Studio Son & Musique (composition musicale IA, bruitages/effets sonores ElevenLabs ou bibliothèque audio) ou génère directement une piste audio.",
+            "Ouvre le Studio Audio, Voix & Musique (Lyria 4/3/2, Paroles en 2 étapes, Gemini 3.8/2.5 TTS Solo & Dialogue 2 voix, Chirp 3 HD, bruitages/effets sonores ElevenLabs, bibliothèque audio) ou génère directement une piste audio.",
             StudioSoundInput,
         ),
     ),
@@ -1822,7 +1861,7 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
         _exec_images,
         _tool_spec(
             "studio_images",
-            "Ouvre le Studio Image (création IA, vectorisation SVG, upscale HD, retouche) ou génère directement une illustration dans la bibliothèque.",
+            "Ouvre le Studio Image (création IA, planche Nano Banana 3, Mode BD/Storyboard `comic`, vectorisation SVG, upscale HD, retouche) ou génère directement une illustration dans la bibliothèque.",
             StudioImagesInput,
         ),
     ),
@@ -1844,6 +1883,46 @@ STUDIO_TOOLS_BY_NAME: dict[str, tuple[str, type[BaseModel], Any, dict[str, Any]]
             "studio_notes",
             "Recherche, liste, lit ou crée une note dans le Deuxième Cerveau Markdown souverain (`/studio/notes`) de l'utilisateur connecté.",
             StudioNotesInput,
+        ),
+    ),
+    "studio_courses": (
+        "courses",
+        StudioCoursesInput,
+        exec_studio_courses,
+        _tool_spec(
+            "studio_courses",
+            "Consulte le Studio Cours Flashback (`/studio/learn`) : matières, chapitres, flashcards FSRS dues, fiches Méthodo & Automatismes, exercices 6 disciplines, Commentaire Prof Agrégé et mode remédiation visuelle Oscours !.",
+            StudioCoursesInput,
+        ),
+    ),
+    "studio_language": (
+        "language",
+        StudioLanguageInput,
+        exec_studio_language,
+        _tool_spec(
+            "studio_language",
+            "Consulte le Studio Langues (`/studio/language`) : profils CECR, XP, cartes SM-2 dues, 30 voix IA Gemini TTS, et ouvre la Conversation vocale ou le Mode Prononciation.",
+            StudioLanguageInput,
+        ),
+    ),
+    "studio_code": (
+        "code",
+        StudioCodeInput,
+        exec_studio_code,
+        _tool_spec(
+            "studio_code",
+            "Consulte le Studio Code (`/studio/code`) : parcours de programmation (Python, TypeScript, Rust…), niveau, XP, exercices et cartes SM-2.",
+            StudioCodeInput,
+        ),
+    ),
+    "studio_arena": (
+        "arena",
+        StudioArenaInput,
+        exec_studio_arena,
+        _tool_spec(
+            "studio_arena",
+            "Consulte l'Arène de Réflexion (`/studio/arena`) : liste les débats multi-modèles, lit les verdicts synthétisés ou ouvre l'Arène sur un nouveau sujet.",
+            StudioArenaInput,
         ),
     ),
     "studio_workspace": (
@@ -1883,6 +1962,10 @@ def format_studio_tool_status(fn_name: str, args: dict[str, Any]) -> str:
         "studio_images": "Studio Image · Préparation de l'atelier visuel…",
         "studio_visual_docs": "Documents Illustrés · Consultation de la bibliothèque…",
         "studio_notes": "Deuxième Cerveau · Consultation de vos notes souveraines…",
+        "studio_courses": "Studio Cours (Flashback) · Consultation de vos chapitres & révisions…",
+        "studio_language": "Studio Langues · Consultation de vos profils & prononciation…",
+        "studio_code": "Studio Code · Consultation de vos parcours de programmation…",
+        "studio_arena": "Arène de Réflexion · Consultation de vos débats & verdicts…",
         "studio_workspace": f"Ouverture de l'outil {args.get('target', 'monClair')}…",
     }
     return labels.get(fn_name, f"Exécution de l'outil `{fn_name}`…")

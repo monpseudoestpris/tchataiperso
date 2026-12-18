@@ -6,6 +6,7 @@ import {
   ExternalLink,
   LineChart,
   LoaderCircle,
+  RefreshCw,
   Search,
 } from "lucide-react";
 
@@ -107,6 +108,7 @@ export function FinanceCockpitPanel({
   const [annualHistory, setAnnualHistory] = useState<AnnualComputedHistoryResponse | null>(null);
   const [annualPrices, setAnnualPrices] = useState<Record<string, number | null>>({});
   const [dossierLoading, setDossierLoading] = useState(false);
+  const [fullReloading, setFullReloading] = useState(false);
   const [cockpitSubTab, setCockpitSubTab] = useState<"overview" | "metrics">("overview");
   const [metricQuery, setMetricQuery] = useState("");
   const dossierSeqRef = useRef(0);
@@ -228,6 +230,29 @@ export function FinanceCockpitPanel({
     setDossierLoading(true);
     setSelectedSymbol(row.symbol);
   }, []);
+
+  const handleFullReloadCockpit = useCallback(async () => {
+    const cleanSym = selectedSymbol.trim().toUpperCase();
+    if (!cleanSym || fullReloading || isOffline) return;
+    const seq = ++dossierSeqRef.current;
+    setFullReloading(true);
+    try {
+      const dos = await fetchFinanceDossier(cleanSym, true, false);
+      const hist = await fetchFinanceAnnualHistory(cleanSym, true).catch(() => null);
+      if (dossierSeqRef.current !== seq) return;
+      setDossier(dos);
+      setAnnualHistory(hist);
+      const priceMap: Record<string, number | null> = {};
+      for (const row of hist?.rows || []) {
+        priceMap[row.fiscal_year] = row.ref_price;
+      }
+      setAnnualPrices(priceMap);
+    } catch {
+      // Conserve l'affichage courant en cas d'erreur réseau
+    } finally {
+      if (dossierSeqRef.current === seq) setFullReloading(false);
+    }
+  }, [fullReloading, isOffline, selectedSymbol]);
 
   const handleAddWhiteboard = useCallback((rawSym: string) => {
     setWhiteboardSymbols(prev => {
@@ -365,6 +390,20 @@ export function FinanceCockpitPanel({
               />
             </div>
 
+            <button
+              type="button"
+              className={styles.openActionBtn}
+              onClick={() => void handleFullReloadCockpit()}
+              disabled={fullReloading || isOffline}
+              title={
+                isOffline
+                  ? "Indisponible en mode hors-ligne"
+                  : "Tout recharger pour ce titre (cours, fondamentaux, valorisations intrinsèques, scores et historique)"
+              }
+            >
+              <RefreshCw size={13} className={fullReloading ? "spin" : ""} />{" "}
+              {fullReloading ? "Rechargement…" : "Tout recharger"}
+            </button>
             <button
               type="button"
               className={styles.openActionBtn}

@@ -12,6 +12,7 @@ export type StudioToolId =
   | "language"
   | "code"
   | "brain"
+  | "notes"
   | "study"
   | "canvas"
   | "blogs"
@@ -128,6 +129,36 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     defaultTab: "screener",
   },
   {
+    command: "cockpit",
+    studio: "finance",
+    label: "Finance · Cockpit Pro (Uncle Stock)",
+    description: "Vue split-screen 4 colonnes : 31 scores, ratios, graphiques log & news",
+    placeholderHint: "Ouvrir le Cockpit Pro Uncle Stock",
+    keywords: ["uncle stock", "pro", "scores", "table"],
+    directOpenWhenEmpty: true,
+    defaultTab: "cockpit",
+  },
+  {
+    command: "journal",
+    studio: "finance",
+    label: "Le Journal de la Bourse (FR)",
+    description: "Dépêches suivies EODHD, presse financière & conseils gérants/macro traduits en FR",
+    placeholderHint: "Ouvrir Le Journal de la Bourse",
+    keywords: ["presse", "actualites", "bourse", "macro", "conseils"],
+    directOpenWhenEmpty: true,
+    defaultTab: "journal",
+  },
+  {
+    command: "portefeuille",
+    studio: "finance",
+    label: "Finance · Portefeuilles & Grand Stratège",
+    description: "Gérer vos PEA/CTO, allocations, import multi-sources & Grand Stratège IA",
+    placeholderHint: "Ouvrir vos Portefeuilles",
+    keywords: ["pea", "cto", "stratege", "dividendes", "portefeuilles"],
+    directOpenWhenEmpty: true,
+    defaultTab: "portfolio",
+  },
+  {
     command: "youtube",
     studio: "videos",
     label: "Mes Vidéos (YouTube)",
@@ -140,11 +171,21 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     command: "musique",
     studio: "sound",
     label: "Sons & Musique · Musique IA",
-    description: "Composer une piste musicale originale via ElevenLabs Music",
+    description: "Composer une piste musicale originale via Lyria 4/3/2 ou ElevenLabs Music",
     placeholderHint: "Style, ambiance et instruments souhaités",
-    keywords: ["music", "audio", "chanson", "instru", "elevenlabs"],
+    keywords: ["music", "audio", "chanson", "instru", "lyria", "elevenlabs"],
     directOpenWhenEmpty: true,
     defaultTab: "music",
+  },
+  {
+    command: "voix",
+    studio: "sound",
+    label: "Sons & Musique · Voix & Narration",
+    description: "Synthèse vocale Gemini 3.8/2.5 TTS (Solo & Dialogue 2 voix) et Chirp 3 HD",
+    placeholderHint: "Script ou dialogue à synthétiser",
+    keywords: ["narration", "tts", "chirp", "dialogue", "gemini"],
+    directOpenWhenEmpty: true,
+    defaultTab: "voice",
   },
   {
     command: "son",
@@ -186,6 +227,16 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     directOpenWhenEmpty: false,
   },
   {
+    command: "bd",
+    studio: "images",
+    label: "Studio Image · Mode BD & Storyboard",
+    description: "Créer une bande dessinée ou un storyboard illustré (Nano Banana 3)",
+    placeholderHint: "Scénario ou idée de planche BD",
+    keywords: ["comic", "bande dessinee", "storyboard", "planches"],
+    directOpenWhenEmpty: true,
+    defaultTab: "comic",
+  },
+  {
     command: "livret",
     studio: "visual_docs",
     label: "Documents Illustrés",
@@ -206,19 +257,77 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
   {
     command: "cours",
     studio: "learn",
-    label: "Cours & Formations",
-    description: "Concevoir un cours magistral complet avec 20 Flashcards & 20 QCM",
-    placeholderHint: "Sujet ou compétence à apprendre",
-    keywords: ["apprendre", "formation", "lecon", "pedagogie"],
+    label: "Studio Cours (Flashback)",
+    description: "Cours Triple Vue, Flashcards FSRS, Quiz, Exercices 6 disciplines & Méthodo",
+    placeholderHint: "Sujet ou chapitre à ouvrir dans Studio Cours",
+    keywords: ["apprendre", "formation", "lecon", "flashback", "pedagogie"],
     directOpenWhenEmpty: true,
+  },
+  {
+    command: "oscours",
+    studio: "learn",
+    label: "Oscours ! (Remédiation Visuelle)",
+    description: "Mode SOS ultra-visuel Nano Banana 3, quiz diagnostic d'entrée & voix auto",
+    placeholderHint: "Chapitre ou notion qui bloque",
+    keywords: ["sos", "remediation", "comprendre", "diagnostic", "cours"],
+    directOpenWhenEmpty: true,
+    defaultTab: "oscours",
+  },
+  {
+    command: "exos",
+    studio: "learn",
+    label: "Studio Cours · Exercices (6 Disciplines)",
+    description: "S'entraîner avec réglette 1..10, indices 1→3, variantes isomorphes & correction",
+    placeholderHint: "Matière ou thème d'exercices",
+    keywords: ["exercices", "maths", "physique", "svt", "stem"],
+    directOpenWhenEmpty: true,
+    defaultTab: "exercises",
+  },
+  {
+    command: "methodo",
+    studio: "learn",
+    label: "Studio Cours · Méthodo & Flash Réflexe",
+    description: "Fiches d'automatismes (« Si on me demande X → Réflexe Y ») & drill rapide",
+    placeholderHint: "Chapitre pour vos fiches Méthodo",
+    keywords: ["automatismes", "reflexes", "methode", "fiches"],
+    directOpenWhenEmpty: true,
+    defaultTab: "methodo",
   },
   {
     command: "langue",
     studio: "language",
     label: "Studio Langues",
-    description: "Apprendre 15 langues : conversation vocale, vocabulaire, quiz SM-2, shadowing",
+    description: "Apprendre 15 langues : conversation vocale, vocabulaire, quiz SM-2, 30 voix IA",
     placeholderHint: "Langue ou thème à pratiquer (ex. espagnol, café)",
     keywords: ["langues", "anglais", "espagnol", "allemand", "japonais", "vocal"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "prononciation",
+    studio: "language",
+    label: "Studio Langues · Mode Prononciation",
+    description: "Pratiquer vos mots ou phrases IA avec TTS et jugement audio multimodal Gemini",
+    placeholderHint: "Langue à pratiquer à l'oral",
+    keywords: ["oral", "accent", "phonetique", "voix", "langue"],
+    directOpenWhenEmpty: true,
+    defaultTab: "pronunciation",
+  },
+  {
+    command: "code",
+    studio: "code",
+    label: "Studio Code",
+    description: "Parcours de programmation guidés, exercices interactifs & cartes SM-2",
+    placeholderHint: "Langage ou techno (ex. python, typescript, rust)",
+    keywords: ["programmation", "python", "typescript", "dev", "sm2"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "arene",
+    studio: "arena",
+    label: "Arène de Réflexion",
+    description: "Débats multi-modèles, multi-verdicts & discussion focus",
+    placeholderHint: "Sujet du débat à ouvrir dans l'Arène",
+    keywords: ["arena", "debat", "verdict", "reflexion", "comparaison"],
     directOpenWhenEmpty: true,
   },
   {
@@ -361,6 +470,9 @@ const VALID_STUDIOS = new Set<StudioToolId>([
   "learn",
   "language",
   "code",
+  "brain",
+  "notes",
+  "arena",
   "study",
   "canvas",
   "blogs",
@@ -415,11 +527,16 @@ export function studioLabel(studio: StudioToolId): string {
     case "deep_search":
       return "DeepSearch";
     case "learn":
-      return "Cours & Formations";
+      return "Studio Cours (Flashback)";
     case "language":
       return "Studio Langues";
     case "code":
       return "Studio Code";
+    case "brain":
+    case "notes":
+      return "Deuxième Cerveau";
+    case "arena":
+      return "Arène de Réflexion";
     case "study":
       return "Mode Réviser";
     case "canvas":

@@ -32,7 +32,7 @@ from .finance_currency import (
     major_currency_and_unit_factor,
     scale_bars_prices,
 )
-from .finance_intrinsic import compute_intrinsic_valuations
+from .finance_intrinsic import compute_intrinsic_valuations, resolve_domicile_country_iso2
 from .finance_ratio_guards import (
     safe_margin_pct,
     safe_positive_denom_ratio,
@@ -50,7 +50,7 @@ from .finance_warehouse import (
     load_fundamental_series,
 )
 
-ANNUAL_COMPUTED_SCHEMA_VERSION = 4
+ANNUAL_COMPUTED_SCHEMA_VERSION = 5
 
 _logger = logging.getLogger("uvicorn.error")
 _ANNUAL_BACKFILL_LOCK = threading.Lock()
@@ -605,6 +605,7 @@ def compute_annual_computed_rows(
                 bars=bars_pit or None,
                 sector=sector,
                 industry=industry,
+                domicile_country_iso2=resolve_domicile_country_iso2(eod_fund),
             )
             iv_res_for_scores = iv_res
             coc = iv_res.get("cost_of_capital") or {}

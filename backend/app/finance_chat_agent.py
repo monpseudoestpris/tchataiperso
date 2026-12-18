@@ -26,6 +26,7 @@ from .finance_chat_tools import (
     execute_finance_tool,
     format_tool_status_label,
 )
+from .finance_write_tools import FINANCE_WRITE_CHAT_TOOLS
 from .google_cloud import (
     clean_secret,
     open_chat_stream,
@@ -42,8 +43,10 @@ _MAX_TOOL_OUTPUT_CHARS = 24000
 _STREAM_TIMEOUT = httpx.Timeout(90.0, connect=15.0, read=240.0, pool=15.0)
 _ROUTER_TIMEOUT = httpx.Timeout(25.0, connect=8.0, pool=8.0)
 
+_ALL_FINANCE_TOOLS: list[dict[str, Any]] = [*FINANCE_CHAT_TOOLS, *FINANCE_WRITE_CHAT_TOOLS]
+
 _ALLOWED_TOOL_NAMES: frozenset[str] = frozenset(
-    t["function"]["name"] for t in FINANCE_CHAT_TOOLS
+    t["function"]["name"] for t in _ALL_FINANCE_TOOLS
 )
 
 _CASHTAG_RE = re.compile(r"\$([A-Za-z]{1,6}(?:\.[A-Za-z]{1,4})?)\b")
@@ -61,6 +64,7 @@ _FINANCE_INTENT_RE = re.compile(
     r"\broic\b|\broe\b|ev\s*/\s*ebitda|ve\s*/\s*ebitda|fcf[- ]?yield|marge\s+de\s+securite|valeur\s+intrinseque|"
     r"\bdcf\b|\bpeg\b|price[- ]to[- ]book|dette\s+nette\s*/\s*ebitda|screener|\bper\b|"
     r"watchlist|listes?\s+de\s+suivi|\bmoat\b|rapports?\s+trimestriels?|avis\s+d['’]experts?|"
+    r"portefeuilles?|journal\s+de\s+la\s+bourse|cockpit\s+pro|grand\s+strat[eè]ge|fiches?\s+slides?|niveaux?\s+d['’]achat|\brex\b|"
     r"cac\s*40|sbf\s*120|s&p\s*500|sp\s*500|nasdaq(?:\s*100)?|dow\s+jones|\bdax\b|stoxx|russell|ftse|nikkei|"
     r"eufund|\betf\b|boursier|\bbourse\b|dividendes?|capitalisation|\bticker\b|\bisin\b|"
     r"matieres?\s+premieres?|\bor\s+spot\b|\bxauusd\b|\bxaueur\b|\bxagusd\b|\bxbrusd\b|\bbrent\b|\bwti\b|"
@@ -446,7 +450,7 @@ async def stream_finance_chat_turn(
 
     for turn in range(_MAX_LLM_TURNS):
         allow_tools = total_tool_calls < _MAX_TOOL_CALLS and turn < (_MAX_LLM_TURNS - 1)
-        turn_tools = FINANCE_CHAT_TOOLS if allow_tools else []
+        turn_tools = _ALL_FINANCE_TOOLS if allow_tools else []
         turn_tool_choice = "auto" if allow_tools else "none"
 
         turn_content = ""

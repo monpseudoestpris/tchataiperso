@@ -35,6 +35,7 @@ from .finance_chat_tools import (
     execute_finance_tool,
     format_tool_status_label,
 )
+from .finance_write_tools import FINANCE_WRITE_CHAT_TOOLS
 from .jarvis_actions import (
     JARVIS_TASK_MANAGER,
     execute_personal_notes_tool,
@@ -42,6 +43,7 @@ from .jarvis_actions import (
     execute_system_status_tool,
     execute_trigger_webhook_tool,
 )
+from .user_modules import disabled_chat_studio_domains, is_module_disabled
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -316,16 +318,32 @@ JARVIS_PERSONAL_TOOLS: list[dict[str, Any]] = [
 ]
 
 
-def build_jarvis_tools(settings: Settings) -> list[dict[str, Any]]:
-    """Construit le catalogue complet d'outils temps réel accessibles par Jarvis."""
-    tools: list[dict[str, Any]] = list(FINANCE_CHAT_TOOLS)
+_ALL_FINANCE_JARVIS_TOOLS: list[dict[str, Any]] = [*FINANCE_CHAT_TOOLS, *FINANCE_WRITE_CHAT_TOOLS]
+_ALL_FINANCE_JARVIS_TOOL_NAMES: frozenset[str] = frozenset(
+    t["function"]["name"] for t in _ALL_FINANCE_JARVIS_TOOLS
+)
+
+
+def build_jarvis_tools(
+    settings: Settings,
+    disabled_modules: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Construit le catalogue complet d'outils temps réel accessibles par Jarvis (filtré par `disabled_modules`)."""
+    excluded_domains = disabled_chat_studio_domains(disabled_modules)
+    tools: list[dict[str, Any]] = []
+    if "finance" not in excluded_domains:
+        tools.extend(_ALL_FINANCE_JARVIS_TOOLS)
     if not getattr(settings, "demo_mode", False) and bool(getattr(settings, "web_search_enabled", True)):
         tools.append(JARVIS_WEB_SEARCH_TOOL)
-    for studio_tool_name in _JARVIS_STUDIO_TOOL_NAMES:
-        entry = STUDIO_TOOLS_BY_NAME.get(studio_tool_name)
-        if entry is not None:
-            tools.append(entry[3])
-    tools.extend(JARVIS_PERSONAL_TOOLS)
+    for _tname, (domain, _cls, _fn, spec) in STUDIO_TOOLS_BY_NAME.items():
+        if domain in excluded_domains:
+            continue
+        tools.append(spec)
+    for ptool in JARVIS_PERSONAL_TOOLS:
+        pname = str((ptool.get("function") or {}).get("name") or "")
+        if pname == "jarvis_delegate_hermes" and is_module_disabled(disabled_modules, "hermes"):
+            continue
+        tools.append(ptool)
     return tools
 
 
@@ -335,8 +353,24 @@ def pick_tool_speech_ack(fn_name: str) -> str:
         return "Un instant, je filtre le screener."
     if fn_name == "finance_get_stock_dossier":
         return "Je consulte le dossier boursier."
+    if fn_name == "finance_get_portfolios":
+        return "Je consulte vos portefeuilles."
+    if fn_name == "finance_get_journal":
+        return "Je parcours le Journal de la Bourse."
+    if fn_name == "finance_compute_buy_levels":
+        return "Je calcule les niveaux d'achat."
     if fn_name.startswith("finance_"):
         return "Je regarde les données financières."
+    if fn_name == "studio_courses":
+        return "Je consulte vos cours et révisions."
+    if fn_name == "studio_language":
+        return "Je vérifie votre Studio Langues."
+    if fn_name == "studio_code":
+        return "Je consulte votre Studio Code."
+    if fn_name == "studio_arena":
+        return "Je consulte l'Arène de Réflexion."
+    if fn_name == "studio_notes":
+        return "Je cherche dans votre Deuxième Cerveau."
     if fn_name == "jarvis_web_search":
         return "Je vérifie ça sur le web."
     if fn_name == "jarvis_delegate_hermes":
@@ -349,7 +383,7 @@ def pick_tool_speech_ack(fn_name: str) -> str:
 
 
 def format_jarvis_tool_status(fn_name: str, args: dict[str, Any]) -> str:
-    if fn_name in {t["function"]["name"] for t in FINANCE_CHAT_TOOLS}:
+    if fn_name in _ALL_FINANCE_JARVIS_TOOL_NAMES:
         return format_tool_status_label(fn_name, args)
     if fn_name in STUDIO_TOOLS_BY_NAME:
         return format_studio_tool_status(fn_name, args)
@@ -393,11 +427,12 @@ async def execute_single_jarvis_tool(
     finance_ctx: FinanceToolContext,
     studio_ctx: StudioToolContext,
     web_sources_acc: list[dict[str, Any]],
+    disabled_modules: list[str] | None = None,
 ) -> dict[str, Any]:
     """Route et exécute un appel d'outil unique dans le périmètre de sécurité de `user_id`."""
     args = _parse_args_dict(raw_args)
 
-    if fn_name in {t["function"]["name"] for t in FINANCE_CHAT_TOOLS}:
+    if fn_name in _ALL_FINANCE_JARVIS_TOOL_NAMES:
         return await execute_finance_tool(fn_name, args, finance_ctx)
 
     if fn_name in STUDIO_TOOLS_BY_NAME:
@@ -435,6 +470,7 @@ async def execute_single_jarvis_tool(
                 conversation_id=conversation_id,
                 prompt=str(args.get("prompt") or ""),
                 title=str(args.get("title") or "") or None,
+                disabled_modules=disabled_modules,
             )
             return {
                 "status": "launched_in_background",
@@ -475,9 +511,10 @@ async def run_jarvis_agent_stream(
     sampling_params: dict[str, Any],
     on_speech_ack: Callable[[str], Awaitable[None]] | None = None,
     ack_delay_seconds: float = DEFAULT_SPEECH_ACK_DELAY_SECONDS,
+    disabled_modules: list[str] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Exécute le tour LLM + outils de Jarvis et émet `delta`, `status`, `tool_action` et `result_meta`."""
-    tools = build_jarvis_tools(settings)
+    tools = build_jarvis_tools(settings, disabled_modules=disabled_modules)
     finance_ctx = FinanceToolContext(settings=settings, sessions=sessions, user_id=user_id)
     upload_dir = Path(settings.app_data_dir).resolve() / "uploads"
     studio_ctx = StudioToolContext(
@@ -593,6 +630,7 @@ async def run_jarvis_agent_stream(
                             finance_ctx=finance_ctx,
                             studio_ctx=studio_ctx,
                             web_sources_acc=web_sources,
+                            disabled_modules=disabled_modules,
                         ),
                         timeout=_TOOL_EXEC_TIMEOUT,
                     )

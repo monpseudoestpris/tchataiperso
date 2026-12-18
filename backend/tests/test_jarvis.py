@@ -804,3 +804,57 @@ def test_lan_ca_certificate_endpoint_serves_public_cert_and_rejects_private_key(
 
 
 
+
+
+def test_jarvis_all_11_personas_and_new_tools_wiring(tmp_path: Path):
+    from app.config import Settings
+    from app.jarvis_personas import JARVIS_PERSONAS, build_jarvis_system_prompt
+    from app.jarvis_tools import build_jarvis_tools, pick_tool_speech_ack
+
+    assert len(JARVIS_PERSONAS) == 11
+    for p in JARVIS_PERSONAS:
+        prompt = build_jarvis_system_prompt(p["id"])
+        assert "finance_get_portfolios" in prompt
+        assert "finance_get_journal" in prompt
+        assert "studio_courses" in prompt
+        assert "studio_language" in prompt
+        assert "studio_code" in prompt
+        assert "studio_arena" in prompt
+        assert "studio_notes" in prompt
+
+    settings = Settings(_env_file=None, app_data_dir=tmp_path / "app", demo_mode=False, web_search_enabled=True)
+    all_names = {t["function"]["name"] for t in build_jarvis_tools(settings)}
+    expected_new = {
+        "finance_get_portfolios",
+        "finance_get_journal",
+        "finance_get_stock_slides",
+        "finance_save_screener",
+        "finance_compute_buy_levels",
+        "studio_notes",
+        "studio_sound",
+        "studio_workspace",
+        "studio_courses",
+        "studio_language",
+        "studio_code",
+        "studio_arena",
+    }
+    assert expected_new.issubset(all_names)
+
+    # Filtrage strict par disabled_modules
+    filtered_names = {
+        t["function"]["name"]
+        for t in build_jarvis_tools(settings, disabled_modules=["finance", "learn", "language", "code", "arena", "hermes"])
+    }
+    assert "finance_get_portfolios" not in filtered_names
+    assert "finance_save_screener" not in filtered_names
+    assert "studio_finance" not in filtered_names
+    assert "studio_courses" not in filtered_names
+    assert "studio_language" not in filtered_names
+    assert "studio_code" not in filtered_names
+    assert "studio_arena" not in filtered_names
+    assert "jarvis_delegate_hermes" not in filtered_names
+    assert "studio_notes" in filtered_names
+
+    assert "portefeuilles" in pick_tool_speech_ack("finance_get_portfolios").lower()
+    assert "journal" in pick_tool_speech_ack("finance_get_journal").lower()
+    assert "cours" in pick_tool_speech_ack("studio_courses").lower()

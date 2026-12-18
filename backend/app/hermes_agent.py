@@ -55,7 +55,21 @@ _MAX_STUDIO_LLM_CALLS = 35
 _MAX_STUDIO_TOOL_CALLS = 40
 _MAX_MISSION_SECONDS = 480.0
 _STUDIO_PACK_IDS = frozenset(
-    {"create_page", "finance", "notes", "presentations", "videos", "media", "visual_docs", "components", "workspace"}
+    {
+        "create_page",
+        "finance",
+        "notes",
+        "courses",
+        "language",
+        "code",
+        "arena",
+        "presentations",
+        "videos",
+        "media",
+        "visual_docs",
+        "components",
+        "workspace",
+    }
 )
 
 DEFAULT_HERMES_SOUL = (
@@ -107,8 +121,8 @@ HERMES_TOOLS_CATALOG: list[dict[str, str]] = [
     {
         "id": "finance",
         "name": "Mode Finance Complet",
-        "description": "Screener multi-unités, création & sauvegarde de filtres techniques/fondamentaux, niveaux d'achat (supports, Fibonacci, ATR), backtest VectorBT PRO, dossiers, indicateurs et watchlists.",
-        "hermes_ref": "finance_* (15 outils) + studio_finance",
+        "description": "Portefeuilles PEA/CTO, Journal de la Bourse FR, Fiches Slides Nano Banana 3, Cockpit Pro Uncle Stock, Screener & filtres persos, niveaux d'achat (REX/IsoPressure/ATR), backtest VectorBT PRO, dossiers et watchlists.",
+        "hermes_ref": "finance_* (18 outils) + studio_finance",
         "category": "studio",
     },
     {
@@ -116,6 +130,34 @@ HERMES_TOOLS_CATALOG: list[dict[str, str]] = [
         "name": "Deuxième Cerveau (Notes)",
         "description": "Recherche, lit, crée et relie vos notes Markdown souveraines dans /studio/notes.",
         "hermes_ref": "studio_notes",
+        "category": "studio",
+    },
+    {
+        "id": "courses",
+        "name": "Studio Cours (Flashback)",
+        "description": "Chapitres, flashcards FSRS dues, fiches Méthodo & Automatismes, exercices 6 disciplines et mode remédiation visuelle Oscours !.",
+        "hermes_ref": "studio_courses",
+        "category": "studio",
+    },
+    {
+        "id": "language",
+        "name": "Studio Langues & Prononciation",
+        "description": "Profils CECR, cartes SM-2 dues, Mode Prononciation multimodal et 30 voix IA Gemini TTS.",
+        "hermes_ref": "studio_language",
+        "category": "studio",
+    },
+    {
+        "id": "code",
+        "name": "Studio Code",
+        "description": "Parcours de programmation (Python, TypeScript, Rust…), exercices guidés et cartes SM-2.",
+        "hermes_ref": "studio_code",
+        "category": "studio",
+    },
+    {
+        "id": "arena",
+        "name": "Arène de Réflexion",
+        "description": "Liste les débats multi-modèles, lit les verdicts synthétisés et ouvre l'Arène.",
+        "hermes_ref": "studio_arena",
         "category": "studio",
     },
     {
@@ -134,8 +176,8 @@ HERMES_TOOLS_CATALOG: list[dict[str, str]] = [
     },
     {
         "id": "media",
-        "name": "Studios Image & Son",
-        "description": "Génère des illustrations, SVG, bruitages et musiques dans les studios médias.",
+        "name": "Studios Image & Audio/Voix",
+        "description": "Nano Banana 3, Mode BD/Storyboard, SVG, Lyria 4/3/2, Gemini TTS Solo & Dialogue 2 voix, Chirp 3 HD et bruitages ElevenLabs.",
         "hermes_ref": "studio_images / studio_sound",
         "category": "studio",
     },
@@ -163,6 +205,28 @@ HERMES_TOOLS_CATALOG: list[dict[str, str]] = [
 ]
 
 HERMES_MISSION_PRESETS: list[dict[str, Any]] = [
+    {
+        "id": "finance_portfolio_journal_review",
+        "title": "Revue Portefeuille + Journal de la Bourse",
+        "description": "Analyse vos portefeuilles (allocations, P&L), croise avec Le Journal de la Bourse FR et calcule les niveaux clés.",
+        "prompt": (
+            "Consulte mes portefeuilles personnels (`finance_get_portfolios`) et Le Journal de la Bourse "
+            "(`finance_get_journal`), identifie les 3 actualités majeures impactant mes lignes, calcule les niveaux "
+            "d'achat/supports clés des positions prioritaires et synthétise un plan d'action clair."
+        ),
+        "tools": ["finance", "memory", "skills"],
+    },
+    {
+        "id": "courses_revision_plan",
+        "title": "Bilan Cours Flashback & Plan de Révision",
+        "description": "Inventorie vos chapitres, flashcards FSRS dues et fiches Méthodo pour établir un programme de révision ciblé.",
+        "prompt": (
+            "Consulte mes cours Flashback (`studio_courses` avec `list_courses` puis `list_due_flashcards`), "
+            "priorise les chapitres urgents et propose un plan de révision concret combinant Flashcards, "
+            "Exercices, Fiches Méthodo et mode Oscours si besoin."
+        ),
+        "tools": ["courses", "notes", "memory"],
+    },
     {
         "id": "finance_screener_buy_levels",
         "title": "Screener Technique + Niveaux d'Achat",

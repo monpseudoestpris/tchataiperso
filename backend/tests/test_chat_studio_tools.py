@@ -570,3 +570,54 @@ def test_disabled_modules_filter_chat_tools_and_slash_commands():
     assert "images" in detect_studio_tool_domains("Génère une image de montagne", disabled_modules=disabled)
     assert parse_explicit_slash_command("/memoire", disabled_modules=disabled) is not None
     assert parse_explicit_slash_command("/image un chat", disabled_modules=disabled) is not None
+
+
+def test_new_domains_slash_commands_and_disabled_modules_routing():
+    assert parse_explicit_slash_command("/cockpit") == ("finance", "studio_finance", {"tab": "cockpit"})
+    assert parse_explicit_slash_command("/journal") == ("finance", "studio_finance", {"tab": "journal"})
+    assert parse_explicit_slash_command("/portefeuille") == ("finance", "studio_finance", {"tab": "portfolio"})
+    assert parse_explicit_slash_command("/oscours Dérivées") == (
+        "courses",
+        "studio_courses",
+        {"operation": "open_oscours", "query": "Dérivées"},
+    )
+    assert parse_explicit_slash_command("/prononciation anglais") == (
+        "language",
+        "studio_language",
+        {"operation": "open_studio", "tab": "pronunciation", "language": "anglais"},
+    )
+    assert parse_explicit_slash_command("/code python") == (
+        "code",
+        "studio_code",
+        {"operation": "open_studio", "tech": "python"},
+    )
+    assert parse_explicit_slash_command("/arene IA") == (
+        "arena",
+        "studio_arena",
+        {"operation": "open_studio", "query": "IA"},
+    )
+    assert parse_explicit_slash_command("/voix Intro") == (
+        "sound",
+        "studio_sound",
+        {"operation": "open_studio", "tab": "voice", "prompt": "Intro"},
+    )
+    assert parse_explicit_slash_command("/bd Espace") == (
+        "images",
+        "studio_images",
+        {"operation": "open_studio", "mode": "comic", "prompt": "Espace"},
+    )
+
+    assert "courses" in detect_studio_tool_domains("Quelles flashcards dois-je réviser aujourd'hui ?")
+    assert "courses" in detect_studio_tool_domains("Lance le mode Oscours sur les suites")
+    assert "language" in detect_studio_tool_domains("Je veux travailler ma prononciation")
+    assert "code" in detect_studio_tool_domains("Ouvre mes parcours code")
+    assert "arena" in detect_studio_tool_domains("Lis le verdict du débat dans l'arène")
+    assert "finance" in detect_studio_tool_domains("Consulte le journal de la bourse")
+
+    # Respect strict de disabled_modules
+    assert parse_explicit_slash_command("/oscours", disabled_modules=["learn"]) is None
+    assert parse_explicit_slash_command("/prononciation", disabled_modules=["language"]) is None
+    assert parse_explicit_slash_command("/code", disabled_modules=["code"]) is None
+    assert parse_explicit_slash_command("/arene", disabled_modules=["arena"]) is None
+    assert "courses" not in detect_studio_tool_domains("Lance Oscours", disabled_modules=["learn"])
+    assert "arena" not in detect_studio_tool_domains("Ouvre l'arène", disabled_modules=["arena"])

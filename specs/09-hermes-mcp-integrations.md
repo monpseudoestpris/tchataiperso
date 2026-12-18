@@ -26,6 +26,7 @@ L'agent autonome Hermes peut s'exécuter selon 3 modes (`hermes_agent.py`) :
   - Sur `/api/hermes/mcp*`, `tools/list` sans `session_id` autorise uniquement la découverte des schémas (aucun droit d'exécution).
   - `tools/call` exige impérativement un bail actif correspondant au `session_id` **et** un `mission_token` valide (`require_token=True`), sans aucun repli inter-utilisateur.
 - **Cloisonnement des outils** : chaque outil exécuté par `tools/call` s'exécute strictement dans le contexte `user_id` porté par le bail validé.
+- **Catalogue unifié & filtrage par modules actifs** : `CLAIR_TOOL_REGISTRY` (`tool_registry.py` + `hermes_studio_bridge.py`) expose automatiquement en mode `local_autonomous` et sur `/api/hermes/mcp` les 17 packs d'outils (`web_search`, `memory`, `skills`, `code_execution`, `create_page`, `finance` [18 outils dont Portefeuilles, Journal Bourse, Slides], `notes`, `courses`, `language`, `code`, `arena`, `presentations`, `videos`, `media`, `visual_docs`, `components`, `workspace`). `GET /api/hermes/status` et `POST /api/hermes/run` filtrent systématiquement les packs, presets et `enabled_tools` selon `user.disabled_modules`.
 
 ## 4. Critères d'Acceptation Vérifiables
 

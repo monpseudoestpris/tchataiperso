@@ -44,12 +44,17 @@ _MODULE_TO_CHAT_DOMAIN: dict[str, str] = {
     "components": "components",
     "visual-docs": "visual_docs",
     "notes": "notes",
+    "learn": "courses",
+    "language": "language",
+    "code": "code",
+    "arena": "arena",
 }
 
 # Correspondance entre module utilisateur et cibles de studio_workspace.
 _MODULE_TO_WORKSPACE_TARGETS: dict[str, tuple[str, ...]] = {
     "deepsearch": ("deep_search",),
     "learn": ("learn", "study"),
+    "language": ("language",),
     "blogs": ("blogs",),
     "hermes": ("hermes",),
 }

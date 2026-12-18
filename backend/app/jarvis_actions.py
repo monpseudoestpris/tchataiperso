@@ -23,10 +23,17 @@ import httpx
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import sessionmaker
 
+from .arena_models import ArenaDebate
+from .code_models import CodeProfile
 from .config import Settings
 from .finance_funds import is_sync_task_running
+from .finance_portfolio import list_user_portfolios
 from .finance_warehouse import get_warehouse_overview, warehouse_db_path
+from .flashback.models import FbTheme
 from .hermes_agent import probe_hermes_gateway, stream_hermes_mission
+from .language_models import LanguageProfile
+from .offline_mode import is_offline_mode
+from .user_modules import is_module_disabled
 from .models import (
     Conversation,
     JarvisNote,
@@ -185,6 +192,7 @@ class JarvisBackgroundTaskManager:
         prompt: str,
         title: str | None = None,
         enabled_tools: list[str] | None = None,
+        disabled_modules: list[str] | None = None,
     ) -> JarvisBackgroundTask:
         clean_prompt = (prompt or "").strip()
         if not clean_prompt:
@@ -213,7 +221,33 @@ class JarvisBackgroundTaskManager:
             if finished:
                 user_tasks.remove(finished[0])
 
-        tools_list = enabled_tools or ["web_search", "code_execution", "memory", "skills"]
+        if enabled_tools:
+            tools_list = list(enabled_tools)
+        else:
+            pack_to_module: list[tuple[str, str | None]] = [
+                ("web_search", None),
+                ("code_execution", None),
+                ("memory", None),
+                ("skills", None),
+                ("create_page", "pages"),
+                ("finance", "finance"),
+                ("notes", "notes"),
+                ("courses", "learn"),
+                ("language", "language"),
+                ("code", "code"),
+                ("arena", "arena"),
+                ("presentations", "presentations"),
+                ("videos", "videos"),
+                ("media", "images"),
+                ("visual_docs", "visual-docs"),
+                ("components", "components"),
+                ("workspace", None),
+            ]
+            tools_list = [
+                pack
+                for pack, mod in pack_to_module
+                if mod is None or not is_module_disabled(disabled_modules, mod)
+            ]
 
         async def _run() -> None:
             try:
@@ -644,12 +678,26 @@ async def execute_system_status_tool(
             )
             or 0
         )
+        courses_count = (
+            db.scalar(
+                select(func.count(FbTheme.id)).where(
+                    FbTheme.user_id == user_id,
+                    FbTheme.deleted_at.is_(None),
+                )
+            )
+            or 0
+        )
+        lang_count = db.scalar(select(func.count(LanguageProfile.id)).where(LanguageProfile.user_id == user_id)) or 0
+        code_count = db.scalar(select(func.count(CodeProfile.id)).where(CodeProfile.user_id == user_id)) or 0
+        arena_count = db.scalar(select(func.count(ArenaDebate.id)).where(ArenaDebate.user_id == user_id)) or 0
 
+    portfolios_count = 0
     wh_summary: dict[str, Any] = {"available": False}
     try:
         db_path = warehouse_db_path(settings)
         if db_path.exists():
             ov = await asyncio.to_thread(get_warehouse_overview, db_path)
+            portfolios_count = len(await asyncio.to_thread(list_user_portfolios, db_path, user_id))
             wh_summary = {
                 "available": True,
                 "instruments_count": ov.get("total_instruments", ov.get("instruments_count", 0)),
@@ -667,12 +715,18 @@ async def execute_system_status_tool(
 
     return {
         "database": "healthy",
+        "offline_mode": is_offline_mode(settings),
         "user_workspace": {
             "conversations": int(conv_count),
             "visual_documents": int(docs_count),
             "jarvis_notes": int(notes_count),
             "pending_reminders": int(rem_count),
             "running_background_tasks": len(running_bg),
+            "portfolios": int(portfolios_count),
+            "courses_themes": int(courses_count),
+            "language_profiles": int(lang_count),
+            "code_profiles": int(code_count),
+            "arena_debates": int(arena_count),
         },
         "finance_warehouse": wh_summary,
         "hermes_agent": {

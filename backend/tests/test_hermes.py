@@ -65,7 +65,7 @@ def test_hermes_status_demo_and_fallback(tmp_path):
         assert body["enabled"] is True
         assert body["mode"] == "demo"
         assert body["gateway_reachable"] is False
-        assert len(body["tools"]) == 13
+        assert len(body["tools"]) == 17
         tool_ids = {t["id"] for t in body["tools"]}
         assert {"web_search", "memory", "skills", "code_execution", "create_page", "finance", "notes", "presentations", "videos", "media", "visual_docs", "components", "workspace"}.issubset(tool_ids)
         assert len(body["presets"]) >= 3
@@ -1872,3 +1872,49 @@ def test_hermes_status_vertex_only_online_and_google_model_routes_to_vertex(tmp_
         assert "Vertex AI vérifiée" in done["content"]
         assert any("aiplatform.googleapis.com" in u for u in called_urls)
         assert not any("/v1/chat/completions" in u and "127.0.0.1:8642" in u for u in called_urls)
+
+
+def test_hermes_registry_and_status_expose_new_packs_and_respect_disabled_modules(tmp_path):
+    from app.hermes_studio_bridge import ensure_hermes_studio_tools_registered
+    from app.tool_registry import CLAIR_TOOL_REGISTRY, permissions_from_enabled_tools
+    from tests.test_api import authenticated_client
+
+    ensure_hermes_studio_tools_registered()
+    perms = permissions_from_enabled_tools(["finance", "courses", "language", "code", "arena", "notes"])
+    openai_names = {t["function"]["name"] for t in CLAIR_TOOL_REGISTRY.to_openai_tools(perms)}
+    mcp_names = {t["name"] for t in CLAIR_TOOL_REGISTRY.to_mcp_tools(perms)}
+
+    expected = {
+        "finance_get_portfolios",
+        "finance_get_journal",
+        "finance_get_stock_slides",
+        "studio_courses",
+        "studio_language",
+        "studio_code",
+        "studio_arena",
+        "studio_notes",
+    }
+    assert expected.issubset(openai_names)
+    assert expected.issubset(mcp_names)
+
+    settings = Settings(_env_file=None, app_data_dir=tmp_path, demo_mode=True)
+    with authenticated_client(settings) as client:
+        st_full = client.get("/api/hermes/status")
+        assert st_full.status_code == 200
+        tool_ids = {t["id"] for t in st_full.json()["tools"]}
+        assert {"finance", "courses", "language", "code", "arena", "notes"}.issubset(tool_ids)
+
+        # Désactivation de modules -> masqués dans /api/hermes/status
+        patch_resp = client.patch(
+            "/api/settings",
+            json={"disabled_modules": ["learn", "arena", "code"]},
+            headers={"Origin": "http://localhost:3001"},
+        )
+        assert patch_resp.status_code == 200
+        st_filtered = client.get("/api/hermes/status")
+        assert st_filtered.status_code == 200
+        filtered_ids = {t["id"] for t in st_filtered.json()["tools"]}
+        assert "courses" not in filtered_ids
+        assert "arena" not in filtered_ids
+        assert "code" not in filtered_ids
+        assert "finance" in filtered_ids

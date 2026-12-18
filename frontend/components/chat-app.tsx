@@ -2610,12 +2610,18 @@ export function ChatApp() {
       }
       case "finance": {
         const validTabs: FinanceMainTab[] = [
+          "sectors",
           "search_indices",
+          "journal",
+          "cockpit",
           "fundamentals",
           "chart_tech",
           "screener",
           "portfolio",
           "portfolio_generator",
+          "earnings",
+          "insiders",
+          "thematic_reports",
           "data_sync",
           "trading_game",
           "backtest",
@@ -2634,7 +2640,8 @@ export function ChatApp() {
         openFinanceModal(action.query ?? undefined, null, fTab);
         break;
       }
-      case "brain": {
+      case "brain":
+      case "notes": {
         const noteParam = action.resource_id ? `?id=${encodeURIComponent(action.resource_id)}` : "";
         window.open(`/studio/notes${noteParam}`, "_blank", "noopener,noreferrer");
         break;
@@ -2671,13 +2678,31 @@ export function ChatApp() {
         break;
       }
       case "learn": {
-        setLearnModalQuestion(action.prompt ?? "");
-        setLearnModalOpen(true);
+        if (action.kind === "legacy_modal") {
+          setLearnModalQuestion(action.prompt ?? "");
+          setLearnModalOpen(true);
+          break;
+        }
+        const params = new URLSearchParams();
+        if (action.resource_id) params.set("themeId", action.resource_id);
+        if (action.tab) params.set("tab", action.tab);
+        const qs = params.toString();
+        window.open(`/studio/learn${qs ? `?${qs}` : ""}`, "_blank", "noopener,noreferrer");
         break;
       }
       case "language": {
         const tabParam = action.tab ? `?tab=${encodeURIComponent(action.tab)}` : "";
         window.open(`/studio/language${tabParam}`, "_blank", "noopener,noreferrer");
+        break;
+      }
+      case "code": {
+        const qParam = action.query ? `?q=${encodeURIComponent(action.query)}` : "";
+        window.open(`/studio/code${qParam}`, "_blank", "noopener,noreferrer");
+        break;
+      }
+      case "arena": {
+        const idParam = action.resource_id ? `?id=${encodeURIComponent(action.resource_id)}` : "";
+        window.open(`/studio/arena${idParam}`, "_blank", "noopener,noreferrer");
         break;
       }
       case "study": {

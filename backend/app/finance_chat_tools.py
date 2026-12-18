@@ -22,6 +22,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from .config import Settings
+from .finance_new_chat_tools import (
+    FINANCE_NEW_CHAT_TOOLS,
+    FINANCE_NEW_TOOL_NAMES,
+    execute_finance_new_tool,
+    format_finance_new_tool_status,
+)
 from .finance_currency import (
     conversion_factor,
     extract_eodhd_reporting_currency,
@@ -50,7 +56,11 @@ from .finance_indices import (
     get_index_performances,
     search_finance_catalog,
 )
-from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
+from .finance_intrinsic import (
+    compute_intrinsic_valuations,
+    extract_consensus_revenue_growth,
+    resolve_domicile_country_iso2,
+)
 from .finance_ratio_guards import (
     dec_to_pct,
     first_not_none,
@@ -649,6 +659,7 @@ FINANCE_CHAT_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    *FINANCE_NEW_CHAT_TOOLS,
 ]
 
 
@@ -909,6 +920,7 @@ def _build_local_dossier(settings: Settings, symbol: str) -> dict[str, Any] | No
         industry=_gen_iv.get("Industry"),
         consensus_rev_growth=_cons_rg,
         consensus_analysts=_cons_n,
+        domicile_country_iso2=resolve_domicile_country_iso2(eod_fund),
     )
 
     cap_val_dict = {
@@ -2060,6 +2072,9 @@ def format_tool_status_label(name: str, args: dict[str, Any]) -> str:
     if name == "finance_run_backtest":
         target = args.get("saved_filter") or args.get("preset_id") or args.get("symbol") or args.get("index_code") or "stratégie"
         return f"🧪 Backtest VectorBT PRO : {target}…"
+    new_label = format_finance_new_tool_status(name, args)
+    if new_label:
+        return new_label
     from .finance_write_tools import format_finance_write_tool_status
 
     write_label = format_finance_write_tool_status(name, args)
@@ -2112,6 +2127,8 @@ async def execute_finance_tool(
             from .finance_backtest_chat_tool import execute_chat_backtest_tool
 
             res = await asyncio.to_thread(execute_chat_backtest_tool, args, ctx)
+        elif name in FINANCE_NEW_TOOL_NAMES:
+            res = await execute_finance_new_tool(name, args, ctx)
         else:
             from .finance_write_tools import FINANCE_WRITE_TOOL_NAMES, execute_finance_write_tool
 

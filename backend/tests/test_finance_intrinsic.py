@@ -411,3 +411,72 @@ def test_dcf_consensus_blend_and_fallback():
     dcf_fb = next(m for m in res_fb["methods"] if m["id"] == "dcf_fcf")
     assert dcf_fb["intermediates"]["g_dcf_corrected_pct"] == -4.0
     assert dcf_fb["corrected_value"] < dcf_fb["unclestock_value"]
+
+
+def test_domicile_country_crp_ke_floor_and_quadratic_guard():
+    from app.finance_intrinsic import country_risk_premium_for_iso2, resolve_domicile_country_iso2
+
+    # EC.PA : coté en France mais ISIN GA... et siège au Gabon -> GA (+10% CRP)
+    ec_fund = {"General": {"CountryISO": "FR", "ISIN": "GA0000121459", "AddressData": {"Country": "Gabon"}}}
+    assert resolve_domicile_country_iso2(ec_fund) == "GA"
+    assert country_risk_premium_for_iso2("GA") == 0.10
+
+    # Holding Caïmans (KY) opérant en Chine -> privilégie AddressData.Country -> CN (+1.2% CRP)
+    cn_fund = {"General": {"CountryISO": "KY", "ISIN": "KYG017191142", "AddressData": {"Country": "China"}}}
+    assert resolve_domicile_country_iso2(cn_fund) == "CN"
+    assert country_risk_premium_for_iso2("CN") == 0.012
+
+    # Marché mature France -> CRP = 0%
+    fr_fund = {"General": {"CountryISO": "FR", "ISIN": "FR0000120073", "AddressData": {"Country": "France"}}}
+    assert resolve_domicile_country_iso2(fr_fund) == "FR"
+    assert country_risk_premium_for_iso2("FR") == 0.0
+
+    dates = ["2021-12-31", "2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31"]
+    shares = 4_500_000.0
+    series = {
+        "TotalRevenue": {d: 450e6 for d in dates},
+        "OperatingIncome": {d: 120e6 for d in dates},
+        "EBITDA": {d: 250e6 for d in dates},
+        "DepreciationAndAmortization": {d: 130e6 for d in dates},
+        "InterestExpense": {d: 3e6 for d in dates},
+        "PretaxIncome": {d: 117e6 for d in dates},
+        "TaxProvision": {d: 40e6 for d in dates},
+        "NetIncome": {d: 77e6 for d in dates},
+        "DilutedEPS": {d: 17.1 for d in dates},
+        "CommonStockSharesOutstanding": {d: shares for d in dates},
+        "StockholdersEquity": {d: 1.3e9 for d in dates},
+        "TotalDebt": {d: 55e6 for d in dates},
+        "CashCashEquivalentsAndShortTermInvestments": {d: 500e6 for d in dates},
+        "OperatingCashFlow": {d: 180e6 for d in dates},
+        "CapitalExpenditure": {d: -60e6 for d in dates},
+        # Série quadratique explosive (courbure convexe forte)
+        "FreeCashFlow": {
+            "2021-12-31": 200e6,
+            "2022-12-31": 80e6,
+            "2023-12-31": 60e6,
+            "2024-12-31": 150e6,
+            "2025-12-31": 400e6,
+        },
+        "CashDividendsPaid": {d: -100e6 for d in dates},
+    }
+
+    # 1. Titre illiquide (beta=0.12) en pays mature (FR) -> Ke planché à rf + 3% (>= 7.2%)
+    res_fr = compute_intrinsic_valuations(
+        ann_series=series, dates=dates, current_price=220.0, currency="USD",
+        country_iso3="FRA", beta=0.12, domicile_country_iso2="FR",
+    )
+    assert res_fr["cost_of_capital"]["country_risk_premium_pct"] == 0.0
+    assert res_fr["cost_of_capital"]["cost_of_equity_capm_pct"] >= 7.2
+
+    # 2. Même titre domicilié au Gabon (GA) -> CRP +10%, Ke >= 17.2%, WACC >= 17.2%, IV DCF nettement plus prudente
+    res_ga = compute_intrinsic_valuations(
+        ann_series=series, dates=dates, current_price=220.0, currency="USD",
+        country_iso3="FRA", beta=0.12, domicile_country_iso2="GA",
+    )
+    assert res_ga["cost_of_capital"]["domicile_country_iso2"] == "GA"
+    assert res_ga["cost_of_capital"]["country_risk_premium_pct"] == 10.0
+    assert res_ga["cost_of_capital"]["cost_of_equity_capm_pct"] >= 17.2
+    assert res_ga["cost_of_capital"]["wacc_pct"] >= 17.2
+    dcf_fr = next(m for m in res_fr["methods"] if m["id"] == "dcf_fcf")
+    dcf_ga = next(m for m in res_ga["methods"] if m["id"] == "dcf_fcf")
+    assert dcf_ga["corrected_value"] < dcf_fr["corrected_value"]

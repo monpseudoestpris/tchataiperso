@@ -193,6 +193,10 @@ function toolIcon(tool: string) {
   if (tool === "create_page") return <FileText size={14} color="#2563eb" />;
   if (tool === "finance") return <TrendingUp size={14} color="#047857" />;
   if (tool === "notes") return <BookOpen size={14} color="#0f766e" />;
+  if (tool === "courses") return <BookOpen size={14} color="#2563eb" />;
+  if (tool === "language") return <Globe2 size={14} color="#0891b2" />;
+  if (tool === "code") return <Code2 size={14} color="#16a34a" />;
+  if (tool === "arena") return <Sparkles size={14} color="#dc2626" />;
   if (tool === "presentations") return <Presentation size={14} color="#c2410c" />;
   if (tool === "videos") return <Film size={14} color="#be123c" />;
   if (tool === "media") return <ImagePlus size={14} color="#9333ea" />;

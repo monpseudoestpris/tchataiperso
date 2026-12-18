@@ -372,6 +372,88 @@ def _compute_dcf_sensitivity_and_scenarios(
     return scenarios, sensitivity
 
 
+# Prime de Risque Pays (Country Risk Premium, source Damodaran) par code ISO-2 de domicile réel.
+# Les marchés matures (US, FR, DE, GB, CH, SE, NO, JP, CA, AU…) ont CRP = 0.0.
+_COUNTRY_RISK_PREMIUM_ISO2: dict[str, float] = {
+    # Développés périphériques / modérés
+    "IT": 0.015, "ES": 0.010, "PT": 0.012, "GR": 0.025, "PL": 0.012,
+    "CZ": 0.008, "KR": 0.008, "TW": 0.008, "IL": 0.015, "AE": 0.008,
+    "SA": 0.012, "CL": 0.012, "MY": 0.015,
+    # Émergents
+    "CN": 0.012, "IN": 0.025, "MX": 0.022, "ID": 0.022, "TH": 0.020,
+    "PE": 0.022, "CO": 0.028, "BR": 0.035, "ZA": 0.038, "MA": 0.035,
+    "PH": 0.022, "HU": 0.020, "RO": 0.022,
+    # Frontières / haut risque souverain
+    "TR": 0.065, "CI": 0.070, "SN": 0.075, "EG": 0.085, "KE": 0.085,
+    "NG": 0.095, "CM": 0.095, "TN": 0.095, "GA": 0.100, "GH": 0.105,
+    "AR": 0.110, "PK": 0.110, "UA": 0.120, "VE": 0.150,
+}
+
+_HOLDING_JURISDICTIONS_ISO2 = frozenset({"KY", "BM", "VG", "JE", "GG", "IM", "CY", "LU", "NL", "IE"})
+
+_ADDRESS_COUNTRY_TO_ISO2: dict[str, str] = {
+    "gabon": "GA", "nigeria": "NG", "turkey": "TR", "turkiye": "TR", "türkiye": "TR",
+    "argentina": "AR", "egypt": "EG", "kenya": "KE", "ghana": "GH", "cameroon": "CM",
+    "pakistan": "PK", "ukraine": "UA", "venezuela": "VE", "tunisia": "TN",
+    "senegal": "SN", "ivory coast": "CI", "cote d'ivoire": "CI",
+    "brazil": "BR", "south africa": "ZA", "morocco": "MA", "india": "IN",
+    "china": "CN", "mexico": "MX", "indonesia": "ID", "colombia": "CO",
+    "peru": "PE", "chile": "CL", "thailand": "TH", "malaysia": "MY",
+    "philippines": "PH", "italy": "IT", "spain": "ES", "portugal": "PT",
+    "greece": "GR", "poland": "PL", "israel": "IL", "saudi arabia": "SA",
+}
+
+_ISO3_TO_ISO2_CRP: dict[str, str] = {
+    "GAB": "GA", "NGA": "NG", "TUR": "TR", "ARG": "AR", "EGY": "EG",
+    "KEN": "KE", "GHA": "GH", "CMR": "CM", "PAK": "PK", "UKR": "UA",
+    "VEN": "VE", "TUN": "TN", "SEN": "SN", "CIV": "CI", "BRA": "BR",
+    "ZAF": "ZA", "MAR": "MA", "IND": "IN", "CHN": "CN", "MEX": "MX",
+    "IDN": "ID", "COL": "CO", "PER": "PE", "CHL": "CL", "THA": "TH",
+    "MYS": "MY", "PHL": "PH", "ITA": "IT", "ESP": "ES", "PRT": "PT",
+    "GRC": "GR", "POL": "PL", "ISR": "IL", "SAU": "SA",
+}
+
+
+def resolve_domicile_country_iso2(
+    eod_fund: dict[str, Any] | None,
+    *,
+    fallback_iso3: str | None = None,
+) -> str | None:
+    """Résout le code ISO-2 du pays de domicile réel (ISIN[:2] / AddressData.Country).
+
+    Évite qu'une société opérant en pays émergent/frontière mais cotée à Paris ou Londres
+    (ex. `EC.PA` ISIN `GA0000121459`, siège au Gabon) hérite d'un CRP nul.
+    """
+    gen = (eod_fund or {}).get("General") if isinstance(eod_fund, dict) else None
+    isin_iso2: str | None = None
+    addr_iso2: str | None = None
+    if isinstance(gen, dict):
+        isin = str(gen.get("ISIN") or "").strip().upper()
+        if len(isin) >= 2 and isin[:2].isalpha():
+            isin_iso2 = isin[:2]
+        addr_data = gen.get("AddressData")
+        if isinstance(addr_data, dict):
+            addr_country = str(addr_data.get("Country") or "").strip().lower()
+            if addr_country in _ADDRESS_COUNTRY_TO_ISO2:
+                addr_iso2 = _ADDRESS_COUNTRY_TO_ISO2[addr_country]
+    if isin_iso2 and isin_iso2 not in _HOLDING_JURISDICTIONS_ISO2:
+        return isin_iso2
+    if addr_iso2:
+        return addr_iso2
+    if isin_iso2:
+        return isin_iso2
+    if fallback_iso3:
+        return _ISO3_TO_ISO2_CRP.get(fallback_iso3.strip().upper())
+    return None
+
+
+def country_risk_premium_for_iso2(iso2: str | None) -> float:
+    """Retourne la Prime de Risque Pays (Damodaran) en décimal (0.0 pour marchés matures)."""
+    if not iso2:
+        return 0.0
+    return _COUNTRY_RISK_PREMIUM_ISO2.get(iso2.strip().upper(), 0.0)
+
+
 def extract_consensus_revenue_growth(
     eod_fund: dict[str, Any] | None,
     *,
@@ -450,6 +532,7 @@ def compute_intrinsic_valuations(
     industry: str | None = None,
     consensus_rev_growth: float | None = None,
     consensus_analysts: int = 0,
+    domicile_country_iso2: str | None = None,
 ) -> dict[str, Any]:
     """Calcule toutes les valeurs intrinsèques (Uncle Stock + mode corrigé) à partir des séries normalisées."""
     is_bank = _is_bank_entity(sector, industry)
@@ -743,8 +826,16 @@ def compute_intrinsic_valuations(
     deductions = latest_net_debt + nci + pref
 
     # 2. Coût des capitaux propres, Coût de la dette, WACC
+    domicile_iso2 = (
+        domicile_country_iso2.strip().upper()
+        if (domicile_country_iso2 and domicile_country_iso2.strip())
+        else _ISO3_TO_ISO2_CRP.get(iso_upper)
+    )
+    crp = country_risk_premium_for_iso2(domicile_iso2)
     beta_clamped = max(0.0, min(2.0, beta)) if beta is not None else None
-    ke_capm = (rf_curr + beta_clamped * _ERP_DAMODARAN) if beta_clamped is not None else 0.085
+    ke_floor = max(0.04, rf_curr + 0.03)
+    ke_capm_raw = (rf_curr + beta_clamped * _ERP_DAMODARAN) if beta_clamped is not None else 0.085
+    ke_capm = max(ke_floor, ke_capm_raw) + crp
 
     # Uncle Stock After-Tax Cost of Debt =
     # (riskFreeRate(company currency) + (bondRate20Y - riskFreeRate(USD)) + 0.25% × (4 − FH_score)) × (1 − Marginal tax rate)
@@ -757,7 +848,7 @@ def compute_intrinsic_valuations(
     eq_ratio = max(0.0, min(1.0, market_cap / financing_total))
     debt_ratio = 1.0 - eq_ratio
 
-    wacc_floor = max(0.04, rf_curr + 0.03)
+    wacc_floor = max(0.04, rf_curr + 0.03) + crp
     wacc_raw = eq_ratio * ke_capm + debt_ratio * kd_after_tax
     wacc = max(wacc_floor, wacc_raw)
 
@@ -1382,12 +1473,21 @@ def compute_intrinsic_valuations(
                 for t in range(1, 101)
             )
             iv_quad_ps = pv_quad / shares_latest
+            quad_divergent = bool(
+                iv_quad_ps > 0
+                and current_price
+                and current_price > 0
+                and iv_quad_ps > 5.0 * current_price
+                and (iv_lin_ps is None or iv_lin_ps <= 0 or iv_quad_ps > 4.0 * iv_lin_ps)
+            )
+            quad_valid_corr = iv_quad_ps > 0 and not quad_divergent
             methods.append(_method_entry(
                 "dcf_oe_quadratic", "DCF OE Quadratique (100 ans)", "complementary", 0,
                 unclestock_val=iv_quad_ps,
-                corrected_val=iv_quad_ps if iv_quad_ps > 0 else None,
+                corrected_val=iv_quad_ps if quad_valid_corr else None,
                 current_price=current_price,
-                status_corrected="valid" if iv_quad_ps > 0 else "excluded",
+                status_corrected="valid" if quad_valid_corr else "excluded",
+                exclusion_reason="Extrapolation quadratique divergente sur 100 ans" if quad_divergent else None,
                 warnings=["Extrapolation polynomiale sur 100 ans très sensible aux accélérations récentes."],
                 assumptions=[f"Régression quadratique sur {len(oe_pts)} exercices · r = {r_reg * 100:.2f}%"],
                 intermediates={"a": round(qa, 2), "b": round(qb, 2), "c": round(qc, 2), "equity_value": round(pv_quad, 2)},
@@ -1555,6 +1655,8 @@ def compute_intrinsic_valuations(
             "risk_free_30y_pct": round(rf_30y * 100.0, 2),
             "corporate_bond_20y_pct": round(bond_rate_pct, 2),
             "erp_pct": round(_ERP_DAMODARAN * 100.0, 2),
+            "domicile_country_iso2": domicile_iso2,
+            "country_risk_premium_pct": round(crp * 100.0, 2),
             "marginal_tax_rate_pct": round(marginal_tax * 100.0, 1),
             "beta_raw": round(beta, 2) if beta is not None else None,
             "beta_clamped": round(beta_clamped, 2) if beta_clamped is not None else None,

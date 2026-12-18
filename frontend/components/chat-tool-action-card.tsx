@@ -54,6 +54,15 @@ export function StudioIcon({ studio, size = 17 }: { studio: StudioToolId; size?:
       return <Compass size={size} />;
     case "learn":
       return <GraduationCap size={size} />;
+    case "language":
+      return <Globe size={size} />;
+    case "code":
+      return <Code2 size={size} />;
+    case "brain":
+    case "notes":
+      return <BookOpen size={size} />;
+    case "arena":
+      return <Users size={size} />;
     case "study":
       return <Sparkles size={size} />;
     case "canvas":

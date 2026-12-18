@@ -806,7 +806,11 @@ def build_screener_snapshot_from_warehouse(
     """Reconstruit une ligne Screener + ses 4 unités techniques (`day`/`week`/`month`/`quarter`) 100 % localement."""
     from .finance_dossier import _cap_category, _compute_annual_dossier_tables, _dedupe_annual_series_by_year
     from .finance_eodhd_extras import resolve_country_iso3
-    from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
+    from .finance_intrinsic import (
+        compute_intrinsic_valuations,
+        extract_consensus_revenue_growth,
+        resolve_domicile_country_iso2,
+    )
 
     canonical = resolve_canonical_symbol(db_path, symbol)
     if not canonical:
@@ -1048,6 +1052,7 @@ def build_screener_snapshot_from_warehouse(
                     industry=_gen_iv.get("Industry"),
                     consensus_rev_growth=_cons_rg,
                     consensus_analysts=_cons_n,
+                    domicile_country_iso2=resolve_domicile_country_iso2(eod_fund),
                 )
                 intr_sum_v = intr_val.get("summary") or {}
                 mos_pct = _num((intr_sum_v.get("corrected") or {}).get("margin_of_safety_pct"))

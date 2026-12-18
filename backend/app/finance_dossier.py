@@ -55,7 +55,11 @@ from .finance_eodhd_extras import (
     resolve_country_iso3,
     resolve_eodhd_logo_url,
 )
-from .finance_intrinsic import compute_intrinsic_valuations, extract_consensus_revenue_growth
+from .finance_intrinsic import (
+    compute_intrinsic_valuations,
+    extract_consensus_revenue_growth,
+    resolve_domicile_country_iso2,
+)
 from .finance_scores import compute_uncle_stock_scores
 from .finance_uncle_stock_catalog import compute_uncle_stock_catalog
 from .finance_news import _deduplicate_articles, fetch_eodhd_news, fetch_yahoo_symbol_news
@@ -2107,6 +2111,7 @@ async def get_financial_dossier(
         industry=_gen_iv.get("Industry"),
         consensus_rev_growth=_cons_rg,
         consensus_analysts=_cons_n,
+        domicile_country_iso2=resolve_domicile_country_iso2(eod_fund),
     )
 
     cap_val_dict = {

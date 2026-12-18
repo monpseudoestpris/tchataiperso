@@ -37,6 +37,10 @@ PERMISSION_MEDIA = "studio:media"
 PERMISSION_VISUAL_DOCS = "studio:visual_docs"
 PERMISSION_COMPONENTS = "studio:components"
 PERMISSION_WORKSPACE = "studio:workspace"
+PERMISSION_COURSES = "studio:courses"
+PERMISSION_LANGUAGE = "studio:language"
+PERMISSION_CODE = "studio:code"
+PERMISSION_ARENA = "studio:arena"
 
 
 class ToolResult(BaseModel):
@@ -368,6 +372,10 @@ _TOOL_PERMISSION_MAP: dict[str, str] = {
     "visual_docs": PERMISSION_VISUAL_DOCS,
     "components": PERMISSION_COMPONENTS,
     "workspace": PERMISSION_WORKSPACE,
+    "courses": PERMISSION_COURSES,
+    "language": PERMISSION_LANGUAGE,
+    "code": PERMISSION_CODE,
+    "arena": PERMISSION_ARENA,
 }
 
 
