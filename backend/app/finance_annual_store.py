@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -628,8 +629,8 @@ def compute_annual_computed_rows(
                     m_val = _num(m.get("unclestock_value"))
                 if m_val is not None:
                     iv_map[f"iv_{m['id']}"] = _r(m_val)
-        except Exception:
-            pass
+        except (ValueError, ZeroDivisionError, ArithmeticError) as exc:
+            _logger.warning("finance_annual_store.intrinsic_failed symbol=%s year=%s err=%s", symbol, yr, exc)
 
         try:
             us_res = compute_uncle_stock_scores(
@@ -654,8 +655,8 @@ def compute_annual_computed_rows(
                 val_s = _num(ver.get("final_score"))
                 if val_s is not None:
                     scores_map[f"us_{item['id']}"] = _r(val_s)
-        except Exception:
-            pass
+        except (ValueError, ZeroDivisionError, ArithmeticError) as exc:
+            _logger.warning("finance_annual_store.scores_failed symbol=%s year=%s err=%s", symbol, yr, exc)
 
         out_rows.append({
             "symbol": symbol,
@@ -737,21 +738,22 @@ def get_annual_computed_rows(db_path: Path, symbol: str) -> list[dict[str, Any]]
                 """,
                 (sym,),
             ).fetchall()
-    except Exception:
+    except (sqlite3.Error, OSError) as exc:
+        _logger.warning("finance_annual_store.read_failed symbol=%s err=%s", sym, exc)
         return []
     out: list[dict[str, Any]] = []
     for r in rows:
         try:
             ratios = json.loads(r["ratios_json"] or "{}")
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             ratios = {}
         try:
             scores = json.loads(r["scores_json"] or "{}")
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             scores = {}
         try:
             intrinsic = json.loads(r["intrinsic_json"] or "{}")
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             intrinsic = {}
         out.append({
             "symbol": r["symbol"],
@@ -794,11 +796,11 @@ def get_annual_computed_rows_bulk(db_path: Path, symbols: list[str]) -> dict[str
                 for r in rows:
                     try:
                         scores = json.loads(r["scores_json"] or "{}")
-                    except Exception:
+                    except (json.JSONDecodeError, TypeError):
                         scores = {}
                     try:
                         intrinsic = json.loads(r["intrinsic_json"] or "{}")
-                    except Exception:
+                    except (json.JSONDecodeError, TypeError):
                         intrinsic = {}
                     out.setdefault(str(r["symbol"]), []).append(
                         {
@@ -813,7 +815,8 @@ def get_annual_computed_rows_bulk(db_path: Path, symbols: list[str]) -> dict[str
                             "schema_version": r["schema_version"],
                         }
                     )
-    except Exception:
+    except (sqlite3.Error, OSError) as exc:
+        _logger.warning("finance_annual_store.bulk_read_failed count=%d err=%s", len(clean_syms), exc)
         return out
     return out
 
@@ -993,7 +996,8 @@ def ensure_annual_computed_backfill_async(db_path: Path) -> bool:
             ).fetchone()
             if not row:
                 return False
-    except Exception:
+    except (sqlite3.Error, OSError) as exc:
+        _logger.warning("finance_annual_store.backfill_probe_failed err=%s", exc)
         return False
 
     with _ANNUAL_BACKFILL_LOCK:

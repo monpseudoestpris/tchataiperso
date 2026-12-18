@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 import re
 from typing import Any, Literal
@@ -53,6 +54,8 @@ from .vault import (
     validate_safe_user_id,
     write_derived_user_file,
 )
+
+logger = logging.getLogger("uvicorn.error")
 
 
 def _resolve_or_create_theme(
@@ -416,8 +419,16 @@ def _clone_course_into_recipient_theme(
                 dest_user_id=dest_id,
                 relative_path=orig_src.raw_storage_path,
             )
-        except Exception:
-            cloned_rel = orig_src.raw_storage_path
+        except (FileNotFoundError, ValueError, OSError) as exc:
+            # Invariant isolation : ne jamais recopier le chemin source de l'expéditeur en cas d'échec de clonage.
+            logger.warning(
+                "flashback.bridges_service.clone_source_failed sender=%s dest=%s source_id=%s err=%s",
+                sender_id,
+                dest_id,
+                orig_src.id,
+                exc,
+            )
+            cloned_rel = ""
         new_src = FbSourceDocument(
             user_id=dest_id,
             theme_id=dest_theme.id,
@@ -466,7 +477,14 @@ def _clone_course_into_recipient_theme(
                     filename=fig_disk.name,
                     content=fig_disk.read_bytes(),
                 )
-            except Exception:
+            except (FileNotFoundError, ValueError, OSError) as exc:
+                logger.warning(
+                    "flashback.bridges_service.clone_figure_failed sender=%s dest=%s anchor_id=%s err=%s",
+                    sender_id,
+                    dest_id,
+                    anc.id,
+                    exc,
+                )
                 new_fig_rel = None
         pending_new_anchors.append((anc, new_fig_rel))
 

@@ -251,10 +251,7 @@ def build_multimodal_user_content(
 def _model_supports_vision(settings: Settings, model_id: str) -> bool:
     """Détermine si un modèle supporte la vision (False uniquement si explicitement marqué vision=False)."""
     for pool_attr in ("models", "configured_models"):
-        try:
-            pool = getattr(settings, pool_attr, None) or []
-        except Exception:
-            pool = []
+        pool = getattr(settings, pool_attr, None) or []
         for item in pool:
             if isinstance(item, dict) and item.get("id") == model_id:
                 if "vision" in item:

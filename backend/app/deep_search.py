@@ -299,7 +299,12 @@ def create_deep_search_graph(
                 aspect_checklist = await providers.decompose_deep_search_objective(
                     settings, raw_query, summary, recent_turns, model=plan_model,
                 )
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, (TypeError, KeyError, AttributeError)):
+                    raise
+                logging.getLogger("uvicorn.error").warning(
+                    "deep_search.decompose_objective_fallback err=%s", exc
+                )
                 aspect_checklist = providers.default_deep_search_aspect_checklist(raw_query)
 
         checklist_note = (

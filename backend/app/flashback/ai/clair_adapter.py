@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import hashlib
 import io
 import json
+import logging
 import queue
 import re
 import threading
@@ -18,6 +19,7 @@ from typing import Any, TypeVar
 
 import httpx
 from pypdf import PdfReader, PdfWriter
+from pypdf.errors import PdfReadError
 
 from ...brain_chunks import _fetch_google_embeddings
 from ...google_cloud import (
@@ -62,6 +64,7 @@ from .contracts import (
 )
 
 _T = TypeVar("_T")
+logger = logging.getLogger("uvicorn.error")
 MISTRAL_API_BASE = "https://api.mistral.ai/v1"
 _MAX_MEM_CONTEXT_CACHES = 64
 _PDF_OCR_BATCH_PAGES = 8
@@ -624,7 +627,8 @@ class ClairAiAdapter:
         try:
             reader = PdfReader(io.BytesIO(file_bytes))
             total = len(reader.pages)
-        except Exception:
+        except (PdfReadError, OSError, ValueError) as exc:
+            logger.warning("flashback.clair_adapter.split_pdf_fallback err=%s", exc)
             return [(1, file_bytes)]
         if total <= _PDF_OCR_BATCH_PAGES:
             return [(1, file_bytes)]
@@ -900,7 +904,8 @@ class ClairAiAdapter:
 
         try:
             return _run_coro_sync(_call_embed())
-        except Exception:
+        except (ProviderError, httpx.HTTPError, ValueError, RuntimeError, OSError) as exc:
+            logger.warning("flashback.clair_adapter.embed_fallback_hash count=%d err=%s", len(texts), exc)
             return [_deterministic_hash_embedding(txt, dimensions) for txt in texts]
 
     def synthesize_dual_voice_podcast(
@@ -966,8 +971,8 @@ class ClairAiAdapter:
                                 return pcm_bytes
                             rate = _parse_sample_rate(mime)
                             return pcm_to_wav(pcm_bytes, sample_rate=rate)
-            except Exception:
-                pass
+            except (ProviderError, httpx.HTTPError, ValueError, OSError) as exc:
+                logger.warning("flashback.clair_adapter.dual_voice_native_fallback err=%s", exc)
 
             # 2. Repli robuste tour par tour via synthesize_speech_google + concaténation WAV
             wav_blobs: list[bytes] = []
@@ -1040,12 +1045,27 @@ class ClairAiAdapter:
                             **nb3_kwargs,
                         )
                     except Exception as exc:
+                        if isinstance(exc, (TypeError, KeyError, AttributeError)):
+                            raise
                         last_err = exc
                         if _is_retryable_image_error(exc) and attempt < len(_SLIDE_IMAGE_RETRY_DELAYS):
                             delay = _SLIDE_IMAGE_RETRY_DELAYS[attempt]
+                            logger.warning(
+                                "flashback.clair_adapter.slide_image_retry model=%s attempt=%d delay=%ss err=%s",
+                                prefixed,
+                                attempt + 1,
+                                delay,
+                                exc,
+                            )
                             if delay > 0:
                                 await asyncio.sleep(delay)
                             continue
+                        logger.warning(
+                            "flashback.clair_adapter.slide_image_failed model=%s attempt=%d err=%s",
+                            prefixed,
+                            attempt + 1,
+                            exc,
+                        )
                         break
             if last_err is not None:
                 raise last_err

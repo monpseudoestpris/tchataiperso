@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import re
 from typing import Any
 
@@ -723,7 +724,8 @@ def generate_oscours_step_illustration(
                 relative_path=existing_rel,
             )
             return serialize_oscours_session(session)
-        except Exception:
+        except (FileNotFoundError, ValueError, OSError):
+            # Illustration absente ou chemin invalide : on régénère proprement ci-dessous.
             pass
 
     theme = _ensure_user_theme(db, user_id=user_id, theme_id=session.theme_id)
@@ -809,7 +811,13 @@ def delete_oscours_session(
                     relative_path=rel,
                 )
                 f_path.unlink(missing_ok=True)
-            except Exception:
+            except (FileNotFoundError, ValueError, OSError) as exc:
+                logging.getLogger("uvicorn.error").warning(
+                    "flashback.oscours.delete_illustration_failed session_id=%s rel=%s err=%s",
+                    session.id,
+                    rel,
+                    exc,
+                )
                 continue
     db.delete(session)
     db.commit()

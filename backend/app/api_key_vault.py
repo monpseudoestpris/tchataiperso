@@ -25,6 +25,7 @@ import time
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from .models import ApiKeyOverride, now
@@ -312,8 +313,9 @@ class ApiKeyVault:
         try:
             with self._sessions() as db:
                 rows = list(db.scalars(select(ApiKeyOverride)))
-        except Exception:
-            # Table absente avant bootstrap initial (ex. Settings() nu en test unitaire)
+        except SQLAlchemyError as exc:
+            # Table absente avant bootstrap initial (ex. Settings() nu en test unitaire) ou panne SQL.
+            _logger.debug("api_key_vault.load_overrides_skipped err=%s", exc)
             return {}
 
         if not rows:

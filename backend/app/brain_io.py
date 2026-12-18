@@ -7,6 +7,7 @@ import hashlib
 from html.parser import HTMLParser
 import io
 import json
+import logging
 import mimetypes
 from pathlib import Path
 import re
@@ -33,6 +34,10 @@ from .brain_vault import (
 )
 from .brain_triage import sanitize_brain_text
 from .config import Settings
+from .offline_mode import is_offline_mode
+from .vertex_ocr import has_vertex_ocr_access
+
+logger = logging.getLogger("uvicorn.error")
 from .voice import normalize_audio_mime, transcribe_audio
 
 MAX_IMPORT_FILE_BYTES = 40 * 1024 * 1024
@@ -198,20 +203,23 @@ def extract_pdf_figures_to_assets(
     min_dim_px: int = 64,
 ) -> list[dict[str, Any]]:
     """Extrait les schémas/figures embarqués d'un cours PDF en images PNG indépendantes dans `assets/` (T5b)."""
-    from PIL import Image
+    from PIL import Image, UnidentifiedImageError
     from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
 
     figures: list[dict[str, Any]] = []
     seen_hashes: set[str] = set()
     try:
         reader = PdfReader(io.BytesIO(unlocked_pdf_bytes), strict=False)
-    except Exception:
+    except (PdfReadError, OSError, ValueError) as exc:
+        logger.warning("brain_io.extract_pdf_figures.open_failed stem=%s err=%s", stem_label, exc)
         return []
 
     for page_idx, page in enumerate(reader.pages):
         try:
             page_images = list(page.images)
-        except Exception:
+        except (PdfReadError, OSError, ValueError, KeyError) as exc:
+            logger.debug("brain_io.extract_pdf_figures.page_images_failed page=%d err=%s", page_idx + 1, exc)
             continue
         for img_idx, img_obj in enumerate(page_images):
             try:
@@ -229,7 +237,13 @@ def extract_pdf_figures_to_assets(
                     rgb_img = pil_img.convert("RGBA" if "A" in pil_img.getbands() else "RGB")
                     rgb_img.save(out_buf, format="PNG")
                     png_bytes = out_buf.getvalue()
-            except Exception:
+            except (UnidentifiedImageError, OSError, ValueError) as exc:
+                logger.debug(
+                    "brain_io.extract_pdf_figures.image_decode_failed page=%d idx=%d err=%s",
+                    page_idx + 1,
+                    img_idx + 1,
+                    exc,
+                )
                 continue
 
             seen_hashes.add(digest)
@@ -292,6 +306,107 @@ def resolve_user_asset(brain_data_dir: Path, user_id: str, asset_name: str) -> t
     ext = target.suffix.lower()
     mime = _MEDIA_FALLBACK_MIMES.get(ext) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     return target, mime
+
+
+async def _extract_pdf_markdown_with_fallback(
+    settings: Settings,
+    unlocked_bytes: bytes,
+    safe_filename: str,
+    local_text: str,
+) -> tuple[str, str]:
+    """Extrait le Markdown d'un PDF via OCR/Vision en respectant strictement `is_offline_mode`."""
+    offline = is_offline_mode(settings)
+    extracted_md = ""
+    extraction_method = "local_pypdf"
+    use_vtx_ocr = has_vertex_ocr_access(settings) and not offline
+
+    if not settings.demo_mode and not offline and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
+        try:
+            _, ocr_text, _ = await documents.extract_document(
+                settings, unlocked_bytes, safe_filename, mode="auto"
+            )
+            if ocr_text and ocr_text.strip():
+                extracted_md = ocr_text.strip()[:120_000]
+                extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
+        except Exception as exc:
+            if isinstance(exc, (TypeError, KeyError, AttributeError)):
+                raise
+            logger.warning("brain_io.pdf_ocr_failed file=%s err=%s", safe_filename, exc)
+            extracted_md = ""
+
+    if not extracted_md and not local_text.strip() and not settings.demo_mode and not offline and settings.vision_model:
+        try:
+            _, vision_text, _ = await documents.extract_document(
+                settings, unlocked_bytes, safe_filename, mode="vision"
+            )
+            if vision_text and vision_text.strip():
+                extracted_md = vision_text.strip()[:120_000]
+                extraction_method = "google_vision"
+        except Exception as exc:
+            if isinstance(exc, (TypeError, KeyError, AttributeError)):
+                raise
+            logger.warning("brain_io.pdf_vision_failed file=%s err=%s", safe_filename, exc)
+            extracted_md = ""
+
+    if not extracted_md and local_text.strip():
+        extracted_md = local_text[:120_000]
+        extraction_method = "local_pypdf"
+    return extracted_md, extraction_method
+
+
+async def _extract_image_ocr_with_fallback(
+    settings: Settings,
+    content: bytes,
+    safe_filename: str,
+    *,
+    allow_vision: bool = True,
+) -> tuple[str, str]:
+    """Extrait le texte d'une image via OCR/Vision (désactivé en mode hors-ligne)."""
+    offline = is_offline_mode(settings)
+    use_vtx_ocr = has_vertex_ocr_access(settings) and not offline
+    if not settings.demo_mode and not offline and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
+        try:
+            _, ocr_text, _ = await documents.extract_document(settings, content, safe_filename, mode="auto")
+            if ocr_text and ocr_text.strip():
+                method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
+                return ocr_text.strip()[:40_000], method
+        except Exception as exc:
+            if isinstance(exc, (TypeError, KeyError, AttributeError)):
+                raise
+            logger.warning("brain_io.image_ocr_failed file=%s err=%s", safe_filename, exc)
+
+    if allow_vision and not settings.demo_mode and not offline and settings.vision_model:
+        try:
+            _, vision_text, _ = await documents.extract_document(settings, content, safe_filename, mode="vision")
+            if vision_text and vision_text.strip():
+                return vision_text.strip()[:40_000], "google_vision"
+        except Exception as exc:
+            if isinstance(exc, (TypeError, KeyError, AttributeError)):
+                raise
+            logger.warning("brain_io.image_vision_failed file=%s err=%s", safe_filename, exc)
+
+    return "", "image_only"
+
+
+async def _transcribe_audio_if_online(
+    settings: Settings,
+    content: bytes,
+    safe_filename: str,
+    audio_mime: str,
+) -> tuple[str, str]:
+    """Transcrit un audio via STT uniquement hors mode hors-ligne."""
+    if is_offline_mode(settings):
+        return "", "audio_only"
+    try:
+        stt = await transcribe_audio(settings, content, filename=safe_filename, content_type=audio_mime)
+        transcript_text = sanitize_brain_text(str(stt.get("text") or "")).strip()
+        if transcript_text:
+            return transcript_text, f"audio_{stt.get('provider') or 'stt'}"
+    except Exception as exc:
+        if isinstance(exc, (TypeError, KeyError, AttributeError)):
+            raise
+        logger.warning("brain_io.audio_stt_failed file=%s err=%s", safe_filename, exc)
+    return "", "audio_only"
 
 
 async def ingest_uploaded_file(
@@ -370,38 +485,11 @@ async def ingest_uploaded_file(
             local_text = "\n\n".join(
                 f"### Page {idx + 1}\n\n{txt.strip()}" for idx, txt in enumerate(page_texts) if txt.strip()
             )
-            from .offline_mode import is_offline_mode
-            from .vertex_ocr import has_vertex_ocr_access
-
-            offline = is_offline_mode(settings)
-            extraction_method = "local_pypdf"
-            use_vtx_ocr = has_vertex_ocr_access(settings) and not offline
-            if not settings.demo_mode and not offline and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
-                try:
-                    _, ocr_text, _ = await documents.extract_document(
-                        settings, unlocked_bytes, safe_filename, mode="auto"
-                    )
-                    if ocr_text and ocr_text.strip():
-                        extracted_md = ocr_text.strip()[:120_000]
-                        extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
-                except Exception:
-                    extracted_md = ""
-            if not extracted_md and not local_text.strip() and not settings.demo_mode and not offline and settings.vision_model:
-                try:
-                    _, vision_text, _ = await documents.extract_document(
-                        settings, unlocked_bytes, safe_filename, mode="vision"
-                    )
-                    if vision_text and vision_text.strip():
-                        extracted_md = vision_text.strip()[:120_000]
-                        extraction_method = "google_vision"
-                except Exception:
-                    extracted_md = ""
+            extracted_md, extraction_method = await _extract_pdf_markdown_with_fallback(
+                settings, unlocked_bytes, safe_filename, local_text
+            )
             if not extracted_md:
-                if local_text.strip():
-                    extracted_md = local_text[:120_000]
-                    extraction_method = "local_pypdf"
-                else:
-                    extracted_md = f"*PDF sans couche texte détectée ({page_count} pages). Fichier original conservé ci-dessous.*"
+                extracted_md = f"*PDF sans couche texte détectée ({page_count} pages). Fichier original conservé ci-dessous.*"
             extra_meta["extraction_method"] = extraction_method
 
             figures = await asyncio.to_thread(extract_pdf_figures_to_assets, vault_root, unlocked_bytes, stem_title)
@@ -444,27 +532,17 @@ async def ingest_uploaded_file(
             extra_meta["extraction_method"] = "python_docx"
             extracted_md = (doc_text or "").strip()[:120_000]
     elif ext in _IMAGE_EXTENSIONS:
-        from .vertex_ocr import has_vertex_ocr_access
-
         extracted_md = f"![{stem_title}]({asset_url})\n\n"
-        extraction_method = "image_only"
-        use_vtx_ocr = has_vertex_ocr_access(settings)
-        if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
-            try:
-                _, ocr_text, _ = await documents.extract_document(settings, content, safe_filename, mode="auto")
-                if ocr_text and ocr_text.strip():
-                    extracted_md += f"## Texte extrait (OCR / Vision)\n\n{ocr_text.strip()[:40_000]}"
-                    extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
-            except Exception:
-                pass
-        if extraction_method == "image_only" and not settings.demo_mode and settings.vision_model:
-            try:
-                _, vision_text, _ = await documents.extract_document(settings, content, safe_filename, mode="vision")
-                if vision_text and vision_text.strip():
-                    extracted_md += f"## Analyse visuelle (Vision)\n\n{vision_text.strip()[:40_000]}"
-                    extraction_method = "google_vision"
-            except Exception:
-                pass
+        img_text, extraction_method = await _extract_image_ocr_with_fallback(
+            settings, content, safe_filename, allow_vision=True
+        )
+        if img_text:
+            heading = (
+                "Analyse visuelle (Vision)"
+                if extraction_method == "google_vision"
+                else "Texte extrait (OCR / Vision)"
+            )
+            extracted_md += f"## {heading}\n\n{img_text}"
         extra_meta["extraction_method"] = extraction_method
     elif video_mime is not None:
         mime = video_mime
@@ -491,15 +569,9 @@ async def ingest_uploaded_file(
         mime = audio_mime
         extra_meta["source_mime"] = audio_mime
         extra_meta["source_type"] = "audio"
-        transcript_text = ""
-        extraction_method = "audio_only"
-        try:
-            stt = await transcribe_audio(settings, content, filename=safe_filename, content_type=audio_mime)
-            transcript_text = sanitize_brain_text(str(stt.get("text") or "")).strip()
-            if transcript_text:
-                extraction_method = f"audio_{stt.get('provider') or 'stt'}"
-        except Exception:
-            transcript_text = ""
+        transcript_text, extraction_method = await _transcribe_audio_if_online(
+            settings, content, safe_filename, audio_mime
+        )
         extra_meta["extraction_method"] = extraction_method
         summary_line = _summarize_one_line(transcript_text) if transcript_text else "Enregistrement audio"
         extra_meta["attachments"] = [
@@ -599,6 +671,7 @@ async def attach_file_to_note(
         mime = normalize_audio_mime(content_type or mime, safe_filename) or "audio/mpeg"
         extraction_method = "audio_only"
 
+    pdf_page_count: int | None = None
     if append_ocr:
         if ext in _HTML_EXTENSIONS:
             extracted_md = html_to_markdown(content.decode("utf-8", errors="replace"))
@@ -607,62 +680,30 @@ async def attach_file_to_note(
             extracted_md = content.decode("utf-8", errors="replace").strip()[:80_000]
             extraction_method = "text"
         elif ext == ".pdf":
-            unlocked_bytes, page_count, page_texts = await asyncio.to_thread(documents.normalize_unlocked_pdf, content, 300)
+            unlocked_bytes, pdf_page_count, page_texts = await asyncio.to_thread(
+                documents.normalize_unlocked_pdf, content, 300
+            )
             local_text = "\n\n".join(
                 f"### Page {idx + 1}\n\n{txt.strip()}" for idx, txt in enumerate(page_texts) if txt.strip()
             )
-            from .vertex_ocr import has_vertex_ocr_access
-
-            use_vtx_ocr = has_vertex_ocr_access(settings)
-            if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
-                try:
-                    _, ocr_text, _ = await documents.extract_document(
-                        settings, unlocked_bytes, safe_filename, mode="auto"
-                    )
-                    if ocr_text and ocr_text.strip():
-                        extracted_md = ocr_text.strip()[:120_000]
-                        extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
-                except Exception:
-                    extracted_md = ""
-            if not extracted_md and not local_text.strip() and not settings.demo_mode and settings.vision_model:
-                try:
-                    _, vision_text, _ = await documents.extract_document(
-                        settings, unlocked_bytes, safe_filename, mode="vision"
-                    )
-                    if vision_text and vision_text.strip():
-                        extracted_md = vision_text.strip()[:120_000]
-                        extraction_method = "google_vision"
-                except Exception:
-                    extracted_md = ""
-            if not extracted_md and local_text.strip():
-                extracted_md = local_text[:120_000]
-                extraction_method = "local_pypdf"
+            extracted_md, extraction_method = await _extract_pdf_markdown_with_fallback(
+                settings, unlocked_bytes, safe_filename, local_text
+            )
         elif ext in _DOC_EXTENSIONS:
             mime, doc_text = await asyncio.to_thread(documents.inspect_document, content, safe_filename)
             extracted_md = (doc_text or "").strip()[:120_000]
             extraction_method = "python_docx"
         elif ext in _IMAGE_EXTENSIONS:
-            from .vertex_ocr import has_vertex_ocr_access
-
             extracted_md = f"![{safe_filename}]({asset_url})"
-            use_vtx_ocr = has_vertex_ocr_access(settings)
-            if not settings.demo_mode and (use_vtx_ocr or settings.enabled(settings.mistral_api_key)):
-                try:
-                    _, ocr_text, _ = await documents.extract_document(settings, content, safe_filename, mode="auto")
-                    if ocr_text and ocr_text.strip():
-                        extracted_md += f"\n\n{ocr_text.strip()[:40_000]}"
-                        extraction_method = "vertex_ocr_vision" if use_vtx_ocr else "mistral_ocr_vision"
-                except Exception:
-                    pass
+            img_text, extraction_method = await _extract_image_ocr_with_fallback(
+                settings, content, safe_filename, allow_vision=False
+            )
+            if img_text:
+                extracted_md += f"\n\n{img_text}"
         elif video_mime is None and ext in _AUDIO_EXTENSIONS:
-            try:
-                stt = await transcribe_audio(settings, content, filename=safe_filename, content_type=mime)
-                tr = sanitize_brain_text(str(stt.get("text") or "")).strip()
-                if tr:
-                    extracted_md = f"### Transcription audio — {safe_filename}\n\n{tr[:80_000]}"
-                    extraction_method = f"audio_{stt.get('provider') or 'stt'}"
-            except Exception:
-                pass
+            tr, extraction_method = await _transcribe_audio_if_online(settings, content, safe_filename, mime)
+            if tr:
+                extracted_md = f"### Transcription audio — {safe_filename}\n\n{tr[:80_000]}"
 
     raw = note_path.read_text(encoding="utf-8")
     fm, body = split_frontmatter(raw)
@@ -683,11 +724,14 @@ async def attach_file_to_note(
         "summary_1l": _summarize_one_line(extracted_md),
     }
     if ext == ".pdf":
-        try:
-            _, p_cnt, _ = await asyncio.to_thread(documents.normalize_unlocked_pdf, content, 300)
-            att_entry["page_count"] = p_cnt
-        except Exception:
-            pass
+        if pdf_page_count is not None:
+            att_entry["page_count"] = pdf_page_count
+        else:
+            try:
+                _, p_cnt, _ = await asyncio.to_thread(documents.normalize_unlocked_pdf, content, 300)
+                att_entry["page_count"] = p_cnt
+            except (OSError, ValueError, RuntimeError) as exc:
+                logger.warning("brain_io.attach_pdf_page_count_failed file=%s err=%s", safe_filename, exc)
     attachments.append(att_entry)
     fm["attachments"] = attachments
     fm["updated_at"] = utc_now_iso()

@@ -197,6 +197,7 @@ async def create_visual_doc(
     settings: Settings = Depends(get_settings),
     sessions: sessionmaker = Depends(get_sessions),
 ):
+    """Crée un Document Illustré (PDF/images via Mistral OCR + Vision ou vidéo YouTube horodatée) isolé par `user_id`."""
     clean_youtube_url = (youtube_url or "").strip()
     valid_files = [f for f in (files or []) if f is not None and (f.filename or "").strip()]
     if not valid_files and not clean_youtube_url:

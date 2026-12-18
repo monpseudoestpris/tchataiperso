@@ -728,7 +728,10 @@ async def _exec_finance(args: StudioFinanceInput, ctx: StudioToolContext) -> dic
             try:
                 db_path = warehouse_db_path(ctx.settings)
                 resolved_symbol = resolve_canonical_symbol(db_path, raw_q) or raw_q
-            except Exception:
+            except (OSError, ValueError, RuntimeError) as exc:
+                logging.getLogger("uvicorn.error").debug(
+                    "chat_studio_tools.resolve_symbol_fallback query=%s err=%s", raw_q, exc
+                )
                 resolved_symbol = raw_q
 
     tab_labels: dict[str, str] = {

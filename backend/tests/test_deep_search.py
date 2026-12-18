@@ -350,7 +350,7 @@ async def test_deep_search_mid_course_validation_and_intermediate_questions(monk
     status_events = []
     validation_calls = 0
 
-    async def fake_decompose(_settings, query, summary="", recent_turns=None, max_points=6):
+    async def fake_decompose(_settings, query, summary="", recent_turns=None, max_points=6, model=None):
         return [
             {"id": "P1", "aspect": "Architecture & Chimie", "question": "Quelle est la chimie exacte des électrolytes ?", "status": "pending"},
             {"id": "P2", "aspect": "Industrialisation & Coûts", "question": "Quels sont les coûts au kWh et délais de production ?", "status": "pending"},

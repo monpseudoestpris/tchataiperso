@@ -128,12 +128,13 @@ def get_visual_doc_dir(app_data_dir: Path, doc_id: str) -> Path:
 
 
 def remove_visual_doc_dir(app_data_dir: Path, doc_id: str) -> None:
+    """Supprime le répertoire disque d'un document illustré (tolère les erreurs FS)."""
     try:
         root = get_visual_docs_root(app_data_dir)
         target = (root / doc_id).resolve()
         if target.parent == root and target.exists():
             shutil.rmtree(target, ignore_errors=True)
-    except Exception:
+    except (OSError, ValueError):
         pass
 
 
@@ -149,7 +150,7 @@ def remove_visual_doc_prefixed_assets(app_data_dir: Path, doc_id: str, asset_pre
         for candidate in doc_dir.glob(f"{asset_prefix}*.webp"):
             if candidate.parent == doc_dir and candidate.is_file():
                 candidate.unlink(missing_ok=True)
-    except Exception:
+    except (OSError, ValueError):
         pass
 
 
@@ -334,7 +335,7 @@ def _decode_base64_image(raw_b64: str) -> bytes | None:
         return None
     try:
         return base64.b64decode(cleaned, validate=False)
-    except Exception:
+    except (ValueError, TypeError):
         return None
 
 

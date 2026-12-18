@@ -303,7 +303,7 @@ async def prepare_shutdown(
     from ..finance_user_backup import backup_finance_user_tables_json
     from ..finance_worker import shutdown_finance_worker
 
-    await asyncio.to_thread(shutdown_finance_worker, True)
+    await asyncio.to_thread(shutdown_finance_worker, wait=True)
     db_warehouse_path = warehouse_db_path(settings)
     finance_backup_ok = False
     finance_backup_counts: dict[str, int] = {}

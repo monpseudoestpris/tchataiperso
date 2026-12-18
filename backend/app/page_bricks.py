@@ -170,14 +170,14 @@ def _extract_json_payload(raw_text: str) -> Any:
         cleaned = fence_match.group(1).strip()
     try:
         return json.loads(cleaned)
-    except Exception:
+    except (json.JSONDecodeError, TypeError):
         pass
 
     obj_match = re.search(r"(\{[\s\S]*\}|\[[\s\S]*\])", cleaned)
     if obj_match:
         try:
             return json.loads(obj_match.group(1))
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             pass
     return None
 
@@ -189,7 +189,7 @@ def _coerce_field_value(value: Any, expected_type: str) -> Any:
         try:
             num_str = str(value).replace(",", ".").strip()
             return float(num_str) if "." in num_str else int(num_str)
-        except Exception:
+        except (ValueError, TypeError):
             return 0
     if expected_type == "boolean":
         if isinstance(value, bool):

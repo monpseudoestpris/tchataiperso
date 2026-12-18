@@ -1,5 +1,6 @@
 import json
 import ipaddress
+import logging
 import os
 import re
 import urllib.parse
@@ -912,8 +913,10 @@ class Settings(BaseSettings):
                         }
                         filtered.append(entry)
                     return attach_profiles_to_models(filtered, self, category="image")
-            except Exception:
-                pass
+            except (OSError, ValueError, RuntimeError) as exc:
+                logging.getLogger("uvicorn.error").warning(
+                    "config.image_models_catalog_fallback err=%s", exc
+                )
 
         results: list[dict[str, Any]] = []
 

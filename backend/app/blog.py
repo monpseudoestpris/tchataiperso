@@ -451,7 +451,7 @@ def parse_cards_from_content(content: str) -> list[dict[str, Any]]:
                 return data["cards"]
             elif isinstance(data, list):
                 return data
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             pass
 
     # Case 2: Markdown sections fallback
@@ -480,7 +480,7 @@ def parse_cards_from_content(content: str) -> list[dict[str, Any]]:
             try:
                 domain = urlsplit(url).hostname or "Source web"
                 domain = re.sub(r"^www\.", "", domain)
-            except Exception:
+            except ValueError:
                 domain = "Source web"
 
         # Body text
@@ -515,7 +515,7 @@ def parse_trends_from_content(content: str) -> list[str]:
                 raw_trends = data.get("trends")
                 if isinstance(raw_trends, list):
                     return [str(t).strip() for t in raw_trends if str(t).strip()][:6]
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             pass
     return []
 
