@@ -24,6 +24,7 @@ export type StudioToolId =
   | "skills"
   | "voice_fullscreen"
   | "miniature_paint"
+  | "books"
   | "toolbox";
 
 export interface ChatToolAction {
@@ -85,6 +86,24 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     description: "Ouvrir l'Atelier Peinture Figurines (roue chromatique, 3D, mélanges & Hue Shifting)",
     placeholderHint: "Entrée pour ouvrir l'Atelier Peinture Figurines",
     keywords: ["peinture", "figurines", "miniature", "ombres", "melange"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "livre",
+    studio: "books",
+    label: "Fiches de Lecture",
+    description: "Fiche livre SearXNG : résumé X pages/chapitres, personnages, lieux, français, flashcards, quiz, notes & goûts",
+    placeholderHint: "Titre du livre (ou Entrée pour ouvrir la bibliothèque)",
+    keywords: ["livre", "livres", "lecture", "fiche", "roman", "francais", "bac", "critique"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "fiche-livre",
+    studio: "books",
+    label: "Fiches de Lecture",
+    description: "Générer une fiche de lecture complète ou découvrir des livres selon vos goûts",
+    placeholderHint: "Titre du livre (ou Entrée pour ouvrir)",
+    keywords: ["livre", "lecture", "resume", "chapitre", "flashcards", "quiz", "gouts"],
     directOpenWhenEmpty: true,
   },
   {

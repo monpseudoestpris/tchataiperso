@@ -463,6 +463,7 @@ class Settings(BaseSettings):
     app_data_dir: Path = Path("./data")
     finance_data_dir: Path | None = None
     finance_backup_dir: Path | None = None
+    books_backup_dir: Path | None = None
     brain_data_dir: Path | None = None
     brain_git_enabled: bool = True
     brain_embedding_model: str = "text-embedding-004"
@@ -1031,6 +1032,10 @@ class Settings(BaseSettings):
     @property
     def resolved_finance_backup_dir(self) -> Path:
         return (self.finance_backup_dir or (self.app_data_dir / "finance_backups")).resolve()
+
+    @property
+    def resolved_books_backup_dir(self) -> Path:
+        return (self.books_backup_dir or (self.app_data_dir / "books_backups")).resolve()
 
     @property
     def resolved_brain_data_dir(self) -> Path:

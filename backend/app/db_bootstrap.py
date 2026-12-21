@@ -18,6 +18,7 @@ from .models import Base, DynamicComponent, User, WebPage
 from . import language_models  # noqa: F401  (enregistre les tables Langues dans Base.metadata — ADR-0014)
 from . import code_models  # noqa: F401  (enregistre les tables Studio Code dans Base.metadata — ADR-0015)
 from . import arena_models  # noqa: F401  (enregistre les tables Arène de Réflexion dans Base.metadata)
+from . import book_models  # noqa: F401  (enregistre les tables Fiches de Lecture dans Base.metadata)
 from .flashback import models as flashback_models  # noqa: F401  (tables Studio Cours Flashback — ADR-0018)
 from .flashback import models_learning as flashback_models_learning  # noqa: F401
 

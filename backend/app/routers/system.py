@@ -325,6 +325,16 @@ async def prepare_shutdown(
 
     warehouse_ckpt = await asyncio.to_thread(checkpoint_warehouse, db_warehouse_path)
     brain_ckpt = await asyncio.to_thread(checkpoint_brain_index, settings.resolved_brain_data_dir)
+    try:
+        from ..book_comic_jobs import cancel_all_comic_jobs
+        from ..book_sources_jobs import cancel_all_sources_jobs
+        from ..book_backup import backup_all_users_books_to_disk
+
+        cancel_all_comic_jobs()
+        cancel_all_sources_jobs()
+        await asyncio.to_thread(backup_all_users_books_to_disk, request.app.state.sessions, settings, reason="shutdown")
+    except Exception:
+        pass
 
     # 5. Flush / checkpoint de la base principale
     main_db_flushed = False

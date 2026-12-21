@@ -63,6 +63,7 @@ export interface ToolsModalProps {
   onOpenCode?: () => void;
   onOpenLanguage?: () => void;
   onOpenMiniaturePaint?: () => void;
+  onOpenBooks?: () => void;
   canvasFilesCount: number;
   visualDocsCount?: number;
   savedVideosCount?: number;
@@ -122,6 +123,7 @@ export function ToolsModal({
   onOpenCode,
   onOpenLanguage,
   onOpenMiniaturePaint,
+  onOpenBooks,
   canvasFilesCount,
   visualDocsCount = 0,
   savedVideosCount = 0,
@@ -203,6 +205,20 @@ export function ToolsModal({
       iconToneClass: styles.toneEmerald,
       newTabSlug: "learn",
       onClick: onOpenLearn,
+    },
+    {
+      id: "books",
+      title: "Fiches de Lecture",
+      desc: "Fiches livres SearXNG (X pages ou chapitres), personnages, lieux, études de français, flashcards SM-2, quiz, notes & idées selon vos goûts.",
+      actionLabel: "Ouvrir la bibliothèque",
+      tooltip: "Ouvrir le Studio Fiches de Lecture & Découverte",
+      badgeText: "SearXNG · SM-2",
+      icon: <BookOpen size={19} />,
+      iconToneClass: styles.toneAmber,
+      newTabSlug: "books",
+      onClick:
+        onOpenBooks ??
+        (() => window.open(buildStandaloneStudioHref("books"), "_blank", "noopener,noreferrer")),
     },
     {
       id: "language",

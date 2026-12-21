@@ -23,6 +23,7 @@ from .routers import (
     attachments,
     auth,
     blogs,
+    books,
     brain,
     code_studio,
     components,
@@ -255,6 +256,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(images.router)
     app.include_router(sounds.router)
     app.include_router(blogs.router)
+    app.include_router(books.router)
     app.include_router(settings_router.router)
     app.include_router(agent_teams.router)
     app.include_router(arena.router)

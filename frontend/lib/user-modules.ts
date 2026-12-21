@@ -4,6 +4,7 @@ export type UserModuleId =
   | "notes"
   | "learn"
   | "visual-docs"
+  | "books"
   | "images"
   | "presentations"
   | "pages"
@@ -56,6 +57,12 @@ export const USER_MODULE_SPECS: readonly UserModuleSpec[] = [
     id: "visual-docs",
     title: "Documents Illustrés",
     description: "Liseuse PDF/manuels avec schémas, vidéos et mémoire Q&R.",
+    category: "knowledge",
+  },
+  {
+    id: "books",
+    title: "Fiches de Lecture",
+    description: "Fiches livres via SearXNG : résumés X pages/chapitres, études de français, flashcards SM-2, quiz, notes & idées selon vos goûts.",
     category: "knowledge",
   },
   // Création & Médias

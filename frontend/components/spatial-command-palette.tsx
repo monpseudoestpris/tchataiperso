@@ -70,6 +70,7 @@ export interface SpatialCommandPaletteProps {
   onOpenImageStudio: () => void;
   onOpenSoundStudio: () => void;
   onOpenMiniaturePaint?: () => void;
+  onOpenBooks?: () => void;
   onOpenVideos: () => void;
   onOpenPresentations: () => void;
   onOpenVisualDocs: () => void;
@@ -340,6 +341,19 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
               icon: Palette,
               keywords: ["peinture", "figurine", "miniature", "roue", "nmm", "glacis", "lavis", "kubelka", "hue"],
               onSelect: () => actionsRef.current.onOpenMiniaturePaint?.(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "books")
+        ? [
+            {
+              value: "studio:books",
+              label: "Fiches de Lecture & Découverte",
+              description: "Fiches livres SearXNG (X pages/chapitres), études de français, flashcards SM-2, quiz, notes & goûts",
+              group: "Studios IA",
+              icon: BookOpen,
+              keywords: ["livre", "livres", "lecture", "fiche", "roman", "francais", "bac", "critique", "gouts"],
+              onSelect: () => actionsRef.current.onOpenBooks?.(),
             },
           ]
         : []),

@@ -34,6 +34,7 @@ services:
       APP_DATA_DIR: /app/data
       FINANCE_DATA_DIR: /app/finance_data
       FINANCE_BACKUP_DIR: /app/finance_backups
+      BOOKS_BACKUP_DIR: /app/books_backups
       BRAIN_DATA_DIR: /app/brain_data
       # L'environnement du shell est prioritaire sur .env (clés cloud injectées).
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -80,6 +81,7 @@ services:
       - uploads_data:/app/data
       - finance_data:/app/finance_data
       - ./data/finance_backups:/app/finance_backups
+      - ./data/books_backups:/app/books_backups
       - brain_data:/app/brain_data
       - ~/.config/gcloud/application_default_credentials.json:/run/secrets/gcp-adc.json:ro
     ports:

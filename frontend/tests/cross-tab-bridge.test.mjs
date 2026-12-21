@@ -37,7 +37,9 @@ function loadTsModule(relPath, extraGlobals = {}) {
 test("studio-standalone-registry resolves canonical slugs, aliases and query URLs cleanly", () => {
   const reg = loadTsModule("lib/studio-standalone-registry.ts");
 
-  assert.equal(reg.STANDALONE_STUDIO_SPECS.length, 17);
+  assert.equal(reg.STANDALONE_STUDIO_SPECS.length, 18);
+  assert.equal(reg.resolveStandaloneStudio("livre")?.slug, "books");
+  assert.equal(reg.resolveStandaloneStudio("lecture")?.slug, "books");
   assert.equal(reg.resolveStandaloneStudio("peinture")?.slug, "miniature-paint");
   assert.equal(reg.resolveStandaloneStudio("figurine")?.slug, "miniature-paint");
   assert.equal(reg.resolveStandaloneStudio("arene")?.slug, "arena");
