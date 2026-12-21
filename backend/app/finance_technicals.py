@@ -12,6 +12,7 @@ import datetime
 import math
 from typing import Any
 
+from .finance_divergences import compute_multi_oscillator_divergences
 from .finance_watchlist import compute_period_returns
 
 Num = float | None
@@ -582,6 +583,22 @@ def rex_oscillator(
     return {"rex": rex_line, "signal": signal_line[:n]}
 
 
+def obv(closes: list[float], volumes: list[float]) -> list[Num]:
+    """On-Balance Volume (OBV) cumulatif ; retourne `[None]*n` si aucun volume positif n'est disponible."""
+    n = min(len(closes), len(volumes))
+    if n == 0 or not any(v > 0 for v in volumes[:n]):
+        return [None] * len(closes)
+    out: list[Num] = [0.0] * len(closes)
+    acc = 0.0
+    for i in range(1, n):
+        if closes[i] > closes[i - 1]:
+            acc += max(0.0, volumes[i])
+        elif closes[i] < closes[i - 1]:
+            acc -= max(0.0, volumes[i])
+        out[i] = acc
+    return out
+
+
 def roc(values: list[float], period: int = 12) -> list[Num]:
     """Rate of Change (%)."""
     n = len(values)
@@ -845,6 +862,7 @@ def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dic
         "boll_width_pct": None,
         "adx_14": None,
         "stoch_k": None,
+        "mfi_14": None,
         "atr_pct": None,
         "roc_12": None,
         "supertrend_dir": None,
@@ -858,6 +876,15 @@ def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dic
         "isopressure_20_50_dir": None,
         "isopressure_20_50_cross": None,
         "isopressure_5_20_cross": None,
+        "rsi_div": None,
+        "macd_div": None,
+        "stoch_div": None,
+        "cci_div": None,
+        "mfi_div": None,
+        "obv_div": None,
+        "isopressure_div": None,
+        "div_bull_count": None,
+        "div_bear_count": None,
         "bars_count": 0,
         "bars_date": None,
     }
@@ -892,7 +919,8 @@ def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dic
     dist_sma50 = ((last_close - sma50_v) / sma50_v * 100.0) if (sma50_v and sma50_v > 0) else None
     dist_sma200 = ((last_close - sma200_v) / sma200_v * 100.0) if (sma200_v and sma200_v > 0) else None
 
-    rsi_v = rsi(closes, 14)[-1]
+    rsi_s = rsi(closes, 14)
+    rsi_v = rsi_s[-1]
     macd_res = macd(closes, 12, 26, 9)
     macd_line_v = macd_res["line"][-1]
     macd_sig_v = macd_res["signal"][-1]
@@ -919,7 +947,13 @@ def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dic
             boll_width_pct = (span / b_mid) * 100.0
 
     adx_v = adx(highs, lows, closes, 14)["adx"][-1]
-    stoch_k_v = stochastic(highs, lows, closes, 14, 3)["k"][-1]
+    stoch_k_s = stochastic(highs, lows, closes, 14, 3)["k"]
+    stoch_k_v = stoch_k_s[-1]
+    cci_s = cci(highs, lows, closes, 20)
+    has_vol = any(v > 0 for v in vols)
+    mfi_s = mfi(highs, lows, closes, vols, 14) if has_vol else None
+    mfi_v = mfi_s[-1] if mfi_s is not None else None
+    obv_s = obv(closes, vols) if has_vol else None
     atr_v = atr(highs, lows, closes, 14)[-1]
     atr_pct_v = (atr_v / last_close * 100.0) if (atr_v is not None and last_close > 0) else None
     roc_12_v = roc(closes, 12)[-1]
@@ -945,6 +979,22 @@ def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dic
         else None
     )
 
+    divs = compute_multi_oscillator_divergences(
+        highs,
+        lows,
+        closes,
+        {
+            "rsi_div": rsi_s,
+            "macd_div": macd_res["hist"],
+            "stoch_div": stoch_k_s,
+            "cci_div": cci_s,
+            "mfi_div": mfi_s,
+            "obv_div": obv_s,
+            "isopressure_div": ip["p20"],
+        },
+        freshness_bars=5,
+    )
+
     return {
         "timeframe": timeframe,
         "price": _round_opt(last_close, 4),
@@ -966,6 +1016,7 @@ def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dic
         "boll_width_pct": _round_opt(boll_width_pct, 2),
         "adx_14": _round_opt(adx_v, 2),
         "stoch_k": _round_opt(stoch_k_v, 2),
+        "mfi_14": _round_opt(mfi_v, 2),
         "atr_pct": _round_opt(atr_pct_v, 2),
         "roc_12": _round_opt(roc_12_v, 2),
         "supertrend_dir": st_dir,
@@ -979,6 +1030,15 @@ def _compute_tf_indicators(tf_bars: list[dict[str, Any]], timeframe: str) -> dic
         "isopressure_20_50_dir": ip_20_50_dir,
         "isopressure_20_50_cross": ip_20_50_cross,
         "isopressure_5_20_cross": ip_5_20_cross,
+        "rsi_div": divs["rsi_div"],
+        "macd_div": divs["macd_div"],
+        "stoch_div": divs["stoch_div"],
+        "cci_div": divs["cci_div"],
+        "mfi_div": divs["mfi_div"],
+        "obv_div": divs["obv_div"],
+        "isopressure_div": divs["isopressure_div"],
+        "div_bull_count": divs["div_bull_count"],
+        "div_bear_count": divs["div_bear_count"],
         "bars_count": len(tf_bars),
         "bars_date": last_date,
     }

@@ -12,6 +12,14 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
+from .finance_divergences import (
+    SIGNAL_BEAR_HIDDEN,
+    SIGNAL_BEAR_REGULAR,
+    SIGNAL_BULL_HIDDEN,
+    SIGNAL_BULL_REGULAR,
+    DivergenceConfig,
+    build_causal_divergence_series,
+)
 from .finance_technicals import (
     adx,
     atr,
@@ -20,6 +28,7 @@ from .finance_technicals import (
     ema,
     iso_pressure,
     macd,
+    mfi,
     rma,
     roc,
     rsi,
@@ -465,6 +474,32 @@ def evaluate_custom_formula_on_bars(
             return adx(highs, lows, closes, _as_int(args[0] if args else None, 14))["minus_di"]
         if fn_name == "obv":
             return _obv(closes, volumes)
+        if fn_name == "mfi":
+            per = _as_int(args[0] if args else None, 14)
+            return mfi(highs, lows, closes, volumes, per) if any(v > 0 for v in volumes) else [None] * n
+        if fn_name in {"divergence", "bull_div", "bear_div", "hidden_bull_div", "hidden_bear_div"}:
+            osc_s = src_or_close(0)
+            left = _as_int(args[1] if len(args) > 1 else None, 5, 1, 50)
+            right = _as_int(args[2] if len(args) > 2 else None, 2, 1, 30)
+            hold = _as_int(args[3] if len(args) > 3 else None, 1, 1, 20)
+            causal = build_causal_divergence_series(
+                highs,
+                lows,
+                closes,
+                osc_s,
+                DivergenceConfig(pivot_left=left, pivot_right=right, include_hidden=True),
+                hold_bars=hold,
+            )
+            if fn_name == "divergence":
+                return [float(v) if v is not None else None for v in causal]
+            target_map = {
+                "bull_div": SIGNAL_BULL_REGULAR,
+                "bear_div": SIGNAL_BEAR_REGULAR,
+                "hidden_bull_div": SIGNAL_BULL_HIDDEN,
+                "hidden_bear_div": SIGNAL_BEAR_HIDDEN,
+            }
+            expected_sig = target_map[fn_name]
+            return [None if v is None else (1.0 if v == expected_sig else 0.0) for v in causal]
         if fn_name in {"boll_upper", "bb_upper", "boll_mid", "bb_mid", "boll_lower", "bb_lower", "boll_width", "bb_width"}:
             src = src_or_close(0)
             per = _as_int(args[1] if len(args) > 1 else None, 20)

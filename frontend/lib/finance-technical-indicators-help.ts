@@ -543,9 +543,174 @@ export const TECHNICAL_INDICATORS_GLOSSARY: Record<string, FinanceTermDefinition
       "Une séance d'expiration d'options ou de publication à volume hors norme avec +0,05 % de variation attribue 100 % du volume au camp acheteur : vérifiez toujours la bougie correspondante.",
   },
 
+  mfi: {
+    title: "MFI — Money Flow Index (RSI Pondéré par les Volumes, 14)",
+    summary:
+      "Oscillateur de flux borné entre 0 et 100 combinant le prix typique (H+B+C)/3 et les volumes échangés pour mesurer l'intensité réelle des capitaux entrants et sortants.",
+    why:
+      "Contrairement au RSI qui ne regarde que les clôtures, le MFI pondère chaque séance par ses volumes : une hausse sur faibles volumes fait peu monter le MFI, révélant immédiatement les hausses creuses.",
+    how:
+      "Calcule à chaque séance le Flux Monétaire Brut = Prix Typique × Volume, puis sépare les flux positifs (séances où le Prix Typique progresse) des flux négatifs sur 14 périodes avant d'appliquer la normalisation 0–100 de Wilder.",
+    formula: "MFI(14) = 100 − [100 / (1 + Σ Flux Positifs 14j / Σ Flux Négatifs 14j)]",
+    interpretation:
+      "• > 80 : surachat de flux (euphorie acheteuse) · < 20 : survente de flux (capitulation vendeuse).\n• Divergence positive MFI : le cours inscrit un nouveau plus-bas mais le MFI forme un creux plus haut (> 20) → tarissement des ventes institutionnelles.\n• Divergence négative MFI : nouveau sommet du prix avec MFI décroissant → distribution.",
+    pitfalls:
+      "Inapplicable sur les indices ou devises spot dépourvus de volumes réels (renvoie `null` automatiquement pour éviter tout faux signal).",
+  },
+
+  divergences: {
+    title: "Scanner de Divergences Multi-Oscillateurs (Positives, Négatives & Cachées)",
+    summary:
+      "Détecteur causal multi-oscillateurs repérant et traçant en confluence les désaccords entre les pivots du cours et ceux de jusqu'à 13 oscillateurs (RSI, MACD, Stoch, CCI, MFI, OBV, IsoPressure…).",
+    why:
+      "Le momentum et les flux s'essoufflent presque toujours avant le prix : lorsqu'un titre inscrit un nouveau plus-bas mais que plusieurs oscillateurs refusent de suivre (creux plus hauts), la pression vendeuse s'épuise.",
+    how:
+      "Identifie les pivots hauts et bas confirmés (`pivotLeft = 5`, `pivotRight = 2` barres sans aucun look-ahead), aligne l'extrémum local de chaque oscillateur (`±1` barre), rejette toute droite traversée par les cours ou l'oscillateur (*line-of-sight*), puis regroupe les signaux concordants sur un même pivot en score de confluence.",
+    formula:
+      "Div+ Rég. (+2) : Prix(p2) < Prix(p1) & Osc(p2) > Osc(p1) · Div− Rég. (−2) : Prix(p2) > Prix(p1) & Osc(p2) < Osc(p1)\nDiv+ Cachée (+1) : Prix(p2) > Prix(p1) & Osc(p2) < Osc(p1) · Div− Cachée (−1) : Prix(p2) < Prix(p1) & Osc(p2) > Osc(p1)",
+    interpretation:
+      "• Trait plein vert (`Div+`) : divergence positive régulière (signal d'épuisement vendeur / retournement haussier, d'autant plus fiable que la confluence ≥ 2 oscillateurs).\n• Trait plein rouge (`Div-`) : divergence négative régulière (essoufflement haussier / risque de correction).\n• Traits pointillés (`H+` / `H-`, option « + Cachées ») : divergences cachées de continuation dans le sens de la tendance de fond.",
+    pitfalls:
+      "En tendance parabolique très puissante (cassure sur résultats), une divergence baissière isolée peut être invalidée plusieurs fois : privilégiez une confluence ≥ 2 oscillateurs ou un support/résistance structurel.",
+  },
+
   // =========================================================================
   // 3. MÉTRIQUES & SIGNAUX TECHNIQUES DU SCREENER ET DE LA WATCHLIST
   // =========================================================================
+  rsi_div: {
+    title: "Divergence RSI (14) — Signal Multi-Unités (+2 / +1 / −1 / −2)",
+    summary:
+      "Signal pré-calculé détectant une divergence confirmée sur les 5 dernières bougies entre le cours et le RSI 14 dans l'unité choisie (Jour, Semaine, Mois, 3 Mois).",
+    why:
+      "Filtrer instantanément sur 30 000 titres les actions en fin de correction (divergence positive RSI) ou en fin d'impulsion haussière (divergence négative RSI) sans ouvrir chaque graphique.",
+    how:
+      "Compare les deux derniers pivots confirmés (`left=5, right=2`) avec contrôle *line-of-sight* strict. Encode `+2` (positive régulière), `+1` (positive cachée), `0` (aucune), `-1` (négative cachée), `-2` (négative régulière).",
+    formula: "+2 : Prix LL & RSI HL · +1 : Prix HL & RSI LL · −1 : Prix LH & RSI HH · −2 : Prix HH & RSI LH",
+    interpretation:
+      "• `+2` (`Div+ Rég.`) en Semaine ou Jour sur support : configuration classique de retournement haussier.\n• `+1` (`Div+ Cach.`) en tendance Phase 2 : respiration saine avant reprise haussière.\n• `−2` (`Div- Rég.`) : alerte d'essoufflement du momentum acheteur.",
+    pitfalls:
+      "Un pivot nécessite `pivotRight = 2` bougies de rebond pour être confirmé sans tricher sur le futur : combinez-le avec la qualité fondamentale (ROIC / Uncle Stock Score) pour éviter les Value Traps.",
+  },
+
+  macd_div: {
+    title: "Divergence MACD (12, 26, 9) — Signal Multi-Unités",
+    summary:
+      "Divergence confirmée sur les 5 dernières barres entre les extrémums du cours et les vagues de l'histogramme MACD.",
+    why:
+      "Les divergences d'histogramme MACD (popularisées par Alexander Elder) comptent parmi les signaux de retournement swing les plus robustes, car elles mesurent directement la décélération de l'écart EMA 12 − EMA 26.",
+    how:
+      "Vérifie sur pivots confirmés (`5/2`) l'opposition de pente entre le prix et l'histogramme MACD sans franchissement intermédiaire de la droite de divergence.",
+    formula: "+2 : Prix LL & MACD_Hist HL · −2 : Prix HH & MACD_Hist LH (±1 pour les variantes cachées)",
+    interpretation:
+      "• `+2` : le second creux de prix s'accompagne d'un histogramme MACD moins profond (« casser les reins des ours », Elder).\n• `−2` : nouveau sommet du cours sur un histogramme MACD rabougri → perte de puissance acheteuse.",
+    pitfalls:
+      "Après une longue dérive latérale, l'histogramme MACD oscille près de 0 avec peu d'amplitude ; préférez les divergences après un vrai mouvement directionnel.",
+  },
+
+  stoch_div: {
+    title: "Divergence Stochastique %K (14, 3) — Signal Multi-Unités",
+    summary:
+      "Divergence confirmée récente entre les pivots du cours et la position de clôture dans le range 14 périodes (%K).",
+    why:
+      "Capter précocement l'incapacité des vendeurs à faire clôturer le titre tout en bas de son range malgré une mèche plus basse (divergence positive), ou l'inverse au sommet.",
+    how:
+      "Évalue sur pivots confirmés (`5/2`) la pente des creux/sommets du Stochastique %K (14) face au prix avec contrôle *line-of-sight*.",
+    formula: "+2 : Prix LL & %K HL · +1 : Prix HL & %K LL · −1 : Prix LH & %K HH · −2 : Prix HH & %K LH",
+    interpretation:
+      "• Réactif sur les valeurs évoluant dans un canal ou lors de retests de supports horizontaux.\n• Idéal en confirmation d'une divergence RSI ou MFI (`div_bull_count ≥ 2`).",
+    pitfalls:
+      "Le Stochastique étant très sensible en tendance forte, évitez de vendre à découvert sur une simple divergence `%K` isolée sans validation par le MACD ou la cassure d'une moyenne mobile.",
+  },
+
+  cci_div: {
+    title: "Divergence CCI (20) — Signal Multi-Unités",
+    summary:
+      "Divergence confirmée récente entre le cours et l'écart statistique à la moyenne (Commodity Channel Index 20).",
+    why:
+      "Comme le CCI n'est pas borné (il peut atteindre ±250 ou ±350 lors d'un climax), un second extrême de prix avec un CCI nettement moins étiré matérialise objectivement la normalisation statistique du mouvement.",
+    how:
+      "Compare les pivots confirmés (`5/2`) du cours et du CCI(20) sur les 5 dernières bougies de l'unité sélectionnée.",
+    formula: "+2 : Prix LL & CCI(20) HL · −2 : Prix HH & CCI(20) LH (±1 pour les variantes cachées)",
+    interpretation:
+      "• `+2` après une plongée sous −150 / −200 puis un second creux vers −80 : épuisement typique d'une panique vendeuse.\n• `−2` après un pic > +200 suivi d'un second sommet à +110 : essoufflement de l'euphorie.",
+    pitfalls:
+      "Toujours attendre la confirmation des 2 bougies droites (intégrée nativement au signal) avant d'agir.",
+  },
+
+  mfi_div: {
+    title: "Divergence Flux MFI (14) — Signal Multi-Unités",
+    summary:
+      "Divergence confirmée récente entre le prix et le flux monétaire pondéré par les volumes (Money Flow Index 14).",
+    why:
+      "Détecter les divergences prix/volumes : un nouveau plus-haut de cours non confirmé par les flux monétaires (MFI décroissant) trahit un désengagement des acheteurs institutionnels.",
+    how:
+      "Évalue sur pivots confirmés (`5/2`) le MFI(14) face au cours uniquement lorsque des volumes réels sont disponibles (`NULL` sur les indices sans volume).",
+    formula: "+2 : Prix LL & MFI(14) HL · −2 : Prix HH & MFI(14) LH (±1 pour les variantes cachées)",
+    interpretation:
+      "• `+2` : capitulation terminée, le nouveau creux de prix se fait sans pression vendeuse monétaire.\n• `−2` : montée à vide sans engagement de capitaux frais.",
+    pitfalls:
+      "Sur les micro-capitalisations très illiquides, un seul bloc hors marché peut fausser le MFI sur 14 séances ; filtrez avec une liquidité 3M ≥ 150 k€.",
+  },
+
+  obv_div: {
+    title: "Divergence Volumes OBV — Signal d'Accumulation / Distribution",
+    summary:
+      "Divergence confirmée récente entre les pivots du cours et la courbe cumulative On-Balance Volume.",
+    why:
+      "Identifier l'accumulation silencieuse (le cours marque un plus-bas mais l'OBV tient un plancher plus haut) ou la distribution (le cours marque un plus-haut mais l'OBV décline).",
+    how:
+      "Compare la pente reliant les deux derniers creux/sommets confirmés (`5/2`) du prix à celle de l'OBV cumulé.",
+    formula: "+2 : Prix LL & OBV HL (Accumulation) · −2 : Prix HH & OBV LH (Distribution)",
+    interpretation:
+      "• Une divergence OBV `+2` couplée à une divergence RSI `+2` offre une double validation indépendante (Momentum des prix + Flux de volumes).",
+    pitfalls:
+      "Absent (`NULL`) sur les instruments sans volume réel (indices `.INDX`, devises spot).",
+  },
+
+  isopressure_div: {
+    title: "Divergence IsoPressure 20 — Signal Propriétaire Multi-Unités",
+    summary:
+      "Divergence confirmée récente entre le cours et l'indicateur composite lissé IsoPressure 20.",
+    why:
+      "IsoPressure agrégeant déjà RSI, Stochastique, écart EMA 12, CCI et MFI lissés sur 20 périodes, une divergence sur IsoPressure 20 filtre naturellement le bruit haute fréquence des oscillateurs courts.",
+    how:
+      "Détecte sur pivots confirmés (`5/2`) un désaccord de pente entre les extrémums du cours et ceux de la courbe `IsoPressure 20`.",
+    formula: "+2 : Prix LL & IsoP20 HL · +1 : Prix HL & IsoP20 LL · −1 : Prix LH & IsoP20 HH · −2 : Prix HH & IsoP20 LH",
+    interpretation:
+      "• Signal de swing lent et très propre, particulièrement pertinent en unités Jour et Semaine pour anticiper un futur croisement `IsoPressure 20 > 50`.",
+    pitfalls:
+      "Du fait du lissage 20 périodes, les signaux sont plus rares (mais plus sélectifs) que sur le RSI 14.",
+  },
+
+  div_bull_count: {
+    title: "Confluence Divergences Positives (0 à 7 Oscillateurs)",
+    summary:
+      "Nombre d'oscillateurs distincts (parmi RSI, MACD, Stoch, CCI, MFI, OBV, IsoPressure 20) affichant simultanément une divergence positive régulière (`+2`) sur les 5 dernières bougies.",
+    why:
+      "Un seul oscillateur peut diverger par hasard ; lorsque 3 ou 4 familles mathématiques indépendantes (momentum + statistique + volumes) convergent sur le même creux, la probabilité d'épuisement vendeur augmente fortement.",
+    how:
+      "Compte le nombre de signaux égaux à `+2` (divergence positive régulière confirmée) parmi les 7 oscillateurs suivis dans l'unité active.",
+    formula: "div_bull_count = Σ 1(osc_div == +2) pour osc ∈ {RSI, MACD, Stoch, CCI, MFI, OBV, IsoP20}",
+    interpretation:
+      "• `0` : aucune divergence haussière régulière récente.\n• `1` : alerte précoce isolée.\n• `≥ 2` à `3+` : forte confluence haussière multi-oscillateurs (idéal pour le screening de retournements sur valeurs de qualité).",
+    pitfalls:
+      "Ne compte volontairement que les divergences régulières (`+2`, retournement) et non les cachées (`+1`, continuation) afin de ne pas mélanger deux logiques de marché distinctes.",
+  },
+
+  div_bear_count: {
+    title: "Confluence Divergences Négatives (0 à 7 Oscillateurs)",
+    summary:
+      "Nombre d'oscillateurs distincts (parmi RSI, MACD, Stoch, CCI, MFI, OBV, IsoPressure 20) affichant simultanément une divergence négative régulière (`−2`) sur les 5 dernières bougies.",
+    why:
+      "Repérer dans un portefeuille ou une watchlist les titres en surchauffe dont la hausse n'est plus soutenue ni par la vitesse (RSI/MACD) ni par les volumes (MFI/OBV).",
+    how:
+      "Compte le nombre de signaux égaux à `−2` (divergence négative régulière confirmée) parmi les 7 oscillateurs suivis dans l'unité active.",
+    formula: "div_bear_count = Σ 1(osc_div == −2) pour osc ∈ {RSI, MACD, Stoch, CCI, MFI, OBV, IsoP20}",
+    interpretation:
+      "• `≥ 2` à `3+` près d'une résistance majeure ou en surcote intrinsèque : signal de prudence invitant à resserrer son stop suiveur ou alléger partiellement.",
+    pitfalls:
+      "Ne constitue pas à lui seul un signal de vente panique sur un compounder fondamental de long terme sans cassure de support des prix.",
+  },
   dist_sma50_pct: {
     title: "Écart au-dessus / au-dessous de la SMA 50 (%)",
     summary:
@@ -1338,6 +1503,24 @@ export const TECHNICAL_INDICATORS_ALIASES: Record<string, string> = {
   kijun: "ichimoku",
   chikou: "ichimoku",
   "senkou span": "ichimoku",
+
+  // MFI & Divergences Multi-Oscillateurs
+  mfi_14: "mfi",
+  "money flow": "mfi",
+  "money flow index": "mfi",
+  divergence: "divergences",
+  "divergence positive": "divergences",
+  "divergence negative": "divergences",
+  "divergence haussiere": "divergences",
+  "divergence baissiere": "divergences",
+  "divergence cachee": "divergences",
+  "hidden divergence": "divergences",
+  "bullish divergence": "divergences",
+  "bearish divergence": "divergences",
+  "rsi divergence": "rsi_div",
+  "macd divergence": "macd_div",
+  "div+": "div_bull_count",
+  "div-": "div_bear_count",
 };
 
 /**

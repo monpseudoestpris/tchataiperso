@@ -471,6 +471,7 @@ CREATE TABLE IF NOT EXISTS finance_screener_technicals (
     boll_width_pct REAL,
     adx_14 REAL,
     stoch_k REAL,
+    mfi_14 REAL,
     atr_pct REAL,
     roc_12 REAL,
     supertrend_dir INTEGER,
@@ -484,6 +485,15 @@ CREATE TABLE IF NOT EXISTS finance_screener_technicals (
     isopressure_20_50_dir INTEGER,
     isopressure_20_50_cross INTEGER,
     isopressure_5_20_cross INTEGER,
+    rsi_div INTEGER,
+    macd_div INTEGER,
+    stoch_div INTEGER,
+    cci_div INTEGER,
+    mfi_div INTEGER,
+    obv_div INTEGER,
+    isopressure_div INTEGER,
+    div_bull_count INTEGER,
+    div_bear_count INTEGER,
     bars_count INTEGER NOT NULL DEFAULT 0,
     bars_date TEXT,
     computed_at TEXT NOT NULL,
@@ -492,6 +502,7 @@ CREATE TABLE IF NOT EXISTS finance_screener_technicals (
 
 CREATE INDEX IF NOT EXISTS idx_fin_scr_tech_tf_rsi ON finance_screener_technicals (timeframe, rsi_14);
 CREATE INDEX IF NOT EXISTS idx_fin_scr_tech_tf_iso ON finance_screener_technicals (timeframe, isopressure_20_50_dir, isopressure_20_50_diff);
+-- Note : `idx_fin_scr_tech_tf_div` est créé dans `apply_warehouse_additive_migrations` après les `ALTER TABLE`.
 
 CREATE TABLE IF NOT EXISTS finance_eodhd_daily_usage (
     usage_day TEXT NOT NULL,
@@ -3073,6 +3084,7 @@ _SCREENER_TECH_COLS: tuple[str, ...] = (
     "boll_width_pct",
     "adx_14",
     "stoch_k",
+    "mfi_14",
     "atr_pct",
     "roc_12",
     "supertrend_dir",
@@ -3086,6 +3098,15 @@ _SCREENER_TECH_COLS: tuple[str, ...] = (
     "isopressure_20_50_dir",
     "isopressure_20_50_cross",
     "isopressure_5_20_cross",
+    "rsi_div",
+    "macd_div",
+    "stoch_div",
+    "cci_div",
+    "mfi_div",
+    "obv_div",
+    "isopressure_div",
+    "div_bull_count",
+    "div_bear_count",
     "bars_count",
     "bars_date",
     "computed_at",

@@ -19,6 +19,7 @@ import {
 import { BookOpen, ChevronDown, ChevronUp, Eraser, Minus, MousePointer, RotateCcw, Square, Trash2, TrendingUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { FinanceDivergenceLiveBanner } from "@/components/finance-divergence-banner";
 import { FinanceFundamentalPicker } from "@/components/finance-fundamental-picker";
 import {
   FinanceIchimokuGuideModal,
@@ -96,8 +97,10 @@ import {
 } from "@/lib/finance-tv-pro-series";
 import { renderChannelOverlays } from "@/lib/finance-tv-channel-series";
 import { renderIchimokuOverlay } from "@/lib/finance-tv-ichimoku-series";
+import { attachDivergencePrimitives } from "@/lib/finance-tv-divergence-series";
 import { renderPatternOverlays } from "@/lib/finance-tv-patterns-series";
 import { analyzeIchimokuState, computeIchimoku } from "@/lib/indicators-ichimoku";
+import { scanChartMultiOscillatorDivergences } from "@/lib/indicators-divergences";
 import { attachBuyLevelsOverlay } from "@/lib/finance-tv-buy-levels-series";
 import { renderSmcOverlay } from "@/lib/finance-tv-smc-series";
 import {
@@ -108,6 +111,7 @@ import {
   ema,
   isoPressure,
   macd,
+  mfi,
   obv,
   parabolicSar,
   rex,
@@ -136,6 +140,7 @@ const OVERLAY_KEYS: IndicatorKey[] = [
   "acp_trendoscope",
   "candlestick_patterns",
   "buy_levels",
+  "divergences",
   "ichimoku",
   "supertrend",
   "supertrend_plus",
@@ -165,6 +170,7 @@ const OSCILLATOR_KEYS: IndicatorKey[] = [
   "stoch",
   "willr",
   "cci",
+  "mfi",
   "roc",
   "atr",
   "adx",
@@ -485,6 +491,43 @@ export function FinanceTvChart({
     }
     return out;
   }, [bars, customIndicators, activeCustom]);
+
+  const divergenceScan = useMemo(() => {
+    if (!active.has("divergences")) return null;
+    const validRows = bars.filter(
+      b => b.close != null && b.open != null && b.high != null && b.low != null,
+    );
+    const opens = validRows.map(b => b.open as number);
+    const highs = validRows.map(b => b.high as number);
+    const lows = validRows.map(b => b.low as number);
+    const closes = validRows.map(b => b.close as number);
+    const volumes = validRows.map(b => b.volume ?? 0);
+
+    const activePaneTargets = new Set<string>();
+    for (const k of OSCILLATOR_KEYS) {
+      if (active.has(k)) activePaneTargets.add(k);
+    }
+    const customOscs: Array<{ id: string; name: string; values: Num[] }> = [];
+    for (const ind of customIndicators) {
+      if (ind.pane !== "oscillator" || !activeCustom.has(ind.id)) continue;
+      const vals = customResults[ind.id]?.values;
+      if (vals) {
+        activePaneTargets.add(`custom:${ind.id}`);
+        customOscs.push({ id: ind.id, name: ind.name, values: vals });
+      }
+    }
+
+    return scanChartMultiOscillatorDivergences({
+      opens,
+      highs,
+      lows,
+      closes,
+      volumes,
+      params,
+      activePaneTargets,
+      customOscillators: customOscs,
+    });
+  }, [active, activeCustom, bars, customIndicators, customResults, params]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -976,6 +1019,23 @@ export function FinanceTvChart({
         guides(s, [[100, "#f43f5e"], [-100, "#10b981"]]);
         attachZoneFill(s, times, buildOscillatorBandFillSpecs(cciVals, params.cci.fill, 100, -100), params.cci.fill);
         bindings.push({ target: "cci", paneIndex: pane, series: s });
+      } else if (key === "mfi") {
+        const hasVol = volumes.some(v => v > 0);
+        const mfiVals = hasVol
+          ? mfi(highs, lows, closes, volumes, params.mfi.period)
+          : new Array<Num>(closes.length).fill(null);
+        const s = addLine(mfiVals, "#06b6d4", pane, `MFI ${params.mfi.period}`);
+        guides(s, [
+          [params.mfi.overbought, "#f43f5e"],
+          [params.mfi.oversold, "#10b981"],
+        ]);
+        attachZoneFill(
+          s,
+          times,
+          buildOscillatorBandFillSpecs(mfiVals, params.mfi.fill, params.mfi.overbought, params.mfi.oversold),
+          params.mfi.fill,
+        );
+        bindings.push({ target: "mfi", paneIndex: pane, series: s });
       } else if (key === "roc") {
         const rocVals = roc(closes, params.roc.period);
         const s = addLine(rocVals, "#0ea5e9", pane, "ROC");
@@ -1052,6 +1112,17 @@ export function FinanceTvChart({
       }
     }
 
+    if (active.has("divergences") && divergenceScan) {
+      attachDivergencePrimitives({
+        candles,
+        bindings,
+        times,
+        scan: divergenceScan,
+        params,
+        dark,
+      });
+    }
+
     // Données fondamentales (superposition axe droit/gauche + panneaux dédiés + scores + surprises BPA)
     const fundResult = renderFundamentalOverlaysAndPanes({
       chart,
@@ -1114,7 +1185,7 @@ export function FinanceTvChart({
       paneBindingsRef.current = [];
       fundamentalHoverMapRef.current = new Map();
     };
-  }, [bars, active, activeCustom, customIndicators, customResults, dark, params, customFills, priceLines, markers, blindCutoffIndex, blindTimeframe, statements, annualHistory, fundamentals, barInterval]);
+  }, [bars, active, activeCustom, customIndicators, customResults, divergenceScan, dark, params, customFills, priceLines, markers, blindCutoffIndex, blindTimeframe, statements, annualHistory, fundamentals, barInterval]);
 
   const measurePanes = useCallback((): MeasuredPane[] => {
     const chart = chartRef.current;
@@ -1594,6 +1665,21 @@ export function FinanceTvChart({
             </span>
           </button>
         )}
+        {toolbarsCollapsed && active.has("divergences") && divergenceScan && (
+          <button
+            type="button"
+            className="finance-tv-collapse-btn"
+            onClick={() => {
+              setToolbarsCollapsed(false);
+              setEditingParamKey("divergences");
+            }}
+            title={divergenceScan.diagnostic.summaryText}
+          >
+            <span>
+              Divergences : {divergenceScan.diagnostic.verdictLabel} ({divergenceScan.diagnostic.totalClusters})
+            </span>
+          </button>
+        )}
       </div>
 
       {showToolbars && (
@@ -1635,6 +1721,29 @@ export function FinanceTvChart({
               diagnostic={ichimokuDiagnostic}
               dark={dark}
               onOpenGuide={() => setIchimokuGuideOpen(true)}
+            />
+          )}
+
+          {active.has("divergences") && divergenceScan && (
+            <FinanceDivergenceLiveBanner
+              symbol={symbol}
+              diagnostic={divergenceScan.diagnostic}
+              hiddenEnabled={Boolean(params.divergences.showHiddenBull || params.divergences.showHiddenBear)}
+              onToggleHidden={() => {
+                const nextHidden = !(params.divergences.showHiddenBull || params.divergences.showHiddenBear);
+                updateParams(prev => ({
+                  ...prev,
+                  divergences: {
+                    ...prev.divergences,
+                    showHiddenBull: nextHidden,
+                    showHiddenBear: nextHidden,
+                  },
+                }));
+              }}
+              onOpenSettings={() => {
+                setEditingCustomId(null);
+                setEditingParamKey(prev => (prev === "divergences" ? null : "divergences"));
+              }}
             />
           )}
 

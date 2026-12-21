@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import json
 import logging
 import math
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -127,6 +128,7 @@ _TF_TECH_COLUMNS: frozenset[str] = frozenset(
         "boll_width_pct",
         "adx_14",
         "stoch_k",
+        "mfi_14",
         "atr_pct",
         "roc_12",
         "supertrend_dir",
@@ -140,8 +142,27 @@ _TF_TECH_COLUMNS: frozenset[str] = frozenset(
         "isopressure_20_50_dir",
         "isopressure_20_50_cross",
         "isopressure_5_20_cross",
+        "rsi_div",
+        "macd_div",
+        "stoch_div",
+        "cci_div",
+        "mfi_div",
+        "obv_div",
+        "isopressure_div",
+        "div_bull_count",
+        "div_bear_count",
     }
 )
+
+_DIV_SIGNAL_OPTIONS: tuple[dict[str, Any], ...] = (
+    {"value": 2, "label": "Divergence positive régulière (Retournement ↑)"},
+    {"value": 1, "label": "Divergence positive cachée (Continuation ↑)"},
+    {"value": -1, "label": "Divergence négative cachée (Continuation ↓)"},
+    {"value": -2, "label": "Divergence négative régulière (Retournement ↓)"},
+)
+
+_DIV_BACKFILL_LOCK = threading.Lock()
+_DIV_BACKFILL_RUNNING_PATHS: set[str] = set()
 
 # Sous-ensemble présent aussi directement sur `finance_screener_snapshots` (repli mode `day`)
 _SNAPSHOT_FALLBACK_TECH_COLUMNS: frozenset[str] = frozenset(
@@ -248,9 +269,20 @@ SCREENER_FIELDS: tuple[dict[str, Any], ...] = (
     {"key": "boll_width_pct", "label": "Largeur Bollinger (%)", "category": "technical", "type": "number", "unit": "pct", "supports_timeframe": True, "description": "Écart relatif des bandes (squeeze si faible)"},
     {"key": "adx_14", "label": "ADX (14)", "category": "technical", "type": "number", "unit": "index", "supports_timeframe": True, "description": "Force de la tendance (> 25 tendance marquée)"},
     {"key": "stoch_k", "label": "Stochastique %K", "category": "technical", "type": "number", "unit": "index", "supports_timeframe": True, "description": "Oscillateur stochastique 14 périodes (0–100)"},
+    {"key": "mfi_14", "label": "Money Flow Index (14)", "category": "technical", "type": "number", "unit": "index", "supports_timeframe": True, "description": "RSI pondéré par les volumes (< 20 survente flux, > 80 surachat flux)"},
     {"key": "atr_pct", "label": "Volatilité ATR (%)", "category": "technical", "type": "number", "unit": "pct", "supports_timeframe": True, "description": "ATR(14) rapporté au cours (%)"},
     {"key": "roc_12", "label": "ROC 12 (%)", "category": "technical", "type": "number", "unit": "pct", "supports_timeframe": True, "description": "Momentum Rate of Change sur 12 périodes"},
     {"key": "supertrend_dir", "label": "Supertrend (10, 3)", "category": "technical", "type": "signal", "supports_timeframe": True, "options": [{"value": 1, "label": "Haussier (+1)"}, {"value": -1, "label": "Baissier (-1)"}], "description": "Direction courante du Supertrend"},
+    # Divergences Multi-Oscillateurs (multi-unités : Jour / Semaine / Mois / 3 Mois)
+    {"key": "rsi_div", "label": "Divergence RSI (14)", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "signal", "supports_timeframe": True, "options": list(_DIV_SIGNAL_OPTIONS), "description": "Divergence confirmée (≤ 5 barres) entre le cours et le RSI 14 (+2 pos. régulière, +1 pos. cachée, -1 nég. cachée, -2 nég. régulière)"},
+    {"key": "macd_div", "label": "Divergence MACD", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "signal", "supports_timeframe": True, "options": list(_DIV_SIGNAL_OPTIONS), "description": "Divergence confirmée (≤ 5 barres) entre le cours et l'histogramme MACD (12, 26, 9)"},
+    {"key": "stoch_div", "label": "Divergence Stochastique %K", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "signal", "supports_timeframe": True, "options": list(_DIV_SIGNAL_OPTIONS), "description": "Divergence confirmée (≤ 5 barres) entre le cours et le Stochastique %K (14, 3)"},
+    {"key": "cci_div", "label": "Divergence CCI (20)", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "signal", "supports_timeframe": True, "options": list(_DIV_SIGNAL_OPTIONS), "description": "Divergence confirmée (≤ 5 barres) entre le cours et le CCI 20"},
+    {"key": "mfi_div", "label": "Divergence Flux MFI (14)", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "signal", "supports_timeframe": True, "options": list(_DIV_SIGNAL_OPTIONS), "description": "Divergence confirmée (≤ 5 barres) entre le cours et le Money Flow Index 14"},
+    {"key": "obv_div", "label": "Divergence Volumes OBV", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "signal", "supports_timeframe": True, "options": list(_DIV_SIGNAL_OPTIONS), "description": "Divergence confirmée (≤ 5 barres) entre le cours et l'On-Balance Volume (accumulation / distribution)"},
+    {"key": "isopressure_div", "label": "Divergence IsoPressure 20", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "signal", "supports_timeframe": True, "options": list(_DIV_SIGNAL_OPTIONS), "description": "Divergence confirmée (≤ 5 barres) entre le cours et la courbe IsoPressure 20"},
+    {"key": "div_bull_count", "label": "Confluence Divergences Positives", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "number", "unit": "index", "supports_timeframe": True, "description": "Nombre d'oscillateurs (0 à 7) en divergence positive régulière simultanée (≥ 2 = forte confluence haussière)"},
+    {"key": "div_bear_count", "label": "Confluence Divergences Négatives", "category": "technical", "subgroup": "Divergences Multi-Oscillateurs", "type": "number", "unit": "index", "supports_timeframe": True, "description": "Nombre d'oscillateurs (0 à 7) en divergence négative régulière simultanée (≥ 2 = forte confluence baissière)"},
     # IsoPressure
     {"key": "isopressure_raw", "label": "IsoPressure Brute", "category": "technical", "type": "number", "unit": "index", "comparable": True, "compare_group": "isopressure", "supports_timeframe": True, "description": "Pression IsoPressure brute avant lissage"},
     {"key": "isopressure_p5", "label": "IsoPressure 5", "category": "technical", "type": "number", "unit": "index", "comparable": True, "compare_group": "isopressure", "supports_timeframe": True, "description": "Courbe IsoPressure lissée 5 périodes"},
@@ -1490,6 +1522,11 @@ def _compile_rule_sql(
                 raise ValueError(f"Valeurs invalides pour {field}.")
             marks = ", ".join("?" for _ in ints)
             return f"{col_sql} IN ({marks})", ints, False
+        if op in _ALLOWED_METRIC_OPS:
+            val = _num(rule.get("value"))
+            if val is None:
+                raise ValueError(f"Valeur requise pour le signal {field}.")
+            return f"({col_sql} IS NOT NULL AND {col_sql} {_ALLOWED_METRIC_OPS[op]} ?)", [int(val)], False
         raise ValueError(f"Opérateur de signal invalide pour {field} : {op!r}.")
 
     if op == "between":
@@ -1554,15 +1591,102 @@ def _row_to_screener_dict(row: Any, *, main_tf: str) -> dict[str, Any]:
     return d
 
 
+def backfill_divergence_technicals(db_path: Path, *, batch_size: int = 80) -> int:
+    """Hydrate localement (0 crédit API) les colonnes `*_div` et `mfi_14` sur `finance_screener_technicals`."""
+    if not db_path.exists():
+        return 0
+    with _connect(db_path) as conn:
+        pending_rows = conn.execute(
+            """
+            SELECT DISTINCT t.symbol
+            FROM finance_screener_technicals t
+            WHERE t.bars_count >= 30
+              AND t.rsi_div IS NULL
+              AND EXISTS (SELECT 1 FROM finance_eod_bars b WHERE b.symbol = t.symbol)
+            """
+        ).fetchall()
+    symbols = [_norm_sym(str(r["symbol"] or "")) for r in pending_rows if _norm_sym(str(r["symbol"] or ""))]
+    if not symbols:
+        return 0
+
+    updated_rows = 0
+    mtf_batch: list[dict[str, Any]] = []
+    step = max(10, int(batch_size or 80))
+    for idx, sym in enumerate(symbols, start=1):
+        bars = get_stored_eod_bars(db_path, sym)
+        if bars:
+            mtf_batch.extend(_build_mtf_rows(sym, bars))
+        if len(mtf_batch) >= step * 4:
+            updated_rows += upsert_screener_technicals(db_path, mtf_batch, batch_size=step)
+            mtf_batch.clear()
+            time.sleep(0.002)
+        elif idx % 40 == 0:
+            time.sleep(0.001)
+    if mtf_batch:
+        updated_rows += upsert_screener_technicals(db_path, mtf_batch, batch_size=step)
+    return updated_rows
+
+
+def ensure_divergence_technicals_backfill_async(db_path: Path) -> bool:
+    """Planifie en arrière-plan non-bloquant (single-flight) le calcul local des divergences sur l'entrepôt existant."""
+    if not db_path.exists():
+        return False
+    resolved_key = str(db_path.resolve())
+    with _DIV_BACKFILL_LOCK:
+        if resolved_key in _DIV_BACKFILL_RUNNING_PATHS:
+            return True
+
+    try:
+        with _connect(db_path) as conn:
+            has_pending = conn.execute(
+                """
+                SELECT 1
+                FROM finance_screener_technicals t
+                WHERE t.bars_count >= 30
+                  AND t.rsi_div IS NULL
+                  AND EXISTS (SELECT 1 FROM finance_eod_bars b WHERE b.symbol = t.symbol)
+                LIMIT 1
+                """
+            ).fetchone()
+            if not has_pending:
+                return False
+    except Exception as exc:
+        _logger.debug("finance_screener.divergence_backfill_probe_skipped err=%s", exc)
+        return False
+
+    with _DIV_BACKFILL_LOCK:
+        if resolved_key in _DIV_BACKFILL_RUNNING_PATHS:
+            return True
+        _DIV_BACKFILL_RUNNING_PATHS.add(resolved_key)
+
+    def _worker() -> None:
+        try:
+            backfill_divergence_technicals(db_path)
+        except Exception as exc:
+            _logger.warning("finance_screener.divergence_backfill_failed err=%s", exc)
+        finally:
+            with _DIV_BACKFILL_LOCK:
+                _DIV_BACKFILL_RUNNING_PATHS.discard(resolved_key)
+
+    t = threading.Thread(target=_worker, name="clair-screener-div-backfill", daemon=True)
+    t.start()
+    return True
+
+
 def _ensure_mtf_backfilled_if_needed(db_path: Path) -> None:
     """Remplit automatiquement `finance_screener_technicals` si l'entrepôt a des barres mais pas encore de lignes multi-unités."""
     if not db_path.exists():
         return
     with _connect(db_path) as conn:
         tech_cnt = int(conn.execute("SELECT COUNT(*) FROM finance_screener_technicals").fetchone()[0] or 0)
-        if tech_cnt > 0:
-            return
-        bars_syms = int(conn.execute("SELECT COUNT(DISTINCT symbol) FROM finance_eod_bars").fetchone()[0] or 0)
+        bars_syms = (
+            0
+            if tech_cnt > 0
+            else int(conn.execute("SELECT COUNT(DISTINCT symbol) FROM finance_eod_bars").fetchone()[0] or 0)
+        )
+    if tech_cnt > 0:
+        ensure_divergence_technicals_backfill_async(db_path)
+        return
     if bars_syms > 0:
         rebuild_screener_snapshots_from_warehouse(db_path)
 

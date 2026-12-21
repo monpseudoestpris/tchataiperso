@@ -20,14 +20,22 @@ import numpy as np
 import pandas as pd
 
 from .finance_backtest_ast import evaluate_custom_formula_on_bars, extract_formula_identifiers
+from .finance_divergences import (
+    SIGNAL_BEAR_REGULAR,
+    SIGNAL_BULL_REGULAR,
+    build_causal_divergence_series,
+)
 from .finance_screener_metrics import _FX_TO_EUR_FALLBACK, _SUBUNIT_FACTOR
 from .finance_technicals import (
     adx,
     atr,
     bollinger,
+    cci,
     ema,
     iso_pressure,
     macd,
+    mfi,
+    obv,
     roc,
     rsi,
     sma,
@@ -840,6 +848,69 @@ def _compute_ttm_squeeze_series(highs: list[float], lows: list[float], closes: l
     return out
 
 
+_DIVERGENCE_OSC_KEYS = frozenset(
+    {
+        "rsi_div",
+        "macd_div",
+        "stoch_div",
+        "cci_div",
+        "mfi_div",
+        "obv_div",
+        "isopressure_div",
+        "div_bull_count",
+        "div_bear_count",
+    }
+)
+
+
+def _compute_symbol_divergence_series(
+    kl: str,
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    volumes: list[float],
+) -> list[float | None]:
+    """Calcule une série causale de divergence (maintien 3 séances post-confirmation, zéro look-ahead)."""
+    n = len(closes)
+    has_vol = any(v > 0 for v in volumes)
+
+    def _osc_for(div_key: str) -> list[float | None] | None:
+        if div_key == "rsi_div":
+            return rsi(closes, 14)
+        if div_key == "macd_div":
+            return macd(closes, 12, 26, 9)["hist"]
+        if div_key == "stoch_div":
+            return stochastic(highs, lows, closes, 14, 3)["k"]
+        if div_key == "cci_div":
+            return cci(highs, lows, closes, 20)
+        if div_key == "mfi_div":
+            return mfi(highs, lows, closes, volumes, 14) if has_vol else None
+        if div_key == "obv_div":
+            return obv(closes, volumes) if has_vol else None
+        return iso_pressure(highs, lows, closes, volumes)["p20"]
+
+    if kl not in {"div_bull_count", "div_bear_count"}:
+        osc_s = _osc_for(kl)
+        if osc_s is None:
+            return [None] * n
+        causal = build_causal_divergence_series(highs, lows, closes, osc_s, hold_bars=3)
+        return [float(v) if v is not None else None for v in causal]
+
+    target_sig = SIGNAL_BULL_REGULAR if kl == "div_bull_count" else SIGNAL_BEAR_REGULAR
+    all_keys = ("rsi_div", "macd_div", "stoch_div", "cci_div", "mfi_div", "obv_div", "isopressure_div")
+    per_osc: list[list[int | None]] = []
+    for dk in all_keys:
+        osc_s = _osc_for(dk)
+        if osc_s is not None:
+            per_osc.append(build_causal_divergence_series(highs, lows, closes, osc_s, hold_bars=3))
+    out_cnt: list[float | None] = [None] * n
+    for i in range(n):
+        active_vals = [s[i] for s in per_osc if s[i] is not None]
+        if active_vals:
+            out_cnt[i] = float(sum(1 for v in active_vals if v == target_sig))
+    return out_cnt
+
+
 def _compute_symbol_technical_series(
     panel: BacktestMarketPanel,
     sym: str,
@@ -868,6 +939,9 @@ def _compute_symbol_technical_series(
         return evaluate_custom_formula_on_bars(
             formula, opens, highs, lows, closes, volumes, extra_series=extra_series or None
         )
+
+    if kl in _DIVERGENCE_OSC_KEYS:
+        return _compute_symbol_divergence_series(kl, highs, lows, closes, volumes)
 
     if kl.startswith("sma_") or (kl.startswith("sma") and kl[3:].isdigit()):
         per = int(kl.split("_")[1] if "_" in kl else kl[3:])
@@ -906,6 +980,14 @@ def _compute_symbol_technical_series(
         return [float(x) if x is not None else None for x in supertrend(highs, lows, closes, 10, 3.0)["direction"]]
     if kl in {"stoch_k", "stoch_d"}:
         return stochastic(highs, lows, closes, 14, 3)["k" if kl == "stoch_k" else "d"]
+    if kl.startswith("cci"):
+        per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 20
+        return cci(highs, lows, closes, per)
+    if kl.startswith("mfi"):
+        per = int(kl.split("_")[1]) if "_" in kl and kl.split("_")[1].isdigit() else 14
+        return mfi(highs, lows, closes, volumes, per) if any(v > 0 for v in volumes) else [None] * len(closes)
+    if kl == "obv":
+        return obv(closes, volumes)
     if kl.startswith("isopressure"):
         iso = iso_pressure(highs, lows, closes, volumes)
         if kl == "isopressure_20_50_diff":

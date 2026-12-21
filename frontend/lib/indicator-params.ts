@@ -28,6 +28,7 @@ export type IndicatorKey =
   | "acp_trendoscope"
   | "candlestick_patterns"
   | "buy_levels"
+  | "divergences"
   | "ichimoku"
   | "supertrend"
   | "supertrend_plus"
@@ -54,10 +55,21 @@ export type IndicatorKey =
   | "stoch"
   | "willr"
   | "cci"
+  | "mfi"
   | "roc"
   | "atr"
   | "adx"
   | "obv";
+
+export const DIVERGENCE_OSCILLATOR_SCOPES = [
+  "Tous (13 oscillateurs)",
+  "Classiques (RSI, MACD, Stoch, CCI, MFI, OBV)",
+  "Momentum (RSI, MACD, Stoch, Will %R, ROC, LaRSI)",
+  "Flux & Pression (MFI, OBV, IsoPressure, REX)",
+  "Oscillateurs ouverts uniquement",
+] as const;
+
+export type DivergenceOscillatorScope = (typeof DIVERGENCE_OSCILLATOR_SCOPES)[number];
 
 export type IsoPressureParams = {
   strategy: IsoPressureStrategy;
@@ -210,6 +222,23 @@ export type IndicatorParamsMap = {
     showTargets: boolean;
     fill: IndicatorFillConfig;
   };
+  divergences: {
+    showRegularBull: boolean;
+    showRegularBear: boolean;
+    showHiddenBull: boolean;
+    showHiddenBear: boolean;
+    oscillatorScope: DivergenceOscillatorScope;
+    minConfluence: number;
+    pivotSource: "High/Low" | "Close";
+    pivotLeft: number;
+    pivotRight: number;
+    maxLookbackBars: number;
+    checkLineOfSight: boolean;
+    extremeZoneOnly: boolean;
+    drawOnOscillators: boolean;
+    maxDisplayed: number;
+    fill: IndicatorFillConfig;
+  };
   ichimoku: {
     tenkanPeriod: number;
     kijunPeriod: number;
@@ -303,6 +332,7 @@ export type IndicatorParamsMap = {
   stoch: { period: number; signal: number; fill: IndicatorFillConfig };
   willr: { period: number; fill: IndicatorFillConfig };
   cci: { period: number; fill: IndicatorFillConfig };
+  mfi: { period: number; overbought: number; oversold: number; fill: IndicatorFillConfig };
   roc: { period: number; fill: IndicatorFillConfig };
   atr: { period: number; fill: IndicatorFillConfig };
   adx: { period: number; fill: IndicatorFillConfig };
@@ -431,6 +461,23 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
     showPivots: true,
     showTargets: true,
     fill: baseFill("#059669", "#dc2626", "auto", { enabled: true, opacity: 0.14 }),
+  },
+  divergences: {
+    showRegularBull: true,
+    showRegularBear: true,
+    showHiddenBull: false,
+    showHiddenBear: false,
+    oscillatorScope: "Tous (13 oscillateurs)",
+    minConfluence: 1,
+    pivotSource: "High/Low",
+    pivotLeft: 5,
+    pivotRight: 2,
+    maxLookbackBars: 60,
+    checkLineOfSight: true,
+    extremeZoneOnly: false,
+    drawOnOscillators: true,
+    maxDisplayed: 12,
+    fill: baseFill("#10b981", "#f43f5e", "auto", { enabled: true, opacity: 0.2 }),
   },
   ichimoku: {
     tenkanPeriod: 9,
@@ -601,6 +648,12 @@ export const DEFAULT_INDICATOR_PARAMS: IndicatorParamsMap = {
   cci: {
     period: 20,
     fill: baseFill("#f43f5e", "#10b981", "auto", { opacity: 0.18, upperThreshold: 100, lowerThreshold: -100 }),
+  },
+  mfi: {
+    period: 14,
+    overbought: 80,
+    oversold: 20,
+    fill: baseFill("#f43f5e", "#10b981", "auto", { opacity: 0.18, upperThreshold: 80, lowerThreshold: 20 }),
   },
   roc: {
     period: 12,
@@ -780,6 +833,25 @@ export const INDICATOR_PARAM_DEFS: Record<
       { type: "boolean", field: "showFib", label: "Afficher Fibonacci (38,2 / 50 / 61,8%)" },
       { type: "boolean", field: "showPivots", label: "Afficher Supports/Résistances pivots" },
       { type: "boolean", field: "showTargets", label: "Afficher Objectifs TP 2R / 3R" },
+    ],
+  },
+  divergences: {
+    title: "Scanner de Divergences Multi-Oscillateurs (Positives / Négatives & Cachées)",
+    fields: [
+      { type: "boolean", field: "showRegularBull", label: "Div. positive régulière (↑)" },
+      { type: "boolean", field: "showRegularBear", label: "Div. négative régulière (↓)" },
+      { type: "boolean", field: "showHiddenBull", label: "Div. positive cachée (H+)" },
+      { type: "boolean", field: "showHiddenBear", label: "Div. négative cachée (H-)" },
+      { type: "select", field: "oscillatorScope", label: "Oscillateurs scannés", options: DIVERGENCE_OSCILLATOR_SCOPES },
+      { field: "minConfluence", label: "Confluence min.", min: 1, max: 6, step: 1 },
+      { type: "select", field: "pivotSource", label: "Source pivots prix", options: ["High/Low", "Close"] },
+      { field: "pivotLeft", label: "Barres gauche", min: 2, max: 25, step: 1 },
+      { field: "pivotRight", label: "Confirmation droite", min: 1, max: 15, step: 1 },
+      { field: "maxLookbackBars", label: "Écart max (barres)", min: 15, max: 150, step: 5 },
+      { type: "boolean", field: "checkLineOfSight", label: "Sans cassure de droite" },
+      { type: "boolean", field: "extremeZoneOnly", label: "Zones extrêmes seules" },
+      { type: "boolean", field: "drawOnOscillators", label: "Tracer sur sous-panneaux" },
+      { field: "maxDisplayed", label: "Max figures tracées", min: 1, max: 40, step: 1 },
     ],
   },
   ichimoku: {
@@ -991,6 +1063,14 @@ export const INDICATOR_PARAM_DEFS: Record<
   },
   willr: { title: "Williams %R", fields: [{ field: "period", label: "Période", min: 2, max: 100, step: 1 }] },
   cci: { title: "CCI", fields: [{ field: "period", label: "Période", min: 2, max: 200, step: 1 }] },
+  mfi: {
+    title: "MFI — Money Flow Index (RSI pondéré par les volumes)",
+    fields: [
+      { field: "period", label: "Période", min: 2, max: 100, step: 1 },
+      { field: "overbought", label: "Surachat", min: 55, max: 95, step: 1 },
+      { field: "oversold", label: "Survente", min: 5, max: 45, step: 1 },
+    ],
+  },
   roc: { title: "ROC (%)", fields: [{ field: "period", label: "Période", min: 1, max: 200, step: 1 }] },
   atr: { title: "ATR", fields: [{ field: "period", label: "Période", min: 2, max: 100, step: 1 }] },
   adx: { title: "ADX / +DI / -DI", fields: [{ field: "period", label: "Période", min: 2, max: 100, step: 1 }] },
@@ -1031,6 +1111,8 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `Chandeliers (${params.candlestick_patterns.engine === "Hybrid" ? "Hybride" : params.candlestick_patterns.engine === "Pine (repo32)" ? "Pine" : "TI"})`;
     case "buy_levels":
       return `Zones d'achat & Stop ATR (${params.buy_levels.atrStopMult}×)`;
+    case "divergences":
+      return `Divergences (${params.divergences.pivotLeft}/${params.divergences.pivotRight}${params.divergences.minConfluence > 1 ? `, ≥${params.divergences.minConfluence}` : ""})`;
     case "ichimoku":
       return `Ichimoku (${params.ichimoku.tenkanPeriod},${params.ichimoku.kijunPeriod},${params.ichimoku.senkouBPeriod})`;
     case "supertrend":
@@ -1083,6 +1165,8 @@ export function formatIndicatorLabel(key: IndicatorKey, params: IndicatorParamsM
       return `Williams %R (${params.willr.period})`;
     case "cci":
       return `CCI ${params.cci.period}`;
+    case "mfi":
+      return `MFI ${params.mfi.period}`;
     case "roc":
       return `ROC ${params.roc.period}`;
     case "atr":

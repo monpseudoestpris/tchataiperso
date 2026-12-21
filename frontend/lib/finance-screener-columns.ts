@@ -321,6 +321,16 @@ export function shortColumnHeader(colKey: string, meta?: ScreenerFieldMeta): str
   if (colKey === "pocket_pivot_signal") return "Pocket Piv.";
   if (colKey === "episodic_pivot_signal") return "Episodic Piv.";
   if (colKey === "gap_open_pct") return "Gap 1J";
+  if (colKey === "mfi_14") return "MFI (14)";
+  if (colKey === "rsi_div") return "Div. RSI";
+  if (colKey === "macd_div") return "Div. MACD";
+  if (colKey === "stoch_div") return "Div. Stoch";
+  if (colKey === "cci_div") return "Div. CCI";
+  if (colKey === "mfi_div") return "Div. MFI";
+  if (colKey === "obv_div") return "Div. OBV";
+  if (colKey === "isopressure_div") return "Div. IsoP20";
+  if (colKey === "div_bull_count") return "Confl. Div+";
+  if (colKey === "div_bear_count") return "Confl. Div−";
   if (!meta) return colKey.replace(/^score:/, "");
   return meta.label
     .replace(/^US · /, "")
@@ -454,6 +464,56 @@ export function formatScreenerCellValue(
   if (colKey === "fs_score_10") {
     const tone = val >= 8 ? "badgePos" : val <= 3 ? "badgeNeg" : "badgeNeutral";
     return { text: `${val.toFixed(0)}/10`, tone, title: "FS-Score Alpha Architect sur 10" };
+  }
+  if (colKey === "div_bull_count") {
+    const n = Math.round(val);
+    if (n <= 0) return { text: "—", tone: "plain" };
+    return {
+      text: `${n} osc. ↑`,
+      tone: n >= 2 ? "badgePos" : "pos",
+      title: `${n} oscillateur(s) en divergence positive régulière simultanée`,
+    };
+  }
+  if (colKey === "div_bear_count") {
+    const n = Math.round(val);
+    if (n <= 0) return { text: "—", tone: "plain" };
+    return {
+      text: `${n} osc. ↓`,
+      tone: n >= 2 ? "badgeNeg" : "neg",
+      title: `${n} oscillateur(s) en divergence négative régulière simultanée`,
+    };
+  }
+  if (colKey.endsWith("_div")) {
+    const sig = Math.round(val);
+    if (sig >= 2) {
+      return {
+        text: "Div+ Rég.",
+        tone: "badgePos",
+        title: "Divergence positive régulière (Prix Lower Low, Oscillateur Higher Low)",
+      };
+    }
+    if (sig === 1) {
+      return {
+        text: "Div+ Cach.",
+        tone: "pos",
+        title: "Divergence positive cachée de continuation (Prix Higher Low, Oscillateur Lower Low)",
+      };
+    }
+    if (sig === -1) {
+      return {
+        text: "Div− Cach.",
+        tone: "neg",
+        title: "Divergence négative cachée de continuation (Prix Lower High, Oscillateur Higher High)",
+      };
+    }
+    if (sig <= -2) {
+      return {
+        text: "Div− Rég.",
+        tone: "badgeNeg",
+        title: "Divergence négative régulière (Prix Higher High, Oscillateur Lower High)",
+      };
+    }
+    return { text: "—", tone: "plain" };
   }
 
   if (meta?.type === "signal") {
@@ -658,6 +718,7 @@ export const DEFAULT_ASC_SORT_KEYS: ReadonlySet<string> = new Set([
   "symbol",
   "name",
   "rsi_14",
+  "mfi_14",
   "pe_ttm",
   "pe_forward",
   "peg_ratio",

@@ -11,6 +11,7 @@ import {
   cci,
   ema,
   macd,
+  mfi,
   obv,
   parabolicSar,
   roc,
@@ -21,6 +22,13 @@ import {
   williamsR,
   type Num,
 } from "@/lib/indicators";
+import {
+  buildCausalDivergenceSeries,
+  SIGNAL_BEAR_HIDDEN,
+  SIGNAL_BEAR_REGULAR,
+  SIGNAL_BULL_HIDDEN,
+  SIGNAL_BULL_REGULAR,
+} from "@/lib/indicators-divergences";
 
 export type CustomIndicatorPreset = {
   id: string;
@@ -121,6 +129,17 @@ export const CUSTOM_INDICATOR_PRESETS: CustomIndicatorPreset[] = [
       { value: 0, color: "#10b981" },
     ],
     description: "Position relative du cours dans les bandes de Bollinger (0 à 100 %)",
+  },
+  {
+    id: "rsi_macd_div",
+    label: "Divergences RSI + MACD",
+    name: "Confluence Div RSI+MACD",
+    formula: "divergence(rsi(close, 14), 5, 2) + divergence(macd_hist(close, 12, 26, 9), 5, 2)",
+    pane: "oscillator",
+    series_type: "histogram",
+    color: "#10b981",
+    guide_lines: [{ value: 0, color: "#94a3b8" }],
+    description: "Somme causale des signaux de divergence RSI(14) et MACD Histogramme (+2/+1/0/-1/-2)",
   },
 ];
 
@@ -614,6 +633,38 @@ export function evaluateCustomIndicator(formula: string, bars: EodBar[]): Num[] 
             return adx(highs, lows, closes, asInteger(args[0], 14)).minusDi;
           case "obv":
             return obv(closes, volumes);
+          case "mfi": {
+            const per = asInteger(args[0], 14);
+            return volumes.some(v => v > 0) ? mfi(highs, lows, closes, volumes, per) : new Array<Num>(n).fill(null);
+          }
+          case "divergence":
+          case "bull_div":
+          case "bear_div":
+          case "hidden_bull_div":
+          case "hidden_bear_div": {
+            const oscSeries = srcOrClose(0);
+            const left = asInteger(args[1], 5, 1, 50);
+            const right = asInteger(args[2], 2, 1, 30);
+            const hold = asInteger(args[3], 1, 1, 20);
+            const causal = buildCausalDivergenceSeries(
+              highs,
+              lows,
+              closes,
+              oscSeries,
+              { pivotLeft: left, pivotRight: right, includeHidden: true },
+              hold,
+            );
+            if (node.name === "divergence") return causal;
+            const targetSig =
+              node.name === "bull_div"
+                ? SIGNAL_BULL_REGULAR
+                : node.name === "bear_div"
+                  ? SIGNAL_BEAR_REGULAR
+                  : node.name === "hidden_bull_div"
+                    ? SIGNAL_BULL_HIDDEN
+                    : SIGNAL_BEAR_HIDDEN;
+            return causal.map(v => (v == null ? null : v === targetSig ? 1 : 0));
+          }
           case "vwap":
             return vwap(highs, lows, closes, volumes, sessionKeys);
           case "sar":

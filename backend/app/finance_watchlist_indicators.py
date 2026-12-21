@@ -78,6 +78,7 @@ _TECHNICAL_INDICATOR_KEYS: tuple[str, ...] = (
     "boll_width_pct",
     "adx_14",
     "stoch_k",
+    "mfi_14",
     "atr_pct",
     "roc_12",
     "supertrend_dir",
@@ -91,6 +92,15 @@ _TECHNICAL_INDICATOR_KEYS: tuple[str, ...] = (
     "isopressure_20_50_dir",
     "isopressure_20_50_cross",
     "isopressure_5_20_cross",
+    "rsi_div",
+    "macd_div",
+    "stoch_div",
+    "cci_div",
+    "mfi_div",
+    "obv_div",
+    "isopressure_div",
+    "div_bull_count",
+    "div_bear_count",
 )
 
 _SNAPSHOT_TECH_FALLBACK: frozenset[str] = frozenset(
@@ -264,7 +274,8 @@ def enrich_watchlist_items_with_indicators(
         # Si aucun indicateur technique n'est présent (titre non encore indexé dans le screener),
         # calculer à la volée depuis les barres EOD locales de l'entrepôt.
         has_any_tech = any(indicators.get(k) is not None for k in ("rsi_14", "sma20", "isopressure_p20"))
-        if not has_any_tech and db_path.exists() and cands:
+        needs_div_hydrate = has_any_tech and indicators.get("rsi_div") is None and indicators.get("rsi_14") is not None
+        if (not has_any_tech or needs_div_hydrate) and db_path.exists() and cands:
             bars: list[dict[str, Any]] = []
             for cand in cands:
                 bars = get_stored_eod_bars(db_path, cand, limit=600)

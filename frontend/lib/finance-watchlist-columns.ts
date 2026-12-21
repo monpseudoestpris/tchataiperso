@@ -21,6 +21,8 @@ export type WatchlistColumnFormat =
   | "signal_dir"
   | "signal_cross"
   | "signal_sma"
+  | "signal_div"
+  | "div_count"
   | "sparkline"
   | "text";
 
@@ -740,6 +742,126 @@ export const WATCHLIST_COLUMN_CATALOG: readonly WatchlistColumnDef[] = [
     sortable: true,
     align: "right",
   },
+  {
+    key: "mfi_14",
+    label: "Money Flow Index (14)",
+    shortLabel: "MFI 14",
+    category: "technical",
+    format: "index",
+    description: "RSI pondéré par les volumes (< 20 survente flux, > 80 surachat flux)",
+    supportsTimeframe: true,
+    termKey: "mfi",
+    sortable: true,
+    align: "right",
+  },
+  {
+    key: "div_bull_count",
+    label: "Confluence Divergences Positives",
+    shortLabel: "Confl. Div+",
+    category: "technical",
+    format: "div_count",
+    description: "Nombre d'oscillateurs (0..7) en divergence positive régulière simultanée",
+    supportsTimeframe: true,
+    termKey: "div_bull_count",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "div_bear_count",
+    label: "Confluence Divergences Négatives",
+    shortLabel: "Confl. Div−",
+    category: "technical",
+    format: "div_count",
+    description: "Nombre d'oscillateurs (0..7) en divergence négative régulière simultanée",
+    supportsTimeframe: true,
+    termKey: "div_bear_count",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "rsi_div",
+    label: "Divergence RSI (14)",
+    shortLabel: "Div. RSI",
+    category: "technical",
+    format: "signal_div",
+    description: "Divergence confirmée récente entre le cours et le RSI 14",
+    supportsTimeframe: true,
+    termKey: "rsi_div",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "macd_div",
+    label: "Divergence MACD",
+    shortLabel: "Div. MACD",
+    category: "technical",
+    format: "signal_div",
+    description: "Divergence confirmée récente entre le cours et l'histogramme MACD",
+    supportsTimeframe: true,
+    termKey: "macd_div",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "stoch_div",
+    label: "Divergence Stochastique %K",
+    shortLabel: "Div. Stoch",
+    category: "technical",
+    format: "signal_div",
+    description: "Divergence confirmée récente entre le cours et le Stochastique %K",
+    supportsTimeframe: true,
+    termKey: "stoch_div",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "cci_div",
+    label: "Divergence CCI (20)",
+    shortLabel: "Div. CCI",
+    category: "technical",
+    format: "signal_div",
+    description: "Divergence confirmée récente entre le cours et le CCI 20",
+    supportsTimeframe: true,
+    termKey: "cci_div",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "mfi_div",
+    label: "Divergence Flux MFI (14)",
+    shortLabel: "Div. MFI",
+    category: "technical",
+    format: "signal_div",
+    description: "Divergence confirmée récente entre le cours et le Money Flow Index 14",
+    supportsTimeframe: true,
+    termKey: "mfi_div",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "obv_div",
+    label: "Divergence Volumes OBV",
+    shortLabel: "Div. OBV",
+    category: "technical",
+    format: "signal_div",
+    description: "Divergence confirmée récente entre le cours et l'On-Balance Volume",
+    supportsTimeframe: true,
+    termKey: "obv_div",
+    sortable: true,
+    align: "center",
+  },
+  {
+    key: "isopressure_div",
+    label: "Divergence IsoPressure 20",
+    shortLabel: "Div. IsoP20",
+    category: "technical",
+    format: "signal_div",
+    description: "Divergence confirmée récente entre le cours et IsoPressure 20",
+    supportsTimeframe: true,
+    termKey: "isopressure_div",
+    sortable: true,
+    align: "center",
+  },
 
   // Informations
   {
@@ -953,6 +1075,12 @@ export function formatWatchlistCellValue(
   if (!Number.isFinite(num)) {
     return { text: "—", tone: "neutral" };
   }
+  if (colId === "mfi_14") {
+    return {
+      text: num.toFixed(1),
+      tone: num <= 20 ? "up" : num >= 80 ? "down" : "neutral",
+    };
+  }
 
   switch (col.format) {
     case "price":
@@ -1022,6 +1150,24 @@ export function formatWatchlistCellValue(
       if (num <= -2) return { text: "Death X", tone: "down", pill: true };
       if (num === -1) return { text: "50 < 200", tone: "down", pill: true };
       return { text: "—", tone: "neutral" };
+    }
+    case "signal_div": {
+      const sig = Math.round(num);
+      if (sig >= 2) return { text: "Div+ Rég.", tone: "up", pill: true };
+      if (sig === 1) return { text: "Div+ Cach.", tone: "up", pill: false };
+      if (sig === -1) return { text: "Div− Cach.", tone: "down", pill: false };
+      if (sig <= -2) return { text: "Div− Rég.", tone: "down", pill: true };
+      return { text: "—", tone: "neutral" };
+    }
+    case "div_count": {
+      const cnt = Math.round(num);
+      if (cnt <= 0) return { text: "—", tone: "neutral" };
+      const isBull = colId === "div_bull_count";
+      return {
+        text: `${cnt} osc. ${isBull ? "↑" : "↓"}`,
+        tone: isBull ? "up" : "down",
+        pill: cnt >= 2,
+      };
     }
     default:
       return { text: num.toFixed(2), tone: "neutral" };

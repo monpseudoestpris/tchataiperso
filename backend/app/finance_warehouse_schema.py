@@ -80,6 +80,27 @@ def apply_warehouse_additive_migrations(conn: sqlite3.Connection) -> None:
     ):
         conn.execute(idx_sql)
 
+    tech_cols = _table_columns(conn, "finance_screener_technicals")
+    if tech_cols:
+        for col_name, col_type in (
+            ("mfi_14", "REAL"),
+            ("rsi_div", "INTEGER"),
+            ("macd_div", "INTEGER"),
+            ("stoch_div", "INTEGER"),
+            ("cci_div", "INTEGER"),
+            ("mfi_div", "INTEGER"),
+            ("obv_div", "INTEGER"),
+            ("isopressure_div", "INTEGER"),
+            ("div_bull_count", "INTEGER"),
+            ("div_bear_count", "INTEGER"),
+        ):
+            if col_name not in tech_cols:
+                conn.execute(f"ALTER TABLE finance_screener_technicals ADD COLUMN {col_name} {col_type}")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fin_scr_tech_tf_div "
+            "ON finance_screener_technicals (timeframe, rsi_div, div_bull_count, div_bear_count)"
+        )
+
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS finance_manager_13f_holdings (

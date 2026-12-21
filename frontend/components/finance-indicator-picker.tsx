@@ -59,6 +59,7 @@ const OVERLAY_GROUPS: GroupDef[] = [
     id: "trend_pro",
     label: "Tendances, S/R & Signaux Pro",
     items: [
+      "divergences",
       "ichimoku",
       "supertrend",
       "supertrend_plus",
@@ -80,7 +81,7 @@ const OSCILLATOR_GROUPS: GroupDef[] = [
   {
     id: "osc_quant",
     label: "Volatilité, Force Relative & Flux",
-    items: ["mansfield", "atr_ratio", "frog_id", "amihud", "atr", "adx", "obv"],
+    items: ["mfi", "obv", "mansfield", "atr_ratio", "frog_id", "amihud", "atr", "adx"],
   },
 ];
 
@@ -275,7 +276,7 @@ export function FinanceIndicatorPicker({
                   className={styles.searchInput}
                   value={query}
                   onChange={e => setQuery(e.target.value)}
-                  placeholder="Rechercher (SMC, Patterns, Chandeliers, Keltner, RSI…)"
+                  placeholder="Rechercher (Divergences, Ichimoku, SMC, MFI, RSI…)"
                   aria-label="Rechercher un indicateur"
                 />
                 {query && (
