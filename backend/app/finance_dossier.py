@@ -16,12 +16,15 @@ Agrège les données EODHD (prioritaire) et Yahoo Finance (backup) stockées dan
 from __future__ import annotations
 
 import asyncio
+import copy
 import datetime
 import json
 import logging
 import math
 import statistics
+import threading
 import urllib.parse
+from collections import OrderedDict
 from typing import Any
 
 import httpx
@@ -62,7 +65,14 @@ from .finance_intrinsic import (
 )
 from .finance_scores import compute_uncle_stock_scores
 from .finance_uncle_stock_catalog import compute_uncle_stock_catalog
-from .finance_news import _deduplicate_articles, fetch_eodhd_news, fetch_yahoo_symbol_news
+from .finance_news import (
+    compute_stock_news_opinion,
+    enrich_news_items_with_sentiment_labels,
+    fetch_eodhd_news,
+    fetch_yahoo_symbol_news,
+    load_stored_news_snapshot,
+    merge_stored_news_items,
+)
 from .finance_provider import (
     fetch_eodhd_fundamentals_json,
     get_unified_financial_statements,
@@ -1496,36 +1506,23 @@ async def _sync_dossier_news(
     refresh: bool,
     cache_only: bool = False,
 ) -> dict[str, Any]:
-    """Récupère les actualités boursières (EODHD prioritaire + Yahoo backup) avec cache BDD 6h."""
-    news_ttl = None if cache_only else min(max(300, ttl_seconds), 6 * 3600)
+    """Récupère les actualités boursières (Cache-First persistant SQLite, fusion sur refresh)."""
+    del ttl_seconds  # Stockage persistant : on conserve les dépêches jusqu'à refresh explicite.
     prefer_eod = bool(eod_key and not settings.demo_mode)
-    cached = (
-        None
-        if refresh
-        else (
-            get_snapshot(db_path, canonical, "news", provider="eodhd", max_age_seconds=news_ttl, include_raw=False)
-            if prefer_eod
-            else get_snapshot(db_path, canonical, "news", max_age_seconds=news_ttl, include_raw=False)
-        )
-    )
-    if cached and isinstance(cached.get("normalized"), dict):
-        norm = cached["normalized"]
+    stored = load_stored_news_snapshot(db_path, (canonical,), prefer_eod=prefer_eod)
+    existing_items: list[dict[str, Any]] = []
+    if stored and isinstance(stored.get("normalized"), dict):
+        existing_items = list(stored["normalized"].get("items") or [])
+
+    if not refresh and stored and existing_items:
+        norm = stored["normalized"]
         return {
             "source": norm.get("source") or "EOD Historical Data",
             "provider": norm.get("provider") or "eodhd",
-            "updated_at": cached.get("updated_at"),
-            "items": norm.get("items") or [],
+            "updated_at": stored.get("updated_at"),
+            "items": existing_items,
         }
     if cache_only:
-        any_cached = get_snapshot(db_path, canonical, "news", max_age_seconds=None, include_raw=False)
-        if any_cached and isinstance(any_cached.get("normalized"), dict):
-            norm = any_cached["normalized"]
-            return {
-                "source": norm.get("source") or "EOD Historical Data",
-                "provider": norm.get("provider") or "eodhd",
-                "updated_at": any_cached.get("updated_at"),
-                "items": norm.get("items") or [],
-            }
         return {"source": "EOD Historical Data", "provider": "eodhd", "updated_at": None, "items": []}
 
     items: list[dict[str, Any]] = []
@@ -1554,27 +1551,24 @@ async def _sync_dossier_news(
                 provider = "yahoo_finance"
                 source_label = "Yahoo Finance"
 
-    items = _deduplicate_articles(items, limit=15)
-    if not items:
-        any_cached = get_snapshot(db_path, canonical, "news", max_age_seconds=None, include_raw=False)
-        if any_cached and isinstance(any_cached.get("normalized"), dict):
-            norm = any_cached["normalized"]
-            prev_items = norm.get("items") or []
-            if prev_items:
-                return {
-                    "source": norm.get("source") or "EOD Historical Data",
-                    "provider": norm.get("provider") or "eodhd",
-                    "updated_at": any_cached.get("updated_at"),
-                    "items": prev_items,
-                }
+    merged_items = merge_stored_news_items(items, existing_items, limit=30) if items else []
+    if not merged_items:
+        if stored and existing_items:
+            norm = stored["normalized"]
+            return {
+                "source": norm.get("source") or "EOD Historical Data",
+                "provider": norm.get("provider") or "eodhd",
+                "updated_at": stored.get("updated_at"),
+                "items": existing_items,
+            }
         return {"source": source_label, "provider": provider, "updated_at": None, "items": []}
-    normalized = {"source": source_label, "provider": provider, "items": items}
-    save_snapshot(db_path, canonical, provider, "news", items, normalized)
+    normalized = {"source": source_label, "provider": provider, "items": merged_items}
+    save_snapshot(db_path, canonical, provider, "news", merged_items, normalized)
     return {
         "source": source_label,
         "provider": provider,
         "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "items": items,
+        "items": merged_items,
     }
 
 
@@ -1608,15 +1602,21 @@ async def _sync_eodhd_extras(
         snap = get_snapshot(db_path, sym, snap_type, max_age_seconds=age_sec, include_raw=False)
         return snap.get("normalized") if snap else None
 
+    def _is_empty_marker(val: Any) -> bool:
+        return isinstance(val, dict) and val.get("_empty") is True
+
+    def _unwrap_optional(val: Any) -> dict[str, Any] | None:
+        return val if isinstance(val, dict) and not _is_empty_marker(val) else None
+
     if cache_only or not eod_key:
         from .finance_earnings_calendar import load_symbol_earnings_calendar
         from .finance_insiders import load_symbol_insider_transactions
 
-        c_sent = _cached(canonical, "sentiments", None)
-        c_mcap = _cached(canonical, "historical_mcap", None)
+        c_sent = _unwrap_optional(_cached(canonical, "sentiments", None))
+        c_mcap = _unwrap_optional(_cached(canonical, "historical_mcap", None))
         c_cal = _cached(canonical, "earnings_calendar", None)
         c_ins = _cached(canonical, "insider_transactions", None)
-        c_macro = _cached(macro_sym, "macro_context", None)
+        c_macro = _unwrap_optional(_cached(macro_sym, "macro_context", None))
 
         cal_items: list[Any] = []
         if isinstance(c_cal, dict) and isinstance(c_cal.get("items"), list):
@@ -1635,20 +1635,22 @@ async def _sync_eodhd_extras(
             ins_items = load_symbol_insider_transactions(db_path, eod_t) or []
 
         return {
-            "sentiments": c_sent if isinstance(c_sent, dict) else None,
-            "historical_mcap": c_mcap if isinstance(c_mcap, dict) else None,
+            "sentiments": c_sent,
+            "historical_mcap": c_mcap,
             "earnings_calendar": cal_items,
             "insider_transactions": ins_items,
-            "macro_context": c_macro if isinstance(c_macro, dict) else None,
+            "macro_context": c_macro,
         }
 
-    c_sent = _cached(canonical, "sentiments", min(ttl_seconds, 6 * 3600))
+    c_sent = _cached(canonical, "sentiments", max(ttl_seconds, 24 * 3600))
     c_mcap = _cached(canonical, "historical_mcap", max(ttl_seconds, 24 * 3600))
-    c_cal = _cached(canonical, "earnings_calendar", min(ttl_seconds, 6 * 3600))
-    c_ins = _cached(canonical, "insider_transactions", min(ttl_seconds, 12 * 3600))
+    c_cal = _cached(canonical, "earnings_calendar", max(ttl_seconds, 12 * 3600))
+    c_ins = _cached(canonical, "insider_transactions", max(ttl_seconds, 12 * 3600))
     c_macro = _cached(macro_sym, "macro_context", max(ttl_seconds, 24 * 3600))
 
     async def _get_sent():
+        if _is_empty_marker(c_sent):
+            return None
         if isinstance(c_sent, dict):
             return c_sent
         res = await fetch_eodhd_sentiments(eod_t, eod_key)
@@ -1656,9 +1658,15 @@ async def _sync_eodhd_extras(
             save_snapshot(db_path, canonical, "eodhd", "sentiments", res, res)
             return res
         stale = get_snapshot(db_path, canonical, "sentiments", max_age_seconds=None, include_raw=False)
-        return stale.get("normalized") if (stale and isinstance(stale.get("normalized"), dict)) else None
+        stale_val = _unwrap_optional(stale.get("normalized") if stale else None)
+        if stale_val is not None:
+            return stale_val
+        save_snapshot(db_path, canonical, "eodhd", "sentiments", {"_empty": True}, {"_empty": True})
+        return None
 
     async def _get_mcap():
+        if _is_empty_marker(c_mcap):
+            return None
         if isinstance(c_mcap, dict):
             return c_mcap
         res = await fetch_eodhd_historical_mcap(eod_t, eod_key)
@@ -1666,7 +1674,11 @@ async def _sync_eodhd_extras(
             save_snapshot(db_path, canonical, "eodhd", "historical_mcap", res, res)
             return res
         stale = get_snapshot(db_path, canonical, "historical_mcap", max_age_seconds=None, include_raw=False)
-        return stale.get("normalized") if (stale and isinstance(stale.get("normalized"), dict)) else None
+        stale_val = _unwrap_optional(stale.get("normalized") if stale else None)
+        if stale_val is not None:
+            return stale_val
+        save_snapshot(db_path, canonical, "eodhd", "historical_mcap", {"_empty": True}, {"_empty": True})
+        return None
 
     async def _get_cal():
         if isinstance(c_cal, dict):
@@ -1711,6 +1723,8 @@ async def _sync_eodhd_extras(
         return []
 
     async def _get_macro():
+        if _is_empty_marker(c_macro):
+            return None
         if isinstance(c_macro, dict):
             return c_macro
         res = await fetch_eodhd_macro_context(country_iso3, eod_key)
@@ -1718,7 +1732,11 @@ async def _sync_eodhd_extras(
             save_snapshot(db_path, macro_sym, "eodhd", "macro_context", res, res)
             return res
         stale = get_snapshot(db_path, macro_sym, "macro_context", max_age_seconds=None, include_raw=False)
-        return stale.get("normalized") if (stale and isinstance(stale.get("normalized"), dict)) else None
+        stale_val = _unwrap_optional(stale.get("normalized") if stale else None)
+        if stale_val is not None:
+            return stale_val
+        save_snapshot(db_path, macro_sym, "eodhd", "macro_context", {"_empty": True}, {"_empty": True})
+        return None
 
     sentiments, historical_mcap, earnings_calendar, insider_tx, macro_ctx = await asyncio.gather(
         _get_sent(), _get_mcap(), _get_cal(), _get_ins(), _get_macro()
@@ -1743,6 +1761,17 @@ def _fundamentals_schedule_safe(db_path: Any, canonical: str) -> dict[str, Any] 
         return None
 
 
+_DOSSIER_MEM_CACHE_LOCK = threading.Lock()
+_DOSSIER_MEM_CACHE: OrderedDict[tuple[str, str, str, bool], tuple[tuple[int, ...], dict[str, Any]]] = OrderedDict()
+_DOSSIER_MEM_CACHE_MAX = 32
+
+
+def clear_dossier_memory_cache() -> None:
+    """Vide le cache mémoire même-jour des dossiers (utile pour les tests)."""
+    with _DOSSIER_MEM_CACHE_LOCK:
+        _DOSSIER_MEM_CACHE.clear()
+
+
 async def get_financial_dossier(
     settings: Settings,
     symbol: str,
@@ -1751,6 +1780,7 @@ async def get_financial_dossier(
 ) -> dict[str, Any]:
     """Construit le dossier complet d'une valeur (EODHD prioritaire + cache BDD + backup Yahoo)."""
     db_path = warehouse_db_path(settings)
+    from .finance_warehouse_fast_queries import _compute_db_stamp
     from .offline_mode import is_offline_mode
 
     offline = is_offline_mode(settings)
@@ -1758,6 +1788,17 @@ async def get_financial_dossier(
         refresh = False
     clean_sym = symbol.strip()
     canonical = resolve_canonical_symbol(db_path, clean_sym)
+    today_iso = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    cache_key = (str(db_path), canonical, today_iso, offline)
+
+    pre_stamp: tuple[int, ...] | None = None
+    if not refresh and not settings.demo_mode and db_path.exists():
+        pre_stamp = _compute_db_stamp(db_path)
+        with _DOSSIER_MEM_CACHE_LOCK:
+            hit = _DOSSIER_MEM_CACHE.get(cache_key)
+            if hit is not None and hit[0] == pre_stamp:
+                _DOSSIER_MEM_CACHE.move_to_end(cache_key)
+                return copy.deepcopy(hit[1])
     ttl_seconds = max(60, int(settings.finance_fundamentals_ttl_hours) * 3600)
     non_blocking = bool((background_sync or offline) and not refresh)
     bg_stale_parts: set[str] = set()
@@ -2060,6 +2101,11 @@ async def get_financial_dossier(
 
     if eod_extras.get("sentiments"):
         news_payload["sentiment_summary"] = eod_extras["sentiments"]
+    news_payload["items"] = enrich_news_items_with_sentiment_labels(news_payload.get("items") or [])
+    news_payload["opinion"] = compute_stock_news_opinion(
+        news_payload["items"],
+        news_payload.get("sentiment_summary"),
+    )
 
     extra_insiders = eod_extras.get("insider_transactions") or []
     if extra_insiders:
@@ -2344,6 +2390,18 @@ async def get_financial_dossier(
                 state="fresh",
                 syncing=False,
             )
+
+    sync_meta = dossier_payload.get("sync_status")
+    is_syncing = isinstance(sync_meta, dict) and bool(sync_meta.get("syncing"))
+    if not settings.demo_mode and not is_syncing and db_path.exists():
+        post_stamp = _compute_db_stamp(db_path)
+        final_key = (str(db_path), canonical, today_iso, offline)
+        with _DOSSIER_MEM_CACHE_LOCK:
+            _DOSSIER_MEM_CACHE[final_key] = (post_stamp, copy.deepcopy(dossier_payload))
+            _DOSSIER_MEM_CACHE.move_to_end(final_key)
+            while len(_DOSSIER_MEM_CACHE) > _DOSSIER_MEM_CACHE_MAX:
+                _DOSSIER_MEM_CACHE.popitem(last=False)
+
     return dossier_payload
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
+import math
+import re
 import urllib.parse
 from typing import Any
 
@@ -21,6 +23,250 @@ _YAHOO_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 )
+
+_MAX_STORED_NEWS_ITEMS = 30
+
+_POSITIVE_LEXICON_RE = re.compile(
+    r"\b("
+    r"beat|beats|beating|surge|surges|surged|soar|soars|rally|rallies|jump|jumps|"
+    r"upgrade|upgrades|upgraded|outperform|overweight|bullish|record|strong|robust|"
+    r"growth|profit|profits|profitable|dividend\s+hike|raises?\s+guidance|raised?\s+outlook|"
+    r"buyback|repurchase|acquisition|expansion|approval|approved|breakthrough|momentum|"
+    r"hausse|bondit|progresse|dépasse|depasse|relève|releve|objectif\s+relevé|objectif\s+releve|"
+    r"bénéfice|benefice|croissance|solide|solides|record|dividende\s+en\s+hausse|"
+    r"rachat\s+d'actions|contrat|approbation|recommandation\s+à\s+l'achat|achat\s+fort|surperformance"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_NEGATIVE_LEXICON_RE = re.compile(
+    r"\b("
+    r"miss|misses|missed|plunge|plunges|plunged|slump|slumps|tumble|tumbles|drop|drops|fall|falls|"
+    r"downgrade|downgrades|downgraded|underperform|underweight|bearish|weak|loss|losses|"
+    r"lawsuit|sued|probe|investigation|antitrust|fine|fined|penalty|recall|"
+    r"cuts?\s+guidance|cut\s+outlook|warning|profit\s+warning|layoffs|bankruptcy|default|debt\s+crisis|"
+    r"chute|baisse|recule|recul|plonge|avertissement|dégrade|degrade|dégradé|degradee|"
+    r"perte|pertes|procès|proces|enquête|enquete|amende|abaisse|abaissement|sous-performance|"
+    r"licenciements|faillite|défaut|defaut|ralentissement|déçoit|decoit|décevant|decevant"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_TREND_LABELS: dict[str, str] = {
+    "positive": "Tendance positive",
+    "neutral": "Tendance neutre",
+    "negative": "Tendance négative",
+}
+
+
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        fval = float(value)
+        if math.isfinite(fval):
+            return fval
+    return None
+
+
+def classify_news_article_sentiment(article: dict[str, Any]) -> tuple[str, float | None, str]:
+    """Classe une dépêche en `positive | neutral | negative`.
+
+    Retourne `(label, score, source)` où `source` vaut `"eodhd"` (polarité native),
+    `"lexical"` (repli lexical financier FR/EN) ou `"none"`.
+    """
+    sent = article.get("sentiment")
+    if isinstance(sent, dict):
+        pol = _finite_number(sent.get("polarity"))
+        if pol is not None:
+            if pol >= 0.15:
+                return "positive", pol, "eodhd"
+            if pol <= -0.15:
+                return "negative", pol, "eodhd"
+            return "neutral", pol, "eodhd"
+
+    text = f"{article.get('title') or ''} {article.get('snippet') or ''}".strip()
+    if not text:
+        return "neutral", None, "none"
+
+    pos_hits = len(_POSITIVE_LEXICON_RE.findall(text))
+    neg_hits = len(_NEGATIVE_LEXICON_RE.findall(text))
+    if pos_hits == 0 and neg_hits == 0:
+        return "neutral", 0.0, "lexical"
+    raw_score = (pos_hits - neg_hits) / max(1, pos_hits + neg_hits)
+    score = round(max(-1.0, min(1.0, raw_score * 0.6)), 3)
+    if pos_hits > neg_hits:
+        return "positive", score, "lexical"
+    if neg_hits > pos_hits:
+        return "negative", score, "lexical"
+    return "neutral", 0.0, "lexical"
+
+
+def enrich_news_items_with_sentiment_labels(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ajoute `sentiment_label` (`positive | neutral | negative`) sans muter les dicts source."""
+    enriched: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        label, _, _ = classify_news_article_sentiment(item)
+        copy_item = dict(item)
+        copy_item["sentiment_label"] = label
+        enriched.append(copy_item)
+    return enriched
+
+
+def compute_stock_news_opinion(
+    items: list[dict[str, Any]],
+    sentiment_summary: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Calcule un avis déterministe (`positive | neutral | negative`) et un score moyen sur les news."""
+    pos_c = 0
+    neg_c = 0
+    neu_c = 0
+    eod_pols: list[float] = []
+    all_scores: list[float] = []
+    sources_seen: set[str] = set()
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        label, score, src = classify_news_article_sentiment(item)
+        if label == "positive":
+            pos_c += 1
+        elif label == "negative":
+            neg_c += 1
+        else:
+            neu_c += 1
+        if src == "eodhd" and score is not None:
+            eod_pols.append(score)
+        if score is not None:
+            all_scores.append(score)
+        if src != "none":
+            sources_seen.add(src)
+
+    total = pos_c + neu_c + neg_c
+    avg_polarity = round(sum(eod_pols) / len(eod_pols), 3) if eod_pols else None
+    summary_avg = (
+        _finite_number(sentiment_summary.get("avg_normalized"))
+        if isinstance(sentiment_summary, dict)
+        else None
+    )
+
+    if total == 0:
+        if summary_avg is not None:
+            trend = "positive" if summary_avg >= 0.10 else "negative" if summary_avg <= -0.10 else "neutral"
+            sign = "+" if summary_avg >= 0 else ""
+            return {
+                "available": True,
+                "trend": trend,
+                "label": _TREND_LABELS[trend],
+                "summary": f"{_TREND_LABELS[trend]} d'après l'indice de sentiment 90j ({sign}{summary_avg:.3f}).",
+                "positive_count": 0,
+                "neutral_count": 0,
+                "negative_count": 0,
+                "total_count": 0,
+                "avg_score": round(summary_avg, 3),
+                "avg_polarity": None,
+                "signal_source": "sentiment_summary",
+            }
+        return {
+            "available": False,
+            "trend": "neutral",
+            "label": "Non disponible",
+            "summary": "Consensus et score moyen non disponibles (aucune actualité récente).",
+            "positive_count": 0,
+            "neutral_count": 0,
+            "negative_count": 0,
+            "total_count": 0,
+            "avg_score": None,
+            "avg_polarity": None,
+            "signal_source": "none",
+        }
+
+    if sources_seen == {"eodhd"}:
+        signal_source = "eodhd"
+    elif sources_seen == {"lexical"}:
+        signal_source = "lexical"
+    elif "eodhd" in sources_seen and "lexical" in sources_seen:
+        signal_source = "mixed"
+    else:
+        signal_source = "none"
+
+    if avg_polarity is not None:
+        avg_score: float | None = avg_polarity
+        if (avg_polarity >= 0.12 and pos_c >= neg_c) or (pos_c > neg_c and avg_polarity >= 0.05):
+            trend = "positive"
+        elif (avg_polarity <= -0.12 and neg_c >= pos_c) or (neg_c > pos_c and avg_polarity <= -0.05):
+            trend = "negative"
+        else:
+            trend = "neutral"
+    else:
+        avg_score = round(sum(all_scores) / len(all_scores), 3) if all_scores else summary_avg
+        net_ratio = (pos_c - neg_c) / total
+        if pos_c > neg_c and net_ratio >= 0.15:
+            trend = "positive"
+        elif neg_c > pos_c and net_ratio <= -0.15:
+            trend = "negative"
+        else:
+            trend = "neutral"
+
+    score_suffix = (
+        f" · score moyen {'+' if avg_score >= 0 else ''}{avg_score:.2f}"
+        if avg_score is not None
+        else ""
+    )
+    summary = (
+        f"{_TREND_LABELS[trend]} sur {total} dépêche(s) : "
+        f"{pos_c} positive(s), {neu_c} neutre(s), {neg_c} négative(s){score_suffix}."
+    )
+    return {
+        "available": True,
+        "trend": trend,
+        "label": _TREND_LABELS[trend],
+        "summary": summary,
+        "positive_count": pos_c,
+        "neutral_count": neu_c,
+        "negative_count": neg_c,
+        "total_count": total,
+        "avg_score": avg_score,
+        "avg_polarity": avg_polarity,
+        "signal_source": signal_source,
+    }
+
+
+def merge_stored_news_items(
+    fresh_items: list[dict[str, Any]],
+    existing_items: list[dict[str, Any]],
+    limit: int = _MAX_STORED_NEWS_ITEMS,
+) -> list[dict[str, Any]]:
+    """Fusionne les nouvelles dépêches avec celles déjà stockées sans perte (tri date desc)."""
+    merged = _deduplicate_articles([*fresh_items, *existing_items], limit=max(limit, len(fresh_items) + len(existing_items)))
+    merged.sort(key=lambda a: str(a.get("published_at") or ""), reverse=True)
+    return merged[:limit]
+
+
+def load_stored_news_snapshot(
+    db_path: Any,
+    symbols: tuple[str, ...],
+    *,
+    prefer_eod: bool = True,
+) -> dict[str, Any] | None:
+    """Charge le snapshot `news` déjà stocké en SQLite (tous providers, sans expiration)."""
+    from .finance_warehouse import get_snapshot
+
+    seen_syms: list[str] = []
+    for sym in symbols:
+        if sym and sym not in seen_syms:
+            seen_syms.append(sym)
+    for snap_sym in seen_syms:
+        cached = (
+            get_snapshot(db_path, snap_sym, "news", provider="eodhd", max_age_seconds=None, include_raw=False)
+            if prefer_eod
+            else None
+        ) or get_snapshot(db_path, snap_sym, "news", max_age_seconds=None, include_raw=False)
+        if cached and isinstance(cached.get("normalized"), dict):
+            norm = cached["normalized"]
+            if norm.get("items"):
+                return cached
+    return None
 
 
 async def fetch_eodhd_news(
@@ -397,7 +643,11 @@ async def get_cached_or_fetch_eodhd_news_feed(
     refresh: bool = False,
     limit: int = 20,
 ) -> dict[str, Any]:
-    """Retourne le fil brut des actualités EODHD (`/api/news`, avec sentiment & tags) mis en cache 6 h (repli Yahoo)."""
+    """Retourne le fil des actualités stocké en SQLite (Cache-First, 0 appel si déjà en base).
+
+    Sur `refresh=True`, récupère les dernières dépêches (EODHD prioritaire, repli Yahoo)
+    et les fusionne avec le cache existant pour conserver l'historique récent.
+    """
     from .finance_warehouse import (
         get_instrument_meta,
         get_snapshot,
@@ -408,12 +658,18 @@ async def get_cached_or_fetch_eodhd_news_feed(
 
     clean_sym = (symbol or "").strip().upper()
     if not clean_sym:
-        return {"source": "", "provider": "", "updated_at": None, "items": []}
+        return {
+            "source": "",
+            "provider": "",
+            "updated_at": None,
+            "items": [],
+            "sentiment_summary": None,
+            "opinion": compute_stock_news_opinion([], None),
+        }
 
     db_path = warehouse_db_path(settings)
     canonical = resolve_canonical_symbol(db_path, clean_sym)
     meta = get_instrument_meta(db_path, canonical)
-    news_ttl = min(max(300, int(settings.finance_fundamentals_ttl_hours) * 3600), 6 * 3600)
 
     eod_key = (
         settings.eod_historical_data_key.get_secret_value()
@@ -427,29 +683,39 @@ async def get_cached_or_fetch_eodhd_news_feed(
     if offline:
         refresh = False
 
-    if not refresh:
-        effective_ttl = None if offline else news_ttl
-        for snap_sym in (canonical, clean_sym):
-            cached = (
-                (
-                    get_snapshot(db_path, snap_sym, "news", provider="eodhd", max_age_seconds=effective_ttl, include_raw=False)
-                    or (get_snapshot(db_path, snap_sym, "news", max_age_seconds=None, include_raw=False) if offline else None)
-                )
-                if prefer_eod
-                else get_snapshot(db_path, snap_sym, "news", max_age_seconds=effective_ttl, include_raw=False)
-            )
-            if cached and isinstance(cached.get("normalized"), dict):
-                norm = cached["normalized"]
-                cached_items = norm.get("items") or []
-                if cached_items:
-                    return {
-                        "source": norm.get("source") or "EOD Historical Data",
-                        "provider": norm.get("provider") or "eodhd",
-                        "updated_at": cached.get("updated_at"),
-                        "items": cached_items[:limit],
-                    }
-        if offline:
-            return {"source": "", "provider": "", "updated_at": None, "items": []}
+    cached_sentiment_summary: dict[str, Any] | None = None
+    for snap_sym in (canonical, clean_sym):
+        sent_snap = get_snapshot(db_path, snap_sym, "sentiments", max_age_seconds=None, include_raw=False)
+        if sent_snap and isinstance(sent_snap.get("normalized"), dict):
+            cached_sentiment_summary = sent_snap["normalized"]
+            break
+
+    stored_snap = load_stored_news_snapshot(db_path, (canonical, clean_sym), prefer_eod=prefer_eod)
+    existing_items: list[dict[str, Any]] = []
+    if stored_snap and isinstance(stored_snap.get("normalized"), dict):
+        existing_items = list(stored_snap["normalized"].get("items") or [])
+
+    if not refresh and stored_snap and existing_items:
+        norm = stored_snap["normalized"]
+        sliced = enrich_news_items_with_sentiment_labels(existing_items[:limit])
+        return {
+            "source": norm.get("source") or "EOD Historical Data",
+            "provider": norm.get("provider") or "eodhd",
+            "updated_at": stored_snap.get("updated_at"),
+            "items": sliced,
+            "sentiment_summary": cached_sentiment_summary,
+            "opinion": compute_stock_news_opinion(sliced, cached_sentiment_summary),
+        }
+
+    if offline:
+        return {
+            "source": "",
+            "provider": "",
+            "updated_at": None,
+            "items": [],
+            "sentiment_summary": cached_sentiment_summary,
+            "opinion": compute_stock_news_opinion([], cached_sentiment_summary),
+        }
 
     items: list[dict[str, Any]] = []
     provider = "yahoo_finance"
@@ -503,33 +769,39 @@ async def get_cached_or_fetch_eodhd_news_feed(
         provider = "eodhd"
         source_label = "Démo EODHD"
 
-    items = _deduplicate_articles(items, limit=limit)
-    if not items and not settings.demo_mode:
-        for snap_sym in (canonical, clean_sym):
-            stale = get_snapshot(db_path, snap_sym, "news", max_age_seconds=None, include_raw=False)
-            if stale and isinstance(stale.get("normalized"), dict):
-                norm = stale["normalized"]
-                stale_items = norm.get("items") or []
-                if stale_items:
-                    return {
-                        "source": norm.get("source") or "EOD Historical Data",
-                        "provider": norm.get("provider") or "eodhd",
-                        "updated_at": stale.get("updated_at"),
-                        "items": stale_items[:limit],
-                    }
-    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     if items:
+        merged_items = merge_stored_news_items(items, existing_items, limit=max(limit, _MAX_STORED_NEWS_ITEMS))
+    else:
+        merged_items = []
+
+    if not merged_items and stored_snap and existing_items:
+        norm = stored_snap["normalized"]
+        sliced = enrich_news_items_with_sentiment_labels(existing_items[:limit])
+        return {
+            "source": norm.get("source") or "EOD Historical Data",
+            "provider": norm.get("provider") or "eodhd",
+            "updated_at": stored_snap.get("updated_at"),
+            "items": sliced,
+            "sentiment_summary": cached_sentiment_summary,
+            "opinion": compute_stock_news_opinion(sliced, cached_sentiment_summary),
+        }
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    if merged_items:
         save_snapshot(
             db_path,
             canonical,
             provider,
             "news",
-            items,
-            {"source": source_label, "provider": provider, "items": items},
+            merged_items,
+            {"source": source_label, "provider": provider, "items": merged_items},
         )
+    visible_items = enrich_news_items_with_sentiment_labels(merged_items[:limit])
     return {
-        "source": source_label if items else "",
-        "provider": provider if items else "",
-        "updated_at": now_iso if items else None,
-        "items": items,
+        "source": source_label if visible_items else "",
+        "provider": provider if visible_items else "",
+        "updated_at": now_iso if visible_items else None,
+        "items": visible_items,
+        "sentiment_summary": cached_sentiment_summary,
+        "opinion": compute_stock_news_opinion(visible_items, cached_sentiment_summary),
     }

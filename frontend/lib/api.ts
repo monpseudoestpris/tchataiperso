@@ -1,5 +1,10 @@
 import type { ResearchActivity } from "./research-activity";
 import type { ChatToolAction } from "./chat-studio-dispatcher";
+import {
+  getSameDayFinanceCache,
+  invalidateSameDayFinanceBucket,
+  setSameDayFinanceCache,
+} from "./finance-same-day-cache";
 import { readOfflineMode } from "./offline-mode-store";
 
 export type { ChatToolAction };
@@ -2180,10 +2185,20 @@ export async function fetchFinanceStatements(
   refresh = false,
   backgroundSync = false,
 ): Promise<FinancialStatements> {
+  if (!refresh) {
+    const cached = getSameDayFinanceCache<FinancialStatements>("statements", symbol);
+    if (cached) return cached;
+  } else {
+    invalidateSameDayFinanceBucket("statements", symbol);
+  }
   const qs = new URLSearchParams({ symbol });
   if (refresh) qs.set("refresh", "true");
   if (backgroundSync && !refresh) qs.set("background_sync", "true");
-  return api<FinancialStatements>(`/finance/statements?${qs.toString()}`);
+  const res = await api<FinancialStatements>(`/finance/statements?${qs.toString()}`);
+  if (!res.sync_status?.syncing) {
+    setSameDayFinanceCache("statements", [symbol, res.symbol || ""].filter(Boolean), res);
+  }
+  return res;
 }
 
 export type AnnualComputedHistoryRow = {
@@ -2204,9 +2219,17 @@ export async function fetchFinanceAnnualHistory(
   symbol: string,
   refresh = false,
 ): Promise<AnnualComputedHistoryResponse> {
+  if (!refresh) {
+    const cached = getSameDayFinanceCache<AnnualComputedHistoryResponse>("annualHistory", symbol);
+    if (cached) return cached;
+  } else {
+    invalidateSameDayFinanceBucket("annualHistory", symbol);
+  }
   const qs = new URLSearchParams({ symbol });
   if (refresh) qs.set("refresh", "true");
-  return api<AnnualComputedHistoryResponse>(`/finance/annual-history?${qs.toString()}`);
+  const res = await api<AnnualComputedHistoryResponse>(`/finance/annual-history?${qs.toString()}`);
+  setSameDayFinanceCache("annualHistory", [symbol, res.symbol || ""].filter(Boolean), res);
+  return res;
 }
 
 export type FinanceRange = "1d" | "1w" | "1m" | "3m" | "6m" | "1y" | "2y" | "5y" | "10y" | "max";
@@ -2218,10 +2241,28 @@ export async function fetchFinanceDetails(
   backgroundSync = false,
   signal?: AbortSignal,
 ): Promise<FinancialDashboardData> {
+  const isIntraday = range === "1d" || range === "1w";
+  const cacheId = `${query.trim()}::${range}`;
+  if (!refresh && !isIntraday) {
+    const cached = getSameDayFinanceCache<FinancialDashboardData>("details", cacheId);
+    if (cached) return cached;
+  } else if (refresh) {
+    invalidateSameDayFinanceBucket("details", query);
+  }
   const qs = new URLSearchParams({ query, range });
   if (refresh) qs.set("refresh", "true");
   if (backgroundSync && !refresh) qs.set("background_sync", "true");
-  return api<FinancialDashboardData>(`/finance/details?${qs.toString()}`, signal ? { signal } : undefined);
+  const res = await api<FinancialDashboardData>(`/finance/details?${qs.toString()}`, signal ? { signal } : undefined);
+  if (!isIntraday && !res.sync_status?.syncing) {
+    const aliases = [
+      cacheId,
+      res.symbol ? `${res.symbol}::${range}` : "",
+      res.eod_ticker ? `${res.eod_ticker}::${range}` : "",
+      res.yahoo_symbol ? `${res.yahoo_symbol}::${range}` : "",
+    ].filter(Boolean);
+    setSameDayFinanceCache("details", aliases, res);
+  }
+  return res;
 }
 
 export async function fetchTickerSyncStatus(symbol: string): Promise<TickerSyncStatus> {
@@ -2394,6 +2435,7 @@ export type FinancialDossier = {
     provider: string;
     updated_at?: string | null;
     items: DossierNewsItem[];
+    opinion?: StockNewsOpinion | null;
     sentiment_summary?: {
       avg_normalized: number;
       latest_normalized: number;
@@ -2638,6 +2680,7 @@ export interface DossierNewsItem {
   published_at: string;
   snippet?: string;
   tags?: string[];
+  sentiment_label?: "positive" | "neutral" | "negative";
   sentiment?: {
     polarity?: number;
     pos?: number;
@@ -2651,10 +2694,20 @@ export async function fetchFinanceDossier(
   refresh = false,
   backgroundSync = false,
 ): Promise<FinancialDossier> {
+  if (!refresh) {
+    const cached = getSameDayFinanceCache<FinancialDossier>("dossier", symbol);
+    if (cached) return cached;
+  } else {
+    invalidateSameDayFinanceBucket("dossier", symbol);
+  }
   const qs = new URLSearchParams({ symbol });
   if (refresh) qs.set("refresh", "true");
   if (backgroundSync && !refresh) qs.set("background_sync", "true");
-  return api<FinancialDossier>(`/finance/dossier?${qs.toString()}`);
+  const res = await api<FinancialDossier>(`/finance/dossier?${qs.toString()}`);
+  if (!res.sync_status?.syncing) {
+    setSameDayFinanceCache("dossier", [symbol, res.symbol || ""].filter(Boolean), res);
+  }
+  return res;
 }
 
 export type FinanceAiAnalysisKind = "expert" | "dossier" | "moat" | "news" | "report";
@@ -3559,6 +3612,20 @@ export async function deleteCustomIndicator(indicatorId: string): Promise<void> 
   return api<void>(`/finance/indicators/${indicatorId}`, { method: "DELETE" });
 }
 
+export type StockNewsOpinion = {
+  available?: boolean;
+  trend: "positive" | "neutral" | "negative";
+  label: string;
+  summary: string;
+  positive_count: number;
+  neutral_count: number;
+  negative_count: number;
+  total_count: number;
+  avg_score: number | null;
+  avg_polarity: number | null;
+  signal_source: "eodhd" | "lexical" | "mixed" | "sentiment_summary" | "none";
+};
+
 export type StockNewsArticle = {
   title: string;
   url: string;
@@ -3566,6 +3633,7 @@ export type StockNewsArticle = {
   published_at: string;
   snippet?: string;
   tags?: string[];
+  sentiment_label?: "positive" | "neutral" | "negative";
   sentiment?: {
     polarity?: number;
     pos?: number;
@@ -3579,6 +3647,15 @@ export type StockNewsFeed = {
   provider: string;
   updated_at: string | null;
   items: StockNewsArticle[];
+  opinion?: StockNewsOpinion | null;
+  sentiment_summary?: {
+    avg_normalized: number;
+    latest_normalized: number;
+    latest_date: string;
+    article_count: number;
+    days_covered: number;
+    series: { date: string; normalized: number; count: number }[];
+  } | null;
 };
 
 export type StockNewsEntry = {
@@ -3595,15 +3672,29 @@ export async function fetchStockNewsWithFeed(
   symbol?: string,
   refresh = false,
 ): Promise<{ items: StockNewsEntry[]; feed: StockNewsFeed | null }> {
+  const cleanSym = (symbol || "").trim();
+  if (cleanSym && !refresh) {
+    const cached = getSameDayFinanceCache<{ items: StockNewsEntry[]; feed: StockNewsFeed | null }>(
+      "news",
+      cleanSym,
+    );
+    if (cached) return cached;
+  } else if (cleanSym && refresh) {
+    invalidateSameDayFinanceBucket("news", cleanSym);
+  }
   const qs = new URLSearchParams();
-  if (symbol) qs.set("symbol", symbol);
+  if (cleanSym) qs.set("symbol", cleanSym);
   if (refresh) qs.set("refresh", "true");
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   const res = await api<{ items: StockNewsEntry[]; feed?: StockNewsFeed | null }>(`/finance/news${suffix}`);
-  return {
+  const payload = {
     items: res.items || [],
     feed: res.feed ?? null,
   };
+  if (cleanSym) {
+    setSameDayFinanceCache("news", cleanSym, payload);
+  }
+  return payload;
 }
 
 export async function fetchStockNews(symbol?: string): Promise<StockNewsEntry[]> {
@@ -3616,14 +3707,17 @@ export async function searchStockNews(payload: {
   company_name?: string;
   focus_query?: string;
 }): Promise<StockNewsEntry> {
-  return api<StockNewsEntry>("/finance/news/search", {
+  const created = await api<StockNewsEntry>("/finance/news/search", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  invalidateSameDayFinanceBucket("news", payload.symbol);
+  return created;
 }
 
 export async function deleteStockNews(newsId: string): Promise<void> {
-  return api<void>(`/finance/news/${newsId}`, { method: "DELETE" });
+  await api<void>(`/finance/news/${newsId}`, { method: "DELETE" });
+  invalidateSameDayFinanceBucket("news");
 }
 
 export type QuarterlyReportTable = {

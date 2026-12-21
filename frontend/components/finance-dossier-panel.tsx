@@ -29,6 +29,10 @@ import {
 } from "@/components/finance-dossier-charts";
 import { type FinanceHelpGuideId } from "@/components/finance-help-modal";
 import { FinanceMetricLabel } from "@/components/finance-info-tip";
+import {
+  FinanceNewsOpinionBanner,
+  resolveArticleSentimentBadge,
+} from "@/components/finance-news-opinion-banner";
 import { FinanceRatiosCatalogPanel } from "@/components/finance-ratios-catalog-panel";
 import { FinanceRichReport } from "@/components/finance-rich-report";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
@@ -976,6 +980,7 @@ export function FinanceDossierPanel({
             <small className="finance-dossier-unit">Source : {dossier.news.source}</small>
           )}
         </div>
+        <FinanceNewsOpinionBanner opinion={dossier.news?.opinion} />
         {dossier.news?.sentiment_summary && (
           <div className="finance-dossier-sentiment-strip">
             <div>
@@ -1013,11 +1018,7 @@ export function FinanceDossierPanel({
           <div className="finance-dossier-news-list">
             {dossier.news.items.map((item, idx) => {
               const safeUrl = /^https?:\/\//i.test(item.url) ? item.url : "";
-              const pol = item.sentiment?.polarity;
-              const sentLabel =
-                pol == null ? null : pol >= 0.15 ? "Positif" : pol <= -0.15 ? "Négatif" : "Neutre";
-              const sentCls =
-                pol == null ? "" : pol >= 0.15 ? "is-pos" : pol <= -0.15 ? "is-neg" : "is-neu";
+              const badge = resolveArticleSentimentBadge(item);
               return (
                 <article key={`${idx}-${item.url}`} className="finance-dossier-news-card">
                   <div className="finance-dossier-news-head">
@@ -1028,9 +1029,9 @@ export function FinanceDossierPanel({
                     ) : (
                       <strong>{item.title}</strong>
                     )}
-                    {sentLabel && (
-                      <span className={`finance-dossier-sentiment-badge ${sentCls}`}>
-                        {sentLabel} ({pol! >= 0 ? "+" : ""}{pol!.toFixed(2)})
+                    {badge && (
+                      <span className={`finance-dossier-sentiment-badge ${badge.cls}`}>
+                        {badge.text}
                       </span>
                     )}
                   </div>

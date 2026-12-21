@@ -19881,6 +19881,150 @@ thead .finance-stmt-sticky-col {
   font-size: 13px;
 }
 
+.finance-news-opinion-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.finance-news-opinion-banner.is-pos {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.finance-news-opinion-banner.is-neg {
+  border-color: rgba(244, 63, 94, 0.35);
+  background: rgba(244, 63, 94, 0.06);
+}
+
+:root[data-theme="dark"] .finance-news-opinion-banner {
+  background: #0f172a;
+  border-color: #1e293b;
+}
+
+:root[data-theme="dark"] .finance-news-opinion-banner.is-pos {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+:root[data-theme="dark"] .finance-news-opinion-banner.is-neg {
+  background: rgba(244, 63, 94, 0.1);
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.finance-news-opinion-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px 14px;
+  align-items: start;
+}
+
+.finance-news-opinion-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.finance-news-opinion-kicker {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.finance-news-opinion-score-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.finance-news-opinion-score-val.is-pos {
+  color: #059669;
+}
+
+.finance-news-opinion-score-val.is-neg {
+  color: #e11d48;
+}
+
+:root[data-theme="dark"] .finance-news-opinion-score-val {
+  color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .finance-news-opinion-score-val.is-pos {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .finance-news-opinion-score-val.is-neg {
+  color: #fb7185;
+}
+
+.finance-news-opinion-pill,
+.finance-news-opinion-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.finance-news-opinion-pill {
+  font-size: 11.5px;
+  padding: 3px 9px;
+}
+
+.finance-news-opinion-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.finance-news-opinion-counts .is-pos {
+  color: #059669;
+  font-weight: 600;
+}
+
+.finance-news-opinion-counts .is-neg {
+  color: #e11d48;
+  font-weight: 600;
+}
+
+.finance-news-opinion-bar {
+  display: flex;
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.finance-news-opinion-bar .is-pos {
+  background: #10b981;
+}
+
+.finance-news-opinion-bar .is-neu {
+  background: #94a3b8;
+}
+
+.finance-news-opinion-bar .is-neg {
+  background: #f43f5e;
+}
+
+.finance-news-opinion-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #475569;
+}
+
+:root[data-theme="dark"] .finance-news-opinion-summary {
+  color: #cbd5e1;
+}
+
 .finance-intrinsic-method-name {
   display: flex;
   align-items: center;

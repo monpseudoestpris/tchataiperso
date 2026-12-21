@@ -236,6 +236,29 @@ def schedule_ticker_sync(
 
     existing_task = _ACTIVE_TASKS.get(norm)
     st = _SYNC_STATES.get(norm)
+    today_prefix = datetime.now(timezone.utc).date().isoformat()
+    if (
+        not force_refresh
+        and not is_initial_sync
+        and (existing_task is None or existing_task.done())
+        and st is not None
+        and st.status == "done"
+        and isinstance(st.finished_at, str)
+        and st.finished_at.startswith(today_prefix)
+    ):
+        return build_sync_status_payload(
+            norm,
+            state="fresh",
+            syncing=False,
+            stage="done",
+            stage_label="À jour",
+            progress_pct=100,
+            stale_parts=[],
+            is_initial_sync=False,
+            generation=st.generation,
+            updated_at=st.finished_at,
+        )
+
     if existing_task is not None and not existing_task.done():
         if st is None:
             st = TickerSyncState(canonical_symbol=norm, status="syncing", started_at=_utc_now_iso())

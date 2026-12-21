@@ -33,6 +33,7 @@ import { useOfflineMode } from "@/lib/offline-mode";
 import { FinanceCockpitCharts } from "./finance-cockpit-charts";
 import { FinanceHelpBanner } from "./finance-help-banner";
 import { FinanceMetricsExplorer } from "./finance-metrics-explorer";
+import { FinanceNewsOpinionBanner } from "./finance-news-opinion-banner";
 import {
   FinanceCockpitTopTable,
   type CockpitSourceTab,
@@ -701,7 +702,10 @@ export function FinanceCockpitPanel({
 
             {/* COLONNE 4 : News en direct du titre */}
             <aside className={styles.newsCol} aria-label="Actualités du titre">
-              <h3 className={styles.panelTitle}>News ({newsItems.length})</h3>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+                <h3 className={styles.panelTitle} style={{ margin: 0 }}>News ({newsItems.length})</h3>
+                <FinanceNewsOpinionBanner opinion={dossier?.news?.opinion} compact />
+              </div>
               {newsItems.length === 0 ? (
                 <span className={styles.newsMeta}>Aucune actualité récente en cache pour ce titre.</span>
               ) : (
