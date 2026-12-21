@@ -23,6 +23,7 @@ export type StudioToolId =
   | "memories"
   | "skills"
   | "voice_fullscreen"
+  | "miniature_paint"
   | "toolbox";
 
 export interface ChatToolAction {
@@ -66,6 +67,24 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     description: "Créer un storyboard 16:9 illustré (Nano Banana Pro) ou ouvrir vos decks",
     placeholderHint: "Sujet de la présentation (ou Entrée pour ouvrir le Studio)",
     keywords: ["slides", "diaporama", "deck", "ppt", "notebooklm"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "peinture",
+    studio: "miniature_paint",
+    label: "Atelier Peinture Figurines",
+    description: "Roue RYB, ombres 3D, NMM/glacis/lavis, dégradés, mélanges Kubelka-Munk & Hue Shifting",
+    placeholderHint: "Entrée pour ouvrir l'Atelier Peinture Figurines (100 % hors-ligne)",
+    keywords: ["figurine", "figurines", "nmm", "glacis", "lavis", "kubelka", "roue", "hue"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "figurine",
+    studio: "miniature_paint",
+    label: "Atelier Peinture Figurines",
+    description: "Ouvrir l'Atelier Peinture Figurines (roue chromatique, 3D, mélanges & Hue Shifting)",
+    placeholderHint: "Entrée pour ouvrir l'Atelier Peinture Figurines",
+    keywords: ["peinture", "figurines", "miniature", "ombres", "melange"],
     directOpenWhenEmpty: true,
   },
   {

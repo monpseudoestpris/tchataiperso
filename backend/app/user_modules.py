@@ -18,6 +18,7 @@ USER_MODULE_IDS: tuple[str, ...] = (
     "pages",
     "sounds",
     "blogs",
+    "miniature-paint",
     # Analyse & Marchés
     "finance",
     "deepsearch",

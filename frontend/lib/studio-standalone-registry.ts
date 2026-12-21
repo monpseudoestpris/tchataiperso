@@ -17,7 +17,8 @@ export type StandaloneStudioSlug =
   | "language"
   | "code"
   | "notes"
-  | "arena";
+  | "arena"
+  | "miniature-paint";
 
 export interface StandaloneStudioSpec {
   slug: StandaloneStudioSlug;
@@ -151,6 +152,13 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
     title: "Arène de Réflexion",
     shortTitle: "Arène",
     aliases: ["arene", "debate", "debat", "confrontation"],
+  },
+  {
+    slug: "miniature-paint",
+    studio: "miniature_paint",
+    title: "Atelier Peinture Figurines",
+    shortTitle: "Peinture",
+    aliases: ["peinture", "figurine", "figurines", "paint"],
   },
 ];
 

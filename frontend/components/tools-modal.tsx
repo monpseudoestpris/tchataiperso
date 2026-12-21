@@ -15,6 +15,7 @@ import {
   Languages,
   LayoutGrid,
   Newspaper,
+  Palette,
   Pause,
   Play,
   Presentation,
@@ -61,6 +62,7 @@ export interface ToolsModalProps {
   onOpenBrain?: () => void;
   onOpenCode?: () => void;
   onOpenLanguage?: () => void;
+  onOpenMiniaturePaint?: () => void;
   canvasFilesCount: number;
   visualDocsCount?: number;
   savedVideosCount?: number;
@@ -119,6 +121,7 @@ export function ToolsModal({
   onOpenBrain,
   onOpenCode,
   onOpenLanguage,
+  onOpenMiniaturePaint,
   canvasFilesCount,
   visualDocsCount = 0,
   savedVideosCount = 0,
@@ -284,6 +287,20 @@ export function ToolsModal({
       iconToneClass: styles.toneAmber,
       newTabSlug: "blogs",
       onClick: onOpenBlog,
+    },
+    {
+      id: "miniature-paint",
+      title: "Atelier Peinture Figurines",
+      desc: "Roue RYB 60/30/10, ombres sur objets 3D, NMM/glacis/lavis, dégradés, mélanges Kubelka-Munk & Hue Shifting.",
+      actionLabel: "Ouvrir l'atelier",
+      tooltip: "Ouvrir l'Atelier Peinture Figurines (100 % hors-ligne)",
+      badgeText: "3D · Kubelka-Munk",
+      icon: <Palette size={19} />,
+      iconToneClass: styles.toneCrimson,
+      newTabSlug: "miniature-paint",
+      onClick:
+        onOpenMiniaturePaint ??
+        (() => window.open(buildStandaloneStudioHref("miniature-paint"), "_blank", "noopener,noreferrer")),
     },
   ];
 

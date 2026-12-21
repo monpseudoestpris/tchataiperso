@@ -48,6 +48,7 @@ import { ImageStudioModal } from "@/components/image-studio-modal";
 import { DynamicComponentsModal, type StudioPosture } from "@/components/dynamic-components-modal";
 import { PresentationStudioModal } from "@/components/presentation-studio-modal";
 import { SoundStudioModal } from "@/components/sound-studio-modal";
+import { MiniaturePaintModal } from "@/components/miniature-paint-modal";
 import { FinanceModal, type FinanceMainTab } from "@/components/finance-modal";
 import { EarningsTodayAlertModal } from "@/components/earnings-today-alert-modal";
 import { MultiAgentModal } from "@/components/multi-agent-modal";
@@ -1465,6 +1466,7 @@ export function ChatApp() {
   const [imageStudioRatio, setImageStudioRatio] = useState("1:1");
   const [imageStudioInitialId, setImageStudioInitialId] = useState<string | null>(null);
   const [soundStudioOpen, setSoundStudioOpen] = useState(false);
+  const [miniaturePaintOpen, setMiniaturePaintOpen] = useState(false);
   const [soundStudioPrompt, setSoundStudioPrompt] = useState("");
   const [soundStudioInitialTab, setSoundStudioInitialTab] = useState<"effects" | "music" | "voice" | "library">("effects");
   const [studyModalOpen, setStudyModalOpen] = useState(false);
@@ -2657,6 +2659,10 @@ export function ChatApp() {
           ? action.tab
           : "music";
         openSoundStudio(action.prompt ?? "", sTab);
+        break;
+      }
+      case "miniature_paint": {
+        setMiniaturePaintOpen(true);
         break;
       }
       case "images": {
@@ -5400,6 +5406,12 @@ export function ChatApp() {
         }}
       />
     )}
+    {miniaturePaintOpen && (
+      <MiniaturePaintModal
+        isOpen={miniaturePaintOpen}
+        onClose={() => setMiniaturePaintOpen(false)}
+      />
+    )}
     {adminOpen && user.is_admin && <AdminPanel currentUser={user} onClose={() => setAdminOpen(false)} />}
     {familyModalOpen && (
       <FamilyModal
@@ -5527,6 +5539,7 @@ export function ChatApp() {
       }}
       onOpenImageStudio={() => openImageStudio(draft.trim())}
       onOpenSoundStudio={() => openSoundStudio(draft.trim())}
+      onOpenMiniaturePaint={() => setMiniaturePaintOpen(true)}
       onOpenMultiAgent={() => setShowMultiAgentModal(true)}
       onOpenFinance={() => openFinanceModal()}
       onOpenWebPages={() => openWebPagesModal()}
@@ -5607,6 +5620,7 @@ export function ChatApp() {
       onOpenBlog={() => openBlogModal("")}
       onOpenImageStudio={() => openImageStudio(draft.trim())}
       onOpenSoundStudio={() => openSoundStudio(draft.trim())}
+      onOpenMiniaturePaint={() => setMiniaturePaintOpen(true)}
       onOpenVideos={() => {
         setVideoLibraryInitialId(null);
         setVideoLibrarySearch("");

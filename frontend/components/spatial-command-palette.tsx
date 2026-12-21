@@ -69,6 +69,7 @@ export interface SpatialCommandPaletteProps {
   onOpenBlog: () => void;
   onOpenImageStudio: () => void;
   onOpenSoundStudio: () => void;
+  onOpenMiniaturePaint?: () => void;
   onOpenVideos: () => void;
   onOpenPresentations: () => void;
   onOpenVisualDocs: () => void;
@@ -326,6 +327,19 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
               icon: Music,
               keywords: ["son", "musique", "audio", "voix", "tts", "lyria", "chirp", "vertex", "elevenlabs"],
               onSelect: () => actionsRef.current.onOpenSoundStudio(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "miniature-paint")
+        ? [
+            {
+              value: "studio:miniature-paint",
+              label: "Atelier Peinture Figurines",
+              description: "Roue RYB, ombres 3D, NMM/glacis/lavis, dégradés, Kubelka-Munk & Hue Shifting",
+              group: "Studios IA",
+              icon: Palette,
+              keywords: ["peinture", "figurine", "miniature", "roue", "nmm", "glacis", "lavis", "kubelka", "hue"],
+              onSelect: () => actionsRef.current.onOpenMiniaturePaint?.(),
             },
           ]
         : []),

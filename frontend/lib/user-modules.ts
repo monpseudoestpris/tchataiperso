@@ -9,6 +9,7 @@ export type UserModuleId =
   | "pages"
   | "sounds"
   | "blogs"
+  | "miniature-paint"
   | "finance"
   | "deepsearch"
   | "videos"
@@ -86,6 +87,12 @@ export const USER_MODULE_SPECS: readonly UserModuleSpec[] = [
     id: "blogs",
     title: "Blogs d'actualité",
     description: "Veille thématique et articles illustrés automatisés.",
+    category: "creation",
+  },
+  {
+    id: "miniature-paint",
+    title: "Atelier Peinture Figurines",
+    description: "Roue RYB, ombres 3D, NMM/glacis/lavis, dégradés, mélanges Kubelka-Munk et Hue Shifting.",
     category: "creation",
   },
   // Analyse & Marchés

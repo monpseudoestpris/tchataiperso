@@ -41,6 +41,7 @@ from .routers import (
     language,
     memories,
     messages,
+    miniature_paint,
     pages,
     presentations,
     research_reports,
@@ -221,7 +222,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def check_request_origin(request: Request, call_next):
         settings.refresh_from_env_file()
-        with request_offline_scope(request.headers.get("x-clair-offline")):
+        server_offline = bool(getattr(app.state, "offline_mode", False)) or is_offline_mode(settings)
+        effective_offline = "1" if server_offline else request.headers.get("x-clair-offline")
+        with request_offline_scope(effective_offline):
             if request.url.path == "/api/hermes/mcp" or request.url.path.startswith("/api/hermes/mcp/"):
                 return await call_next(request)
             origin = request.headers.get("origin")
@@ -269,6 +272,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(visual_docs.router)
     app.include_router(voice.router)
     app.include_router(jarvis.router)
+    app.include_router(miniature_paint.router)
     app.include_router(finance_router.router, prefix="/api/finance", tags=["finance"])
     app.include_router(finance_game_router.router, prefix="/api/finance/game", tags=["finance-game"])
     app.include_router(finance_portfolio_router.router, prefix="/api/finance/portfolios", tags=["finance-portfolio"])

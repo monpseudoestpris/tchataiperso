@@ -25,6 +25,7 @@ import { FinanceModal, type FinanceMainTab } from "@/components/finance-modal";
 import { useInterfaceTheme } from "@/components/finance-theme-switcher";
 import { HermesAgentModal } from "@/components/hermes-agent-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
+import { MiniaturePaintModal, type MiniaturePaintTabId } from "@/components/miniature-paint-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
 import { QuitAppButton } from "@/components/quit-app-modal";
@@ -110,7 +111,7 @@ const STUDIO_CATEGORIES: ReadonlyArray<{
   slugs: readonly StandaloneStudioSlug[];
 }> = [
   { label: "Savoir & Notes", accentFrom: "var(--chroma-indigo, #4f46e5)", accentTo: "var(--chroma-violet, #7c3aed)", slugs: ["notes", "learn", "study", "visual-docs"] },
-  { label: "Création", accentFrom: "var(--chroma-rose, #e11d48)", accentTo: "var(--chroma-amber, #d97706)", slugs: ["images", "presentations", "pages", "sounds", "blogs"] },
+  { label: "Création", accentFrom: "var(--chroma-rose, #e11d48)", accentTo: "var(--chroma-amber, #d97706)", slugs: ["images", "presentations", "pages", "sounds", "blogs", "miniature-paint"] },
   { label: "Analyse & Marchés", accentFrom: "var(--chroma-emerald, #059669)", accentTo: "var(--chroma-cyan, #0891b2)", slugs: ["finance", "deepsearch", "videos"] },
   { label: "Apprentissage & Dev", accentFrom: "var(--chroma-amber, #d97706)", accentTo: "var(--chroma-indigo, #4f46e5)", slugs: ["code", "language", "components", "hermes", "arena"] },
 ];
@@ -794,6 +795,24 @@ export function StudioStandaloneShell({
             initialTab={initialTab === "svg" ? "svg" : initialTab === "upscale" ? "upscale" : "create"}
             initialAspectRatio={initialRatio || "1:1"}
             initialImageId={initialId}
+            onClose={exitStandaloneStudio}
+          />
+        )}
+
+        {spec.slug === "miniature-paint" && (
+          <MiniaturePaintModal
+            isOpen
+            standalone
+            initialTab={
+              initialTab === "wheel" ||
+              initialTab === "volumes" ||
+              initialTab === "effects" ||
+              initialTab === "gradients" ||
+              initialTab === "mixer" ||
+              initialTab === "hueshift"
+                ? (initialTab as MiniaturePaintTabId)
+                : null
+            }
             onClose={exitStandaloneStudio}
           />
         )}

@@ -11,7 +11,7 @@ function readSrc(relPath) {
   return fs.readFileSync(path.join(FRONTEND_DIR, relPath), "utf8");
 }
 
-test("user-modules.ts définit exactement les 16 modules alignés sur le registre backend", () => {
+test("user-modules.ts définit exactement les 17 modules alignés sur le registre backend", () => {
   const src = readSrc("lib/user-modules.ts");
   const backendSrc = fs.readFileSync(
     path.resolve(FRONTEND_DIR, "..", "backend/app/user_modules.py"),
@@ -23,7 +23,7 @@ test("user-modules.ts définit exactement les 16 modules alignés sur le registr
   assert.ok(backendBlock, "USER_MODULE_IDS introuvable dans backend/app/user_modules.py");
   const backendIds = [...backendBlock[1].matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
 
-  assert.equal(frontendIds.length, 16, "16 modules attendus côté frontend");
+  assert.equal(frontendIds.length, 17, "17 modules attendus côté frontend");
   assert.deepEqual(frontendIds, backendIds, "Les listes frontend et backend doivent être strictement identiques");
 });
 
