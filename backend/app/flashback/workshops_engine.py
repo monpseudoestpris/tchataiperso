@@ -313,7 +313,7 @@ def _generate_workshop_json_with_theme_routing(
     settings: AppSettings,
     vertex: VertexGenAiAdapter,
 ) -> tuple[list[dict[str, Any]], str, int]:
-    """Choisit le modèle via ModelRouter (vague #0 ultra-rapide sur Hydrogen, puis Neon/Argon)."""
+    """Choisit le modèle via ModelRouter (vague #0 ultra-rapide sur Helium, puis Neon/Argon)."""
     router = ModelRouter(settings)
     route = router.route(
         task=AiTaskKind.PROGRESSIVE_BATCH,
@@ -1690,7 +1690,7 @@ def generate_rapid_drill_burst(
     settings: AppSettings,
     vertex: VertexGenAiAdapter | None = None,
 ) -> dict[str, Any]:
-    """Mode 'Drill' en rafale sur Gemini 4 Hydrogen (5 questions éclairs 100 % autonomes)."""
+    """Mode 'Drill' en rafale sur Gemini Helium (5 questions éclairs 100 % autonomes)."""
     bundle = compile_theme_context_bundle(
         db, user_id=user_id, theme_id=theme_id, settings=settings
     )

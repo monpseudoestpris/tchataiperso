@@ -132,9 +132,9 @@ export function LanguagePronunciationPanel({ ctx }: { ctx: LanguageContext }) {
     setSpeaking(false);
   }, [player]);
 
-  // Lecture automatique dans la bonne langue à chaque nouveau mot/phrase
+  // Lecture automatique dans la bonne langue à chaque nouveau mot/phrase (y compris WAV en cache hors-ligne)
   useEffect(() => {
-    if (!activeItem || !autoPlay || isOffline) return;
+    if (!activeItem || !autoPlay) return;
     let cancelled = false;
     void (async () => {
       await Promise.resolve();
@@ -148,7 +148,10 @@ export function LanguagePronunciationPanel({ ctx }: { ctx: LanguageContext }) {
           rate: 1,
         });
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!cancelled && !(isOffline && /hors[- ]ligne|503|offline/i.test(msg))) {
+          setError(msg);
+        }
       } finally {
         if (!cancelled) setSpeaking(false);
       }

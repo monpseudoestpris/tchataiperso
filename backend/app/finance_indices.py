@@ -1484,7 +1484,7 @@ async def list_principal_indices(
         async with httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,
-            timeout=12.0,
+            timeout=httpx.Timeout(12.0, connect=2.5),
         ) as client:
             results = await asyncio.gather(
                 *[_fetch_single_index_quote(settings, d, eod_key, client, sem) for d in targets]
@@ -1525,7 +1525,7 @@ async def list_principal_indices(
                 if not sym_k:
                     continue
                 is_fresh = (now_ts - float(r["fetched_at"] or 0.0)) <= _INDEX_QUOTE_TTL_SEC
-                if not include_quotes and not is_fresh:
+                if not include_quotes and not offline and not is_fresh:
                     continue
                 try:
                     parsed = json.loads(r["normalized_json"])

@@ -205,7 +205,10 @@ async def _resolve_and_ensure_benchmark(
             import httpx
 
             eod_key = (getattr(settings, "eodhd_api_key", "") or "").strip()
-            async with httpx.AsyncClient(headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=20.0) as client:
+            async with httpx.AsyncClient(
+                headers={"User-Agent": DEFAULT_USER_AGENT},
+                timeout=httpx.Timeout(20.0, connect=2.5),
+            ) as client:
                 if eod_key:
                     for cand_eod in [eod_primary, *[str(x).upper() for x in (matched_idx.get("eod_alt_tickers") or [])]]:
                         raw_eod = await fetch_eodhd_historical_eod(client, cand_eod, eod_key, limit=7500)

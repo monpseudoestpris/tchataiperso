@@ -854,7 +854,7 @@ export function FinanceDossierPanel({
         </section>
       )}
 
-      {/* Analyse fondamentale narrative (tous résultats via Gemini Hydrogen) */}
+      {/* Analyse fondamentale narrative (tous résultats via Gemini Helium) */}
       {show("synthese") && (() => {
         const aiHistoryList: FinanceAiAnalysisRecord[] =
           dossier.ai_history && dossier.ai_history.length > 0
@@ -881,10 +881,10 @@ export function FinanceDossierPanel({
                   <Sparkles size={12} />
                   <span>
                     {analyzing
-                      ? "Analyse Gemini Hydrogen en cours…"
+                      ? "Analyse Gemini Helium en cours…"
                       : currentAi
-                        ? "Nouvelle analyse datée (Gemini Hydrogen)"
-                        : "Analyser tous les résultats (Gemini Hydrogen)"}
+                        ? "Nouvelle analyse datée (Gemini Helium)"
+                        : "Analyser tous les résultats (Gemini Helium)"}
                   </span>
                 </button>
               </div>
@@ -957,7 +957,7 @@ export function FinanceDossierPanel({
             ) : (
               <p className="finance-dossier-ai-placeholder">
                 {hdr.description ? `${hdr.description} — ` : ""}
-                Cliquez sur « Analyser tous les résultats (Gemini Hydrogen) » pour obtenir une synthèse complète sauvegardée en HTML coloré couvrant valorisation, performances, risques, rentabilité, solidité, scores (IH, Piotroski, Altman) et gouvernance.
+                Cliquez sur « Analyser tous les résultats (Gemini Helium) » pour obtenir une synthèse complète sauvegardée en HTML coloré couvrant valorisation, performances, risques, rentabilité, solidité, scores (IH, Piotroski, Altman) et gouvernance.
               </p>
             )}
           </section>

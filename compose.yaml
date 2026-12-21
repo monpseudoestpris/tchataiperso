@@ -72,7 +72,7 @@ services:
       HERMES_ENABLED: ${HERMES_ENABLED:-true}
       HERMES_API_URL: http://clair-hermes:8642
       HERMES_API_KEY: ${HERMES_API_KEY:-}
-      HERMES_DEFAULT_MODEL: ${HERMES_DEFAULT_MODEL:-google/gemini-4-hydrogen}
+      HERMES_DEFAULT_MODEL: ${HERMES_DEFAULT_MODEL:-google/gemini-helium}
       HERMES_MAX_COST_USD: ${HERMES_MAX_COST_USD:-0.25}
       # scripts/compose.sh --lan y ajoute l'origine http://<IP-LAN>:3001.
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://127.0.0.1:3001}

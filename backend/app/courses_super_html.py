@@ -99,6 +99,7 @@ def build_course_super_html(
     documents: list[CourseDocument],
     artifacts: list[CourseArtifact],
     options: dict[str, bool] | None = None,
+    settings: Any = None,
 ) -> str:
     """Construit le fichier Super HTML autonome complet."""
     opts = {
@@ -233,19 +234,28 @@ def build_course_super_html(
         "erroneous": err_data,
     }
 
+    from .offline_mode import is_offline_mode
+
+    external_head_assets = (
+        ""
+        if is_offline_mode(settings)
+        else (
+            '<link rel="preconnect" href="https://fonts.googleapis.com" />\n'
+            '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n'
+            '<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />\n'
+            '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />\n'
+            '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>\n'
+            """<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\\\(',right:'\\\\)',display:false},{left:'\\\\[',right:'\\\\]',display:true}],throwOnError:false});"></script>\n"""
+        )
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{html.escape(course.title)} — Super Cours HTML</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{{delimiters:[{{left:'$$',right:'$$',display:true}},{{left:'$',right:'$',display:false}},{{left:'\\\\(',right:'\\\\)',display:false}},{{left:'\\\\[',right:'\\\\]',display:true}}],throwOnError:false}});"></script>
-<style>
+{external_head_assets}<style>
   :root {{ --bg:#faf9f6; --surface:#ffffff; --border:#e5e1d7; --text:#1c1917; --muted:#6b6560; --accent:{accent_1}; --accent2:{accent_2}; --ok:#15803d; --err:#b91c1c; }}
   [data-theme="dark"] {{ --bg:#111318; --surface:#181c24; --border:#2a3140; --text:#f1f5f9; --muted:#94a3b8; --accent:{accent_1}; --accent2:{accent_2}; --ok:#4ade80; --err:#f87171; }}
   * {{ box-sizing:border-box; }}
@@ -309,6 +319,7 @@ def build_course_super_html(
 </div>
 <script>
 const DATA = {_safe_json_for_script(interactive_payload)};
+const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const root = document.getElementById('interactive-root');
 if (DATA.flashcards && DATA.flashcards.length) {{
   let idx = 0, flipped = false;
@@ -316,7 +327,7 @@ if (DATA.flashcards && DATA.flashcards.length) {{
   const renderFc = () => {{
     const c = DATA.flashcards[idx];
     sec.innerHTML = '<h2>Flashcards (' + (idx+1) + '/' + DATA.flashcards.length + ')</h2>' +
-      '<div class="fc-box" id="fc-card"><div class="badge">' + (flipped ? 'Réponse' : 'Question · cliquer pour retourner') + '</div><div>' + (flipped ? c.back : c.front) + '</div></div>' +
+      '<div class="fc-box" id="fc-card"><div class="badge">' + (flipped ? 'Réponse' : 'Question · cliquer pour retourner') + '</div><div>' + esc(flipped ? c.back : c.front) + '</div></div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="fc-prev">Précédente</button><button class="btn btn-primary" id="fc-next">Suivante</button></div>';
     sec.querySelector('#fc-card').onclick = () => {{ flipped = !flipped; renderFc(); }};
     sec.querySelector('#fc-prev').onclick = () => {{ idx = (idx - 1 + DATA.flashcards.length) % DATA.flashcards.length; flipped = false; renderFc(); }};
@@ -328,7 +339,7 @@ if (DATA.quiz && DATA.quiz.length) {{
   const sec = document.createElement('section'); sec.id = 'sec-quiz'; sec.className = 'card';
   let htmlQ = '<h2>Quiz interactif (' + DATA.quiz.length + ' questions)</h2>';
   DATA.quiz.forEach((q, qi) => {{
-    htmlQ += '<div style="margin-bottom:16px"><strong>' + (qi+1) + '. ' + q.question + '</strong><div id="q-opts-' + qi + '"></div><div id="q-exp-' + qi + '" class="meta"></div></div>';
+    htmlQ += '<div style="margin-bottom:16px"><strong>' + (qi+1) + '. ' + esc(q.question) + '</strong><div id="q-opts-' + qi + '"></div><div id="q-exp-' + qi + '" class="meta"></div></div>';
   }});
   sec.innerHTML = htmlQ;
   DATA.quiz.forEach((q, qi) => {{
@@ -346,13 +357,13 @@ if (DATA.quiz && DATA.quiz.length) {{
 }}
 if (DATA.qa && DATA.qa.length) {{
   const sec = document.createElement('section'); sec.id = 'sec-qa'; sec.className = 'card';
-  sec.innerHTML = '<h2>Questions / Réponses</h2>' + DATA.qa.map((item, i) => '<details style="margin:8px 0"><summary><strong>' + (i+1) + '. ' + item.question + '</strong></summary><p>' + item.expected_answer + '</p></details>').join('');
+  sec.innerHTML = '<h2>Questions / Réponses</h2>' + DATA.qa.map((item, i) => '<details style="margin:8px 0"><summary><strong>' + (i+1) + '. ' + esc(item.question) + '</strong></summary><p>' + esc(item.expected_answer) + '</p></details>').join('');
   root.appendChild(sec);
 }}
 if (DATA.erroneous && DATA.erroneous.erroneous_text) {{
   const sec = document.createElement('section'); sec.id = 'sec-erroneous'; sec.className = 'card';
-  const errs = (DATA.erroneous.errors || []).map(e => '<li><strong>' + e.wrong_excerpt + '</strong> → ' + e.correction + ' (' + (e.explanation || '') + ')</li>').join('');
-  sec.innerHTML = '<h2>Texte erroné à corriger</h2><p>' + DATA.erroneous.erroneous_text + '</p><details><summary>Voir la correction des erreurs</summary><ul>' + errs + '</ul></details>';
+  const errs = (DATA.erroneous.errors || []).map(e => '<li><strong>' + esc(e.wrong_excerpt) + '</strong> → ' + esc(e.correction) + ' (' + esc(e.explanation || '') + ')</li>').join('');
+  sec.innerHTML = '<h2>Texte erroné à corriger</h2><p>' + esc(DATA.erroneous.erroneous_text) + '</p><details><summary>Voir la correction des erreurs</summary><ul>' + errs + '</ul></details>';
   root.appendChild(sec);
 }}
 </script>

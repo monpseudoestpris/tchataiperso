@@ -2,7 +2,7 @@
 
 - Extraction souveraine des flashcards depuis le Markdown (`Question :: Réponse` et `==concept==`).
 - État SM-2 (`srs.py`) persisté dans `<vault>/srs/state.json` sous Git (`ADR-0017`).
-- Génération IA (`google/gemini-4-hydrogen`) + repli déterministe hors-ligne de flashcards, mini-quiz et synthèse 3 lignes (Zoom niveau 4).
+- Génération IA (`google/gemini-helium`) + repli déterministe hors-ligne de flashcards, mini-quiz et synthèse 3 lignes (Zoom niveau 4).
 - Graphe de prérequis (`depends_on` / `precedes`) ordonné par tri topologique de Kahn.
 """
 

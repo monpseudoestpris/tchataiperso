@@ -500,7 +500,7 @@ def build_section_prompt(
         f"- Points clés à couvrir intégralement : {kps_str}\n\n"
         f"{style_requirements}"
         "- Réponds uniquement en JSON valide :\n"
-        '{"markdown": str, "summary": str (3-5 lignes résumant les notions/notations introduites pour la suite), "illustration_prompt": str (courte description visuelle en anglais d\'un schéma pédagogique clair pour cette partie)}'
+        '{"markdown": str, "summary": str (3-5 lignes résumant les notions/notations introduites pour la suite), "illustration_prompt": str (courte description visuelle EN FRANÇAIS d\'un schéma pédagogique clair pour cette partie, avec toutes les légendes et étiquettes strictement en français)}'
     )
 
 
@@ -1202,8 +1202,19 @@ def generate_session_part(
 
             if sess.generate_illustrations and illus_prompt:
                 try:
+                    lang_code = (sess.native_language or "fr").strip().lower()
+                    lang_label = "français" if lang_code.startswith("fr") else lang_code
+                    part_label = str(part.get("title") or f"Partie {part_index + 1}").strip()
+                    wrapped_illus_prompt = (
+                        f"Schéma pédagogique de manuel scolaire moderne, clair et haute définition, "
+                        f"fond blanc/crème épuré, traits nets, marges confortables, aucune coupure.\n"
+                        f"Sujet : {part_label} — {illus_prompt.strip()}\n"
+                        f"LANGUE STRICTEMENT OBLIGATOIRE : TOUTES les étiquettes, légendes, noms de "
+                        f"composants, axes et annotations visibles sur l'image doivent être rédigés "
+                        f"exclusivement en {lang_label} (ZÉRO texte en anglais)."
+                    )
                     img_bytes, img_mime = vertex.generate_slide_image(
-                        prompt=illus_prompt,
+                        prompt=wrapped_illus_prompt,
                         aspect_ratio="16:9",
                     )
                     if img_bytes:

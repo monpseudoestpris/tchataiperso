@@ -1258,7 +1258,7 @@ async def brain_analyze_note(
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Analyse une note via google/gemini-4-hydrogen et propose titre, dossier, tags, liens et synthèse réglable."""
+    """Analyse une note via google/gemini-helium et propose titre, dossier, tags, liens et synthèse réglable."""
     bdir = _brain_dir(settings)
     sync_user_vault(bdir, user.id)
     _, norm_rel, _, raw = _load_owned_note_file(bdir, user.id, note_id)

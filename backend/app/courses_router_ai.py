@@ -3,7 +3,7 @@
 Un modèle rapide (`google/gemini-3.5-flash-lite`) classe le thème et sélectionne
 automatiquement le meilleur modèle Google Vertex selon la discipline et l'activité :
 - STEM / Raisonnement / Exercices complexes -> `google/gemini-4-neon` (repli `google/gemini-4-argon` / `google/gemini-2.5-pro`)
-- Sciences Humaines / Rédaction / Profs -> `google/gemini-4-hydrogen`
+- Sciences Humaines / Rédaction / Profs -> `google/gemini-helium`
 - Tâches rapides / légères -> `google/gemini-3.8-flash`
 """
 
@@ -70,7 +70,7 @@ HUMANITIES_THEMES: set[str] = {
 
 VERTEX_ROUTER_MODEL = "google/gemini-3.5-flash-lite"
 VERTEX_REASONING_MODEL = "google/gemini-4-neon"
-VERTEX_HUMANITIES_MODEL = "google/gemini-4-hydrogen"
+VERTEX_HUMANITIES_MODEL = "google/gemini-helium"
 VERTEX_FAST_MODEL = "google/gemini-3.8-flash"
 VERTEX_VISION_MODEL = "google/gemini-3.8-flash"
 
@@ -78,7 +78,7 @@ VERTEX_SELECTABLE_MODELS: list[dict[str, str]] = [
     {"id": "", "label": "Auto (Vertex intelligent)", "profile": "auto"},
     {"id": "google/gemini-4-neon", "label": "Gemini 4 Neon · Raisonnement & STEM", "profile": "reasoning"},
     {"id": "google/gemini-4-argon", "label": "Gemini 4 Argon · Raisonnement profond", "profile": "reasoning"},
-    {"id": "google/gemini-4-hydrogen", "label": "Gemini 4 Hydrogen · Sciences Humaines & Rédaction", "profile": "humanities"},
+    {"id": "google/gemini-helium", "label": "Gemini Helium · Sciences Humaines & Rédaction", "profile": "humanities"},
     {"id": "google/gemini-3.8-flash", "label": "Gemini 3.8 Flash · Polyvalent rapide", "profile": "fast"},
     {"id": "google/gemini-2.5-pro", "label": "Gemini 2.5 Pro · Analytique", "profile": "reasoning"},
     {"id": "google/gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite · Ultra-rapide", "profile": "fast"},
@@ -220,7 +220,7 @@ def pick_vertex_model_heuristic(theme: str, activity: str = "course") -> tuple[s
     if theme in STEM_THEMES or act in {"coach", "mock_exam", "erroneous_text_stem"}:
         return VERTEX_REASONING_MODEL, f"Discipline analytique ({theme}) → Gemini 4 Neon"
     if theme in HUMANITIES_THEMES or act in {"course", "feynman", "socrates", "naive_student", "explainer", "blank_page"}:
-        return VERTEX_HUMANITIES_MODEL, f"Rédaction & pédagogie ({theme}) → Gemini 4 Hydrogen"
+        return VERTEX_HUMANITIES_MODEL, f"Rédaction & pédagogie ({theme}) → Gemini Helium"
     return VERTEX_FAST_MODEL, f"Polyvalent rapide ({theme}) → Gemini 3.8 Flash"
 
 

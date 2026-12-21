@@ -228,6 +228,9 @@ def parse_youtube_atom_feed(xml_text: str) -> dict[str, Any]:
 
 async def fetch_youtube_channel_feed(channel_id: str) -> dict[str, Any]:
     """Télécharge et parse le flux Atom d'une chaîne YouTube identifiée par son channel_id UC..."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(None, "la lecture de flux YouTube")
     clean_id = (channel_id or "").strip()
     if not CHANNEL_ID_RE.fullmatch(clean_id):
         raise HTTPException(422, "Identifiant de chaîne YouTube invalide (format UC... attendu).")
@@ -354,6 +357,9 @@ async def _resolve_channel_from_video_id(client: httpx.AsyncClient, video_id: st
 
 async def resolve_youtube_channel_candidates(settings: Settings, query_or_url: str) -> list[dict[str, str]]:
     """Résout un nom, @handle, URL de chaîne ou URL de vidéo en candidats de chaînes YouTube."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la recherche de chaînes YouTube")
     raw = (query_or_url or "").strip()
     if not raw:
         raise HTTPException(422, "Indiquez un nom de chaîne, un @handle ou une URL YouTube.")
@@ -683,6 +689,10 @@ async def _fetch_channel_videos_tab_supplement(
     limit: int = 25,
 ) -> list[dict[str, Any]]:
     """Complète le flux Atom (limité à 15 entrées) via l'onglet `/videos` de la chaîne."""
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(None):
+        return []
     clean_id = (channel_id or "").strip()
     if not CHANNEL_ID_RE.fullmatch(clean_id):
         return []

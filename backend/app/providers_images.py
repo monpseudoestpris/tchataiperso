@@ -149,6 +149,15 @@ async def improve_image_prompt(
             f"L'utilisateur exige impérativement que le prompt incarne le style, l'ambiance et les contraintes suivantes : « {kw} ».\n"
             f"Intègre ces mots-clés de manière prépondérante dans le ton général, la direction artistique, les couleurs dominantes, la lumière et la composition du prompt amélioré."
         )
+        if re.search(
+            r"\b(noir\s*(?:et|&)\s*blanc|black\s*(?:and|&)\s*white|monochrome|n&b)\b",
+            kw,
+            re.IGNORECASE,
+        ):
+            system_content += (
+                "\nCONTRAINTE CHROMATIQUE ABSOLUE : l'image doit être strictement en noir et blanc monochrome "
+                "(niveaux de gris uniquement, zéro couleur). Ne décris JAMAIS de palette colorée ni de teintes vives."
+            )
         user_content = f"Demande initiale : {prompt}\nMots-clés de style et ambiance : {kw}"
 
     if negative_prompt and negative_prompt.strip():

@@ -1043,7 +1043,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
                             setAnalyzeNoteId(activeNote.note_id);
                           })();
                         }}
-                        title={isOffline ? OFFLINE_DISABLED_REASON : "Analyser cette note avec Gemini 4 Hydrogen (propose titre, tags et liens)"}
+                        title={isOffline ? OFFLINE_DISABLED_REASON : "Analyser cette note avec Gemini Helium (propose titre, tags et liens)"}
                       >
                         <Sparkles size={12} aria-hidden="true" />
                         <span>Analyser</span>

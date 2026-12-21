@@ -78,6 +78,15 @@ export function readOfflineMode(): boolean {
   return memoryOfflineFlag;
 }
 
+/** Retourne des en-têtes enrichis avec `X-Clair-Offline: 1` si le Mode Hors-Ligne est actif. */
+export function withOfflineHeader(init?: HeadersInit): Headers {
+  const headers = new Headers(init);
+  if (readOfflineMode()) {
+    headers.set("X-Clair-Offline", "1");
+  }
+  return headers;
+}
+
 export function subscribeOfflineMode(listener: () => void): () => void {
   ensureGlobalListeners();
   listeners.add(listener);

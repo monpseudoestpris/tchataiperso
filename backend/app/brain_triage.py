@@ -26,7 +26,7 @@ from .google_cloud import ProviderError, check_response, has_llm_access, json_bo
 from .web import fetch_and_parse_web_url
 
 _logger = logging.getLogger("clair.brain_triage")
-BRAIN_PRIMARY_MODEL = "google/gemini-4-hydrogen"
+BRAIN_PRIMARY_MODEL = "google/gemini-helium"
 _URL_ONLY_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 _ANY_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 _AMOUNT_RE = re.compile(r"(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros|\$|usd)", re.IGNORECASE)
@@ -42,7 +42,7 @@ async def call_brain_fast_llm(
     temperature: float = 0.2,
     timeout_seconds: float = 30.0,
 ) -> str | None:
-    """Appel rapide vers google/gemini-4-hydrogen (repli default_model) ; retourne None hors-ligne/demo."""
+    """Appel rapide vers google/gemini-helium (repli default_model) ; retourne None hors-ligne/demo."""
     from .offline_mode import is_offline_mode
 
     if getattr(settings, "demo_mode", False) or is_offline_mode(settings) or not has_llm_access(settings):
@@ -67,7 +67,7 @@ async def call_brain_fast_llm(
             "max_tokens": max_tokens,
             "messages": messages,
         }
-        if "hydrogen" in model_id.lower():
+        if "helium" in model_id.lower() or "hydrogen" in model_id.lower():
             payload["reasoning_effort"] = "low"
         try:
             async with httpx.AsyncClient(
@@ -351,7 +351,7 @@ async def build_url_rich_markdown(
     summary_pct: int = 75,
 ) -> str:
     """Construit une note complète pour un lien web ou une vidéo :
-    1) Synthèse très détaillée (~75 % par défaut) générée par google/gemini-4-hydrogen
+    1) Synthèse très détaillée (~75 % par défaut) générée par google/gemini-helium
     2) Transcript / Contenu intégral conservé à 100 %.
     """
     clean_text = (raw_text or "").strip()[:120_000]
@@ -708,7 +708,7 @@ async def analyze_note_suggestions(
     summary_pct: int = 0,
     use_para: bool = False,
 ) -> dict[str, Any]:
-    """Analyse une note via google/gemini-4-hydrogen et propose titre, dossier, tags/thèmes et liens."""
+    """Analyse une note via google/gemini-helium et propose titre, dossier, tags/thèmes et liens."""
     from .brain_index import list_indexed_notes
     from .brain_semantic import get_note_connections
     from .brain_vault import normalize_relation_type, split_frontmatter

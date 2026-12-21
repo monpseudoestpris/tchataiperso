@@ -250,9 +250,20 @@ def extract_markdown_tables(text: str) -> list[dict[str, Any]]:
 
 def _extract_docx_in_order(content: bytes) -> str:
     """Extrait les paragraphes et tableaux Markdown GFM d'un .docx dans l'ordre du document."""
+    max_uncompressed = 40 * 1024 * 1024
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
-        if sum(item.file_size for item in archive.infolist()) > 40 * 1024 * 1024:
-            raise ValueError("Archive trop volumineuse")
+        total_uncompressed = 0
+        for item in archive.infolist():
+            if item.is_dir():
+                continue
+            if int(item.file_size) < 0 or total_uncompressed + int(item.file_size) > max_uncompressed:
+                raise ValueError("Archive trop volumineuse")
+            remaining = max_uncompressed - total_uncompressed
+            with archive.open(item, "r") as fp:
+                chunk = fp.read(remaining + 1)
+            if len(chunk) > remaining:
+                raise ValueError("Archive trop volumineuse")
+            total_uncompressed += len(chunk)
     doc = Document(io.BytesIO(content))
     blocks: list[str] = []
     for child in doc.element.body:

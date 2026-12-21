@@ -427,10 +427,16 @@ def _assemble_multipass_html(
     chosen_font = FONT_FAMILIES.get(font_family) if font_family != "auto" else None
     font_css = chosen_font["font"] if chosen_font else "'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
     google_font = chosen_font["google_font"] if chosen_font else "Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600"
+    from .offline_mode import is_offline_mode
+
     font_link = (
-        f'  <link rel="preconnect" href="https://fonts.googleapis.com">\n'
-        f'  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-        f'  <link href="https://fonts.googleapis.com/css2?family={google_font}&display=swap" rel="stylesheet">\n'
+        ""
+        if is_offline_mode(None)
+        else (
+            f'  <link rel="preconnect" href="https://fonts.googleapis.com">\n'
+            f'  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+            f'  <link href="https://fonts.googleapis.com/css2?family={google_font}&display=swap" rel="stylesheet">\n'
+        )
     )
 
     # Catégories & sommaire latéral

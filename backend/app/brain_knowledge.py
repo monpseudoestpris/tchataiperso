@@ -2,7 +2,7 @@
 
 - Stockage indexé SQLite (`brain_knowledge_items`, isolé par `user_id`) dans `brain_index.sqlite3`.
 - Miroir souverain portable `<vault>/knowledge/base.json` inclus dans l'export ZIP.
-- Extraction à la demande via `google/gemini-4-hydrogen` (`reasoning_effort="low"`) + repli déterministe hors-ligne.
+- Extraction à la demande via `google/gemini-helium` (`reasoning_effort="low"`) + repli déterministe hors-ligne.
 """
 
 from __future__ import annotations

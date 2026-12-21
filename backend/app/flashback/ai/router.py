@@ -55,7 +55,7 @@ class ModelRouter:
                 temperature=0.25 if task == AiTaskKind.TAXONOMY_AND_DRILL else 0.5,
                 max_output_tokens=4_096,
                 use_explicit_context_cache=use_cache,
-                rationale="Démarrage instantané (< 2 s) via Gemini 4 Hydrogen.",
+                rationale="Démarrage instantané (< 2 s) via Gemini Helium.",
             )
 
         if task == AiTaskKind.PROGRESSIVE_BATCH:
@@ -84,7 +84,7 @@ class ModelRouter:
                     temperature=0.3,
                     max_output_tokens=4_096,
                     use_explicit_context_cache=use_cache,
-                    rationale="Premier lot rapide hors-sciences via Gemini 4 Hydrogen.",
+                    rationale="Premier lot rapide hors-sciences via Gemini Helium.",
                 )
             if difficulty == DifficultyTier.HARD:
                 return ModelRouteDecision(
@@ -101,7 +101,7 @@ class ModelRouter:
                 temperature=0.3,
                 max_output_tokens=6_144,
                 use_explicit_context_cache=use_cache,
-                rationale="Lot fluide hors-sciences via Gemini 4 Hydrogen.",
+                rationale="Lot fluide hors-sciences via Gemini Helium.",
             )
 
         if task == AiTaskKind.STEM_PROOFS_AND_GRADING:
@@ -131,7 +131,7 @@ class ModelRouter:
                 temperature=0.2,
                 max_output_tokens=32_768,
                 use_explicit_context_cache=use_cache,
-                rationale="Structuration HTML Cahier fun, Fiche Mémo, Mindmap & Slides via Gemini 4 Hydrogen.",
+                rationale="Structuration HTML Cahier fun, Fiche Mémo, Mindmap & Slides via Gemini Helium.",
             )
 
         if task == AiTaskKind.COURSE_OUTLINE:
@@ -189,5 +189,5 @@ class ModelRouter:
             temperature=0.25,
             max_output_tokens=4_096,
             use_explicit_context_cache=use_cache,
-            rationale="Dialogue pédagogique fluide via Gemini 4 Hydrogen.",
+            rationale="Dialogue pédagogique fluide via Gemini Helium.",
         )

@@ -137,6 +137,9 @@ def search_youtube_candidates_via_searxng(
     http_client: httpx.Client | None = None,
 ) -> list[dict[str, str]]:
     """Recherche des vidéos YouTube candidates via SearXNG (`engines=youtube`, sans Shorts)."""
+    from ..offline_mode import assert_online_provider
+
+    assert_online_provider(None, "la recherche de vidéos YouTube")
     base_url = (searxng_url or "").strip().rstrip("/")
     if not base_url or not queries:
         return []

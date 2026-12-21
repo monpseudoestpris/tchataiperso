@@ -4,7 +4,7 @@ Invariants (ADR-0003) :
 - Priorité de transport : `vertex_oauth` (ADC `/run/secrets/gcp-adc.json` ou `GOOGLE_APPLICATION_CREDENTIALS`)
   > `vertex_api_key` > `gemini_api`.
 - Sur HTTP 404 régional en `vertex_oauth`, retente automatiquement `locations/global` (et suffixe `-preview`
-  pour `gemini-3*`/`gemini-4*`) avant tout échec ; aucun repli silencieux vers OpenRouter sans opt-in explicite.
+  pour `gemini-3*`/`gemini-4*`/`gemini-helium*`) avant tout échec ; aucun repli silencieux vers OpenRouter sans opt-in explicite.
 - Tout appel réseau vérifie `is_offline_mode(settings)` et lève immédiatement `OfflineModeError` (503) hors-ligne.
 """
 
@@ -394,6 +394,9 @@ def normalize_google_model_id(
     if ".." in bare or "/" in bare or not _MODEL_BARE_RE.fullmatch(bare):
         raise ProviderError("Identifiant de modèle Google invalide.")
 
+    if bare.lower() == "gemini-4-hydrogen":
+        bare = "gemini-helium"
+
     return f"google/{bare}" if for_vertex_openapi else bare
 
 
@@ -529,6 +532,7 @@ def _is_mandatory_reasoning_gemini(bare_model: str) -> bool:
         "gemini-2.5-pro" in low
         or "gemini-3" in low
         or "gemini-4" in low
+        or "gemini-helium" in low
     )
 
 
@@ -820,7 +824,7 @@ def openai_to_gemini_native_request(payload: dict[str, Any], *, bare_model: str 
                 pass
             elif eff in budget_map:
                 gen_cfg["thinkingConfig"] = {"thinkingBudget": budget_map[eff]}
-        elif ("gemini-3" in model_low or "gemini-4" in model_low) and eff in {"minimal", "low", "medium", "high"}:
+        elif ("gemini-3" in model_low or "gemini-4" in model_low or "gemini-helium" in model_low) and eff in {"minimal", "low", "medium", "high"}:
             gen_cfg["thinkingConfig"] = {"thinkingLevel": eff.upper()}
 
     if gen_cfg:
@@ -1124,7 +1128,7 @@ def _google_chat_fallback_targets(
     """Build ordered (location, bare_model) pairs so regional/preview 404s stay on Vertex AI."""
     low = bare.lower()
     needs_preview = (
-        (low.startswith("gemini-3") or low.startswith("gemini-4"))
+        (low.startswith("gemini-3") or low.startswith("gemini-4") or low.startswith("gemini-helium"))
         and not low.endswith("-preview")
     )
     if mode == "vertex_oauth":

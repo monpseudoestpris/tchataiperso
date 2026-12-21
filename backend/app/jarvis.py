@@ -298,6 +298,10 @@ async def synthesize_speech_elevenlabs(
     if getattr(settings, "demo_mode", False):
         return await synthesize_speech_google(settings, clean_text)
 
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la synthèse vocale ElevenLabs")
+
     if not has_elevenlabs_tts_access(settings):
         raise ProviderError("ELEVEN_LABS_KEY n'est pas configurée pour la voix ElevenLabs.")
 

@@ -70,8 +70,8 @@ function formatModelDisplay(
   } else if (low.includes("3.5-flash-lite")) {
     shortName = "Gemini 3.5 Flash-Lite";
     inferredTier = inferredTier ?? "fast";
-  } else if (low.includes("hydrogen") || low.includes("flash-lite")) {
-    shortName = "Gemini 4 Hydrogen";
+  } else if (low.includes("helium") || low.includes("hydrogen") || low.includes("flash-lite")) {
+    shortName = "Gemini Helium";
     inferredTier = inferredTier ?? "fast";
   } else if (low.includes("carbon") || low.includes("pro")) {
     shortName = "Gemini 4 Carbon";

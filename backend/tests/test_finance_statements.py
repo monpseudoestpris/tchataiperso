@@ -499,17 +499,18 @@ def test_dossier_performance_risk_scores_and_dividends():
     assert nvda_tables["piotroski"]["scores"][-2] >= 7
 
 
-def test_resolve_gemini_hydrogen_model():
-    from app.finance_dossier import _resolve_gemini_hydrogen_model
+def test_resolve_gemini_helium_model():
+    from app.finance_dossier import _resolve_gemini_helium_model, _resolve_gemini_hydrogen_model
 
     s = Settings(
         _env_file=None,
-        llm_models='[{"id":"openai/gpt-4o-mini","name":"GPT-4o mini"},{"id":"google/gemini-4-hydrogen-lite","name":"Gemini 4 Hydrogen Lite"},{"id":"google/gemini-4-hydrogen","name":"Gemini 4 Hydrogen"}]',
+        llm_models='[{"id":"openai/gpt-4o-mini","name":"GPT-4o mini"},{"id":"google/gemini-helium-lite","name":"Gemini Helium Lite"},{"id":"google/gemini-helium","name":"Gemini Helium"}]',
         default_model="openai/gpt-4o-mini",
         demo_mode=True,
     )
-    assert _resolve_gemini_hydrogen_model(s) == "google/gemini-4-hydrogen"
-    assert _resolve_gemini_hydrogen_model(s, "custom/model") == "custom/model"
+    assert _resolve_gemini_helium_model(s) == "google/gemini-helium"
+    assert _resolve_gemini_hydrogen_model(s) == "google/gemini-helium"
+    assert _resolve_gemini_helium_model(s, "custom/model") == "custom/model"
 
 
 def test_generate_dossier_ai_analysis_calls_llm_without_key_typeerror():
@@ -523,7 +524,7 @@ def test_generate_dossier_ai_analysis_calls_llm_without_key_typeerror():
             finance_data_dir=tmpdir,
             llm_api_key="test-openrouter-key",
             llm_base_url="https://openrouter.ai/api/v1",
-            llm_models='[{"id":"openai/gpt-4o-mini","name":"GPT-4o mini"},{"id":"google/gemini-4-hydrogen","name":"Gemini 4 Hydrogen"}]',
+            llm_models='[{"id":"openai/gpt-4o-mini","name":"GPT-4o mini"},{"id":"google/gemini-helium","name":"Gemini Helium"}]',
             default_model="openai/gpt-4o-mini",
             demo_mode=False,
         )
@@ -618,10 +619,10 @@ def test_generate_dossier_ai_analysis_calls_llm_without_key_typeerror():
         ):
             res = asyncio.run(generate_dossier_ai_analysis(s, "NVDA.US"))
 
-        assert res["model"] == "google/gemini-4-hydrogen"
+        assert res["model"] == "google/gemini-helium"
         assert "Synthèse NVDA" in res["markdown"]
         assert captured["headers"]["Authorization"] == "Bearer test-openrouter-key"
-        assert captured["json"]["model"] == "google/gemini-4-hydrogen"
+        assert captured["json"]["model"] == "google/gemini-helium"
         assert captured["json"]["max_tokens"] == 16384
         sent_prompt = captured["json"]["messages"][0]["content"]
         assert "ANALYSTE FINANCIER D'ÉLITE" in sent_prompt

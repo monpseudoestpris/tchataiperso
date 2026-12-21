@@ -117,7 +117,7 @@ def test_model_id_traversal_rejected_and_hermes_lease_token_guarded(tmp_path: Pa
     app, settings = _make_app(tmp_path)
     origin = settings.origins[0]
 
-    assert is_safe_model_identifier("google/gemini-4-hydrogen") is True
+    assert is_safe_model_identifier("google/gemini-helium") is True
     assert is_safe_model_identifier("../../auth/key") is False
     assert is_safe_model_identifier("openai/gpt-4o?foo=1") is False
 

@@ -44,7 +44,7 @@ _logger = logging.getLogger("uvicorn.error")
 PREFERRED_TEXT_MODEL = "google/gemini-4-neon"
 TEXT_FALLBACK_MODELS: tuple[str, ...] = (
     "google/gemini-4-neon",
-    "google/gemini-4-hydrogen",
+    "google/gemini-helium",
     "google/gemini-3.5-flash-lite",
 )
 PREFERRED_IMAGE_MODEL = NANO_BANANA_3_MODEL_ID

@@ -107,7 +107,7 @@ function toCompactVisualDocSummary(doc: VisualDocSummary): VisualDocSummary {
 
 const VISUAL_DOC_ANALYSIS_MODELS = [
   { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash", hint: "Rapide & économique · 1M" },
-  { id: "google/gemini-4-hydrogen", label: "Gemini 4 Hydrogen", hint: "Raisonnement poussé · 1M" },
+  { id: "google/gemini-helium", label: "Gemini Helium", hint: "Raisonnement poussé · 1M" },
   { id: "google/gemini-4-neon", label: "Gemini 4 Neon", hint: "Analyse experte · 1M" },
 ] as const;
 

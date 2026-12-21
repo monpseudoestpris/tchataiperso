@@ -1343,7 +1343,7 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
             exchangeSources={exchangeSources}
             watchlistStocksCount={totalWatchlistStocks}
             selectedIndicesStocksCount={selectedIndicesStocksCount}
-            disabled={disabledAll}
+            disabled={disabledAll || isOffline}
             refreshingList={refreshingCatalogList}
             refreshKey={usageRefreshKey}
             onChangePrefs={next => void persistPrefs(next)}

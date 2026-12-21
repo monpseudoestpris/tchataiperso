@@ -327,7 +327,7 @@ export function BrainAnalyzeModal({
             <span>Analyse — Liens &amp; Tags proposés</span>
             {analysis && (
               <span className={styles.relBadge} style={{ marginLeft: 6 }}>
-                {analysis.ai_used ? "Gemini 4 Hydrogen" : "Analyse locale"}
+                {analysis.ai_used ? "Gemini Helium" : "Analyse locale"}
               </span>
             )}
           </span>
@@ -350,7 +350,7 @@ export function BrainAnalyzeModal({
 
         {loading ? (
           <div className={styles.emptyState} style={{ padding: "28px 12px" }}>
-            <p className={styles.emptyTitle}>Analyse en cours (Gemini 4 Hydrogen)…</p>
+            <p className={styles.emptyTitle}>Analyse en cours (Gemini Helium)…</p>
             <p className={styles.emptyDesc}>
               Recherche d&apos;un titre clair, des meilleurs tags/thèmes et des pages existantes à relier.
             </p>

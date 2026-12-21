@@ -204,6 +204,11 @@ def fetch_openrouter_models(
     if not force_refresh and _CACHE["models"] and (now - _CACHE["timestamp"] < _CACHE_TTL):
         return list(_CACHE["models"])
 
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(None):
+        return list(_CACHE["models"])
+
     clean_base = base_url.rstrip("/") if base_url else "https://openrouter.ai/api/v1"
     url = f"{clean_base}/models" if not clean_base.endswith("/models") else clean_base
     headers: dict[str, str] = {}
@@ -255,6 +260,11 @@ def fetch_openrouter_model_parameters(
                 params = list(m["supported_parameters"])
                 _set_model_params_cache(mid, now, params)
                 return params
+
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(None):
+        return {}
 
     clean_base = base_url.rstrip("/") if base_url else "https://openrouter.ai/api/v1"
     headers: dict[str, str] = {}
@@ -373,6 +383,11 @@ def fetch_openrouter_image_models(
     """Fetch dedicated Image Generation models dynamically from OpenRouter Image API."""
     now = time.time()
     if not force_refresh and _IMAGE_CACHE["models"] and (now - _IMAGE_CACHE["timestamp"] < _CACHE_TTL):
+        return list(_IMAGE_CACHE["models"])
+
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(None):
         return list(_IMAGE_CACHE["models"])
 
     clean_base = base_url.rstrip("/") if base_url else "https://openrouter.ai/api/v1"

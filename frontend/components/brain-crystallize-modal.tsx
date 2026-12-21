@@ -129,7 +129,7 @@ export function BrainCrystallizeModal({ source, onClose, onOpenNotes }: BrainCry
             <span>Cristalliser dans le Deuxième Cerveau</span>
             {!loading && !savedNote && (
               <span className={styles.relBadge} style={{ marginLeft: 6 }}>
-                {aiUsed ? "Gemini 4 Hydrogen" : "Local"}
+                {aiUsed ? "Gemini Helium" : "Local"}
               </span>
             )}
           </span>
@@ -140,7 +140,7 @@ export function BrainCrystallizeModal({ source, onClose, onOpenNotes }: BrainCry
 
         {loading ? (
           <div className={styles.emptyState} style={{ padding: "28px 12px" }}>
-            <p className={styles.emptyTitle}>Synthèse en cours (Gemini 4 Hydrogen)…</p>
+            <p className={styles.emptyTitle}>Synthèse en cours (Gemini Helium)…</p>
             <p className={styles.emptyDesc}>
               Nettoyage de la réponse, détection du dossier, des thèmes et conservation de la provenance.
             </p>

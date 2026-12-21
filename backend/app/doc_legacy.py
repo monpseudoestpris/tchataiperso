@@ -48,8 +48,18 @@ def _clean_extracted_text(raw: str, max_chars: int) -> str:
 
 def _extract_docx_bytes(content: bytes, max_chars: int) -> str:
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
-        if sum(item.file_size for item in archive.infolist()) > _MAX_DOC_UNCOMPRESSED_BYTES:
-            raise LegacyDocError("Archive Word trop volumineuse après décompression.")
+        total_uncompressed = 0
+        for item in archive.infolist():
+            if item.is_dir():
+                continue
+            if int(item.file_size) < 0 or total_uncompressed + int(item.file_size) > _MAX_DOC_UNCOMPRESSED_BYTES:
+                raise LegacyDocError("Archive Word trop volumineuse après décompression.")
+            remaining = _MAX_DOC_UNCOMPRESSED_BYTES - total_uncompressed
+            with archive.open(item, "r") as fp:
+                chunk = fp.read(remaining + 1)
+            if len(chunk) > remaining:
+                raise LegacyDocError("Archive Word trop volumineuse après décompression.")
+            total_uncompressed += len(chunk)
     doc = Document(io.BytesIO(content))
     parts = [p.text for p in doc.paragraphs if p.text]
     parts.extend(" | ".join(cell.text for cell in row.cells) for table in doc.tables for row in table.rows)

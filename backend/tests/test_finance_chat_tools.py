@@ -235,7 +235,7 @@ def _setup_fixture(tmp_path: Path):
         kind="expert",
         expert_id="buffett",
         expert_name="Warren Buffett",
-        model="google/gemini-4-hydrogen",
+        model="google/gemini-helium",
         verdict="Achat long terme",
         conviction="8/10",
         horizon="10 ans",

@@ -1669,7 +1669,7 @@ async def get_financial_dashboard_data(
             async with httpx.AsyncClient(
                 headers={"User-Agent": DEFAULT_USER_AGENT},
                 follow_redirects=True,
-                timeout=15.0,
+                timeout=httpx.Timeout(15.0, connect=2.5),
             ) as client:
                 from .finance_commodities import (
                     build_commodity_eod_item,

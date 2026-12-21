@@ -690,8 +690,12 @@ async def analyze_portfolio_screenshots(
     sem = asyncio.Semaphore(3)
 
     async def _run_one(item: dict[str, Any]) -> dict[str, Any]:
+        from .finance_portfolio_import_sources import parse_structured_portfolio_table
+        from .offline_mode import assert_online_provider, is_offline_mode
+
         async with sem:
             if item["kind"] == "image":
+                assert_online_provider(settings, "l'analyse Vision IA de captures d'écran de portefeuille")
                 return await _extract_single_screenshot_via_vision(
                     settings,
                     client,
@@ -704,6 +708,14 @@ async def analyze_portfolio_screenshots(
                 item,
                 error_cls=ScreenshotValidationError,
             )
+            if is_offline_mode(settings):
+                parsed_local = parse_structured_portfolio_table(extracted_text)
+                if parsed_local is not None:
+                    return parsed_local
+                assert_online_provider(
+                    settings,
+                    "l'analyse IA de documents non structurés (en mode hors-ligne, importez un tableau CSV/Excel/ODS avec colonnes ISIN/Ticker/Quantité/PRU)",
+                )
             return await extract_portfolio_from_text_via_llm(
                 settings,
                 client,

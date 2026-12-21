@@ -1589,7 +1589,7 @@ async def _sync_eodhd_extras(
     cache_only: bool = False,
 ) -> dict[str, Any]:
     """Synchronise avec cache BDD les flux complémentaires EODHD (sentiments, hist. cap, calendrier, initiés, macro)."""
-    if settings.demo_mode or not eod_key:
+    if settings.demo_mode:
         return {
             "sentiments": None,
             "historical_mcap": None,
@@ -1608,17 +1608,37 @@ async def _sync_eodhd_extras(
         snap = get_snapshot(db_path, sym, snap_type, max_age_seconds=age_sec, include_raw=False)
         return snap.get("normalized") if snap else None
 
-    if cache_only:
+    if cache_only or not eod_key:
+        from .finance_earnings_calendar import load_symbol_earnings_calendar
+        from .finance_insiders import load_symbol_insider_transactions
+
         c_sent = _cached(canonical, "sentiments", None)
         c_mcap = _cached(canonical, "historical_mcap", None)
         c_cal = _cached(canonical, "earnings_calendar", None)
         c_ins = _cached(canonical, "insider_transactions", None)
         c_macro = _cached(macro_sym, "macro_context", None)
+
+        cal_items: list[Any] = []
+        if isinstance(c_cal, dict) and isinstance(c_cal.get("items"), list):
+            cal_items = c_cal["items"]
+        elif isinstance(c_cal, list):
+            cal_items = c_cal
+        if not cal_items:
+            cal_items = load_symbol_earnings_calendar(db_path, [canonical, eod_t], limit=12) or []
+
+        ins_items: list[Any] = []
+        if isinstance(c_ins, dict) and isinstance(c_ins.get("items"), list):
+            ins_items = c_ins["items"]
+        elif isinstance(c_ins, list):
+            ins_items = c_ins
+        if not ins_items:
+            ins_items = load_symbol_insider_transactions(db_path, eod_t) or []
+
         return {
             "sentiments": c_sent if isinstance(c_sent, dict) else None,
             "historical_mcap": c_mcap if isinstance(c_mcap, dict) else None,
-            "earnings_calendar": c_cal if isinstance(c_cal, list) else [],
-            "insider_transactions": c_ins if isinstance(c_ins, list) else [],
+            "earnings_calendar": cal_items,
+            "insider_transactions": ins_items,
             "macro_context": c_macro if isinstance(c_macro, dict) else None,
         }
 
@@ -2327,8 +2347,8 @@ async def get_financial_dossier(
     return dossier_payload
 
 
-def _resolve_gemini_hydrogen_model(settings: Settings, explicit_model_id: str | None = None) -> str:
-    """Sélectionne Gemini Hydrogen dans le catalogue de modèles configuré (avec repli sûr)."""
+def _resolve_gemini_helium_model(settings: Settings, explicit_model_id: str | None = None) -> str:
+    """Sélectionne Gemini Helium dans le catalogue de modèles configuré (avec repli sûr)."""
     if explicit_model_id and explicit_model_id.strip():
         return explicit_model_id.strip()
 
@@ -2348,7 +2368,7 @@ def _resolve_gemini_hydrogen_model(settings: Settings, explicit_model_id: str | 
         mid = str(item.get("id") or "").strip()
         name = str(item.get("name") or "").strip()
         hay = f"{mid} {name}".lower()
-        if "hydrogen" in hay and "gemini" in hay:
+        if "helium" in hay and "gemini" in hay:
             score = 0 if "lite" in hay else 10
             if "4" in hay:
                 score += 5
@@ -2358,7 +2378,11 @@ def _resolve_gemini_hydrogen_model(settings: Settings, explicit_model_id: str | 
         matches.sort(key=lambda x: x[0], reverse=True)
         return matches[0][1]
 
-    return "google/gemini-4-hydrogen"
+    return "google/gemini-helium"
+
+
+# Alias rétro-compatible pour les imports externes/tests existants
+_resolve_gemini_hydrogen_model = _resolve_gemini_helium_model
 
 
 def _compact_annual_table(years: list[str], rows: list[dict[str, Any]], max_years: int = 8) -> dict[str, Any]:
@@ -2603,7 +2627,7 @@ async def generate_dossier_ai_analysis(
     symbol: str,
     model_id: str | None = None,
 ) -> dict[str, Any]:
-    """Génère et sauvegarde une analyse fondamentale complète basée sur tous les résultats du dossier (modèle Gemini Hydrogen)."""
+    """Génère et sauvegarde une analyse fondamentale complète basée sur tous les résultats du dossier (modèle Gemini Helium)."""
     from .google_cloud import can_fallback_to_model, has_llm_access, post_chat_completion
     from .providers import ProviderError, _check_response, _json
 
@@ -2615,7 +2639,7 @@ async def generate_dossier_ai_analysis(
     ann_tbl = dossier["annual_tables"]
     facts_context, period_label = build_dossier_facts_context(dossier)
 
-    chosen_model = _resolve_gemini_hydrogen_model(settings, model_id)
+    chosen_model = _resolve_gemini_helium_model(settings, model_id)
     if settings.demo_mode or not has_llm_access(settings, chosen_model):
         md = (
             f"### Synthèse fondamentale — {hdr['name']} ({canonical})\n\n"

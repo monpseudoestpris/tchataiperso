@@ -118,8 +118,18 @@ def test_is_google_model_and_normalize_model_id():
     )
     assert google_cloud.normalize_google_model_id("google/gemini-2.5-flash:free", for_vertex_openapi=True) == "google/gemini-2.5-flash"
     assert google_cloud.normalize_google_model_id("google/gemini-2.5-flash:thinking", for_vertex_openapi=False) == "gemini-2.5-flash"
+    assert google_cloud.normalize_google_model_id("google/gemini-4-hydrogen", for_vertex_openapi=False) == "gemini-helium"
+    assert google_cloud.normalize_google_model_id("google/gemini-4-hydrogen", for_vertex_openapi=True) == "google/gemini-helium"
     assert google_cloud.normalize_google_model_id("google/gemini-4-hydrogen", settings=settings, for_vertex_openapi=True) == "google/gemini-2.5-pro"
     assert google_cloud.normalize_google_model_id("CUSTOM-ALIAS", settings=settings, for_vertex_openapi=False) == "gemini-2.5-flash"
+    assert google_cloud._is_mandatory_reasoning_gemini("gemini-helium") is True
+    assert ("global", "gemini-helium") in google_cloud._google_chat_fallback_targets("gemini-helium", "europe-west1", "vertex_oauth")
+    assert ("global", "gemini-helium-preview") in google_cloud._google_chat_fallback_targets("gemini-helium", "europe-west1", "vertex_oauth")
+    native_helium = google_cloud.openai_to_gemini_native_request(
+        {"model": "google/gemini-helium", "messages": [{"role": "user", "content": "hi"}], "reasoning_effort": "low"},
+        bare_model="gemini-helium",
+    )
+    assert native_helium["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
 
     for bad in ("", "../etc/passwd", "google/../../secret", "gemini/sub/model", "bad model!"):
         with pytest.raises(google_cloud.ProviderError):
@@ -156,7 +166,7 @@ def test_settings_validation_catalogs_and_live_reload(tmp_path, monkeypatch):
     models = s.get_models()
     model_ids = {m["id"] for m in models}
     assert "google/gemini-2.5-flash" in model_ids
-    assert "google/gemini-4-hydrogen" in model_ids
+    assert "google/gemini-helium" in model_ids
 
     img_models = s.get_image_models()
     google_imgs = [m for m in img_models if m["id"].startswith("google/")]
@@ -932,10 +942,10 @@ def test_finance_dossier_and_experts_route_google_no_openrouter_fallback(tmp_pat
     monkeypatch.setattr(finance_dossier.httpx, "AsyncClient", ok_cls)
     monkeypatch.setattr(finance_experts.httpx, "AsyncClient", ok_cls)
 
-    res_dossier = asyncio.run(finance_dossier.generate_dossier_ai_analysis(settings, "ACME", model_id="google/gemini-4-hydrogen"))
-    res_expert = asyncio.run(finance_experts.generate_finance_expert_opinion(settings, "ACME", "warren_buffett", model_id="google/gemini-4-hydrogen"))
-    assert res_dossier["model"] == "google/gemini-4-hydrogen"
-    assert res_expert["model"] == "google/gemini-4-hydrogen"
+    res_dossier = asyncio.run(finance_dossier.generate_dossier_ai_analysis(settings, "ACME", model_id="google/gemini-helium"))
+    res_expert = asyncio.run(finance_experts.generate_finance_expert_opinion(settings, "ACME", "warren_buffett", model_id="google/gemini-helium"))
+    assert res_dossier["model"] == "google/gemini-helium"
+    assert res_expert["model"] == "google/gemini-helium"
     assert len(called_models) == 2
     assert all("aiplatform.googleapis.com" in u for u, _ in called_models)
 
@@ -951,9 +961,9 @@ def test_finance_dossier_and_experts_route_google_no_openrouter_fallback(tmp_pat
     monkeypatch.setattr(finance_experts.httpx, "AsyncClient", err_cls)
 
     with pytest.raises(providers.ProviderError):
-        asyncio.run(finance_dossier.generate_dossier_ai_analysis(settings, "ACME", model_id="google/gemini-4-hydrogen"))
+        asyncio.run(finance_dossier.generate_dossier_ai_analysis(settings, "ACME", model_id="google/gemini-helium"))
     with pytest.raises(providers.ProviderError):
-        asyncio.run(finance_experts.generate_finance_expert_opinion(settings, "ACME", "warren_buffett", model_id="google/gemini-4-hydrogen"))
+        asyncio.run(finance_experts.generate_finance_expert_opinion(settings, "ACME", "warren_buffett", model_id="google/gemini-helium"))
     assert len(err_urls) == 2
     assert all("aiplatform.googleapis.com" in u for u in err_urls)
 
@@ -1068,7 +1078,7 @@ def test_adapt_payload_caps_max_tokens_for_google_cloud():
 
     # Code Canvas (131072) and Learn Mode (98304) must be capped to 65536 on Gemini 2.5/3/4
     adapted_4 = google_cloud.adapt_openai_payload_for_google(
-        {"model": "google/gemini-4-hydrogen", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 131072},
+        {"model": "google/gemini-helium", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 131072},
         mode="vertex_oauth",
         settings=s,
     )
@@ -1093,7 +1103,7 @@ def test_adapt_payload_caps_max_tokens_for_google_cloud():
 
     # Smaller values remain untouched
     adapted_small = google_cloud.adapt_openai_payload_for_google(
-        {"model": "google/gemini-4-hydrogen", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 16384},
+        {"model": "google/gemini-helium", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 16384},
         mode="vertex_oauth",
         settings=s,
     )
@@ -1135,7 +1145,7 @@ def test_open_chat_stream_retries_lower_max_tokens_and_surfaces_safe_400_detail(
     async def _run():
         async with google_cloud.open_chat_stream(
             s,
-            {"model": "google/gemini-4-hydrogen", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 131072, "stream": True},
+            {"model": "google/gemini-helium", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 131072, "stream": True},
         ) as (_resp, sse_iter, _label):
             return [chunk async for chunk in sse_iter]
 

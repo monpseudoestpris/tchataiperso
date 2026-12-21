@@ -175,6 +175,9 @@ def fetch_url_safely(
     http_client: httpx.Client | None = None,
 ) -> SafeFetchedDocument:
     """Télécharge une ressource HTTP(S) publique en épinglant l'IP validée à chaque saut de redirection."""
+    from ...offline_mode import assert_online_provider
+
+    assert_online_provider(None, "l'importation d'URL externe")
     target = _resolve_and_validate_url(url, dns_resolver=dns_resolver)
     pin_ip = http_client is None
 

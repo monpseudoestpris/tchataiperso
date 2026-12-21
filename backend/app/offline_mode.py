@@ -31,6 +31,46 @@ _OFFLINE_FILENAME = "offline_mode.json"
 _REQUEST_OFFLINE_HEADER: ContextVar[bool] = ContextVar("clair_request_offline_header", default=False)
 _LOCK = threading.Lock()
 _CACHE_BY_DIR: dict[Path, tuple[bool, float | None]] = {}
+_HOST_UNREACHABLE_UNTIL: dict[str, float] = {}
+_HOST_CIRCUIT_BREAKER_SEC = 30.0
+
+
+def is_host_temporarily_unreachable(host: str) -> bool:
+    """Retourne `True` si l'hôte externe vient d'échouer en connexion (circuit-breaker 30 s)."""
+    key = (host or "").strip().lower()
+    if not key:
+        return False
+    now_mono = time.monotonic()
+    with _LOCK:
+        until = _HOST_UNREACHABLE_UNTIL.get(key, 0.0)
+        if until <= now_mono:
+            _HOST_UNREACHABLE_UNTIL.pop(key, None)
+            return False
+        return True
+
+
+def record_host_unreachable(host: str, ttl_seconds: float = _HOST_CIRCUIT_BREAKER_SEC) -> None:
+    """Marque un hôte externe comme temporairement injoignable après ConnectError/ConnectTimeout."""
+    key = (host or "").strip().lower()
+    if not key:
+        return
+    with _LOCK:
+        _HOST_UNREACHABLE_UNTIL[key] = time.monotonic() + max(5.0, float(ttl_seconds))
+
+
+def record_host_reachable(host: str) -> None:
+    """Réinitialise le circuit-breaker dès qu'un hôte externe répond."""
+    key = (host or "").strip().lower()
+    if not key:
+        return
+    with _LOCK:
+        _HOST_UNREACHABLE_UNTIL.pop(key, None)
+
+
+def reset_host_circuit_breaker() -> None:
+    """Réinitialise le circuit-breaker (tests)."""
+    with _LOCK:
+        _HOST_UNREACHABLE_UNTIL.clear()
 
 
 class OfflineModeError(ProviderError):

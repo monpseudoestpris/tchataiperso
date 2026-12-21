@@ -110,7 +110,7 @@ async def crystallize_chat_message(
             "provenance": provenance,
         }
 
-    # Mode prévisualisation (save=False) : proposition IA via google/gemini-4-hydrogen + repli local
+    # Mode prévisualisation (save=False) : proposition IA via google/gemini-helium + repli local
     heur = _heuristic_triage(raw_content, existing_folders)
     fallback_title = (
         (title or "").strip()

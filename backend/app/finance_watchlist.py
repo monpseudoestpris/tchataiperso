@@ -564,32 +564,48 @@ async def _fetch_single_watchlist_quote(
 
         try:
             from .finance_provider import resolve_candidate_eod_tickers
+            from .offline_mode import (
+                is_host_temporarily_unreachable,
+                record_host_reachable,
+                record_host_unreachable,
+            )
 
             is_eufund = str(item.eod_ticker or "").upper().endswith(".EUFUND") or str(item.exchange or "").upper() == "EUFUND"
-            if eod_key:
+            if eod_key and not is_host_temporarily_unreachable("eodhd.com"):
                 eod_cands = resolve_candidate_eod_tickers(db_path, item.eod_ticker or item.symbol or canonical)
                 for eod_cand in eod_cands[:3]:
-                    if not is_eufund and current_price is None:
-                        rt_data = await fetch_eodhd_realtime(client, eod_cand, eod_key)
-                        if rt_data:
-                            rt_p = _safe_float(rt_data.get("close"))
-                            rt_chg = _safe_float(rt_data.get("change_p"))
-                            if rt_p is not None and rt_p > 0:
-                                current_price = rt_p
-                            if rt_chg is not None:
-                                rt_change_pct = rt_chg
-                    eod_bars = await fetch_eodhd_historical_eod(client, eod_cand, eod_key, limit=270)
-                    if eod_bars:
-                        bars = list(reversed(eod_bars))
-                        try:
-                            upsert_eod_bars(db_path, canonical, bars, "eodhd", requested_limit=270)
-                        except Exception:
-                            pass
+                    try:
+                        if not is_eufund and current_price is None:
+                            rt_data = await fetch_eodhd_realtime(client, eod_cand, eod_key)
+                            if rt_data:
+                                record_host_reachable("eodhd.com")
+                                rt_p = _safe_float(rt_data.get("close"))
+                                rt_chg = _safe_float(rt_data.get("change_p"))
+                                if rt_p is not None and rt_p > 0:
+                                    current_price = rt_p
+                                if rt_chg is not None:
+                                    rt_change_pct = rt_chg
+                        eod_bars = await fetch_eodhd_historical_eod(client, eod_cand, eod_key, limit=270)
+                        if eod_bars:
+                            record_host_reachable("eodhd.com")
+                            bars = list(reversed(eod_bars))
+                            try:
+                                upsert_eod_bars(db_path, canonical, bars, "eodhd", requested_limit=270)
+                            except Exception:
+                                pass
+                            break
+                    except (httpx.ConnectError, httpx.ConnectTimeout):
+                        record_host_unreachable("eodhd.com")
                         break
 
-            if not bars and not is_eufund:
-                chart = await fetch_yahoo_chart(client, yahoo_sym, range_period="1y", interval="1d")
+            if not bars and not is_eufund and not is_host_temporarily_unreachable("query1.finance.yahoo.com"):
+                try:
+                    chart = await fetch_yahoo_chart(client, yahoo_sym, range_period="1y", interval="1d")
+                except (httpx.ConnectError, httpx.ConnectTimeout):
+                    record_host_unreachable("query1.finance.yahoo.com")
+                    chart = None
                 if chart:
+                    record_host_reachable("query1.finance.yahoo.com")
                     meta = chart.get("meta") or {}
                     if current_price is None:
                         current_price = _safe_float(meta.get("regularMarketPrice"))
@@ -630,7 +646,9 @@ async def _fetch_single_watchlist_quote(
 
 async def repair_watchlist_item_names(settings: Settings, items: list[Any]) -> bool:
     """Enrichit les items dont le nom vaut encore le ticker brut (ex. `FR0013202132.EUFUND`)."""
-    if not items or settings.demo_mode:
+    from .offline_mode import is_offline_mode
+
+    if not items or settings.demo_mode or is_offline_mode(settings):
         return False
     db_path = warehouse_db_path(settings)
     eod_key = (
@@ -679,7 +697,7 @@ async def repair_watchlist_item_names(settings: Settings, items: list[Any]) -> b
         async with httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,
-            timeout=10.0,
+            timeout=httpx.Timeout(10.0, connect=2.5),
         ) as client:
             for item, lookup_sym in unresolved:
                 meta = await lookup_eodhd_search_metadata(client, lookup_sym, eod_key)
@@ -720,7 +738,7 @@ async def fetch_watchlist_quotes(
     async with httpx.AsyncClient(
         headers={"User-Agent": DEFAULT_USER_AGENT},
         follow_redirects=True,
-        timeout=10.0,
+        timeout=httpx.Timeout(10.0, connect=2.5),
     ) as client:
         tasks = [
             _fetch_single_watchlist_quote(settings, item, eod_key, sem, client, refresh=refresh)

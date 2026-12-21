@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import time
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -29,6 +30,9 @@ from ..finance_warehouse import warehouse_db_path
 from ..models import User
 
 router = APIRouter()
+
+_SNAPSHOT_COOLDOWN_SEC = 60.0
+_SNAPSHOT_LAST_BY_USER: dict[str, float] = {}
 
 
 class FinanceZipExportIn(BaseModel):
@@ -71,6 +75,12 @@ async def create_finance_snapshot_endpoint(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     """Déclenche immédiatement un point de sauvegarde serveur vérifié SHA-256."""
+    if not bool(getattr(user, "is_admin", False)):
+        now_mono = time.monotonic()
+        last_ts = _SNAPSHOT_LAST_BY_USER.get(user.id, 0.0)
+        if last_ts > 0.0 and (now_mono - last_ts) < _SNAPSHOT_COOLDOWN_SEC:
+            raise HTTPException(429, "Un snapshot serveur vient déjà d'être créé. Réessayez dans une minute.")
+        _SNAPSHOT_LAST_BY_USER[user.id] = now_mono
     db_path = warehouse_db_path(settings)
     saved = await asyncio.to_thread(
         backup_finance_user_tables_json,

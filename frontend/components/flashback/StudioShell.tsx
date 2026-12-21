@@ -216,11 +216,16 @@ export default function StudioShell({
   const inboxSummary = useInboxSummary();
   const ingestionJobs = useIngestionJobs();
   const completedRegenJobsRef = useRef<Set<string>>(new Set());
+  const markdownFlushTimerRef = useRef<number | null>(null);
   const magicImportState = useImportPollingState(taskKeys.importScope(null));
   const magicImportBusy = magicImportState.isPolling;
 
   useEffect(() => {
     return () => {
+      if (markdownFlushTimerRef.current !== null && typeof window !== "undefined") {
+        window.clearTimeout(markdownFlushTimerRef.current);
+        markdownFlushTimerRef.current = null;
+      }
       engineUnsubRef.current?.();
       engineUnsubRef.current = null;
       void engineRef.current?.dispose();
@@ -868,35 +873,28 @@ export default function StudioShell({
     if (!activeCourse || !engineRef.current) {
       return;
     }
-    const escapedLines = nextMarkdown
-      .split("\n")
-      .filter((l) => l.trim().length > 0)
-      .map((line) => {
-        const safe = line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        if (safe.startsWith("# ")) {
-          return `<h1>${safe.slice(2)}</h1>`;
-        }
-        if (safe.startsWith("## ")) {
-          return `<h2>${safe.slice(3)}</h2>`;
-        }
-        if (safe.startsWith("&gt;")) {
-          return `<aside>${safe.slice(4).trim()}</aside>`;
-        }
-        return `<p>${safe}</p>`;
-      })
-      .join("");
 
     const courseId = activeCourse.id;
     await engineRef.current.upsertCourse(
       {
         ...activeCourse,
         ocr_markdown: nextMarkdown,
-        styled_html: `<article>${escapedLines}</article>`,
+        styled_html: activeCourse.styled_html,
       },
       reason,
     );
     revalidatedCourseIdsRef.current.delete(courseId);
-    void engineRef.current.flushOutbox().then(() => refreshCourseDetail(courseId));
+    if (typeof window !== "undefined") {
+      if (markdownFlushTimerRef.current !== null) {
+        window.clearTimeout(markdownFlushTimerRef.current);
+      }
+      markdownFlushTimerRef.current = window.setTimeout(() => {
+        markdownFlushTimerRef.current = null;
+        void engineRef.current?.flushOutbox().then(() => refreshCourseDetail(courseId));
+      }, 800);
+    } else {
+      void engineRef.current.flushOutbox().then(() => refreshCourseDetail(courseId));
+    }
   }
 
   if (boot.status === "loading") {

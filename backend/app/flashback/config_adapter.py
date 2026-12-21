@@ -118,7 +118,7 @@ class FlashbackSettingsAdapter:
     # Modèles canoniques Vertex AI alignés sur la migration Vertex par défaut de monClair
     @property
     def fast_lite_model(self) -> str:
-        return "google/gemini-4-hydrogen"
+        return "google/gemini-helium"
 
     @property
     def standard_flash_model(self) -> str:

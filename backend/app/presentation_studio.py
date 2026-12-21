@@ -619,7 +619,7 @@ async def generate_presentation_plan(
                 }
                 if reasoning_effort and any(
                     tok in candidate.lower()
-                    for tok in ("gemini-4-", "gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.5-flash")
+                    for tok in ("gemini-4-", "gemini-helium", "gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.5-flash")
                 ):
                     req_payload["reasoning_effort"] = reasoning_effort
                 response = await post_chat_completion(

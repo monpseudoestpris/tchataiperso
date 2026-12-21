@@ -389,8 +389,8 @@ async def test_synthesize_slides_with_neon_prefers_neon_and_falls_back(monkeypat
     slides, model_used = await finance_slides.synthesize_slides_with_neon(
         settings, ctx, slide_count=1, style_preset="sketchnote_fun"
     )
-    assert called_models == ["google/gemini-4-neon", "google/gemini-4-hydrogen"]
-    assert model_used == "google/gemini-4-hydrogen"
+    assert called_models == ["google/gemini-4-neon", "google/gemini-helium"]
+    assert model_used == "google/gemini-helium"
     assert len(slides) == 1
     assert slides[0]["title"] == "LVMH Express"
 

@@ -453,6 +453,7 @@ class ImproveSkillPrompt(BaseModel):
 class CreateImage(BaseModel):
     prompt: str = Field(default="", max_length=4000)
     aspect_ratio: str = "1:1"
+    style_keywords: str | None = Field(default=None, max_length=500)
     negative_prompt: str | None = Field(default=None, max_length=2000)
     model: str = Field(default="ideogram", max_length=150)
     reference_image_data: str | None = Field(default=None, max_length=15_000_000)

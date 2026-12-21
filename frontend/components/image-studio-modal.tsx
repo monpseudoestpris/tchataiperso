@@ -579,7 +579,7 @@ export function ImageStudioModal({
 
   const preferredModel =
     config?.image_prompt_model ||
-    (config?.models?.some(m => m.id === "google/gemini-4-hydrogen") ? "google/gemini-4-hydrogen" : config?.default_model || "google/gemini-4-hydrogen");
+    (config?.models?.some(m => m.id === "google/gemini-helium") ? "google/gemini-helium" : config?.default_model || "google/gemini-helium");
   const [improveModel, setImproveModel] = useState<string>(preferredModel);
 
   const [dynamicImageModels, setDynamicImageModels] = useState<ImageModel[]>([]);
@@ -669,8 +669,8 @@ export function ImageStudioModal({
     let cancelled = false;
     const nextModel = config?.image_prompt_model
       ? config.image_prompt_model
-      : config?.models?.some(m => m.id === "google/gemini-4-hydrogen")
-        ? "google/gemini-4-hydrogen"
+      : config?.models?.some(m => m.id === "google/gemini-helium")
+        ? "google/gemini-helium"
         : config?.default_model || null;
     if (nextModel) {
       queueMicrotask(() => {
@@ -1140,6 +1140,8 @@ export function ImageStudioModal({
       sourceImage && (editMode === "remove_background" || editMode === "remove_object")
         ? ""
         : prompt.trim();
+    const shouldUseStyleKeywords =
+      (!sourceImage || editMode === "remix") && styleKeywords.trim() ? styleKeywords.trim() : undefined;
     const shouldUseNegativePrompt =
       (!sourceImage || editMode === "remix") && negativePrompt.trim() ? negativePrompt.trim() : undefined;
     setBusy("generate");
@@ -1149,6 +1151,7 @@ export function ImageStudioModal({
         body: JSON.stringify({
           prompt: payloadPrompt,
           aspect_ratio: aspectRatio,
+          style_keywords: shouldUseStyleKeywords,
           negative_prompt: shouldUseNegativePrompt,
           model: generationModel,
           reference_image_data: sourceImage?.dataUrl,

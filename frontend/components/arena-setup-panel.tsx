@@ -150,8 +150,8 @@ export function ArenaSetupPanel({
         ? models
         : [
             {
-              id: defaultModel || "google/gemini-4-hydrogen",
-              name: defaultModel || "Google: Gemini 4 Hydrogen",
+              id: defaultModel || "google/gemini-helium",
+              name: defaultModel || "Google: Gemini Helium",
               vision: false,
             },
           ],

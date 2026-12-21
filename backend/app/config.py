@@ -311,8 +311,8 @@ DEFAULT_GOOGLE_CLOUD_MODELS: list[dict[str, Any]] = [
         "supported_parameters": ["temperature", "top_p", "seed", "reasoning_effort"],
     },
     {
-        "id": "google/gemini-4-hydrogen",
-        "name": "Google: Gemini 4 Hydrogen (Google Cloud)",
+        "id": "google/gemini-helium",
+        "name": "Google: Gemini Helium (Google Cloud)",
         "vision": True,
         "provider": "google",
         "reasoning": True,
@@ -477,8 +477,8 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     llm_api_key: SecretStr = SecretStr("")
     llm_base_url: str = "https://openrouter.ai/api/v1"
-    llm_models: str = '[{"id":"google/gemini-4-hydrogen","name":"Google: Gemini 4 Hydrogen (Google Cloud)","vision":true},{"id":"google/gemini-4-neon","name":"Google: Gemini 4 Neon (Google Cloud)","vision":true},{"id":"google/gemini-3.8-flash","name":"Google: Gemini 3.8 Flash (Google Cloud)","vision":true},{"id":"google/gemini-3.5-flash-lite","name":"Google: Gemini 3.5 Flash Lite (Google Cloud)","vision":true},{"id":"openai/gpt-4o-mini","name":"GPT-4o mini","vision":true}]'
-    default_model: str = "google/gemini-4-hydrogen"
+    llm_models: str = '[{"id":"google/gemini-helium","name":"Google: Gemini Helium (Google Cloud)","vision":true},{"id":"google/gemini-4-neon","name":"Google: Gemini 4 Neon (Google Cloud)","vision":true},{"id":"google/gemini-3.8-flash","name":"Google: Gemini 3.8 Flash (Google Cloud)","vision":true},{"id":"google/gemini-3.5-flash-lite","name":"Google: Gemini 3.5 Flash Lite (Google Cloud)","vision":true},{"id":"openai/gpt-4o-mini","name":"GPT-4o mini","vision":true}]'
+    default_model: str = "google/gemini-helium"
     searxng_url: str = ""
     brave_api_key: SecretStr = SecretStr("")
     duckduckgo_enabled: bool = False
@@ -535,15 +535,15 @@ class Settings(BaseSettings):
     blog_model: str = "google/gemini-3.5-flash-lite"
     page_model: str = "google/gemini-2.5-flash"
     presentation_model: str = "google/gemini-4-neon"
-    image_prompt_model: str = "google/gemini-4-hydrogen"
-    skill_prompt_model: str = "google/gemini-4-hydrogen"
+    image_prompt_model: str = "google/gemini-helium"
+    skill_prompt_model: str = "google/gemini-helium"
     image_models: str = ""
     default_image_model: str = "ideogram-4-5"
     auto_web_search: bool = True
     hermes_enabled: bool = True
     hermes_api_url: str = "http://127.0.0.1:8642"
     hermes_api_key: SecretStr = SecretStr("")
-    hermes_default_model: str = "google/gemini-4-hydrogen"
+    hermes_default_model: str = "google/gemini-helium"
     hermes_max_cost_usd: float = 0.25
 
     @field_validator("llm_api_key", "brave_api_key", "mistral_api_key", "ideogram_api_key", "eod_historical_data_key", "eleven_labs_key", "google_api_key", "vertex_api_key", "hermes_api_key", mode="before")

@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sqlite3
+import uuid
 import zipfile
 from contextlib import closing
 from pathlib import Path
@@ -537,10 +538,14 @@ def _read_and_validate_zip(raw_bytes: bytes) -> tuple[dict[str, Any], dict[str, 
                 raise ValueError(f"Chemin interdit dans l'archive : {name}")
             if info.is_dir():
                 continue
-            total_uncompressed += int(info.file_size)
-            if total_uncompressed > MAX_BACKUP_UNCOMPRESSED_BYTES:
+            if int(info.file_size) < 0 or total_uncompressed + int(info.file_size) > MAX_BACKUP_UNCOMPRESSED_BYTES:
                 raise ValueError("Archive rejetée : taille décompressée supérieure à 500 Mo.")
-            data = zf.read(info)
+            remaining = MAX_BACKUP_UNCOMPRESSED_BYTES - total_uncompressed
+            with zf.open(info, "r") as fp:
+                data = fp.read(remaining + 1)
+            if len(data) > remaining:
+                raise ValueError("Archive rejetée : taille décompressée supérieure à 500 Mo.")
+            total_uncompressed += len(data)
             files_map[name] = data
 
     if "manifest.json" not in files_map:
@@ -636,7 +641,31 @@ def _restore_sqlite_user_tables_atomic(
                     str(r[0])
                     for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
                 }
-                for table in allowed_tables:
+                # Ordre parent -> enfant pour préserver les FK en cas de remapping anti-collision inter-utilisateurs
+                ordered_tables = [
+                    "finance_user_portfolios",
+                    "finance_user_portfolio_holdings",
+                    "finance_user_watchlists",
+                    "finance_user_watchlist_items",
+                    "finance_user_saved_screeners",
+                    "finance_user_backtest_strategies",
+                    "finance_backtest_runs",
+                    "finance_ai_analyses",
+                    "finance_game_profiles",
+                    "finance_game_rounds",
+                    "finance_debug_uncle_stock_checks",
+                ]
+                table_order = [t for t in ordered_tables if t in allowed_tables] + [
+                    t for t in sorted(allowed_tables) if t not in ordered_tables
+                ]
+                parent_fk_map: dict[str, tuple[str, str]] = {
+                    "finance_user_portfolio_holdings": ("portfolio_id", "finance_user_portfolios"),
+                    "finance_user_watchlist_items": ("list_id", "finance_user_watchlists"),
+                    "finance_backtest_runs": ("strategy_id", "finance_user_backtest_strategies"),
+                }
+                id_remaps: dict[str, dict[str, str]] = {}
+
+                for table in table_order:
                     if table not in existing_tables:
                         continue
                     rows = sqlite_tables.get(table)
@@ -646,11 +675,28 @@ def _restore_sqlite_user_tables_atomic(
                         conn.execute(f'DELETE FROM "{table}" WHERE user_id = ?', (user_id,))
                     valid_cols = [str(c[1]) for c in conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
                     col_set = set(valid_cols)
+                    has_id_col = "id" in col_set
+                    fk_info = parent_fk_map.get(table)
                     cnt = 0
                     for item in rows:
                         if not isinstance(item, dict):
                             continue
                         stamped = {**item, "user_id": user_id}
+                        if fk_info is not None:
+                            fk_col, parent_table = fk_info
+                            old_fk = stamped.get(fk_col)
+                            if old_fk is not None and str(old_fk) in id_remaps.get(parent_table, {}):
+                                stamped[fk_col] = id_remaps[parent_table][str(old_fk)]
+                        if has_id_col and stamped.get("id") is not None:
+                            row_id = str(stamped["id"])
+                            existing_owner = conn.execute(
+                                f'SELECT user_id FROM "{table}" WHERE id = ?',
+                                (row_id,),
+                            ).fetchone()
+                            if existing_owner is not None and str(existing_owner[0]) != user_id:
+                                new_id = uuid.uuid4().hex
+                                id_remaps.setdefault(table, {})[row_id] = new_id
+                                stamped["id"] = new_id
                         present_cols = [c for c in valid_cols if c in stamped and c in col_set]
                         if not present_cols:
                             continue
@@ -677,6 +723,7 @@ def _restore_pg_user_tables(
     *,
     mode: str,
     selected_sections: set[str],
+    storage_name_remap: dict[str, str] | None = None,
 ) -> dict[str, int]:
     restored: dict[str, int] = {}
     if sessions is None:
@@ -870,9 +917,12 @@ def _restore_pg_user_tables(
             restored["stock_news"] = news_cnt
 
             rep_cnt = 0
+            allowed_storage = storage_name_remap or {}
             for r in pg_tables.get("finance_quarterly_reports") or []:
                 if not isinstance(r, dict) or not r.get("id") or db.get(FinanceQuarterlyReport, str(r["id"])) is not None:
                     continue
+                raw_storage = str(r.get("storage_name") or "").strip()
+                safe_storage = allowed_storage.get(raw_storage) if raw_storage else None
                 db.add(
                     FinanceQuarterlyReport(
                         id=str(r["id"]),
@@ -883,7 +933,7 @@ def _restore_pg_user_tables(
                         period_label=str(r.get("period_label") or "")[:60],
                         source_type=str(r.get("source_type") or "text")[:24],
                         filename=str(r.get("filename") or "rapport.txt")[:255],
-                        storage_name=r.get("storage_name"),
+                        storage_name=safe_storage,
                         extracted_text=str(r.get("extracted_text") or ""),
                         extracted_tables=r.get("extracted_tables"),
                         summary_markdown=str(r.get("summary_markdown") or ""),
@@ -937,23 +987,40 @@ def restore_finance_backup_archive(
     sqlite_res = _restore_sqlite_user_tables_atomic(
         db_path, user_id, in_sqlite, mode=mode, allowed_tables=allowed_sqlite
     )
-    pg_res = _restore_pg_user_tables(sessions, user_id, in_pg, mode=mode, selected_sections=selected)
 
     files_restored = 0
+    storage_name_remap: dict[str, str] = {}
     if "ai_analyses" in selected:
         upload_dir.mkdir(parents=True, exist_ok=True)
+        resolved_upload = upload_dir.resolve()
         for entry_name, blob in files_map.items():
             if not entry_name.startswith("files/"):
                 continue
             base = Path(entry_name).name
             if not base or not (base.startswith("finrep-") or base.startswith("finance_slide_")):
                 continue
-            dest = (upload_dir / base).resolve()
-            if dest.parent != upload_dir.resolve():
+            dest = (resolved_upload / base).resolve()
+            if dest.parent != resolved_upload:
                 continue
-            if not dest.exists():
-                dest.write_bytes(blob)
-                files_restored += 1
+            target_name = base
+            if dest.exists():
+                prefix = "finrep-" if base.startswith("finrep-") else "finance_slide_"
+                suffix = Path(base).suffix.lower()
+                safe_suffix = suffix if suffix in {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".txt"} else ""
+                target_name = f"{prefix}{uuid.uuid4().hex}{safe_suffix}"
+                dest = (resolved_upload / target_name).resolve()
+            dest.write_bytes(blob)
+            storage_name_remap[base] = target_name
+            files_restored += 1
+
+    pg_res = _restore_pg_user_tables(
+        sessions,
+        user_id,
+        in_pg,
+        mode=mode,
+        selected_sections=selected,
+        storage_name_remap=storage_name_remap,
+    )
 
     browser_prefs = None
     if "browser_preferences.json" in files_map:

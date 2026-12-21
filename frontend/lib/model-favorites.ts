@@ -176,7 +176,7 @@ export function useModelFavorites(category: ModelCategory = "llm") {
 
 export const DEFAULT_LLM_MODEL_STORAGE_NAME = "clair_default_llm_model";
 export const DEFAULT_LLM_MODEL_EVENT = "clair-default-llm-model-changed";
-export const PREFERRED_DEFAULT_GOOGLE_MODEL = "google/gemini-4-hydrogen";
+export const PREFERRED_DEFAULT_GOOGLE_MODEL = "google/gemini-helium";
 
 export function readDefaultModelPreference(): string | null {
   if (typeof window === "undefined") return null;
@@ -236,7 +236,7 @@ export function useDefaultModelPreference() {
 /**
  * Détermine le modèle actif au démarrage ou lors d'un nouveau tchat :
  * 1. Préférence mémorisée par l'utilisateur (si présente dans le catalogue)
- * 2. `google/gemini-4-hydrogen` si présent et que le défaut serveur est vide ou un `flash-lite`
+ * 2. `google/gemini-helium` si présent et que le défaut serveur est vide ou un `flash-lite`
  * 3. Défaut renvoyé par le serveur (ou 1er modèle disponible)
  */
 export function resolveStartupDefaultModel<T extends { id: string }>(
@@ -279,7 +279,7 @@ const GOOGLE_QUICK_SPECS: {
 }[] = [
   { match: /^google\/gemini-3\.5-flash-lite$/i, shortLabel: "Flash Lite", tier: "lite" },
   { match: /^google\/gemini-3\.8-flash$/i, shortLabel: "Flash 3.8", tier: "fast" },
-  { match: /^google\/gemini-4-hydrogen$/i, shortLabel: "Hydrogen", tier: "balanced" },
+  { match: /^google\/gemini-(?:4-)?helium$/i, shortLabel: "Helium", tier: "balanced" },
   { match: /^google\/gemini-4-argon$/i, shortLabel: "Argon", tier: "pro" },
   { match: /^google\/gemini-4-carbon$/i, shortLabel: "Carbon", tier: "pro" },
   { match: /^google\/gemini-4-neon$/i, shortLabel: "Neon", tier: "pro" },

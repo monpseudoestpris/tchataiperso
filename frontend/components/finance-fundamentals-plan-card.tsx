@@ -11,6 +11,7 @@ import {
   type FundamentalsQueueState,
 } from "@/lib/api";
 
+import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { FinanceExchangePicker, type ExchangePickerItem } from "./finance-exchange-picker";
 import styles from "./finance-sync-panel.module.css";
 
@@ -50,6 +51,7 @@ export function FinanceFundamentalsPlanCard({
   onChangePrefs: (next: FinanceSyncPreferences) => void;
   onRefreshList?: () => void;
 }) {
+  const { isOffline } = useOfflineMode();
   const [state, setState] = useState<FundamentalsQueueState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -198,9 +200,13 @@ export function FinanceFundamentalsPlanCard({
           <button
             type="button"
             className={styles.loadBtn}
-            disabled={disabled || starting}
+            disabled={disabled || isOffline || starting}
             onClick={() => void handleRunNow()}
-            title="Traiter tout de suite un lot des actions les plus prioritaires, dans la limite du budget du jour"
+            title={
+              isOffline
+                ? OFFLINE_DISABLED_REASON
+                : "Traiter tout de suite un lot des actions les plus prioritaires, dans la limite du budget du jour"
+            }
           >
             {starting ? <LoaderCircle size={13} className="spin" /> : <Play size={13} />}
             <span>Charger un lot maintenant</span>

@@ -160,7 +160,7 @@ class BulkHoldingsImportIn(BaseModel):
     items: list[BulkHoldingItemIn] = Field(default_factory=list, max_length=200)
 
 
-@router.post("/import-screenshot/analyze", dependencies=[Depends(require_online_mode)])
+@router.post("/import-screenshot/analyze")
 async def analyze_portfolio_screenshot_endpoint(
     files: list[UploadFile] = File(default_factory=list),
     raw_text: str = Form(default="", max_length=120_000),
@@ -176,6 +176,7 @@ async def analyze_portfolio_screenshot_endpoint(
         analyze_portfolio_screenshots,
     )
     from ..google_cloud import ProviderError
+    from ..offline_mode import OfflineModeError
 
     if not files and not (raw_text or "").strip():
         raise HTTPException(
@@ -201,6 +202,8 @@ async def analyze_portfolio_screenshot_endpoint(
             raw_text=raw_text,
             portfolio_id=portfolio_id,
         )
+    except OfflineModeError:
+        raise
     except ScreenshotValidationError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
     except ProviderError as exc:

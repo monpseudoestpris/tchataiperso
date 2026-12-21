@@ -644,7 +644,7 @@ def test_jarvis_v2_personal_actions_tenant_isolation_and_webhook_ssrf(tmp_path: 
         execute_trigger_webhook_tool(sessions, tony_id, {"slug": "inexistant"})
     )
     assert "error" in unknown_wh
-    assert "bureau-led" in unknown_wh["available_slugs"]
+    assert "available_slugs" not in unknown_wh
 
     # 2. Isolation locataire (`intruder` non-admin) + blocage SSRF sur IP privée
     client.post(

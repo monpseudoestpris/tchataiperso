@@ -126,6 +126,9 @@ def _parse_github_repo(raw: str) -> tuple[str, str]:
 
 
 async def _inspect_github_repo(raw_repo: str) -> tuple[dict[str, Any], str]:
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(None, "l'inspection de dépôt GitHub")
     owner, repo = _parse_github_repo(raw_repo)
     base = f"https://api.github.com/repos/{owner}/{repo}"
     headers = {

@@ -39,6 +39,9 @@ async def probe_provider_api_key(
     candidate_value: str | None = None,
 ) -> tuple[bool, str]:
     """Teste une clé candidate (en mémoire) ou la clé active actuelle sans jamais l'exposer."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "le test de clé API externe")
     norm_name = validate_vault_key_name(key_name)
     if candidate_value is not None and candidate_value.strip():
         secret = normalize_secret_input(candidate_value)

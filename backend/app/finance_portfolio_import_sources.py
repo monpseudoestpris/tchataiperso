@@ -9,6 +9,8 @@ sans aucune écriture en base de données.
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import logging
 import re
 from pathlib import Path
@@ -347,6 +349,114 @@ def _demo_extract_from_text(text_content: str) -> dict[str, Any]:
     }
 
 
+def _parse_locale_float(raw: Any) -> float | None:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    s = re.sub(r"[\s\u00a0€$£%]", "", s)
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    try:
+        val = float(s)
+        return val if val >= 0 else None
+    except ValueError:
+        return None
+
+
+def parse_structured_portfolio_table(text_content: str) -> dict[str, Any] | None:
+    """Parseur déterministe local (0 appel IA) pour tableaux CSV/TSV/Excel/ODS de portefeuille."""
+    lines = [ln for ln in (text_content or "").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+
+    sample = "\n".join(lines[:10])
+    delimiter = (
+        ";"
+        if sample.count(";") >= sample.count(",") and sample.count(";") >= sample.count("\t")
+        else ("\t" if sample.count("\t") > sample.count(",") else ",")
+    )
+    rows = list(csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter))
+    if len(rows) < 2:
+        return None
+
+    col_patterns = {
+        "isin": re.compile(r"\b(isin)\b", re.I),
+        "ticker": re.compile(r"\b(ticker|symbol|symbole|mnemo|mnémonique|code)\b", re.I),
+        "name": re.compile(r"\b(nom|name|libell[eé]|titre|valeur|instrument|d[eé]signation|action)\b", re.I),
+        "quantity": re.compile(r"\b(quantit[eé]|qty|quantity|qte|qt[eé]|nombre|nb|parts|actions)\b", re.I),
+        "avg_cost": re.compile(r"\b(pru|prix\s*de\s*revient|prix\s*moyen|avg[_\s-]*cost|cost|achat)\b", re.I),
+        "current_price": re.compile(r"\b(cours|price|prix\s*actuel|dernier|last|cotation)\b", re.I),
+        "currency": re.compile(r"\b(devise|currency|monnaie|ccy)\b", re.I),
+    }
+
+    header_idx = -1
+    col_map: dict[str, int] = {}
+    for idx, row in enumerate(rows[:6]):
+        found: dict[str, int] = {}
+        for c_idx, cell in enumerate(row):
+            txt = str(cell or "").strip()
+            if not txt:
+                continue
+            for key, pat in col_patterns.items():
+                if key not in found and pat.search(txt):
+                    found[key] = c_idx
+                    break
+        if ("isin" in found or "ticker" in found or "name" in found) and ("quantity" in found or "avg_cost" in found):
+            header_idx = idx
+            col_map = found
+            break
+
+    if header_idx < 0:
+        return None
+
+    holdings: list[dict[str, Any]] = []
+    for row in rows[header_idx + 1 :]:
+        if not any(str(c or "").strip() for c in row):
+            continue
+
+        def _cell(key: str) -> str:
+            ci = col_map.get(key)
+            return str(row[ci]).strip() if ci is not None and ci < len(row) else ""
+
+        isin = _cell("isin").upper()
+        ticker = _cell("ticker").upper()
+        name = _cell("name") or ticker or isin
+        qty = _parse_locale_float(_cell("quantity"))
+        pru = _parse_locale_float(_cell("avg_cost"))
+        cur_p = _parse_locale_float(_cell("current_price"))
+        ccy = (_cell("currency") or "EUR").upper()[:8]
+        if not (isin or ticker or name):
+            continue
+        if qty is None and pru is None:
+            continue
+        holdings.append(
+            {
+                "name": name[:160],
+                "ticker": ticker[:32] or None,
+                "isin": isin[:20] or None,
+                "quantity": qty if qty is not None else 0.0,
+                "avg_cost": pru if pru is not None else (cur_p or 0.0),
+                "current_price": cur_p,
+                "currency": ccy,
+            }
+        )
+
+    if not holdings:
+        return None
+    return {
+        "account_type": None,
+        "account_name": None,
+        "cash_balance": None,
+        "cash_currency": None,
+        "holdings": holdings,
+    }
+
+
 async def extract_portfolio_from_text_via_llm(
     settings: Settings,
     client: httpx.AsyncClient,
@@ -404,6 +514,9 @@ async def extract_portfolio_from_text_via_llm(
             check_response(resp, "Google Cloud Vertex Portfolio Text Import")
             body = json_body(resp, "Google Cloud Vertex Portfolio Text Import")
         elif settings.enabled(settings.llm_api_key):
+            from .offline_mode import assert_online_provider
+
+            assert_online_provider(settings, "l'import de portefeuille par IA")
             model = (settings.summary_model or settings.vision_model or "google/gemini-2.5-flash").strip()
             resp = await client.post(
                 f"{settings.llm_base_url.rstrip('/')}/chat/completions",

@@ -32,7 +32,7 @@ from .finance_warehouse import get_warehouse_overview, warehouse_db_path
 from .flashback.models import FbTheme
 from .hermes_agent import probe_hermes_gateway, stream_hermes_mission
 from .language_models import LanguageProfile
-from .offline_mode import is_offline_mode
+from .offline_mode import assert_online_provider, is_offline_mode
 from .user_modules import is_module_disabled
 from .models import (
     Conversation,
@@ -46,7 +46,7 @@ from .models import (
     now,
 )
 from .voice_sanitize import prepare_text_for_speech
-from .web import validate_web_url
+from .web import _verify_connected_peer_ip, validate_web_url
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -742,6 +742,8 @@ async def execute_trigger_webhook_tool(
     sessions: sessionmaker,
     user_id: str,
     args: dict[str, Any],
+    *,
+    settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Déclenche uniquement un webhook pré-enregistré via son `slug` (aucune URL libre)."""
     slug = str(args.get("slug") or "").strip().lower()
@@ -757,12 +759,8 @@ async def execute_trigger_webhook_tool(
         )
         user_obj = db.scalar(select(User).where(User.id == user_id))
         if wh is None:
-            available = list(
-                db.scalars(select(JarvisWebhook.slug).where(JarvisWebhook.user_id == user_id))
-            )
             return {
                 "error": f"Aucun webhook nommé « {slug} » n'est enregistré.",
-                "available_slugs": available,
             }
         if not wh.enabled:
             return {"error": f"Le webhook « {slug} » est actuellement désactivé."}
@@ -773,6 +771,8 @@ async def execute_trigger_webhook_tool(
         wh_id = wh.id
         wh_label = wh.label
         is_admin = bool(getattr(user_obj, "is_admin", False))
+
+    assert_online_provider(settings, "le déclenchement de webhook Jarvis")
 
     # Re-validation SSRF systématique juste avant l'appel sortant
     try:
@@ -808,11 +808,26 @@ async def execute_trigger_webhook_tool(
 
     try:
         async with httpx.AsyncClient(timeout=_WEBHOOK_TIMEOUT, follow_redirects=False) as client:
-            if method == "GET":
-                resp = await client.get(target_url, headers=headers)
-            else:
+            req_kwargs: dict[str, Any] = {"headers": headers}
+            if method != "GET":
                 headers["Content-Type"] = "application/json"
-                resp = await client.post(target_url, content=encoded.encode("utf-8"), headers=headers)
+                req_kwargs["content"] = encoded.encode("utf-8")
+            async with client.stream(method if method == "GET" else "POST", target_url, **req_kwargs) as resp:
+                _verify_connected_peer_ip(resp, allow_private=is_admin)
+                status_code = int(resp.status_code)
+                chunks: list[bytes] = []
+                total_read = 0
+                async for chunk in resp.aiter_bytes():
+                    if not chunk:
+                        continue
+                    remaining = 4096 - total_read
+                    if remaining <= 0:
+                        break
+                    chunks.append(chunk[:remaining])
+                    total_read += len(chunks[-1])
+                raw_text = b"".join(chunks).decode("utf-8", errors="replace")
+    except HTTPException as exc:
+        return {"error": f"Webhook bloqué par la politique de sécurité réseau : {exc.detail}"}
     except httpx.TimeoutException:
         return {"error": f"Le webhook « {wh_label} » n'a pas répondu dans le délai imparti (8 s)."}
     except httpx.HTTPError as exc:
@@ -822,14 +837,14 @@ async def execute_trigger_webhook_tool(
         wh_row = db.scalar(select(JarvisWebhook).where(JarvisWebhook.id == wh_id))
         if wh_row is not None:
             wh_row.last_triggered_at = now()
-            wh_row.last_status_code = int(resp.status_code)
+            wh_row.last_status_code = status_code
             db.commit()
 
-    snippet = (resp.text or "")[:400]
+    snippet = raw_text[:400]
     return {
-        "status": "triggered" if 200 <= resp.status_code < 300 else "http_error",
+        "status": "triggered" if 200 <= status_code < 300 else "http_error",
         "webhook": wh_label,
         "slug": slug,
-        "http_status": resp.status_code,
+        "http_status": status_code,
         "response_preview": snippet,
     }

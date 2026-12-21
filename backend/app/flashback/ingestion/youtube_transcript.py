@@ -476,6 +476,9 @@ def fetch_youtube_transcript_slices(
     http_client: httpx.Client | None = None,
 ) -> YoutubeExtractionResult:
     """Récupère titre, métadonnées et sous-titres horodatés YouTube (SSRF-safe)."""
+    from ...offline_mode import assert_online_provider
+
+    assert_online_provider(None, "l'importation de transcription YouTube")
     vid = parse_youtube_video_id(video_url)
     watch_url = f"https://www.youtube.com/watch?v={vid}"
     thumb_url = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"

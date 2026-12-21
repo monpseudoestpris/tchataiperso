@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from .config import Settings
-from .finance_dossier import _resolve_gemini_hydrogen_model
+from .finance_dossier import _resolve_gemini_helium_model
 from .finance_portfolio import compute_portfolio_snapshot
 from .finance_portfolio_advisor import build_advisor_overview, simulate_cash_allocation
 from .finance_warehouse import warehouse_db_path
@@ -194,7 +194,7 @@ IMPORTANT — Termine OBLIGATOIREMENT ta réponse par un bloc JSON valide (utili
 DONNÉES VÉRIFIÉES :
 {context_json}"""
 
-    chosen_model = (model_id or "").strip() or _resolve_gemini_hydrogen_model(settings, None)
+    chosen_model = (model_id or "").strip() or _resolve_gemini_helium_model(settings, None)
 
     async def _call_llm(target_model: str) -> str:
         async with httpx.AsyncClient(timeout=90.0) as client:

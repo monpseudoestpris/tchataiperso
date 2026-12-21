@@ -131,6 +131,11 @@ async def update_exchange_last_day_prices(settings: Settings, code: str) -> dict
     """Met à jour le cours du jour de toutes les actions déjà chargées d'une bourse (1 appel bulk EODHD)."""
     clean = _norm_sym(code)
     result: dict[str, Any] = {"updated": 0, "error": None}
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(settings):
+        result["error"] = "Mode Hors-Ligne actif"
+        return result
     if not settings.enabled(settings.eod_historical_data_key) or settings.demo_mode:
         result["error"] = "Clé EODHD requise"
         return result
@@ -168,8 +173,12 @@ async def run_full_exchange_sync(settings: Settings, codes: list[str]) -> dict[s
     """
     db_path = warehouse_db_path(settings)
     await run_in_finance_worker(seed_screener_from_exchange_catalogs, db_path)
+    from .offline_mode import is_offline_mode
+
     summary: dict[str, Any] = {}
     for code in [_norm_sym(c) for c in codes if _norm_sym(c)]:
+        if is_offline_mode(settings):
+            break
         prices = await update_exchange_last_day_prices(settings, code)
         cov = await run_in_finance_worker(get_full_exchange_coverage, db_path, [code])
         summary[code] = {

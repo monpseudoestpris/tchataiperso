@@ -514,7 +514,7 @@ async def test_ten_bricks_gemini_max_tokens_clean_searxng_seed_and_truncated_jso
                 name="Guide Touristique Interactif",
                 slug="guide-touristique",
                 mission="10 briques",
-                model="google/gemini-4-hydrogen",
+                model="google/gemini-helium",
                 manifest_json=manifest,
             )
             db.add(comp)

@@ -54,6 +54,10 @@ async def _call_code_llm(
             if text:
                 return text
         except (httpx.HTTPError, ProviderError) as exc:
+            from .offline_mode import OfflineModeError
+
+            if isinstance(exc, OfflineModeError):
+                raise
             last_exc = exc
             _logger.warning("Studio Code : échec du modèle %s (%s)", candidate, type(exc).__name__)
     raise ProviderError(f"Studio Code : modèles indisponibles ({type(last_exc).__name__ if last_exc else 'inconnu'}).")

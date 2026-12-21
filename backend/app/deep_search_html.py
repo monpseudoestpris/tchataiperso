@@ -495,6 +495,18 @@ def generate_report_html(
     escaped_topic = html.escape(clean_topic)
     date_display = html.escape(created_at_str or "Date de génération récente")
 
+    from .offline_mode import is_offline_mode
+
+    google_fonts_links = (
+        ""
+        if is_offline_mode(None)
+        else (
+            '  <link rel="preconnect" href="https://fonts.googleapis.com">\n'
+            '  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+            '  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">\n'
+        )
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="fr" data-theme="dark">
 <head>
@@ -502,10 +514,7 @@ def generate_report_html(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{escaped_title} — Rapport DeepSearch</title>
   <meta name="description" content="Rapport d'analyse approfondie DeepSearch : {escaped_topic}" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <style>
+{google_fonts_links}  <style>
     :root {{
       --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-serif: 'Lora', Georgia, serif;

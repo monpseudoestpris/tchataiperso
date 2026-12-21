@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from ..config import Settings
 from ..deps import current_user, get_sessions, get_settings, get_upload_dir, require_admin
-from ..offline_mode import require_online_mode
+from ..offline_mode import is_offline_mode, require_online_mode
 from ..finance import get_financial_dashboard_data
 from ..finance_debug_metrics import build_finance_debug_fundamentals
 from ..finance_debug_uncle_stock import (
@@ -2150,7 +2150,7 @@ def download_quarterly_report_file(
         )
 
 
-@router.post("/reports", status_code=201, dependencies=[Depends(require_online_mode)])
+@router.post("/reports", status_code=201)
 async def import_and_analyze_quarterly_report(
     request: Request,
     symbol: str = Form(...),
@@ -2158,6 +2158,7 @@ async def import_and_analyze_quarterly_report(
     title: str = Form(""),
     period_label: str = Form(""),
     raw_text: str = Form(""),
+    skip_ai: bool = Form(False),
     file: UploadFile | None = File(None),
     user: User = Depends(current_user),
     settings: Settings = Depends(get_settings),
@@ -2187,7 +2188,12 @@ async def import_and_analyze_quarterly_report(
         if not content:
             raise HTTPException(422, "Le fichier importé est vide.")
         filename = Path((file.filename or "rapport.txt").replace("\\", "/")).name[:255]
-        source_type, extracted_text = await extract_report_content(settings, content, filename)
+        if skip_ai or is_offline_mode(settings):
+            from ..finance_reports import extract_report_text
+
+            source_type, extracted_text = await asyncio.to_thread(extract_report_text, content, filename)
+        else:
+            source_type, extracted_text = await extract_report_content(settings, content, filename)
         storage_name = f"finrep-{uuid4()}"
         stored_path = upload_dir / storage_name
         stored_path.write_bytes(content)
@@ -2207,14 +2213,18 @@ async def import_and_analyze_quarterly_report(
     extracted_at = datetime.datetime.now(datetime.timezone.utc)
 
     try:
-        summary_markdown, key_metrics = await analyze_quarterly_report(
-            settings,
-            symbol=clean_symbol,
-            company_name=clean_company,
-            title=clean_title,
-            period_label=clean_period,
-            text=extracted_text,
-        )
+        if skip_ai or is_offline_mode(settings):
+            summary_markdown = "_Rapport archivé localement sans synthèse IA (mode hors-ligne ou archivage rapide)._"
+            key_metrics = {}
+        else:
+            summary_markdown, key_metrics = await analyze_quarterly_report(
+                settings,
+                symbol=clean_symbol,
+                company_name=clean_company,
+                title=clean_title,
+                period_label=clean_period,
+                text=extracted_text,
+            )
         with sessions() as db:
             item = FinanceQuarterlyReport(
                 user_id=user.id,

@@ -451,7 +451,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_lawyer",
                 "name": "Maître Legrand",
                 "role": "Avocat & Juriste",
-                "model": "google/gemini-4-hydrogen",
+                "model": "google/gemini-helium",
                 "prompt": DEFAULT_AGENT_TEMPLATES[0]["prompt"],
                 "avatar": "⚖️",
                 "color": "#d97706",
@@ -486,7 +486,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_arch",
                 "name": "Alexandre",
                 "role": "Architecte Logiciel Senior",
-                "model": "google/gemini-4-hydrogen",
+                "model": "google/gemini-helium",
                 "prompt": DEFAULT_AGENT_TEMPLATES[2]["prompt"],
                 "avatar": "💻",
                 "color": "#0284c7",
@@ -530,7 +530,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_law",
                 "name": "Maître Legrand",
                 "role": "Avocat d'Affaires",
-                "model": "google/gemini-4-hydrogen",
+                "model": "google/gemini-helium",
                 "prompt": DEFAULT_AGENT_TEMPLATES[0]["prompt"],
                 "avatar": "⚖️",
                 "color": "#d97706",
@@ -556,7 +556,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_philosopher",
                 "name": "Socrate",
                 "role": "Philosophe & Contradicteur",
-                "model": "google/gemini-4-hydrogen",
+                "model": "google/gemini-helium",
                 "prompt": DEFAULT_AGENT_TEMPLATES[6]["prompt"],
                 "avatar": "🧠",
                 "color": "#7c3aed",
@@ -591,7 +591,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_thesis",
                 "name": "Alexandre · Le Bâtisseur",
                 "role": "Défenseur de la Thèse (Vision & Potentiel)",
-                "model": "google/gemini-4-hydrogen",
+                "model": "google/gemini-helium",
                 "prompt": "Tu défends vigoureusement la thèse favorable. Tu valorises les opportunités, la croissance, les leviers d'innovation et les arguments audacieux avec énergie et conviction.",
                 "avatar": "🥊",
                 "color": "#059669",
@@ -626,7 +626,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_de_gaulle",
                 "name": "Le Général de Gaulle",
                 "role": "Souveraineté & Histoire",
-                "model": "google/gemini-4-hydrogen",
+                "model": "google/gemini-helium",
                 "prompt": DEFAULT_AGENT_TEMPLATES[10]["prompt"],
                 "avatar": "🎖️",
                 "color": "#1e3a8a",
@@ -670,7 +670,7 @@ DEFAULT_AGENT_TEAMS = [
                 "id": "agent_jordan",
                 "name": "Robert Jordan",
                 "role": "Worldbuilding & Complexité Épique",
-                "model": "google/gemini-4-hydrogen",
+                "model": "google/gemini-helium",
                 "prompt": DEFAULT_AGENT_TEMPLATES[15]["prompt"],
                 "avatar": "🐉",
                 "color": "#0d9488",
@@ -781,7 +781,7 @@ async def generate_ai_persona(settings: Settings, name_or_concept: str, model: s
         '  "avatar": "Un emoji représentatif unique (ex: 🐻, 🦅, ⚡, 🎖️, 🏛️, 🗡️)",\n'
         '  "color": "Un code hexadécimal harmonieux (ex: #b91c1c)",\n'
         '  "prompt": "Consigne persona dense et complète (environ 80 à 150 mots) décrivant : qui est cette personne, sa vision du monde, sa posture philosophique ou tactique, son ton verbal (froid, enflammé, analytique, direct, etc.), ses obsessions stratégiques et sa façon d\'intervenir face à des problèmes complexes.",\n'
-        '  "suggested_model": "google/gemini-4-hydrogen ou google/gemini-4-neon ou google/gemini-4-argon"\n'
+        '  "suggested_model": "google/gemini-helium ou google/gemini-4-neon ou google/gemini-4-argon"\n'
         "}\n\n"
         "Directives strictes :\n"
         "- Pas de markdown, pas de balises ```json ```, uniquement le JSON brut.\n"
@@ -849,7 +849,7 @@ def _fallback_generated_persona(name: str) -> dict[str, str]:
                 "Pour toi, seules comptent la volonté stratégique, la résilience économique et militaire, "
                 "et la défense sans concession de la sphère d'influence historique."
             ),
-            "suggested_model": "google/gemini-4-hydrogen",
+            "suggested_model": "google/gemini-helium",
         }
     if "napoleon" in lower:
         return {
@@ -862,7 +862,7 @@ def _fallback_generated_persona(name: str) -> dict[str, str]:
                 "« Impossible n'est pas français ». Face à tout problème, tu manœuvres avec rapidité, tu concentres tes forces "
                 "sur le point de rupture décisif et tu refuses la passivité ou l'indécision administrative."
             ),
-            "suggested_model": "google/gemini-4-hydrogen",
+            "suggested_model": "google/gemini-helium",
         }
     if "churchill" in lower:
         return {
@@ -889,7 +889,7 @@ def _fallback_generated_persona(name: str) -> dict[str, str]:
             f"et le tempérament caractéristiques de {name}. Tu exprimes tes avis avec précision, force d'argumentation "
             "et cohérence doctrinale, en apportant un éclairage original au débat multi-agents."
         ),
-        "suggested_model": "google/gemini-4-hydrogen",
+        "suggested_model": "google/gemini-helium",
     }
 
 

@@ -314,9 +314,9 @@ def test_improve_skill_prompt_falls_back_on_empty_reasoning_content(settings, tr
         )
 
     transport(handler)
-    result = asyncio.run(providers.improve_skill_prompt(settings, "google/gemini-4-hydrogen", "Sois clair."))
+    result = asyncio.run(providers.improve_skill_prompt(settings, "google/gemini-helium", "Sois clair."))
     assert result == "Prompt structuré et clair."
-    assert seen_models == ["google/gemini-4-hydrogen", settings.default_model]
+    assert seen_models == ["google/gemini-helium", settings.default_model]
 
 
 def test_resolve_effective_sampling_cross_maps_reasoning_and_effort():

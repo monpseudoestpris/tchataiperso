@@ -244,7 +244,7 @@ def _vertex_fallback_models(primary_model: str) -> list[str]:
         norm = "google/gemini-4-neon"
         low = norm.lower()
     chain = [norm]
-    if "hydrogen" in low:
+    if "helium" in low or "hydrogen" in low:
         candidates = ["google/gemini-4-neon", "google/gemini-3.5-flash-lite"]
     elif "argon" in low:
         candidates = [
@@ -369,7 +369,7 @@ class ClairAiAdapter:
                 payload["reasoning_effort"] = "medium"
             else:
                 payload["reasoning_effort"] = "high"
-        elif "gemini-3" in model_low or "gemini-4" in model_low:
+        elif "gemini-3" in model_low or "gemini-4" in model_low or "gemini-helium" in model_low:
             # Sur Vertex AI, omettre thinkingConfig laisse Gemini 3/4 en réflexion HIGH par défaut,
             # ce qui peut consommer tout maxOutputTokens dans les thoughts et renvoyer un contenu vide.
             payload["reasoning_effort"] = "low"
@@ -927,6 +927,10 @@ class ClairAiAdapter:
             speaker_a = unique_speakers[0]
             speaker_b = unique_speakers[1] if len(unique_speakers) > 1 else "Intervenant2"
 
+            from ...offline_mode import OfflineModeError, assert_online_provider
+
+            assert_online_provider(clair_cfg, "la synthèse vocale podcast Studio Cours")
+
             # 1. Essai natif multiSpeakerVoiceConfig sur Gemini TTS
             try:
                 targets = await _resolve_google_native_endpoints(
@@ -971,6 +975,8 @@ class ClairAiAdapter:
                                 return pcm_bytes
                             rate = _parse_sample_rate(mime)
                             return pcm_to_wav(pcm_bytes, sample_rate=rate)
+            except OfflineModeError:
+                raise
             except (ProviderError, httpx.HTTPError, ValueError, OSError) as exc:
                 logger.warning("flashback.clair_adapter.dual_voice_native_fallback err=%s", exc)
 
@@ -1092,6 +1098,9 @@ class ClairMistralOcrSttAdapter:
         self._external_client = http_client
 
     def _mistral_token(self, *, operation: str) -> str:
+        from ...offline_mode import assert_online_provider
+
+        assert_online_provider(self._settings.clair_settings, f"Mistral ({operation})")
         token = clean_secret(getattr(self._settings.clair_settings, "mistral_api_key", None))
         if not token:
             raise AiConfigurationError(

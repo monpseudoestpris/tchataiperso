@@ -255,7 +255,7 @@ def test_classy_html_report_escapes_xss_and_renders_sections():
         md,
         title="Avis de Warren Buffett — Air Liquide",
         symbol="AI.PA",
-        model="gemini-hydrogen",
+        model="gemini-helium",
         created_at="2026-11-18T12:00:00Z",
         accent="#059669",
         monogram="WB",

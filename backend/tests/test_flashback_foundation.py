@@ -507,7 +507,7 @@ def test_clair_ai_adapter_real_async_context_manager_stream_and_drill_thinking_g
     adapter = ClairAiAdapter(fb_cfg)
 
     drill_route = router.route(task=AiTaskKind.TAXONOMY_AND_DRILL)
-    assert drill_route.model_id == "google/gemini-4-hydrogen"
+    assert drill_route.model_id == "google/gemini-helium"
     assert drill_route.max_output_tokens >= 4_096
 
     built_payload = adapter._build_openai_payload(
@@ -515,7 +515,7 @@ def test_clair_ai_adapter_real_async_context_manager_stream_and_drill_thinking_g
         drill_route,
         stream=False,
     )
-    # Garantit que Gemini 4 Hydrogen ne part pas en réflexion HIGH illimitée quand thinking_budget == 0
+    # Garantit que Gemini Helium ne part pas en réflexion HIGH illimitée quand thinking_budget == 0
     assert built_payload["reasoning_effort"] == "low"
     assert built_payload["response_format"] == {"type": "json_object"}
 
@@ -574,7 +574,7 @@ def test_clair_ai_adapter_real_async_context_manager_stream_and_drill_thinking_g
         GenerationRequest(prompt="Drill", response_mime_type="application/json"),
         drill_route,
     )
-    assert seen_models == ["google/gemini-4-hydrogen", "google/gemini-4-neon"]
+    assert seen_models == ["google/gemini-helium", "google/gemini-4-neon"]
     assert "Q1 ?" in gen_res.text
 
     # 3. Vérifie le repli rapide sur httpx.ReadTimeout (plafond 18s au lieu de 480s) avant d'échouer
@@ -614,7 +614,7 @@ def test_clair_ai_adapter_real_async_context_manager_stream_and_drill_thinking_g
         GenerationRequest(prompt="Flashcards", response_mime_type="application/json"),
         drill_route,
     )
-    assert timeout_models == ["google/gemini-4-hydrogen", "google/gemini-4-neon"]
+    assert timeout_models == ["google/gemini-helium", "google/gemini-4-neon"]
     assert attempt_read_timeouts[0] <= 18.0
     assert "Q2 ?" in gen_after_timeout.text
 

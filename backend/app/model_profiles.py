@@ -182,7 +182,7 @@ _CURATED_LLM_PROFILES: list[tuple[tuple[str, ...], dict[str, Any]]] = [
         },
     ),
     (
-        ("google/gemini-4-argon", "google/gemini-4-hydrogen", "google/gemini-4-neon"),
+        ("google/gemini-4-argon", "google/gemini-helium", "google/gemini-4-neon"),
         {
             "summary_fr": "Modèle Google Cloud de génération Gemini 4 doté d'une compréhension visuelle et analytique avancée sur 1M de tokens, utilisé notamment pour l'architecture de plans, l'analyse d'images/graphiques et le raisonnement complexe.",
             "best_for": ["Planification stratégique", "Vision & Schémas complexes", "Raisonnement 1M tokens"],

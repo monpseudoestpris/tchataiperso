@@ -193,7 +193,7 @@ async def _call_html_agent(
 ) -> str | None:
     if getattr(settings, "demo_mode", False) or not has_llm_access(settings):
         return None
-    candidates: list[str] = ["google/gemini-4-hydrogen"]
+    candidates: list[str] = ["google/gemini-helium"]
     for attr in ("default_model", "skill_prompt_model"):
         val = str(getattr(settings, attr, "") or "").strip()
         if val and val not in candidates:

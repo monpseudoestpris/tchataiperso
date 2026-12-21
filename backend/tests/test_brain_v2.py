@@ -140,7 +140,7 @@ def test_v2_express_capture_folder_table_semantic_and_daily(tmp_path: Path) -> N
             "conversation_id": "conv-42",
             "conversation_title": "Principes économiques",
             "message_id": "msg-99",
-            "model_name": "google/gemini-4-hydrogen",
+            "model_name": "google/gemini-helium",
             "save": False,
         },
         headers=ORIGIN,
@@ -159,7 +159,7 @@ def test_v2_express_capture_folder_table_semantic_and_daily(tmp_path: Path) -> N
             "conversation_id": "conv-42",
             "conversation_title": "Principes économiques",
             "message_id": "msg-99",
-            "model_name": "google/gemini-4-hydrogen",
+            "model_name": "google/gemini-helium",
             "save": True,
         },
         headers=ORIGIN,
@@ -170,7 +170,7 @@ def test_v2_express_capture_folder_table_semantic_and_daily(tmp_path: Path) -> N
     r_crys_get = client.get(f"/api/brain/notes/{saved_crys['note_id']}")
     assert r_crys_get.status_code == 200
     assert r_crys_get.json()["frontmatter"]["source_conversation_id"] == "conv-42"
-    assert r_crys_get.json()["frontmatter"]["source_model"] == "google/gemini-4-hydrogen"
+    assert r_crys_get.json()["frontmatter"]["source_model"] == "google/gemini-helium"
 
     # 8 ter. Détection domaine & outil tchat studio_notes (T4a)
     from app.chat_studio_agent import detect_studio_tool_domains, parse_explicit_slash_command

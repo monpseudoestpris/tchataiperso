@@ -11,7 +11,7 @@ import httpx
 
 from .config import Settings
 from .finance_dossier import (
-    _resolve_gemini_hydrogen_model,
+    _resolve_gemini_helium_model,
     build_dossier_facts_context,
     get_financial_dossier,
 )
@@ -460,7 +460,7 @@ async def generate_finance_expert_opinion(
     facts_context, period_label = build_dossier_facts_context(dossier)
 
     clean_q = (question or "").strip() or None
-    chosen_model = (model_id or "").strip() or _resolve_gemini_hydrogen_model(settings, None)
+    chosen_model = (model_id or "").strip() or _resolve_gemini_helium_model(settings, None)
 
     # Collecte en direct des dernières actualités via EODHD News (ou Yahoo) + SearXNG avant de formuler l'avis
     live_articles: list[dict[str, Any]] = []

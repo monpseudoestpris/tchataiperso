@@ -310,7 +310,12 @@ async def run_fundamentals_budget(
                 _logger.debug("Chargement léger des fondamentaux ignoré (%s): %s", sym, exc)
                 return {"ok": False, "calls": endpoint_cost("fundamentals"), "error": str(exc)}
 
+    from .offline_mode import is_offline_mode
+
     while remaining >= LIGHT_LOAD_CALLS:
+        if is_offline_mode(settings):
+            summary["stopped_reason"] = "Mode Hors-Ligne activé"
+            break
         account = await fetch_eodhd_account_usage(settings, force=True)
         acc_left = (account or {}).get("remaining_today")
         if acc_left is not None and acc_left < budget["safety_floor"]:
@@ -329,7 +334,7 @@ async def run_fundamentals_budget(
             done += 1
             if res.get("ok"):
                 summary["loaded"] += 1
-            else:
+            elif not is_offline_mode(settings):
                 summary["errors"] += 1
                 record_failure(db_path, it.symbol, str(res.get("error") or "Échec"))
             if on_progress is not None:

@@ -58,7 +58,7 @@ async def improve_skill(
     model = (
         (body.model.strip() if body.model and body.model.strip() else None)
         or settings.skill_prompt_model
-        or "google/gemini-4-hydrogen"
+        or "google/gemini-helium"
         or settings.default_model
     )
     if settings.demo_mode or not has_llm_access(settings, model):

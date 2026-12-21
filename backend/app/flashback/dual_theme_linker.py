@@ -238,7 +238,7 @@ def resolve_or_create_theme(
     native_language: str,
     target_language: str | None,
 ) -> Theme:
-    """Réutilise un thème actif portant ce titre (d'abord dans la matière, sinon globalement), ou le crée."""
+    """Réutilise un thème actif portant ce titre DANS la matière cible, ou le crée."""
     clean_title = _clean_theme_title(title) or "Nouveau Thème"
     in_subject = (
         db.execute(
@@ -254,20 +254,6 @@ def resolve_or_create_theme(
     )
     if in_subject is not None:
         return in_subject
-
-    anywhere = (
-        db.execute(
-            select(Theme).where(
-                Theme.user_id == user_id,
-                Theme.title == clean_title,
-                Theme.deleted_at.is_(None),
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if anywhere is not None:
-        return anywhere
 
     new_theme = Theme(
         user_id=user_id,
@@ -383,6 +369,7 @@ def ensure_course_dual_themes_local(
         db.execute(
             select(Theme).where(
                 Theme.user_id == user_id,
+                Theme.subject_id == primary_theme.subject_id,
                 Theme.id != primary_theme.id,
                 Theme.deleted_at.is_(None),
             )
@@ -399,22 +386,33 @@ def ensure_course_dual_themes_local(
             secondary_theme_ids=[],
         )
 
-    # Réutilise le thème existant le plus pertinent sans créer de thème fantôme hors-sync
+    # Réutilise un thème secondaire UNIQUEMENT dans la même matière et avec >= 2 mots métier partagés
+    stop_words = {
+        "dans", "avec", "pour", "sans", "sous", "entre", "vers", "chez", "plus", "moins",
+        "tres", "tout", "tous", "toute", "toutes", "cette", "ceux", "celui", "celle",
+        "leur", "leurs", "notre", "votre", "cours", "chapitre", "partie", "introduction",
+        "synthese", "preparation", "methode", "base", "bases", "etude", "analyse",
+        "notion", "notions", "concept", "concepts", "general", "generale", "generaux",
+    }
     primary_cf = primary_theme.title.casefold()
     course_words = {
         w.casefold()
         for w in _TOKEN_RE.findall(f"{course.title}\n{sample_text_evenly(course.ocr_markdown, 4000)}")
-        if len(w) >= 4
+        if len(w) >= 4 and w.casefold() not in stop_words
     }
     best_theme: Theme | None = None
-    best_score = -1
+    best_overlap = 0
     for cand in other_themes:
         if cand.title.casefold() == primary_cf:
             continue
-        cand_words = {w.casefold() for w in _TOKEN_RE.findall(cand.title)}
-        score = len(course_words & cand_words) * 10 + (1 if cand.subject_id == primary_theme.subject_id else 0)
-        if score > best_score:
-            best_score = score
+        cand_words = {
+            w.casefold()
+            for w in _TOKEN_RE.findall(cand.title)
+            if len(w) >= 4 and w.casefold() not in stop_words
+        }
+        overlap = len(course_words & cand_words)
+        if overlap >= 2 and overlap > best_overlap:
+            best_overlap = overlap
             best_theme = cand
 
     return attach_course_to_themes(

@@ -34,6 +34,7 @@ export function isMandatoryReasoningModel(modelId?: string | null): boolean {
   if (!low) return false;
   return (
     low.includes("gemini-4") ||
+    low.includes("gemini-helium") ||
     low.includes("gemini-3") ||
     low.includes("gemini-2.5-pro")
   );

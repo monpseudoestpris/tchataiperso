@@ -115,8 +115,8 @@ export function SkillsPanel({ conversation, model, config, onClose, onConversati
     finally { setBusy(""); }
   }
 
-  const skillImproveModel = config?.skill_prompt_model || "google/gemini-4-hydrogen";
-  const skillImproveModelName = config?.models?.find(m => m.id === skillImproveModel)?.name || "Gemini 4 Hydrogen";
+  const skillImproveModel = config?.skill_prompt_model || "google/gemini-helium";
+  const skillImproveModelName = config?.models?.find(m => m.id === skillImproveModel)?.name || "Gemini Helium";
 
   async function improvePrompt() {
     if (busy || !prompt.trim() || !config?.features.chat || config.demo_mode) return;

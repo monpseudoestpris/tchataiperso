@@ -528,6 +528,9 @@ async def plan_google_deep_research(
     Retourne l'identifiant d'interaction pour la validation ultérieure, le texte structuré
     du plan d'investigation proposé et les requêtes clés identifiées.
     """
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "Google Deep Research")
     clean_query = query.strip() or ("Plan de formation structuré" if learn_mode else "Plan d'investigation approfondi")
 
     # Détermination de l'agent Google Deep Research (Standard ou Max)
@@ -747,6 +750,9 @@ async def stream_google_deep_research(
     Diffuse des mises à jour de statut, des pings de keepalive réguliers, l'activité de recherche
     et le rapport finalement rédigé avec toutes ses citations.
     """
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "Google Deep Research")
     clean_query = query.strip() or ("Cours structuré" if learn_mode else "Investigation approfondie")
 
     agent_id = _DEFAULT_GOOGLE_RESEARCH_AGENT

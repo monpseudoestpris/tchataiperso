@@ -102,7 +102,7 @@ def test_arena_full_lifecycle_3_models_and_bridges(tmp_path: Path):
     seats = [
         {"id": "s1", "label": "Neon Formaliste", "model": "google/gemini-4-neon", "posture": "formalist", "reasoning_effort": "high"},
         {"id": "s2", "label": "R1 Sceptique", "model": "deepseek/deepseek-r1", "posture": "skeptic", "reasoning_effort": "high"},
-        {"id": "s3", "label": "Hydrogen Pragmatique", "model": "google/gemini-4-hydrogen", "posture": "pragmatist", "reasoning_effort": "medium"},
+        {"id": "s3", "label": "Helium Pragmatique", "model": "google/gemini-helium", "posture": "pragmatist", "reasoning_effort": "medium"},
     ]
     panel_res = client.post(
         "/api/arena/panels",
@@ -126,9 +126,9 @@ def test_arena_full_lifecycle_3_models_and_bridges(tmp_path: Path):
             "name": "Vertex Multi-Slash",
             "seats": [
                 {**seats[0], "model": "publishers/google/models/gemini-neon-latest"},
-                {**seats[1], "model": "google/gemini-hydrogen@latest"},
+                {**seats[1], "model": "google/gemini-helium@latest"},
             ],
-            "judge_model": "publishers/google/models/gemini-hydrogen-latest",
+            "judge_model": "publishers/google/models/gemini-helium-latest",
         },
     )
     assert vertex_panel.status_code == 201, vertex_panel.text
@@ -527,7 +527,7 @@ def test_arena_multiple_verdicts_and_dynamic_seats(tmp_path: Path):
         seats_5 = [
             *seats,
             {"id": "s4", "label": "Alternatif", "model": "openai/gpt-4.6-sol", "posture": "alternative"},
-            {"id": "s5", "label": "Neutre", "model": "google/gemini-4-hydrogen", "posture": "neutral"},
+            {"id": "s5", "label": "Neutre", "model": "google/gemini-helium", "posture": "neutral"},
         ]
         upd_res = client.put(f"/api/arena/debates/{debate_id}/seats", json={"seats": seats_5})
         assert upd_res.status_code == 200, upd_res.text

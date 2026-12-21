@@ -43,7 +43,7 @@ const DEFAULT_AGENTS_INITIAL: AgentPersonaConfig[] = [
     id: "agent_lawyer",
     name: "Maître Legrand",
     role: "Avocat & Juriste",
-    model: "google/gemini-4-hydrogen",
+    model: "google/gemini-helium",
     prompt:
       "Tu es un avocat d'affaires chevronné et juriste exigeant. Ton rôle est d'analyser chaque situation sous l'angle du droit, des obligations contractuelles, des responsabilités civiles et pénales, des clauses ambiguës et de la conformité réglementaire. Tu traques sans complaisance les failles juridiques et signales les risques contentieux.",
     avatar: "⚖️",
@@ -155,7 +155,7 @@ export function MultiAgentModal({
 }: MultiAgentModalProps) {
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } = useStudioFullscreen(false);
   const { favoritesSet, isFavorite, toggleFavorite } = useModelFavorites("llm");
-  const resolvedDefaultModel = defaultModel || models[0]?.id || "google/gemini-4-hydrogen";
+  const resolvedDefaultModel = defaultModel || models[0]?.id || "google/gemini-helium";
   const [useSelectedModel, setUseSelectedModel] = useState<boolean>(
     activeConfig?.use_selected_model ?? true
   );
@@ -263,7 +263,7 @@ export function MultiAgentModal({
       id: `agent_${Date.now()}`,
       name: availableTemplate?.name || `Expert #${agents.length + 1}`,
       role: availableTemplate?.role || "Consultant Spécialiste",
-      model: defaultModel || models[0]?.id || "google/gemini-4-hydrogen",
+      model: defaultModel || models[0]?.id || "google/gemini-helium",
       prompt: availableTemplate?.prompt || "Donne une analyse experte et rigoureuse de la question posée.",
       avatar: availableTemplate?.avatar || "🤖",
       color: availableTemplate?.color || COLOR_OPTIONS[agents.length % COLOR_OPTIONS.length],

@@ -430,7 +430,7 @@ async def list_commodities(
         async with httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,
-            timeout=10.0,
+            timeout=httpx.Timeout(10.0, connect=2.5),
         ) as client:
             results = await asyncio.gather(
                 *[
@@ -485,7 +485,7 @@ async def list_commodities(
             async with httpx.AsyncClient(
                 headers={"User-Agent": DEFAULT_USER_AGENT},
                 follow_redirects=True,
-                timeout=12.0,
+                timeout=httpx.Timeout(12.0, connect=2.5),
             ) as h_client:
                 await asyncio.gather(*[_hydrate_com(d, h_client) for d in missing_defs])
 
@@ -594,9 +594,13 @@ async def sync_commodities_eod(
     async with httpx.AsyncClient(
         headers={"User-Agent": DEFAULT_USER_AGENT},
         follow_redirects=True,
-        timeout=15.0,
+        timeout=httpx.Timeout(15.0, connect=2.5),
     ) as client:
+        from .offline_mode import is_offline_mode
+
         for idx, defn in enumerate(COMMODITY_DEFINITIONS, start=1):
+            if is_offline_mode(settings):
+                break
             eod_ticker = str(defn["eod_ticker"]).upper()
             if on_progress is not None:
                 on_progress(idx - 1, total, defn["short_name"])

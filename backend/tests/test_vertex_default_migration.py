@@ -178,13 +178,13 @@ def test_config_defaults_target_google_vertex_and_keep_ideogram_first() -> None:
     from app.config import Settings
 
     fields = Settings.model_fields
-    assert fields["default_model"].default == "google/gemini-4-hydrogen"
+    assert fields["default_model"].default == "google/gemini-helium"
     assert fields["summary_model"].default == "google/gemini-3.5-flash-lite"
     assert fields["deep_search_engine"].default == "pipeline"
     assert fields["deep_search_plan_model"].default == "google/gemini-4-argon"
     assert fields["deep_search_synthesis_model"].default == "google/gemini-3.8-flash"
     assert fields["deep_search_audit_model"].default == "google/gemini-4-neon"
-    assert fields["hermes_default_model"].default == "google/gemini-4-hydrogen"
+    assert fields["hermes_default_model"].default == "google/gemini-helium"
     assert fields["default_image_model"].default == "ideogram-4-5"
     assert "mistralai/" not in str(fields["llm_models"].default)
 
@@ -407,7 +407,7 @@ def test_web_search_rewrite_and_filter_handle_gemini_38_and_french_conversationa
         google_cloud_fallback_openrouter=False,
         search_query_model="google/gemini-3.8-flash",
         web_search_decision_model="google/gemini-3.5-flash-lite",
-        default_model="google/gemini-4-hydrogen",
+        default_model="google/gemini-helium",
         llm_api_key=SecretStr(""),
     )
     queries = asyncio.run(providers.rewrite_smart_search_queries(ns, "peux tu chercher sur le web les retours sur poe 2 ?"))

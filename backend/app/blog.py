@@ -322,6 +322,9 @@ def _prioritize_article_sources(sources: list[dict[str, str]]) -> list[dict[str,
 
 async def _search_single_query(searxng_url: str, query: str, limit: int = 12) -> list[dict[str, str]]:
     """Query SearXNG with language='all' to catch worldwide coverage, prioritizing news articles."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(None, "la recherche web Blog")
     # Attempt 1: news category only with week time_range
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=False) as client:
@@ -395,6 +398,9 @@ async def search_blog_news(
     topic_category: str | None = None,
 ) -> list[dict[str, str]]:
     """Retrieve worldwide fresh news related to topic_prompt via SearXNG, prioritizing theme sources."""
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "la veille d'actualités Blog")
     clean_topic = " ".join(topic_prompt.strip().split())[:300]
     searxng_url = getattr(settings, "searxng_url", "").strip()
     norm_theme = normalize_blog_theme_category(topic_category)
@@ -631,8 +637,11 @@ FALLBACK_VIDEOS: list[dict[str, str]] = [
 
 async def search_web_videos(settings: Settings, query: str, limit: int = 6) -> list[dict[str, str]]:
     """Query SearXNG youtube engine to retrieve relevant videos with watch and embed links."""
+    from .offline_mode import assert_online_provider
+
     if getattr(settings, "demo_mode", False):
         return []
+    assert_online_provider(settings, "la recherche vidéo Blog")
     searxng_url = getattr(settings, "searxng_url", "").strip()
     if not searxng_url or not query or not query.strip():
         return []

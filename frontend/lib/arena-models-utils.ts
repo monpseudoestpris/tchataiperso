@@ -15,7 +15,7 @@ const REASONING_MODEL_HINTS = [
   "neon",
   "carbon",
   "argon",
-  "hydrogen",
+  "helium",
   "r1",
   "o1",
   "o3",

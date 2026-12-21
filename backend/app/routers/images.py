@@ -228,6 +228,23 @@ def _validate_edit_request(
         raise HTTPException(400, "Un masque est requis pour ce mode d’édition.")
 
 
+_MONOCHROME_STYLE_RE = re.compile(
+    r"\b(noir\s*(?:et|&)\s*blanc|black\s*(?:and|&)\s*white|monochrome|n&b)\b",
+    re.IGNORECASE,
+)
+
+
+def _apply_image_style_keywords(prompt: str, style_keywords: str | None) -> str:
+    base = (prompt or "").strip()
+    kw = (style_keywords or "").strip()
+    if not base or not kw:
+        return prompt
+    full = f"{base}. Style et ambiance obligatoires : {kw}."
+    if _MONOCHROME_STYLE_RE.search(kw):
+        full = f"{full} Strict black and white monochrome image, grayscale only, zero color."
+    return full
+
+
 def _fallback_prompt_for_action(prompt: str, edit_action: str | None) -> str:
     cleaned = (prompt or "").strip()
     if cleaned:
@@ -251,7 +268,7 @@ async def improve_image(
     model = (
         (body.model.strip() if body.model and body.model.strip() else None)
         or settings.image_prompt_model
-        or "google/gemini-4-hydrogen"
+        or "google/gemini-helium"
         or settings.default_model
     )
     if settings.demo_mode or not has_llm_access(settings, model):
@@ -341,8 +358,9 @@ async def create_studio_image(
             hex_colors=body.hex_colors or None,
             typography_font=body.typography_font,
         )
+        generation_prompt = _apply_image_style_keywords(body.prompt, body.style_keywords)
         content, mime = await providers.generate_image(
-            settings, body.prompt, body.aspect_ratio, body.negative_prompt, model=body.model, **gen_kwargs
+            settings, generation_prompt, body.aspect_ratio, body.negative_prompt, model=body.model, **gen_kwargs
         )
         model_prefix = re.sub(r"[^a-zA-Z0-9_-]", "-", body.model if is_ideogram else body.model.split("/")[-1])[:24]
         effective_prompt = _fallback_prompt_for_action(body.prompt, body.edit_action)
@@ -770,8 +788,9 @@ async def create_image(
             edit_action=body.edit_action,
             transparent_background=body.transparent_background,
         )
+        generation_prompt = _apply_image_style_keywords(body.prompt, body.style_keywords)
         content, mime = await providers.generate_image(
-            settings, body.prompt, body.aspect_ratio, body.negative_prompt, model=body.model, **gen_kwargs
+            settings, generation_prompt, body.aspect_ratio, body.negative_prompt, model=body.model, **gen_kwargs
         )
         storage_name = str(uuid4())
         path = upload_dir / storage_name
@@ -826,7 +845,7 @@ async def create_comic_storyboard(
     model = (
         (body.model.strip() if body.model and body.model.strip() else None)
         or settings.image_prompt_model
-        or "google/gemini-4-hydrogen"
+        or "google/gemini-helium"
         or settings.default_model
     )
     if settings.demo_mode or not has_llm_access(settings, model):

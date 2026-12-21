@@ -358,6 +358,21 @@ async def probe_hermes_gateway(settings: Settings) -> dict[str, Any]:
             "gateway_models": [],
         }
 
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(settings):
+        return {
+            "enabled": True,
+            "reachable": False,
+            "mode": "offline",
+            "provider": provider,
+            "google_cloud_enabled": gc_enabled,
+            "google_cloud_mode": gc_mode,
+            "llm_base_url": llm_base_url,
+            "gateway_url": gateway_url,
+            "gateway_models": [],
+        }
+
     if gateway_url:
         headers = _gateway_headers(settings)
         try:
@@ -572,6 +587,10 @@ async def _fetch_openrouter_generation_cost(settings: Settings, generation_id: s
     clean_id = (generation_id or "").strip()
     if not clean_id or not clean_id.startswith("gen-"):
         return None
+    from .offline_mode import is_offline_mode
+
+    if is_offline_mode(settings):
+        return None
     base_url = (getattr(settings, "llm_base_url", "") or "").strip().rstrip("/")
     if "openrouter.ai" not in base_url.lower() or not settings.enabled(settings.llm_api_key):
         return None
@@ -608,6 +627,9 @@ async def _stream_gateway_mission(
     allowed_permissions: set[str] | None = None,
     sessions: Any = None,
 ) -> AsyncIterator[dict[str, Any]]:
+    from .offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "le Gateway Hermes")
     gateway_url = settings.hermes_api_url.rstrip("/")
     headers = _gateway_headers(settings, session_id=session_id)
     headers["Accept"] = "text/event-stream"

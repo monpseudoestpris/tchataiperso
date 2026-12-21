@@ -1358,13 +1358,13 @@ export function FinancePortfolioArchitect({
                             key={u.id}
                             type="button"
                             className={styles.wBtn}
-                            disabled={hydratingUniv !== null || isOffline}
+                            disabled={hydratingUniv !== null}
                             onClick={() =>
                               void handleHydrateUniverse(
                                 u.id as "kings" | "aristocrats_us" | "aristocrats_eu",
                               )
                             }
-                            title={isOffline ? OFFLINE_DISABLED_REASON : `${u.cached_with_fundamentals}/${u.total} fiches chargées`}
+                            title={`${u.cached_with_fundamentals}/${u.total} fiches chargées (calcul local SQLite)`}
                           >
                             {hydratingUniv === u.id ? (
                               <LoaderCircle size={11} className={styles.spin} />

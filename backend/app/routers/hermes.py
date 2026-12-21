@@ -78,7 +78,7 @@ async def hermes_status(
         "gateway_reachable": probe["reachable"],
         "gateway_url": probe["gateway_url"],
         "gateway_models": probe["gateway_models"],
-        "default_model": getattr(settings, "hermes_default_model", "google/gemini-4-hydrogen"),
+        "default_model": getattr(settings, "hermes_default_model", "google/gemini-helium"),
         "tools": visible_tools,
         "presets": visible_presets,
         "default_soul": DEFAULT_HERMES_SOUL,
@@ -95,6 +95,9 @@ async def run_hermes_mission(
     sessions: sessionmaker = Depends(get_sessions),
 ):
     """Lance une mission Hermes Agent en streaming SSE (Gateway, Autonome Local ou Démo)."""
+    from ..offline_mode import assert_online_provider
+
+    assert_online_provider(settings, "Hermes Agent")
     if not getattr(settings, "hermes_enabled", True):
         raise HTTPException(503, "L'intégration Hermes Agent est désactivée par configuration")
 

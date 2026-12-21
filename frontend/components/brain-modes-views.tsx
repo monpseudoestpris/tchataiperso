@@ -242,7 +242,7 @@ export function BrainFluxView({
                       className={styles.ghostIconBtn}
                       onClick={() => onAnalyzeNote(n.note_id)}
                       disabled={isBusy}
-                      title="Analyser les liens et thèmes avec Gemini 4 Hydrogen"
+                      title="Analyser les liens et thèmes avec Gemini Helium"
                     >
                       <Sparkles size={13} aria-hidden="true" />
                       <span>Analyser</span>
