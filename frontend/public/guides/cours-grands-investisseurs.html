@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Cours détaillé sur Peter Lynch et les autres grands investisseurs : les 6 catégories d'actions, PEG/PEGY, Tenbaggers, Benjamin Graham, Philip Fisher, Joel Greenblatt, Joseph Piotroski, Howard Marks, Terry Smith, O'Neil et Minervini." />
+<title>Cours — Peter Lynch &amp; Les Grands Investisseurs</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--paper:#ffffff;--surface2:#f8fafd;--text:#1e293b;--muted:#5b6b82;--line:#e1e8f1;--brand:#1d5bd6;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d99026;--danger:#fef2f2;--dangeredge:#dc2626;--shadow:0 12px 36px rgba(15,35,68,.06);--sidebar:#0f1d33;--sidebartext:#dae7fb;--code:#eaf1fa;--up:#059669;--down:#dc2626}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0b1320;--paper:#132035;--surface2:#182944;--text:#e5edf8;--muted:#9cb0ca;--line:#283a54;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#172d4e;--soft2:#12332d;--warn:#332716;--warnedge:#d69e49;--danger:#361a1e;--dangeredge:#f87171;--shadow:0 14px 42px rgba(0,0,0,.28);--sidebar:#080f1b;--sidebartext:#d3e2f5;--code:#1e334d;--up:#34d399;--down:#f87171}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.page{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh;max-width:1820px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:24px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b6280 transparent;align-self:start}
+.brand{padding:2px 12px 18px;margin-bottom:12px;border-bottom:1px solid rgba(218,231,251,.14)}
+.brand-mark{width:38px;height:38px;background:linear-gradient(135deg,#059669,#4f46e5);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px}
+.brand h2{margin:10px 0 3px;color:#fff;font-size:17px;font-weight:750;line-height:1.3}
+.brand p{color:#9bb0cc;font-size:12px;line-height:1.48;margin:0}
+.toc-search{padding:4px 10px 10px}
+.toc-search input{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(218,231,251,.18);background:rgba(255,255,255,.07);color:#fff;font-size:12.5px;font-family:inherit;outline:none}
+.toc-search input::placeholder{color:#8da4c2}
+.nav-label{text-transform:uppercase;color:#829ab9;font-weight:700;letter-spacing:1.1px;font-size:10px;padding:8px 12px 6px}
+#TOC ul{list-style:none;padding:0;margin:0}
+#TOC a{display:block;padding:6.5px 12px;color:#b8cae0;border-radius:8px;font-size:12.4px;line-height:1.36;font-weight:500;transition:background .15s,color .15s}
+#TOC a:hover,#TOC a.active{background:#1d3450;text-decoration:none;color:#fff}
+.content{min-width:0;padding:34px clamp(18px,3.8vw,60px) 60px}
+.hero{border-radius:20px;padding:clamp(24px,3.8vw,42px);background:linear-gradient(125deg,#064e3b 0%,#1e3a8a 58%,#4c1d95 100%);color:#fff;box-shadow:0 16px 38px rgba(15,43,82,.16);margin:0 auto 28px;max-width:1140px}
+.hero .eyebrow{letter-spacing:1.8px;text-transform:uppercase;font-size:11px;font-weight:750;color:#a7f3d0}
+.hero h1{margin:11px 0 14px;max-width:860px;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-1px;font-weight:800}
+.hero p{color:#e2ecf9;max-width:780px;line-height:1.62;font-size:14.8px;margin:0 0 18px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 18px}
+.chip{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);padding:4px 11px;border-radius:100px;color:#f2f8ff;font-size:11.2px;font-weight:650}
+.hero-actions button{border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.13);border-radius:8px;padding:8px 13px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,52px);box-shadow:var(--shadow);max-width:1140px;margin:0 auto}
+.lead{font-size:16.2px;line-height:1.78;color:var(--muted);margin:0 0 24px;max-width:76ch}
+.article h2{font-size:clamp(20px,2.2vw,26px);font-weight:790;letter-spacing:-.4px;line-height:1.25;margin:46px 0 15px;padding-bottom:10px;border-bottom:1px solid var(--line);scroll-margin-top:22px}
+.article h2:first-of-type{margin-top:20px}
+.article h3{font-size:17.2px;line-height:1.35;margin:24px 0 10px;color:var(--text);font-weight:740}
+.article p,.article li{max-width:78ch}
+.article p{margin:10px 0 14px}
+.article ul,.article ol{margin:10px 0 18px;padding-left:22px}
+.article li{margin:6px 0}
+.obj{font-size:13.2px;color:var(--muted);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 16px}
+.obj strong{color:var(--text)}
+.table-wrap{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line);border-radius:11px}
+.article table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.52}
+.article table th{padding:10px 12px;text-align:left;background:var(--soft);color:var(--text);font-weight:740;border-bottom:1px solid var(--line)}
+.article table td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+.article tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 24%,transparent)}
+.formula{margin:16px 0;padding:14px 18px;overflow-x:auto;background:var(--soft);border:1px solid color-mix(in srgb,var(--brand) 38%,var(--line));border-radius:10px;font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:1.05em;text-align:center}
+.formula .caption{display:block;margin-top:5px;font-family:Inter,sans-serif;font-size:12px;color:var(--muted)}
+.box,.warn,.danger,.master{padding:15px 18px;border-radius:12px;margin:18px 0 22px;border:1px solid color-mix(in srgb,var(--brand2) 35%,var(--line));background:var(--soft)}
+.box p,.warn p,.danger p,.master p{margin:0;max-width:none}
+.warn{background:var(--warn);border-color:color-mix(in srgb,var(--warnedge) 45%,var(--line))}
+.danger{background:var(--danger);border-color:color-mix(in srgb,var(--dangeredge) 45%,var(--line))}
+.master{background:var(--soft2);border-color:color-mix(in srgb,var(--brand2) 45%,var(--line))}
+.chart-card{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:20px 0 26px}
+.chart-title{font-size:14.2px;font-weight:750;margin:0 0 10px;color:var(--text)}
+.chart-card svg{width:100%;height:auto;display:block}
+.quiz{margin:18px 0 22px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);padding:12px 16px}
+.quiz summary{cursor:pointer;font-weight:700;font-size:13.8px;color:var(--brand)}
+.quiz p{margin:10px 0 0;font-size:13.8px}
+.article code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(max-width:960px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">GI</div>
+      <h2>Lynch &amp; Grands Investisseurs</h2>
+      <p>Cours complet en 12 chapitres : Peter Lynch (GARP), Graham, Fisher, Greenblatt, Piotroski, Marks, Smith &amp; Minervini.</p>
+    </div>
+    <div class="toc-search"><input id="toc-filter" type="search" placeholder="Filtrer un chapitre…" /></div>
+    <div class="nav-label">Sommaire</div>
+    <nav id="TOC">
+      <ul>
+        <li><a href="#ch1">1. Peter Lynch : philosophie GARP &amp; avantage du particulier</a></li>
+        <li><a href="#ch2">2. Les 6 catégories d'actions de Peter Lynch (schéma)</a></li>
+        <li><a href="#ch3">3. PEG / PEGY, Tenbaggers &amp; Cocktail Party Indicator</a></li>
+        <li><a href="#ch4">4. Benjamin Graham : Deep Value, NCAV &amp; NNWC</a></li>
+        <li><a href="#ch5">5. Philip Fisher : croissance qualitative &amp; Scuttlebutt</a></li>
+        <li><a href="#ch6">6. Joel Greenblatt : Magic Formula &amp; Spin-offs</a></li>
+        <li><a href="#ch7">7. Joseph Piotroski : F-Score (9 critères comptables)</a></li>
+        <li><a href="#ch8">8. Howard Marks : Cycles &amp; Pendule psychologique</a></li>
+        <li><a href="#ch9">9. Terry Smith &amp; Pat Dorsey : Quality Compounding</a></li>
+        <li><a href="#ch10">10. William O'Neil &amp; Mark Minervini : CAN SLIM &amp; SEPA</a></li>
+        <li><a href="#ch11">11. Tableau comparatif des 8 grandes écoles</a></li>
+        <li><a href="#ch12">12. Correspondance avec les Presets &amp; Scores clAIr</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Académie Finance · Grands Maîtres · Cours 5</div>
+      <h1>Préceptes de Peter Lynch &amp; des Autres Grands Investisseurs</h1>
+      <p>Il n'existe pas une seule façon de battre le marché : du GARP de Peter Lynch (29,2 % annualisés sur Fidelity Magellan) au Deep Value de Graham, de la Magic Formula de Greenblatt aux cycles d'Howard Marks et au momentum fondamental de Minervini.</p>
+      <div class="chips">
+        <span class="chip">12 chapitres</span>
+        <span class="chip">Peter Lynch · 6 Catégories · PEG</span>
+        <span class="chip">Graham · Fisher · Greenblatt · Piotroski</span>
+        <span class="chip">Marks · Terry Smith · O'Neil · Minervini</span>
+      </div>
+      <div class="hero-actions">
+        <button id="theme-toggle" type="button">◐ &nbsp; Thème sombre</button>
+      </div>
+    </header>
+
+    <article class="article">
+      <p class="lead">Chaque grand investisseur a forgé une méthode adaptée à son tempérament. L'erreur la plus fréquente consiste à mélanger les règles de vente d'une école avec les règles d'achat d'une autre. Ce cours cartographie précisément les <strong>8 grandes écoles</strong> pour que vous choisissiez — ou combiniez consciemment — celles qui correspondent à vos objectifs.</p>
+
+      <h2 id="ch1">1. Peter Lynch : philosophie GARP &amp; avantage du particulier</h2>
+      <div class="obj"><strong>Objectifs :</strong> Expliquer la méthode GARP (Growth At a Reasonable Price) et distinguer une observation terrain utile d'un biais de familiarité dangereux.</div>
+      <p>Gérant du fonds Fidelity Magellan de 1977 à 1990 (29,2 % de rendement annuel moyen), Peter Lynch (<em>One Up On Wall Street</em>, 1989 ; <em>Beating the Street</em>, 1993) affirme que l'investisseur individuel possède un avantage structurel sur Wall Street : il n'est pas obligé d'être investi à 100 % chaque trimestre et repère les produits gagnants dans la vie quotidienne bien avant les analystes.</p>
+      <div class="warn"><p><strong>Contre-exemple crucial :</strong> « Investir dans ce que vous connaissez » n'a jamais signifié acheter une action parce que vous aimez le magasin ! Lynch insistait : votre observation terrain n'est que le <strong>point de départ</strong> pour ouvrir le bilan, vérifier la dette, les marges, la valorisation et la part que représente ce produit dans le chiffre d'affaires total.</p></div>
+      <p><strong>Le test du crayon (2-minute drill) :</strong> vous devez pouvoir expliquer en deux minutes à un enfant de 10 ans pourquoi vous achetez l'action, ce qui doit se passer pour qu'elle réussisse et quels risques pourraient la faire échouer.</p>
+
+      <h2 id="ch2">2. Les 6 catégories d'actions de Peter Lynch</h2>
+      <div class="obj"><strong>Objectifs :</strong> Classer toute entreprise cotée dans l'une des 6 catégories de Lynch afin d'adapter ses attentes de gain et sa règle de vente.</div>
+      <div class="chart-card">
+        <div class="chart-title">Matrice des 6 catégories d'actions de Peter Lynch (One Up On Wall Street)</div>
+        <svg viewBox="0 0 820 260" role="img" aria-label="Les 6 catégories d'actions selon Peter Lynch">
+          <rect x="12" y="14" width="254" height="108" rx="12" fill="var(--soft)" stroke="var(--brand)" stroke-width="1.4"/>
+          <text x="26" y="38" font-weight="750" font-size="13.5" fill="var(--text)">1. Slow Growers (2–4 %/an)</text>
+          <text x="26" y="58" font-size="11.5" fill="var(--muted)">Utilities, géants matures à fort dividende.</text>
+          <text x="26" y="78" font-size="11.5" fill="var(--text)">• Attendu : rendement régulier</text>
+          <text x="26" y="96" font-size="11.5" fill="var(--down)">• Vendre si : payout &gt; 80 %, dette monte</text>
+
+          <rect x="282" y="14" width="254" height="108" rx="12" fill="var(--soft2)" stroke="var(--brand2)" stroke-width="1.4"/>
+          <text x="296" y="38" font-weight="750" font-size="13.5" fill="var(--text)">2. Stalwarts (10–12 %/an)</text>
+          <text x="296" y="58" font-size="11.5" fill="var(--muted)">Piliers solides (Coca-Cola, Air Liquide).</text>
+          <text x="296" y="78" font-size="11.5" fill="var(--text)">• Attendu : +30–50 % sur 2 ans</text>
+          <text x="296" y="96" font-size="11.5" fill="var(--down)">• Vendre si : PER explose loin de sa norme</text>
+
+          <rect x="552" y="14" width="256" height="108" rx="12" fill="var(--soft2)" stroke="var(--up)" stroke-width="1.6"/>
+          <text x="566" y="38" font-weight="750" font-size="13.5" fill="var(--text)">3. Fast Growers (20–25 %+/an)</text>
+          <text x="566" y="58" font-size="11.5" fill="var(--muted)">Terrain des Tenbaggers (×10).</text>
+          <text x="566" y="78" font-size="11.5" fill="var(--text)">• Clé : bilan sain + piste d'expansion</text>
+          <text x="566" y="96" font-size="11.5" fill="var(--down)">• Vendre si : saturation magasins / PEG &gt; 2</text>
+
+          <rect x="12" y="138" width="254" height="108" rx="12" fill="var(--warn)" stroke="var(--warnedge)" stroke-width="1.4"/>
+          <text x="26" y="162" font-weight="750" font-size="13.5" fill="var(--text)">4. Cyclicals (Auto, Acier, Chimie)</text>
+          <text x="26" y="182" font-size="11.5" fill="var(--muted)">Profits liés au cycle économique.</text>
+          <text x="26" y="202" font-size="11.5" fill="var(--text)">• Piège : PER bas = sommet de cycle !</text>
+          <text x="26" y="220" font-size="11.5" fill="var(--up)">• Acheter quand stocks baissent &amp; cycle repart</text>
+
+          <rect x="282" y="138" width="254" height="108" rx="12" fill="var(--danger)" stroke="var(--dangeredge)" stroke-width="1.4"/>
+          <text x="296" y="162" font-weight="750" font-size="13.5" fill="var(--text)">5. Turnarounds (Retournements)</text>
+          <text x="296" y="182" font-size="11.5" fill="var(--muted)">Sociétés frôlant la faillite qui se redressent.</text>
+          <text x="296" y="202" font-size="11.5" fill="var(--text)">• Vérifier : cash dispo vs échéances dette</text>
+          <text x="296" y="220" font-size="11.5" fill="var(--up)">• Gain rapide mais risque de zéro</text>
+
+          <rect x="552" y="138" width="256" height="108" rx="12" fill="var(--soft)" stroke="var(--brand)" stroke-width="1.4"/>
+          <text x="566" y="162" font-weight="750" font-size="13.5" fill="var(--text)">6. Asset Plays (Actifs cachés)</text>
+          <text x="566" y="182" font-size="11.5" fill="var(--muted)">Immobilier, cash net, brevets, participations.</text>
+          <text x="566" y="202" font-size="11.5" fill="var(--text)">• Marché valorise sous la valeur liquidative</text>
+          <text x="566" y="220" font-size="11.5" fill="var(--down)">• Exige patience + catalyseur de déblocage</text>
+        </svg>
+      </div>
+
+      <h2 id="ch3">3. PEG / PEGY, Tenbaggers &amp; Cocktail Party Indicator</h2>
+      <div class="obj"><strong>Objectifs :</strong> Calculer le ratio PEGY de Peter Lynch et identifier les caractéristiques d'un futur Tenbagger.</div>
+      <div class="formula">
+        PEG = PER / Croissance annuelle du BPA (%) &nbsp;&nbsp;|&nbsp;&nbsp; PEGY = PER / (Croissance BPA % + Rendement Dividende %)
+        <span class="caption">Règle de Lynch : PEG &lt; 1,0 attractif · PEG ≈ 1,0 prix juste · PEG &gt; 2,0 cher (pour une croissance soutenable ≤ 25 %).</span>
+      </div>
+      <h3>Les préférences célèbres de Peter Lynch pour dénicher un Tenbagger</h3>
+      <ul>
+        <li><strong>Nom ennuyeux ou ridicule, métier ingrat</strong> (gestion de déchets, pompes funèbres, boulons industriels) : peu suivie par les analystes, faible détention institutionnelle.</li>
+        <li><strong>Spin-off (scission)</strong> : les fonds indiciels vendent mécaniquement la filiale scindée sans regarder sa valeur, créant des décotes massives.</li>
+        <li><strong>Achats d'initiés &amp; rachats d'actions</strong> : les dirigeants n'achètent sur le marché que pour une seule raison — ils pensent que le titre est sous-évalué.</li>
+        <li><strong>Ne pas « couper ses fleurs pour arroser ses mauvaises herbes »</strong> : vendre ses gagnants à +30 % pour moyenner à la baisse sur des dossiers détériorés détruit la performance d'une vie.</li>
+      </ul>
+      <details class="quiz">
+        <summary>Testez votre réflexe : Une cyclique minière affiche un PER de 4× après 3 ans de hausse des métaux. Est-elle bon marché selon Lynch ?</summary>
+        <p>Non ! Sur une valeur cyclique, un PER très bas signifie généralement que les bénéfices sont au sommet du cycle. Lorsque la demande se retourne, les profits s'effondrent et le PER remonte à 30× pendant que le cours chute de 60 %.</p>
+      </details>
+
+      <h2 id="ch4">4. Benjamin Graham : Deep Value, NCAV &amp; NNWC</h2>
+      <div class="obj"><strong>Objectifs :</strong> Calculer la NCAV et la NNWC pour détecter une action « Net-Net » et appliquer les filtres de Graham.</div>
+      <p>Mentor de Warren Buffett et père de l'analyse financière (<em>Security Analysis</em>, 1934 ; <em>The Intelligent Investor</em>, 1949), Benjamin Graham privilégie une protection statistique par le bilan :</p>
+      <div class="formula">
+        NCAV = Actifs courants − Total du passif &nbsp;&nbsp;|&nbsp;&nbsp; NNWC = Cash + 0,75 × Créances + 0,50 × Stocks − Total du passif
+        <span class="caption">Stratégie Net-Net : acheter un panier diversifié de sociétés cotant à moins des deux tiers (66 %) de leur NCAV ou NNWC.</span>
+      </div>
+      <p>Contrairement à Buffett (qui concentre sur 10–15 MOATs), le Deep Value de Graham exige une <strong>diversification statistique</strong> (20 à 30 titres) car une proportion significative de sociétés très décotées finissent mal, tandis que les survivantes compensent largement par des rebonds de +100 % à +300 %.</p>
+
+      <h2 id="ch5">5. Philip Fisher : croissance qualitative &amp; Scuttlebutt</h2>
+      <div class="obj"><strong>Objectifs :</strong> Utiliser la méthode d'enquête terrain Scuttlebutt pour évaluer la durabilité d'une croissance.</div>
+      <p>Dans <em>Common Stocks and Uncommon Profits</em> (1958), Philip Fisher démontre que les plus gros gains viennent d'entreprises capables de croître leurs ventes pendant des décennies grâce à une R&amp;D supérieure et une organisation commerciale d'élite. Sa méthode <strong>Scuttlebutt</strong> consiste à interroger clients, fournisseurs, anciens employés et concurrents pour croiser le discours officiel du management.</p>
+
+      <h2 id="ch6">6. Joel Greenblatt : Magic Formula &amp; Spin-offs</h2>
+      <div class="obj"><strong>Objectifs :</strong> Combiner rendement opérationnel (Earnings Yield) et rentabilité du capital investi (ROC) pour classer objectivement un univers d'actions.</div>
+      <p>Dans <em>The Little Book That Beats the Market</em> (2005), Joel Greenblatt réduit le précepte de Buffett (« bonnes entreprises à bon prix ») en un classement quantitatif pur de 2 ratios :</p>
+      <ol>
+        <li><strong>Qualité — Return on Capital (ROC)</strong> = <code>EBIT / (BFR net + Immobilisations corporelles nettes)</code>.</li>
+        <li><strong>Prix — Earnings Yield</strong> = <code>EBIT / Valeur d'Entreprise (EV)</code> (supérieur au PER car il intègre la dette et le cash).</li>
+      </ol>
+      <p>On additionne les rangs des deux classements pour acheter un panier de 20–30 valeurs tenues 1 an. La vraie difficulté est psychologique : la formule sous-performe parfois pendant 2 à 3 ans avant de rattraper violemment, ce qui décourage les investisseurs impatients.</p>
+
+      <h2 id="ch7">7. Joseph Piotroski : F-Score (9 critères comptables)</h2>
+      <div class="obj"><strong>Objectifs :</strong> Utiliser le F-Score de Piotroski pour éliminer les Value Traps parmi les actions à faible Price/Book.</div>
+      <p>Le professeur Joseph Piotroski (<em>Value Investing: The Use of Historical Financial Statement Information</em>, 2000) a montré que sur les actions à faible P/B, 57 % sous-performent le marché. Son <strong>F-Score sur 9 points</strong> (1 point par critère validé) filtre la santé financière :</p>
+      <ul>
+        <li><strong>Rentabilité (4 pts)</strong> : ROA &gt; 0 · Cash Flow Opérationnel (CFO) &gt; 0 · Δ ROA &gt; 0 · CFO &gt; Résultat Net (qualité des accruals).</li>
+        <li><strong>Levier &amp; Liquidité (3 pts)</strong> : baisse de la dette long terme / actifs · hausse du Current Ratio · aucune émission d'actions nouvelles (zéro dilution).</li>
+        <li><strong>Efficacité opérationnelle (2 pts)</strong> : hausse de la marge brute · hausse de la rotation des actifs (CA / Actifs).</li>
+      </ul>
+      <p><strong>Lecture :</strong> <code>F-Score ≥ 7</code> = bilan en amélioration nette (candidat sérieux) ; <code>F-Score ≤ 3</code> = forte probabilité de Value Trap ou de détresse.</p>
+
+      <h2 id="ch8">8. Howard Marks : Cycles &amp; Pendule psychologique</h2>
+      <div class="obj"><strong>Objectifs :</strong> Pratiquer la pensée de second niveau et situer le marché sur le pendule euphorie/panique.</div>
+      <p>Cofondateur d'Oaktree Capital (<em>The Most Important Thing</em>, 2011 ; <em>Mastering the Market Cycle</em>, 2018), Howard Marks oppose la <strong>pensée de premier niveau</strong> (« C'est une bonne entreprise, j'achète ») à la <strong>pensée de second niveau</strong> (« C'est une bonne entreprise, mais tout le monde le sait déjà et la paie 45× les profits : la moindre déception fera chuter le titre »).</p>
+      <div class="chart-card">
+        <div class="chart-title">Le Pendule Psychologique de Howard Marks — Rarement au centre, souvent aux extrêmes</div>
+        <svg viewBox="0 0 820 175" role="img" aria-label="Pendule psychologique des marchés selon Howard Marks">
+          <line x1="410" y1="16" x2="410" y2="34" stroke="var(--muted)" stroke-width="2"/>
+          <circle cx="410" cy="16" r="5" fill="var(--brand)"/>
+          <path d="M 150 118 Q 410 175 670 118" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="6 4"/>
+          <line x1="410" y1="16" x2="170" y2="112" stroke="var(--down)" stroke-width="2"/>
+          <circle cx="170" cy="112" r="14" fill="var(--danger)" stroke="var(--down)" stroke-width="2"/>
+          <line x1="410" y1="16" x2="650" y2="112" stroke="var(--up)" stroke-width="2"/>
+          <circle cx="650" cy="112" r="14" fill="var(--soft2)" stroke="var(--up)" stroke-width="2"/>
+          <text x="170" y="148" text-anchor="middle" font-weight="750" font-size="13" fill="var(--down)">PANIQUE &amp; CAPITULATION</text>
+          <text x="170" y="165" text-anchor="middle" font-size="11.2" fill="var(--muted)">Aversion maximale · Risque bas · Opportunités</text>
+          <text x="410" y="158" text-anchor="middle" font-weight="650" font-size="12" fill="var(--muted)">Équilibre (zone traversée vite)</text>
+          <text x="650" y="148" text-anchor="middle" font-weight="750" font-size="13" fill="var(--up)">EUPHORIE &amp; FOMO</text>
+          <text x="650" y="165" text-anchor="middle" font-size="11.2" fill="var(--muted)">Prise de risque aveugle · Risque maximal</text>
+        </svg>
+      </div>
+
+      <h2 id="ch9">9. Terry Smith &amp; Pat Dorsey : Quality Compounding</h2>
+      <div class="obj"><strong>Objectifs :</strong> Résumer la discipline en 3 étapes de Terry Smith (Fundsmith) et les critères de conversion en cash.</div>
+      <p>Terry Smith condense son approche en 9 mots : <strong>« Buy good companies. Don't overpay. Do nothing. »</strong> Il exige un ROCE &gt; 20 %, une conversion du résultat opérationnel en cash &gt; 85 %, des revenus récurrents non cycliques (consommation, santé, logiciels critiques) et un taux de rotation du portefeuille proche de zéro pour laisser les intérêts composés opérer.</p>
+
+      <h2 id="ch10">10. William O'Neil &amp; Mark Minervini : CAN SLIM &amp; SEPA</h2>
+      <div class="obj"><strong>Objectifs :</strong> Comprendre comment combiner accélération fondamentale des bénéfices et timing graphique (Phase 2 &amp; VCP).</div>
+      <p>À la frontière du fondamental et du technique, William O'Neil (<em>How to Make Money in Stocks</em>) et Mark Minervini (<em>Trade Like a Stock Market Wizard</em>) ciblent les leaders de croissance en pleine accélération :</p>
+      <ul>
+        <li><strong>CAN SLIM</strong> : <strong>C</strong>urrent quarterly EPS (+25 %+) · <strong>A</strong>nnual EPS growth · <strong>N</strong>ew product/high · <strong>S</strong>upply &amp; demand (volumes) · <strong>L</strong>eader (Force Relative &gt; 80) · <strong>I</strong>nstitutional sponsorship · <strong>M</strong>arket direction.</li>
+        <li><strong>SEPA &amp; VCP (Minervini)</strong> : acheter uniquement en <strong>Phase 2 de Weinstein</strong> (cours &gt; MM50 &gt; MM150 &gt; MM200 ascendante) lors d'une cassure de <em>Volatility Contraction Pattern</em> (contractions successives de volatilité et assèchement des volumes) avec un stop-loss strict (5–8 %).</li>
+      </ul>
+
+      <h2 id="ch11">11. Tableau comparatif des 8 grandes écoles</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>École / Maître</th><th>Style</th><th>Métriques clés</th><th>Horizon</th><th>Angle mort principal</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Buffett / Munger</strong></td><td>Quality Value</td><td>MOAT, Owner Earnings, ROIC, Float</td><td>10 ans+</td><td>Manque les hyper-croissances tôt ou les small caps illiquides</td></tr>
+            <tr><td><strong>Peter Lynch</strong></td><td>GARP</td><td>PEG/PEGY, 6 catégories, dette faible</td><td>3–7 ans</td><td>Risque de sur-diversification et biais d'histoire séduisante</td></tr>
+            <tr><td><strong>Benjamin Graham</strong></td><td>Deep Value</td><td>P/NCAV, P/NNWC, Current Ratio</td><td>1–3 ans</td><td>Value Traps si concentration excessive</td></tr>
+            <tr><td><strong>Philip Fisher</strong></td><td>Growth Qualitatif</td><td>R&amp;D, marges, Scuttlebutt</td><td>10 ans+</td><td>Risque de surpayer la croissance en bulle</td></tr>
+            <tr><td><strong>Joel Greenblatt</strong></td><td>Quant Value/Quality</td><td>ROC + EBIT/EV (Magic Formula)</td><td>1–3 ans</td><td>Longues phases de sous-performance psychologique</td></tr>
+            <tr><td><strong>Joseph Piotroski</strong></td><td>Filtre Comptable</td><td>F-Score 0–9</td><td>1–3 ans</td><td>Indicateur rétrospectif (à coupler à une thèse)</td></tr>
+            <tr><td><strong>Howard Marks</strong></td><td>Cycles &amp; Contrarian</td><td>Spreads crédit, valorisation cyclique</td><td>3–5 ans</td><td>Difficile d'acheter seul dans la panique</td></tr>
+            <tr><td><strong>O'Neil / Minervini</strong></td><td>Growth Momentum</td><td>EPS +25 %, RS, Phase 2, VCP</td><td>Semaines–Mois</td><td>Faux breakouts en marché baissier (exige stops stricts)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="ch12">12. Correspondance avec les Presets &amp; Scores clAIr</h2>
+      <div class="box"><p><strong>Passer à la pratique dans clAIr :</strong> Dans le <strong>Screener</strong>, testez les presets dédiés (<code>Peter Lynch GARP</code>, <code>Graham Net-Net / Deep Value</code>, <code>Magic Formula Greenblatt</code>, <code>Piotroski F-Score ≥ 7</code>, <code>Quality Compounders</code>, <code>Weinstein / Minervini Phase 2</code>) puis comparez les scores <code>Lynch</code>, <code>Graham</code>, <code>Greenblatt</code>, <code>Piotroski</code>, <code>Slater</code> et <code>Levermann</code> sur la <strong>Fiche Valeur</strong>.</p></div>
+    </article>
+  </main>
+</div>
+<script>
+(function(){
+  const btn = document.getElementById('theme-toggle');
+  function apply(mode){
+    document.documentElement.dataset.theme = mode;
+    if(btn) btn.textContent = mode === 'dark' ? '◐ \u00a0 Thème clair' : '◐ \u00a0 Thème sombre';
+  }
+  if(btn) btn.addEventListener('click', () => apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  const filter = document.getElementById('toc-filter');
+  if(filter){
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      document.querySelectorAll('#TOC li').forEach(li => {
+        li.style.display = !q || li.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

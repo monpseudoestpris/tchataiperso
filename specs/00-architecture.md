@@ -9,7 +9,7 @@ Déploiement Docker Compose (`compose.yaml`) composé de 5 services (tous liés 
 | Service | Rôle | Technologie | Port local | Persistance |
 | --- | --- | --- | --- | --- |
 | `clair-web` | Interface utilisateur + proxy `/api/*` & `/p/*` | Next.js (`standalone`), React, TypeScript, TradingView Lightweight Charts v5 | `3001` | Aucune |
-| `clair-api` | API REST/SSE, orchestration IA, workers | FastAPI, SQLAlchemy, Python 3.12+ | `8001` | Volumes `uploads_data`, `finance_data`, `brain_data` |
+| `clair-api` | API REST/SSE, orchestration IA, workers | FastAPI, SQLAlchemy, Python 3.12+ | `8001` | Volumes `uploads_data`, `finance_data`, `brain_data`, `./data/books_backups`, `./data/writing_vault`, montage `:ro` `/app/local_docs/bourse` |
 | `clair-db` | Base relationnelle principale | PostgreSQL 17 Alpine | Interne (`5432`) | Volume `postgres_data` |
 | `clair-searxng` | Métamoteur de recherche web privé | SearXNG | `8080` | `searxng/settings.yml` (RO) |
 | `clair-hermes` | Passerelle agent autonome (Gateway) | Hermes Gateway + client MCP | `8642` | Volume `hermes_data` |

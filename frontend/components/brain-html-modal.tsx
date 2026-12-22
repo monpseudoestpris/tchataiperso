@@ -2,7 +2,7 @@
 
 import { Download, Globe, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { formatBrainHtml, type BrainHtmlExportResult, type BrainHtmlTheme } from "@/lib/brain-api";
+import { fetchBrainNoteHtml, formatBrainHtml, type BrainHtmlExportResult, type BrainHtmlTheme } from "@/lib/brain-api";
 import { renderLatexInHtml } from "@/lib/brain-html-katex";
 import { injectSandboxStorageShim } from "@/lib/code-canvas";
 import styles from "./brain-studio.module.css";
@@ -32,6 +32,29 @@ export function BrainHtmlModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BrainHtmlExportResult | null>(null);
+
+  useEffect(() => {
+    if (!open || scope !== "note" || !activeNoteId) return;
+    const controller = new AbortController();
+    fetchBrainNoteHtml(activeNoteId, controller.signal)
+      .then((saved) => {
+        if (controller.signal.aborted) return;
+        if (saved.exists && saved.html) {
+          setResult({
+            title: saved.title || activeNoteTitle || "Page HTML",
+            filename: saved.filename || "page.html",
+            rel_path: saved.rel_path || "",
+            html: saved.html,
+            ai_used: false,
+            notes_count: 1,
+          });
+        }
+      })
+      .catch(() => {
+        // aucune page sauvegardée : l'utilisateur peut générer à la demande
+      });
+    return () => controller.abort();
+  }, [open, scope, activeNoteId, activeNoteTitle]);
 
   useEffect(() => {
     if (!open) return;

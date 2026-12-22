@@ -74,7 +74,7 @@ export function FinanceHelpStartPanel({ onOpenGuide }: FinanceHelpStartPanelProp
         <h3 style={{ margin: "0 0 6px", fontSize: "1.1rem" }}>Par où commencer dans l&apos;espace Finance ?</h3>
         <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--ink-muted, var(--muted-foreground))", maxWidth: "74ch" }}>
           Suivez ce parcours en 4 étapes pour maîtriser l&apos;outil sans vous perdre, ou ouvrez directement l&apos;un
-          des 3 cours complets de l&apos;Académie Finance.
+          des 6 cours complets de l&apos;Académie Finance.
         </p>
       </div>
 
@@ -116,6 +116,18 @@ export function FinanceHelpStartPanel({ onOpenGuide }: FinanceHelpStartPanelProp
         </button>
         <button type="button" className="finance-tf-btn active" onClick={() => onOpenGuide("course_trading")}>
           <FlaskConical size={14} /> Cours 3 : Trading &amp; Risque (12 chap.)
+        </button>
+        <button type="button" className="finance-tf-btn active" onClick={() => onOpenGuide("course_buffett")}>
+          <BookOpen size={14} /> Cours 4 : Préceptes Warren Buffett (10 chap.)
+        </button>
+        <button type="button" className="finance-tf-btn active" onClick={() => onOpenGuide("course_investors")}>
+          <BookOpen size={14} /> Cours 5 : Lynch &amp; Grands Maîtres (12 chap.)
+        </button>
+        <button type="button" className="finance-tf-btn active" onClick={() => onOpenGuide("course_divergences")}>
+          <BookOpen size={14} /> Cours 6 : Divergences &amp; Schémas (10 chap.)
+        </button>
+        <button type="button" className="finance-tf-btn" onClick={() => onOpenGuide("local_library")}>
+          <BookOpen size={14} /> Bibliothèque Bourse (PDF locaux &amp; Lecteur)
         </button>
         <button type="button" className="finance-tf-btn" onClick={() => onOpenGuide("glossary")}>
           <ShieldCheck size={14} /> Explorer le Glossaire Universel (460+ notions)

@@ -8,6 +8,8 @@ import {
   Code2,
   Compass,
   ExternalLink,
+  Feather,
+  FileText,
   Film,
   Globe,
   GraduationCap,
@@ -64,6 +66,7 @@ export interface ToolsModalProps {
   onOpenLanguage?: () => void;
   onOpenMiniaturePaint?: () => void;
   onOpenBooks?: () => void;
+  onOpenWriting?: () => void;
   canvasFilesCount: number;
   visualDocsCount?: number;
   savedVideosCount?: number;
@@ -124,6 +127,7 @@ export function ToolsModal({
   onOpenLanguage,
   onOpenMiniaturePaint,
   onOpenBooks,
+  onOpenWriting,
   canvasFilesCount,
   visualDocsCount = 0,
   savedVideosCount = 0,
@@ -219,6 +223,32 @@ export function ToolsModal({
       onClick:
         onOpenBooks ??
         (() => window.open(buildStandaloneStudioHref("books"), "_blank", "noopener,noreferrer")),
+    },
+    {
+      id: "doc-reader",
+      title: "Lecteur de Documents",
+      desc: "Liseuse locale 100 % hors-ligne : PDF, Word (.doc/.docx), RTF, TXT, Markdown, CSV et bibliothèque Bourse.",
+      actionLabel: "Ouvrir le lecteur",
+      tooltip: "Ouvrir le Lecteur de Documents dans son onglet",
+      badgeText: "PDF · DOC · TXT",
+      icon: <FileText size={19} />,
+      iconToneClass: styles.toneIndigo,
+      newTabSlug: "doc-reader",
+      onClick: () => window.open(buildStandaloneStudioHref("doc-reader"), "_blank", "noopener,noreferrer"),
+    },
+    {
+      id: "writing",
+      title: "Création Littéraire",
+      desc: "Traitement de texte WYSIWYG hors-ligne, ouvrages & chapitres, 10 écrivains célèbres, ateliers (élèves & prof) et scénarios illustrés.",
+      actionLabel: "Ouvrir le studio",
+      tooltip: "Ouvrir le Studio Création Littéraire",
+      badgeText: "Hors-ligne · 3 Modes",
+      icon: <Feather size={19} />,
+      iconToneClass: styles.toneAmber,
+      newTabSlug: "writing",
+      onClick:
+        onOpenWriting ??
+        (() => window.open(buildStandaloneStudioHref("writing"), "_blank", "noopener,noreferrer")),
     },
     {
       id: "language",

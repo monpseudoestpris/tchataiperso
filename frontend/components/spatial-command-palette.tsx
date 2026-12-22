@@ -8,6 +8,7 @@ import {
   Brain,
   Code2,
   Compass,
+  Feather,
   FileImage,
   Globe,
   Globe2,
@@ -71,6 +72,7 @@ export interface SpatialCommandPaletteProps {
   onOpenSoundStudio: () => void;
   onOpenMiniaturePaint?: () => void;
   onOpenBooks?: () => void;
+  onOpenWriting?: () => void;
   onOpenVideos: () => void;
   onOpenPresentations: () => void;
   onOpenVisualDocs: () => void;
@@ -354,6 +356,34 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
               icon: BookOpen,
               keywords: ["livre", "livres", "lecture", "fiche", "roman", "francais", "bac", "critique", "gouts"],
               onSelect: () => actionsRef.current.onOpenBooks?.(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "writing")
+        ? [
+            {
+              value: "studio:writing",
+              label: "Studio Création Littéraire",
+              description: "Traitement de texte hors-ligne, ouvrages/chapitres, 10 écrivains, ateliers & scénarios Nano Banana 3",
+              group: "Studios IA",
+              icon: Feather,
+              keywords: ["ecriture", "roman", "chapitre", "atelier", "litterature", "scenario", "jdr", "synonymes"],
+              onSelect: () => actionsRef.current.onOpenWriting?.(),
+            },
+          ]
+        : []),
+      ...(isModuleEnabled(disabledList, "doc-reader")
+        ? [
+            {
+              value: "studio:doc-reader",
+              label: "Lecteur de Documents",
+              description: "Lire PDF, Word (.doc/.docx), TXT, Markdown, CSV et la bibliothèque locale Bourse (hors-ligne)",
+              group: "Studios IA",
+              icon: BookOpen,
+              keywords: ["lecteur", "pdf", "doc", "docx", "txt", "bourse", "liseuse", "documents", "local"],
+              onSelect: () => {
+                window.open("/studio/doc-reader", "_blank", "noopener,noreferrer");
+              },
             },
           ]
         : []),

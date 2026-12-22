@@ -3,6 +3,7 @@
 import { BookOpen, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { DocumentReaderPanel } from "@/components/document-reader-panel";
 import { FinanceHelpGlossaryPanel } from "@/components/finance-help-glossary-panel";
 import { FinanceHelpStartPanel } from "@/components/finance-help-start-panel";
 import { FinanceThemeSwitcher, useInterfaceTheme } from "@/components/finance-theme-switcher";
@@ -16,7 +17,11 @@ export type FinanceHelpGuideId =
   | "quant_algos"
   | "course_fundamental"
   | "course_technical"
-  | "course_trading";
+  | "course_trading"
+  | "course_buffett"
+  | "course_investors"
+  | "course_divergences"
+  | "local_library";
 
 const GUIDES: Record<FinanceHelpGuideId, { num: string; tabLabel: string; shortDesc: string; title: string; src: string | null }> = {
   start: {
@@ -79,17 +84,49 @@ const GUIDES: Record<FinanceHelpGuideId, { num: string; tabLabel: string; shortD
     num: "7",
     tabLabel: "7 · Cours Trading & Risque (12 chap.)",
     shortDesc: "Ordres, Espérance, Position Sizing, Stop-Loss, 4 Stratégies, Psychologie & Plan modèle",
-    title: "Cours 7/7 — Cours Complet de Trading & Gestion du Risque (12 chapitres)",
+    title: "Cours 7/10 — Cours Complet de Trading & Gestion du Risque (12 chapitres)",
     src: "/guides/cours-trading-gestion-risque.html",
+  },
+  course_buffett: {
+    num: "8",
+    tabLabel: "8 · Cours Warren Buffett (10 chap.)",
+    shortDesc: "Mr. Market, MOAT, Owner Earnings, 1-Dollar Test, Float, Munger & Check-list Berkshire",
+    title: "Cours 8/10 — Préceptes de Warren Buffett & Charlie Munger (10 chapitres)",
+    src: "/guides/cours-warren-buffett.html",
+  },
+  course_investors: {
+    num: "9",
+    tabLabel: "9 · Lynch & Grands Maîtres (12 chap.)",
+    shortDesc: "Peter Lynch (6 catégories, PEG, Tenbagger), Graham, Fisher, Greenblatt, Piotroski, Marks, Smith & Minervini",
+    title: "Cours 9/10 — Préceptes de Peter Lynch & Autres Grands Investisseurs (12 chapitres)",
+    src: "/guides/cours-grands-investisseurs.html",
+  },
+  course_divergences: {
+    num: "10",
+    tabLabel: "10 · Divergences & Schémas (10 chap.)",
+    shortDesc: "Divergences régulières & cachées (haussières/baissières), schémas SVG, confluence RSI/MACD/MFI & pièges",
+    title: "Cours 10/10 — Les Divergences sur Indicateurs : Normales & Cachées (10 chapitres)",
+    src: "/guides/cours-divergences-indicateurs.html",
+  },
+  local_library: {
+    num: "B",
+    tabLabel: "Biblio Bourse (PDF locaux)",
+    shortDesc: "Lire les PDFs de /home/chabert/Documents/Bourse/ ou tout document local (.pdf, .doc, .docx, .txt)",
+    title: "Bibliothèque Locale Bourse & Lecteur de Documents (PDF, Word, Texte)",
+    src: null,
   },
 };
 
 const GUIDE_ORDER: FinanceHelpGuideId[] = [
   "start",
   "glossary",
+  "local_library",
   "course_fundamental",
   "course_technical",
   "course_trading",
+  "course_buffett",
+  "course_investors",
+  "course_divergences",
   "intrinsic",
   "scores",
   "ratios",
@@ -210,6 +247,10 @@ export function FinanceHelpModal({ isOpen, initialGuide = "intrinsic", onClose }
           <FinanceHelpStartPanel onOpenGuide={(gid) => setTabState({ initial: initialGuide, current: gid })} />
         ) : selectedGuide === "glossary" ? (
           <FinanceHelpGlossaryPanel />
+        ) : selectedGuide === "local_library" ? (
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            <DocumentReaderPanel initialRoot="bourse" compact />
+          </div>
         ) : (
           <iframe
             ref={iframeRef}

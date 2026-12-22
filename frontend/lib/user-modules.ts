@@ -5,6 +5,8 @@ export type UserModuleId =
   | "learn"
   | "visual-docs"
   | "books"
+  | "doc-reader"
+  | "writing"
   | "images"
   | "presentations"
   | "pages"
@@ -65,7 +67,19 @@ export const USER_MODULE_SPECS: readonly UserModuleSpec[] = [
     description: "Fiches livres via SearXNG : résumés X pages/chapitres, études de français, flashcards SM-2, quiz, notes & idées selon vos goûts.",
     category: "knowledge",
   },
+  {
+    id: "doc-reader",
+    title: "Lecteur de Documents",
+    description: "Liseuse locale 100 % hors-ligne pour PDF, Word (.doc/.docx), RTF, TXT, Markdown, CSV et bibliothèque Bourse.",
+    category: "knowledge",
+  },
   // Création & Médias
+  {
+    id: "writing",
+    title: "Création Littéraire",
+    description: "Traitement de texte WYSIWYG hors-ligne, ouvrages & chapitres, relecture IA, 10 écrivains célèbres, ateliers (élèves & prof) et scénarios illustrés.",
+    category: "creation",
+  },
   {
     id: "images",
     title: "Studio Image",

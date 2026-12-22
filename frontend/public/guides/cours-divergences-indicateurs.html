@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Cours complet sur les divergences sur indicateurs techniques (normales/régulières et cachées, haussières et baissières) avec schémas SVG annotés, règles de validité, pièges et utilisation du moteur de divergences clAIr." />
+<title>Cours — Les Divergences sur Indicateurs (Normales &amp; Cachées)</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--paper:#ffffff;--surface2:#f8fafd;--text:#1e293b;--muted:#5b6b82;--line:#e1e8f1;--brand:#1d5bd6;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d99026;--danger:#fef2f2;--dangeredge:#dc2626;--shadow:0 12px 36px rgba(15,35,68,.06);--sidebar:#0f1d33;--sidebartext:#dae7fb;--code:#eaf1fa;--up:#059669;--down:#dc2626;--hidup:#0284c7;--hiddown:#d97706}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0b1320;--paper:#132035;--surface2:#182944;--text:#e5edf8;--muted:#9cb0ca;--line:#283a54;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#172d4e;--soft2:#12332d;--warn:#332716;--warnedge:#d69e49;--danger:#361a1e;--dangeredge:#f87171;--shadow:0 14px 42px rgba(0,0,0,.28);--sidebar:#080f1b;--sidebartext:#d3e2f5;--code:#1e334d;--up:#34d399;--down:#f87171;--hidup:#38bdf8;--hiddown:#fbbf24}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.page{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh;max-width:1820px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:24px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b6280 transparent;align-self:start}
+.brand{padding:2px 12px 18px;margin-bottom:12px;border-bottom:1px solid rgba(218,231,251,.14)}
+.brand-mark{width:38px;height:38px;background:linear-gradient(135deg,#0284c7,#7c3aed);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px}
+.brand h2{margin:10px 0 3px;color:#fff;font-size:17px;font-weight:750;line-height:1.3}
+.brand p{color:#9bb0cc;font-size:12px;line-height:1.48;margin:0}
+.toc-search{padding:4px 10px 10px}
+.toc-search input{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(218,231,251,.18);background:rgba(255,255,255,.07);color:#fff;font-size:12.5px;font-family:inherit;outline:none}
+.toc-search input::placeholder{color:#8da4c2}
+.nav-label{text-transform:uppercase;color:#829ab9;font-weight:700;letter-spacing:1.1px;font-size:10px;padding:8px 12px 6px}
+#TOC ul{list-style:none;padding:0;margin:0}
+#TOC a{display:block;padding:6.5px 12px;color:#b8cae0;border-radius:8px;font-size:12.4px;line-height:1.36;font-weight:500;transition:background .15s,color .15s}
+#TOC a:hover,#TOC a.active{background:#1d3450;text-decoration:none;color:#fff}
+.content{min-width:0;padding:34px clamp(18px,3.8vw,60px) 60px}
+.hero{border-radius:20px;padding:clamp(24px,3.8vw,42px);background:linear-gradient(125deg,#0f172a 0%,#0369a1 52%,#6d28d9 100%);color:#fff;box-shadow:0 16px 38px rgba(15,43,82,.16);margin:0 auto 28px;max-width:1140px}
+.hero .eyebrow{letter-spacing:1.8px;text-transform:uppercase;font-size:11px;font-weight:750;color:#bae6fd}
+.hero h1{margin:11px 0 14px;max-width:860px;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-1px;font-weight:800}
+.hero p{color:#e2ecf9;max-width:780px;line-height:1.62;font-size:14.8px;margin:0 0 18px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 18px}
+.chip{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);padding:4px 11px;border-radius:100px;color:#f2f8ff;font-size:11.2px;font-weight:650}
+.hero-actions button{border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.13);border-radius:8px;padding:8px 13px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,52px);box-shadow:var(--shadow);max-width:1140px;margin:0 auto}
+.lead{font-size:16.2px;line-height:1.78;color:var(--muted);margin:0 0 24px;max-width:76ch}
+.article h2{font-size:clamp(20px,2.2vw,26px);font-weight:790;letter-spacing:-.4px;line-height:1.25;margin:46px 0 15px;padding-bottom:10px;border-bottom:1px solid var(--line);scroll-margin-top:22px}
+.article h2:first-of-type{margin-top:20px}
+.article h3{font-size:17.2px;line-height:1.35;margin:24px 0 10px;color:var(--text);font-weight:740}
+.article p,.article li{max-width:78ch}
+.article p{margin:10px 0 14px}
+.article ul,.article ol{margin:10px 0 18px;padding-left:22px}
+.article li{margin:6px 0}
+.obj{font-size:13.2px;color:var(--muted);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 16px}
+.obj strong{color:var(--text)}
+.table-wrap{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line);border-radius:11px}
+.article table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.52}
+.article table th{padding:10px 12px;text-align:left;background:var(--soft);color:var(--text);font-weight:740;border-bottom:1px solid var(--line)}
+.article table td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+.article tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 24%,transparent)}
+.box,.warn,.danger,.pro{padding:15px 18px;border-radius:12px;margin:18px 0 22px;border:1px solid color-mix(in srgb,var(--brand2) 35%,var(--line));background:var(--soft)}
+.box p,.warn p,.danger p,.pro p{margin:0;max-width:none}
+.warn{background:var(--warn);border-color:color-mix(in srgb,var(--warnedge) 45%,var(--line))}
+.danger{background:var(--danger);border-color:color-mix(in srgb,var(--dangeredge) 45%,var(--line))}
+.pro{background:var(--soft2);border-color:color-mix(in srgb,var(--brand2) 45%,var(--line))}
+.chart-card{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:20px 0 26px}
+.chart-title{font-size:14.2px;font-weight:750;margin:0 0 10px;color:var(--text)}
+.chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin:20px 0 26px}
+.chart-card svg{width:100%;height:auto;display:block}
+.quiz{margin:18px 0 22px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);padding:12px 16px}
+.quiz summary{cursor:pointer;font-weight:700;font-size:13.8px;color:var(--brand)}
+.quiz p{margin:10px 0 0;font-size:13.8px}
+.article code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(max-width:960px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">DIV</div>
+      <h2>Divergences sur Indicateurs</h2>
+      <p>Cours illustré en 10 chapitres : divergences normales &amp; cachées, schémas SVG, règles strictes &amp; moteur clAIr.</p>
+    </div>
+    <div class="toc-search"><input id="toc-filter" type="search" placeholder="Filtrer un chapitre…" /></div>
+    <div class="nav-label">Sommaire</div>
+    <nav id="TOC">
+      <ul>
+        <li><a href="#ch1">1. Principe : désaccord entre Prix et Momentum</a></li>
+        <li><a href="#ch2">2. Divergence Régulière Haussière (schéma SVG)</a></li>
+        <li><a href="#ch3">3. Divergence Régulière Baissière (schéma SVG)</a></li>
+        <li><a href="#ch4">4. Divergence Cachée Haussière (schéma SVG)</a></li>
+        <li><a href="#ch5">5. Divergence Cachée Baissière (schéma SVG)</a></li>
+        <li><a href="#ch6">6. Matrice mémo 2×2 : ne plus jamais confondre</a></li>
+        <li><a href="#ch7">7. Quels oscillateurs choisir ? Confluence multi-indicateurs</a></li>
+        <li><a href="#ch8">8. Règles strictes de validité (Line-of-Sight &amp; Clôture)</a></li>
+        <li><a href="#ch9">9. Pièges, faux signaux &amp; contre-exemples (SVG)</a></li>
+        <li><a href="#ch10">10. Exploiter le moteur de divergences dans clAIr</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Académie Finance · Analyse Technique · Cours 6</div>
+      <h1>Les Divergences sur Indicateurs : Normales &amp; Cachées</h1>
+      <p>Savoir lire le désaccord entre le prix et la dynamique interne (RSI, MACD, MFI, Stochastique, OBV) pour détecter un essoufflement de tendance (divergences régulières) ou un point d'entrée en continuation (divergences cachées).</p>
+      <div class="chips">
+        <span class="chip">10 chapitres</span>
+        <span class="chip">6 Schémas SVG double-panneau</span>
+        <span class="chip">Régulières (Retournement) · Cachées (Continuation)</span>
+        <span class="chip">RSI · MACD · MFI · OBV · Moteur clAIr</span>
+      </div>
+      <div class="hero-actions">
+        <button id="theme-toggle" type="button">◐ &nbsp; Thème sombre</button>
+      </div>
+    </header>
+
+    <article class="article">
+      <p class="lead">En temps normal, lorsqu'un actif inscrit un nouveau sommet de prix, son oscillateur de momentum inscrit lui aussi un nouveau sommet. Lorsqu'ils <strong>divergent</strong>, le marché envoie un indice précieux sur l'équilibre réel entre acheteurs et vendeurs — à condition de respecter des règles géométriques strictes.</p>
+
+      <h2 id="ch1">1. Principe : désaccord entre Prix et Momentum</h2>
+      <div class="obj"><strong>Objectifs :</strong> Différencier la finalité d'une divergence régulière (essoufflement / retournement) de celle d'une divergence cachée (rechargement / continuation).</div>
+      <ul>
+        <li><strong>Divergence Régulière (ou « normale / classique »)</strong> : le prix continue d'inscrire des extrêmes dans la tendance en cours, mais le momentum faiblit. C'est un <strong>signal d'essoufflement et de retournement potentiel</strong>.</li>
+        <li><strong>Divergence Cachée (ou « inversée / de continuation »)</strong> : dans une tendance établie, le prix effectue un repli sain (sans casser la structure), tandis que l'oscillateur se décharge fortement. C'est un <strong>signal de continuation dans le sens de la tendance principale</strong>.</li>
+      </ul>
+      <div class="pro"><p><strong>Règle d'or de traçage :</strong> Pour toute divergence <strong>haussière</strong> (régulière ou cachée), on relie exclusivement les <strong>CREUX (bas)</strong>. Pour toute divergence <strong>baissière</strong> (régulière ou cachée), on relie exclusivement les <strong>SOMMETS (hauts)</strong>.</p></div>
+
+      <h2 id="ch2">2. Divergence Régulière Haussière (Retournement haussier)</h2>
+      <div class="obj"><strong>Objectifs :</strong> Repérer la structure Prix LL / Oscillateur HL sur un support et attendre la bougie de confirmation.</div>
+      <p>Après une baisse prolongée, le prix inscrit un <strong>creux plus bas (LL — Lower Low)</strong>, mais l'oscillateur (RSI, MACD, MFI) inscrit un <strong>creux plus haut (HL — Higher Low)</strong>. La pression vendeuse s'épuise malgré le nouveau plus bas du prix.</p>
+      <div class="chart-card">
+        <div class="chart-title">Schéma 1 — Divergence Régulière Haussière (Prix : Creux plus bas · Oscillateur : Creux plus haut)</div>
+        <svg viewBox="0 0 820 300" role="img" aria-label="Schéma double panneau de la divergence régulière haussière">
+          <!-- Panneau Prix -->
+          <rect x="16" y="14" width="788" height="132" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="34" font-size="11.5" font-weight="750" fill="var(--muted)">PRIX (Tendance baissière qui s'essouffle)</text>
+          <polyline points="50,42 150,72 220,56 320,104 420,76 540,126 620,90 730,48" fill="none" stroke="var(--text)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="320" y1="104" x2="540" y2="126" stroke="var(--up)" stroke-width="2.6" stroke-dasharray="6 4"/>
+          <circle cx="320" cy="104" r="6" fill="var(--up)"/>
+          <circle cx="540" cy="126" r="6" fill="var(--up)"/>
+          <text x="302" y="124" font-size="11.5" font-weight="700" fill="var(--text)">Creux 1 (L)</text>
+          <text x="515" y="142" font-size="11.5" font-weight="700" fill="var(--up)">Creux 2 (LL — Plus bas)</text>
+          <line x1="540" y1="126" x2="540" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <line x1="320" y1="104" x2="320" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <rect x="612" y="32" width="176" height="32" rx="7" fill="var(--soft2)" stroke="var(--up)"/>
+          <text x="700" y="52" text-anchor="middle" font-size="11.5" font-weight="750" fill="var(--up)">↗ Retournement haussier</text>
+
+          <!-- Panneau Oscillateur -->
+          <rect x="16" y="158" width="788" height="128" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="178" font-size="11.5" font-weight="750" fill="var(--muted)">OSCILLATEUR (RSI 14 / MACD / MFI)</text>
+          <line x1="20" y1="246" x2="800" y2="246" stroke="var(--line)" stroke-dasharray="4 4"/>
+          <text x="742" y="241" font-size="10.5" fill="var(--muted)">Survente (30)</text>
+          <polyline points="50,192 150,224 220,206 320,264 420,218 540,240 620,200 730,178" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="320" y1="264" x2="540" y2="240" stroke="var(--up)" stroke-width="2.6"/>
+          <circle cx="320" cy="264" r="6" fill="var(--up)"/>
+          <circle cx="540" cy="240" r="6" fill="var(--up)"/>
+          <text x="292" y="280" font-size="11.5" font-weight="700" fill="var(--text)">Creux 1 (bas)</text>
+          <text x="515" y="260" font-size="11.5" font-weight="700" fill="var(--up)">Creux 2 (HL — Plus haut)</text>
+        </svg>
+      </div>
+
+      <h2 id="ch3">3. Divergence Régulière Baissière (Retournement baissier)</h2>
+      <div class="obj"><strong>Objectifs :</strong> Détecter l'essoufflement d'une hausse via la structure Prix HH / Oscillateur LH.</div>
+      <p>En fin de tendance haussière, le prix inscrit un <strong>sommet plus haut (HH — Higher High)</strong>, mais l'oscillateur échoue à dépasser son précédent pic et inscrit un <strong>sommet plus bas (LH — Lower High)</strong>. Les acheteurs poussent encore le cours, mais avec beaucoup moins d'élan.</p>
+      <div class="chart-card">
+        <div class="chart-title">Schéma 2 — Divergence Régulière Baissière (Prix : Sommet plus haut · Oscillateur : Sommet plus bas)</div>
+        <svg viewBox="0 0 820 300" role="img" aria-label="Schéma double panneau de la divergence régulière baissière">
+          <rect x="16" y="14" width="788" height="132" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="34" font-size="11.5" font-weight="750" fill="var(--muted)">PRIX (Tendance haussière qui s'essouffle)</text>
+          <polyline points="50,126 150,94 220,108 320,62 420,92 540,38 620,76 730,124" fill="none" stroke="var(--text)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="320" y1="62" x2="540" y2="38" stroke="var(--down)" stroke-width="2.6" stroke-dasharray="6 4"/>
+          <circle cx="320" cy="62" r="6" fill="var(--down)"/>
+          <circle cx="540" cy="38" r="6" fill="var(--down)"/>
+          <text x="294" y="52" font-size="11.5" font-weight="700" fill="var(--text)">Sommet 1 (H)</text>
+          <text x="515" y="28" font-size="11.5" font-weight="700" fill="var(--down)">Sommet 2 (HH — Plus haut)</text>
+          <line x1="320" y1="62" x2="320" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <line x1="540" y1="38" x2="540" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <rect x="614" y="102" width="174" height="32" rx="7" fill="var(--danger)" stroke="var(--down)"/>
+          <text x="701" y="122" text-anchor="middle" font-size="11.5" font-weight="750" fill="var(--down)">↘ Retournement baissier</text>
+
+          <rect x="16" y="158" width="788" height="128" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="178" font-size="11.5" font-weight="750" fill="var(--muted)">OSCILLATEUR (RSI 14 / MACD / MFI)</text>
+          <line x1="20" y1="196" x2="800" y2="196" stroke="var(--line)" stroke-dasharray="4 4"/>
+          <text x="742" y="191" font-size="10.5" fill="var(--muted)">Surachat (70)</text>
+          <polyline points="50,254 150,226 220,242 320,178 420,224 540,204 620,246 730,270" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="320" y1="178" x2="540" y2="204" stroke="var(--down)" stroke-width="2.6"/>
+          <circle cx="320" cy="178" r="6" fill="var(--down)"/>
+          <circle cx="540" cy="204" r="6" fill="var(--down)"/>
+          <text x="292" y="170" font-size="11.5" font-weight="700" fill="var(--text)">Sommet 1 (haut)</text>
+          <text x="515" y="194" font-size="11.5" font-weight="700" fill="var(--down)">Sommet 2 (LH — Plus bas)</text>
+        </svg>
+      </div>
+
+      <h2 id="ch4">4. Divergence Cachée Haussière (Continuation haussière)</h2>
+      <div class="obj"><strong>Objectifs :</strong> Exploiter un repli en tendance haussière (Prix HL / Oscillateur LL) pour entrer dans le sens du courant principal.</div>
+      <p>Beaucoup plus fiable en tendance établie que les divergences régulières ! Pendant une tendance haussière, le prix consolide et forme un <strong>creux plus haut (HL — Higher Low)</strong> (structure haussière préservée), mais l'oscillateur chute sous son précédent creux et forme un <strong>creux plus bas (LL — Lower Low)</strong>. Le momentum s'est entièrement « rechargé » sans que le prix ne cède de terrain.</p>
+      <div class="chart-card">
+        <div class="chart-title">Schéma 3 — Divergence Cachée Haussière (Prix : Creux plus haut · Oscillateur : Creux plus bas)</div>
+        <svg viewBox="0 0 820 300" role="img" aria-label="Schéma double panneau de la divergence cachée haussière">
+          <rect x="16" y="14" width="788" height="132" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="34" font-size="11.5" font-weight="750" fill="var(--muted)">PRIX (Tendance haussière établie — repli sain)</text>
+          <polyline points="50,132 160,96 280,114 410,64 530,90 660,34 750,24" fill="none" stroke="var(--text)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="280" y1="114" x2="530" y2="90" stroke="var(--hidup)" stroke-width="2.6"/>
+          <circle cx="280" cy="114" r="6" fill="var(--hidup)"/>
+          <circle cx="530" cy="90" r="6" fill="var(--hidup)"/>
+          <text x="255" y="134" font-size="11.5" font-weight="700" fill="var(--text)">Creux 1 (L)</text>
+          <text x="502" y="112" font-size="11.5" font-weight="700" fill="var(--hidup)">Creux 2 (HL — Plus haut)</text>
+          <line x1="280" y1="114" x2="280" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <line x1="530" y1="90" x2="530" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <rect x="606" y="54" width="184" height="32" rx="7" fill="var(--soft)" stroke="var(--hidup)"/>
+          <text x="698" y="74" text-anchor="middle" font-size="11.5" font-weight="750" fill="var(--hidup)">↗ Continuation haussière</text>
+
+          <rect x="16" y="158" width="788" height="128" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="178" font-size="11.5" font-weight="750" fill="var(--muted)">OSCILLATEUR (Décharge rapide du momentum)</text>
+          <polyline points="50,248 160,196 280,236 410,188 530,264 660,184 750,174" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="280" y1="236" x2="530" y2="264" stroke="var(--hidup)" stroke-width="2.6" stroke-dasharray="6 4"/>
+          <circle cx="280" cy="236" r="6" fill="var(--hidup)"/>
+          <circle cx="530" cy="264" r="6" fill="var(--hidup)"/>
+          <text x="255" y="256" font-size="11.5" font-weight="700" fill="var(--text)">Creux 1</text>
+          <text x="502" y="280" font-size="11.5" font-weight="700" fill="var(--hidup)">Creux 2 (LL — Plus bas)</text>
+        </svg>
+      </div>
+
+      <h2 id="ch5">5. Divergence Cachée Baissière (Continuation baissière)</h2>
+      <div class="obj"><strong>Objectifs :</strong> Repérer un rebond technique épuisé en tendance baissière (Prix LH / Oscillateur HH) pour éviter d'acheter trop tôt ou protéger sa position.</div>
+      <p>En tendance baissière, le prix effectue un rebond technique qui échoue sous le sommet précédent (<strong>sommet plus bas — LH</strong>), alors que l'oscillateur remonte très haut et inscrit un <strong>sommet plus haut (HH)</strong>. Toute l'énergie acheteuse vient d'être brûlée sans même réussir à casser la structure baissière.</p>
+      <div class="chart-card">
+        <div class="chart-title">Schéma 4 — Divergence Cachée Baissière (Prix : Sommet plus bas · Oscillateur : Sommet plus haut)</div>
+        <svg viewBox="0 0 820 300" role="img" aria-label="Schéma double panneau de la divergence cachée baissière">
+          <rect x="16" y="14" width="788" height="132" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="34" font-size="11.5" font-weight="750" fill="var(--muted)">PRIX (Tendance baissière établie — rebond technique avorté)</text>
+          <polyline points="50,28 160,74 280,50 410,104 530,74 660,128 750,138" fill="none" stroke="var(--text)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="280" y1="50" x2="530" y2="74" stroke="var(--hiddown)" stroke-width="2.6"/>
+          <circle cx="280" cy="50" r="6" fill="var(--hiddown)"/>
+          <circle cx="530" cy="74" r="6" fill="var(--hiddown)"/>
+          <text x="250" y="42" font-size="11.5" font-weight="700" fill="var(--text)">Sommet 1 (H)</text>
+          <text x="502" y="64" font-size="11.5" font-weight="700" fill="var(--hiddown)">Sommet 2 (LH — Plus bas)</text>
+          <line x1="280" y1="50" x2="280" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <line x1="530" y1="74" x2="530" y2="284" stroke="var(--line)" stroke-dasharray="3 3"/>
+          <rect x="606" y="44" width="184" height="32" rx="7" fill="var(--warn)" stroke="var(--hiddown)"/>
+          <text x="698" y="64" text-anchor="middle" font-size="11.5" font-weight="750" fill="var(--hiddown)">↘ Continuation baissière</text>
+
+          <rect x="16" y="158" width="788" height="128" rx="10" fill="var(--paper)" stroke="var(--line)"/>
+          <text x="30" y="178" font-size="11.5" font-weight="750" fill="var(--muted)">OSCILLATEUR (Surchauffe rapide sur faible rebond)</text>
+          <polyline points="50,188 160,248 280,214 410,264 530,186 660,266 750,274" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="280" y1="214" x2="530" y2="186" stroke="var(--hiddown)" stroke-width="2.6" stroke-dasharray="6 4"/>
+          <circle cx="280" cy="214" r="6" fill="var(--hiddown)"/>
+          <circle cx="530" cy="186" r="6" fill="var(--hiddown)"/>
+          <text x="255" y="204" font-size="11.5" font-weight="700" fill="var(--text)">Sommet 1</text>
+          <text x="502" y="178" font-size="11.5" font-weight="700" fill="var(--hiddown)">Sommet 2 (HH — Plus haut)</text>
+        </svg>
+      </div>
+
+      <h2 id="ch6">6. Matrice mémo 2×2 : ne plus jamais confondre</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Type de divergence</th><th>Points reliés</th><th>Prix</th><th>Oscillateur</th><th>Interprétation</th><th>Contexte idéal</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Régulière Haussière</strong></td><td>Creux (bas)</td><td>Plus bas (LL)</td><td>Plus haut (HL)</td><td>Retournement haussier</td><td>Sur support majeur / fin de baisse</td></tr>
+            <tr><td><strong>Régulière Baissière</strong></td><td>Sommets (hauts)</td><td>Plus haut (HH)</td><td>Plus bas (LH)</td><td>Retournement baissier</td><td>Sous résistance / après rallye étendu</td></tr>
+            <tr><td><strong>Cachée Haussière</strong></td><td>Creux (bas)</td><td>Plus haut (HL)</td><td>Plus bas (LL)</td><td>Continuation haussière</td><td>Pullback sur MM50/MM20 en tendance haussière</td></tr>
+            <tr><td><strong>Cachée Baissière</strong></td><td>Sommets (hauts)</td><td>Plus bas (LH)</td><td>Plus haut (HH)</td><td>Continuation baissière</td><td>Rebond sous MM50 en tendance baissière</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details class="quiz">
+        <summary>Testez votre réflexe : Une action en tendance haussière forme un creux plus haut sur sa MM50, tandis que le RSI passe sous son creux précédent. Quelle divergence est-ce ?</summary>
+        <p>C'est une <strong>Divergence Cachée Haussière</strong> (creux Prix HL + creux RSI LL). Elle signale un rechargement du momentum et favorise la continuation de la tendance haussière.</p>
+      </details>
+
+      <h2 id="ch7">7. Quels oscillateurs choisir ? Confluence multi-indicateurs</h2>
+      <div class="obj"><strong>Objectifs :</strong> Comprendre les forces complémentaires des oscillateurs de prix et de volume, et privilégier la confluence.</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Famille</th><th>Oscillateurs</th><th>Point fort</th><th>Limite</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Momentum borné</strong></td><td>RSI (14), Stochastique, Williams %R</td><td>Zones de surachat/survente lisibles (30/70, 20/80)</td><td>Peut rester collé aux extrêmes en tendance forte</td></tr>
+            <tr><td><strong>Tendance / Écart</strong></td><td>MACD (ligne &amp; histogramme), AO, CCI</td><td>Filtre bien le bruit ; l'histogramme réagit tôt</td><td>Plus lent sur les retournements en V</td></tr>
+            <tr><td><strong>Flux de Volumes</strong></td><td><strong>MFI (14)</strong>, OBV, CMF</td><td>Intègre les capitaux réels (accumulation/distribution institutionnelle)</td><td>Dépend de la qualité des volumes sur small caps</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Principe de confluence :</strong> une divergence isolée sur un seul oscillateur rapide (ex. Stochastique) produit beaucoup de faux signaux. Une divergence simultanée sur <strong>RSI + MACD + MFI (volume)</strong> au contact d'un niveau clé a une probabilité de réussite nettement supérieure.</p>
+
+      <h2 id="ch8">8. Règles strictes de validité (Line-of-Sight &amp; Clôture)</h2>
+      <div class="obj"><strong>Objectifs :</strong> Appliquer les 4 critères qui séparent une vraie divergence exploitable d'une illusion optique rétrospective.</div>
+      <ol>
+        <li><strong>Filtre « Line-of-Sight » (ligne de vue)</strong> : la droite reliant Pivot 1 et Pivot 2 ne doit être coupée par aucun sommet/creux intermédiaire ni sur le prix, ni sur l'oscillateur.</li>
+        <li><strong>Alignement temporel des pivots</strong> : les deux pivots du prix et ceux de l'oscillateur doivent coïncider à ±1 ou ±2 bougies près.</li>
+        <li><strong>Confirmation à la clôture (zéro <em>look-ahead bias</em>)</strong> : un pivot n'est confirmé qu'après la clôture de <code>pivotRight</code> bougies suivantes (ex. 2 bougies dans clAIr). Tant que la bougie n'est pas clôturée, la divergence peut disparaître !</li>
+        <li><strong>Filtre Multi-Timeframes</strong> : une divergence haussière en <strong>Hebdomadaire</strong> l'emporte toujours sur une divergence baissière en <strong>Journalier</strong>. Utilisez le graphique supérieur pour la tendance et l'inférieur pour le timing.</li>
+      </ol>
+
+      <h2 id="ch9">9. Pièges, faux signaux &amp; contre-exemples</h2>
+      <div class="obj"><strong>Objectifs :</strong> Reconnaître les 3 configurations où une divergence ne doit PAS être tradée.</div>
+      <div class="chart-card">
+        <div class="chart-title">Schéma 5 — Contre-exemple : le « couteau qui tombe » (divergences en cascade invalidées)</div>
+        <svg viewBox="0 0 820 190" role="img" aria-label="Contre-exemple de divergences invalidées en chute parabolique">
+          <rect x="16" y="12" width="788" height="166" rx="10" fill="var(--danger)" stroke="var(--dangeredge)" stroke-opacity=".45"/>
+          <text x="32" y="34" font-size="12" font-weight="750" fill="var(--down)">PIÈGE CLASSIQUE : acheter la 1re divergence haussière contre une tendance baissière violente</text>
+          <polyline points="48,46 140,86 190,74 280,114 330,100 440,142 490,126 620,164 760,170" fill="none" stroke="var(--text)" stroke-width="2.4"/>
+          <circle cx="280" cy="114" r="5" fill="var(--down)"/>
+          <circle cx="440" cy="142" r="5" fill="var(--down)"/>
+          <circle cx="620" cy="164" r="5" fill="var(--down)"/>
+          <text x="258" y="132" font-size="11" fill="var(--down)" font-weight="700">Div 1 (stoppé)</text>
+          <text x="418" y="159" font-size="11" fill="var(--down)" font-weight="700">Div 2 (stoppé)</text>
+          <text x="586" y="150" font-size="11" fill="var(--down)" font-weight="700">Capitulation</text>
+          <text x="32" y="164" font-size="11.5" fill="var(--text)">→ Ne jamais acheter sur la seule divergence : attendre une cassure de structure (HH) ou une reprise de MM20.</text>
+        </svg>
+      </div>
+      <ul>
+        <li><strong>Divergence en tendance parabolique</strong> : en krach ou bulle, le prix peut enchaîner 3 divergences consécutives sans se retourner. Attendez toujours un <strong>signal de déclenchement sur le prix</strong> (cassure d'oblique, avalement, reprise de MM20).</li>
+        <li><strong>Range horizontal sans tendance</strong> : dans un canal plat sans volume, les oscillateurs oscillent autour de 50 et génèrent des micro-divergences sans portée statistique.</li>
+        <li><strong>Divergence sans niveau clé</strong> : une divergence au milieu de nulle part vaut beaucoup moins qu'une divergence sur un support hebdomadaire, une MM200 ou un plat de Kijun/SSB Ichimoku.</li>
+      </ul>
+
+      <h2 id="ch10">10. Exploiter le moteur de divergences dans clAIr</h2>
+      <div class="obj"><strong>Objectifs :</strong> Activer et interpréter les signaux de divergences dans le Graphique, le Screener et le Backtest PIT de clAIr.</div>
+      <div class="box"><p><strong>Moteur causal natif (zéro <em>look-ahead</em>) :</strong> clAIr détecte automatiquement les divergences régulières (<code>+2</code> / <code>-2</code>) et cachées (<code>+1</code> / <code>-1</code>) sur <strong>13 oscillateurs</strong> (dont RSI, MACD, Histogramme, Stochastique, CCI, <strong>MFI 14</strong>, OBV, CMF, Williams %R, AO) avec filtre <em>line-of-sight</em> et confirmation stricte à <code>p2 + 2</code> barres.</p></div>
+      <ul>
+        <li><strong>Graphique Technique</strong> : activez le calque <em>Divergences</em> (et la bascule <em>Inclure cachées</em>) pour voir les segments synchronisés sur les bougies + sur chaque sous-panneau d'oscillateur ouvert, ainsi que les badges de confluence multi-oscillateurs.</li>
+        <li><strong>Screener &amp; Watchlists</strong> : filtrez sur les colonnes <code>div_bull_count</code>, <code>div_bear_count</code>, <code>rsi_div</code>, <code>macd_div</code>, <code>mfi_div</code> sur 4 unités de temps (Jour, Semaine, Mois, Trimestre).</li>
+        <li><strong>Backtest PIT / AST</strong> : combinez les fonctions causales <code>bull_div(rsi)</code>, <code>bear_div(macd)</code>, <code>hidden_bull_div(mfi)</code> ou <code>divergence(rsi)</code> avec vos filtres fondamentaux.</li>
+      </ul>
+    </article>
+  </main>
+</div>
+<script>
+(function(){
+  const btn = document.getElementById('theme-toggle');
+  function apply(mode){
+    document.documentElement.dataset.theme = mode;
+    if(btn) btn.textContent = mode === 'dark' ? '◐ \u00a0 Thème clair' : '◐ \u00a0 Thème sombre';
+  }
+  if(btn) btn.addEventListener('click', () => apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  const filter = document.getElementById('toc-filter');
+  if(filter){
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      document.querySelectorAll('#TOC li').forEach(li => {
+        li.style.display = !q || li.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

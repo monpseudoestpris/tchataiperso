@@ -126,7 +126,9 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const [docViewMode, setDocViewMode] = useState<"ocr" | "doc" | "split" | "web">("ocr");
+  const [docViewMode, setDocViewMode] = useState<"ocr" | "doc" | "split" | "web">(
+    initialTab === "web" ? "web" : "ocr",
+  );
   const [focusedDocIdx, setFocusedDocIdx] = useState<number>(0);
   const [zoomLevel, setZoomLevel] = useState<BrainZoomLevel>(1);
   const [genFlashcardsBusy, setGenFlashcardsBusy] = useState(false);
@@ -242,7 +244,10 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
             d.mime === "application/pdf" ||
             d.filename.toLowerCase().endsWith(".pdf"),
         );
-        setDocViewMode((prev) => (hasStudyMedia ? "split" : prev === "split" || prev === "doc" ? "ocr" : prev));
+        setDocViewMode((prev) => {
+          if (prev === "web" && webRes.exists && webRes.html) return "web";
+          return hasStudyMedia ? "split" : prev === "split" || prev === "doc" ? "ocr" : prev;
+        });
         setConnections(conn);
         setCommits(hist.commits);
         setNoteWebHtml(

@@ -464,7 +464,10 @@ class Settings(BaseSettings):
     finance_data_dir: Path | None = None
     finance_backup_dir: Path | None = None
     books_backup_dir: Path | None = None
+    writing_vault_dir: Path | None = None
     brain_data_dir: Path | None = None
+    local_bourse_docs_dir: Path | None = None
+    local_docs_extra_roots: str = ""
     brain_git_enabled: bool = True
     brain_embedding_model: str = "text-embedding-004"
     finance_quote_ttl_seconds: int = 300
@@ -1038,8 +1041,16 @@ class Settings(BaseSettings):
         return (self.books_backup_dir or (self.app_data_dir / "books_backups")).resolve()
 
     @property
+    def resolved_writing_vault_dir(self) -> Path:
+        return (self.writing_vault_dir or (self.app_data_dir / "writing_vault")).resolve()
+
+    @property
     def resolved_brain_data_dir(self) -> Path:
         return (self.brain_data_dir or (self.app_data_dir / "brain")).resolve()
+
+    @property
+    def resolved_local_bourse_docs_dir(self) -> Path:
+        return (self.local_bourse_docs_dir or Path("/home/chabert/Documents/Bourse")).expanduser().resolve()
 
     def refresh_from_env_file(self, force: bool = False) -> None:
         if not self._watch_env:

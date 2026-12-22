@@ -24,11 +24,15 @@ from .routers import (
     auth,
     blogs,
     books,
+    writing,
+    writing_auto,
+    writing_workshops,
     brain,
     code_studio,
     components,
     conversations,
     courses,
+    doc_reader,
     family,
     finance as finance_router,
     finance_backups as finance_backups_router,
@@ -257,6 +261,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sounds.router)
     app.include_router(blogs.router)
     app.include_router(books.router)
+    app.include_router(writing.router)
+    app.include_router(writing_workshops.router)
+    app.include_router(writing_auto.router)
+    app.include_router(doc_reader.router)
     app.include_router(settings_router.router)
     app.include_router(agent_teams.router)
     app.include_router(arena.router)

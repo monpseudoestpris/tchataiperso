@@ -27,6 +27,8 @@ import { HermesAgentModal } from "@/components/hermes-agent-modal";
 import { ImageStudioModal } from "@/components/image-studio-modal";
 import { MiniaturePaintModal, type MiniaturePaintTabId } from "@/components/miniature-paint-modal";
 import { BookSheetsModal } from "@/components/book-sheets-modal";
+import { DocReaderModal } from "@/components/doc-reader-modal";
+import { WritingStudioModal } from "@/components/writing-studio-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
 import { QuitAppButton } from "@/components/quit-app-modal";
@@ -111,7 +113,7 @@ const STUDIO_CATEGORIES: ReadonlyArray<{
   accentTo: string;
   slugs: readonly StandaloneStudioSlug[];
 }> = [
-  { label: "Savoir & Notes", accentFrom: "var(--chroma-indigo, #4f46e5)", accentTo: "var(--chroma-violet, #7c3aed)", slugs: ["notes", "learn", "study", "visual-docs", "books"] },
+  { label: "Savoir & Notes", accentFrom: "var(--chroma-indigo, #4f46e5)", accentTo: "var(--chroma-violet, #7c3aed)", slugs: ["notes", "learn", "study", "visual-docs", "books", "doc-reader"] },
   { label: "Création", accentFrom: "var(--chroma-rose, #e11d48)", accentTo: "var(--chroma-amber, #d97706)", slugs: ["images", "presentations", "pages", "sounds", "blogs", "miniature-paint"] },
   { label: "Analyse & Marchés", accentFrom: "var(--chroma-emerald, #059669)", accentTo: "var(--chroma-cyan, #0891b2)", slugs: ["finance", "deepsearch", "videos"] },
   { label: "Apprentissage & Dev", accentFrom: "var(--chroma-amber, #d97706)", accentTo: "var(--chroma-indigo, #4f46e5)", slugs: ["code", "language", "components", "hermes", "arena"] },
@@ -824,6 +826,25 @@ export function StudioStandaloneShell({
             standalone
             initialPrompt={initialPrompt}
             initialTab={initialTab}
+            onClose={exitStandaloneStudio}
+          />
+        )}
+
+        {spec.slug === "writing" && (
+          <WritingStudioModal
+            open
+            standalone
+            initialTab={initialTab}
+            onClose={exitStandaloneStudio}
+          />
+        )}
+
+        {spec.slug === "doc-reader" && (
+          <DocReaderModal
+            open
+            standalone
+            initialRoot={initialTab || "bourse"}
+            initialPath={initialQuery}
             onClose={exitStandaloneStudio}
           />
         )}

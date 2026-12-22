@@ -359,6 +359,17 @@ export function BrainAnalyzeModal({
           <div className={styles.modalError}>{error}</div>
         ) : analysis ? (
           <>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                paddingRight: 4,
+              }}
+            >
             <div className={styles.triageRow}>
               <input
                 type="text"
@@ -648,8 +659,16 @@ export function BrainAnalyzeModal({
                 </div>
               )}
             </div>
+            </div>
 
-            <div className={styles.modalFooter}>
+            <div
+              className={styles.modalFooter}
+              style={{
+                flexShrink: 0,
+                paddingTop: 10,
+                borderTop: "1px solid var(--border-subtle, var(--line))",
+              }}
+            >
               <button type="button" className={styles.iconBtn} onClick={onClose}>
                 Ignorer
               </button>

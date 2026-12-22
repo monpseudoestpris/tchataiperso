@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Cours détaillé sur les préceptes de Warren Buffett et Charlie Munger : Mr. Market, cercle de compétence, MOAT, Owner Earnings, allocation du capital, marge de sécurité et check-list Berkshire Hathaway." />
+<title>Cours — Les Préceptes de Warren Buffett &amp; Charlie Munger</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--paper:#ffffff;--surface2:#f8fafd;--text:#1e293b;--muted:#5b6b82;--line:#e1e8f1;--brand:#1d5bd6;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d99026;--danger:#fef2f2;--dangeredge:#dc2626;--shadow:0 12px 36px rgba(15,35,68,.06);--sidebar:#0f1d33;--sidebartext:#dae7fb;--code:#eaf1fa;--up:#059669;--down:#dc2626}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0b1320;--paper:#132035;--surface2:#182944;--text:#e5edf8;--muted:#9cb0ca;--line:#283a54;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#172d4e;--soft2:#12332d;--warn:#332716;--warnedge:#d69e49;--danger:#361a1e;--dangeredge:#f87171;--shadow:0 14px 42px rgba(0,0,0,.28);--sidebar:#080f1b;--sidebartext:#d3e2f5;--code:#1e334d;--up:#34d399;--down:#f87171}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15.5px;line-height:1.72;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.page{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh;max-width:1820px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:24px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b6280 transparent;align-self:start}
+.brand{padding:2px 12px 18px;margin-bottom:12px;border-bottom:1px solid rgba(218,231,251,.14)}
+.brand-mark{width:38px;height:38px;background:linear-gradient(135deg,#b45309,#1d4ed8);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px}
+.brand h2{margin:10px 0 3px;color:#fff;font-size:17px;font-weight:750;line-height:1.3}
+.brand p{color:#9bb0cc;font-size:12px;line-height:1.48;margin:0}
+.toc-search{padding:4px 10px 10px}
+.toc-search input{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(218,231,251,.18);background:rgba(255,255,255,.07);color:#fff;font-size:12.5px;font-family:inherit;outline:none}
+.toc-search input::placeholder{color:#8da4c2}
+.nav-label{text-transform:uppercase;color:#829ab9;font-weight:700;letter-spacing:1.1px;font-size:10px;padding:8px 12px 6px}
+#TOC ul{list-style:none;padding:0;margin:0}
+#TOC a{display:block;padding:6.5px 12px;color:#b8cae0;border-radius:8px;font-size:12.4px;line-height:1.36;font-weight:500;transition:background .15s,color .15s}
+#TOC a:hover,#TOC a.active{background:#1d3450;text-decoration:none;color:#fff}
+.content{min-width:0;padding:34px clamp(18px,3.8vw,60px) 60px}
+.hero{border-radius:20px;padding:clamp(24px,3.8vw,42px);background:linear-gradient(125deg,#1e293b 0%,#1d3b6b 52%,#92400e 100%);color:#fff;box-shadow:0 16px 38px rgba(15,43,82,.16);margin:0 auto 28px;max-width:1140px}
+.hero .eyebrow{letter-spacing:1.8px;text-transform:uppercase;font-size:11px;font-weight:750;color:#fde68a}
+.hero h1{margin:11px 0 14px;max-width:860px;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-1px;font-weight:800}
+.hero p{color:#e2ecf9;max-width:780px;line-height:1.62;font-size:14.8px;margin:0 0 18px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 18px}
+.chip{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);padding:4px 11px;border-radius:100px;color:#f2f8ff;font-size:11.2px;font-weight:650}
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap}
+.hero-actions button{border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.13);border-radius:8px;padding:8px 13px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,52px);box-shadow:var(--shadow);max-width:1140px;margin:0 auto}
+.lead{font-size:16.2px;line-height:1.78;color:var(--muted);margin:0 0 24px;max-width:76ch}
+.article h2{font-size:clamp(20px,2.2vw,26px);font-weight:790;letter-spacing:-.4px;line-height:1.25;margin:46px 0 15px;padding-bottom:10px;border-bottom:1px solid var(--line);scroll-margin-top:22px}
+.article h2:first-of-type{margin-top:20px}
+.article h3{font-size:17.2px;line-height:1.35;margin:24px 0 10px;color:var(--text);font-weight:740}
+.article p,.article li{max-width:78ch}
+.article p{margin:10px 0 14px}
+.article ul,.article ol{margin:10px 0 18px;padding-left:22px}
+.article li{margin:6px 0}
+.obj{font-size:13.2px;color:var(--muted);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 16px}
+.obj strong{color:var(--text)}
+.table-wrap{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line);border-radius:11px}
+.article table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.52}
+.article table th{padding:10px 12px;text-align:left;background:var(--soft);color:var(--text);font-weight:740;border-bottom:1px solid var(--line)}
+.article table td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+.article tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 24%,transparent)}
+.formula{margin:16px 0;padding:14px 18px;overflow-x:auto;background:var(--soft);border:1px solid color-mix(in srgb,var(--brand) 38%,var(--line));border-radius:10px;font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:1.05em;text-align:center}
+.formula .caption{display:block;margin-top:5px;font-family:Inter,sans-serif;font-size:12px;color:var(--muted)}
+.box,.warn,.danger,.master{padding:15px 18px;border-radius:12px;margin:18px 0 22px;border:1px solid color-mix(in srgb,var(--brand2) 35%,var(--line));background:var(--soft)}
+.box p,.warn p,.danger p,.master p{margin:0;max-width:none}
+.warn{background:var(--warn);border-color:color-mix(in srgb,var(--warnedge) 45%,var(--line))}
+.danger{background:var(--danger);border-color:color-mix(in srgb,var(--dangeredge) 45%,var(--line))}
+.master{background:var(--soft2);border-color:color-mix(in srgb,var(--brand2) 45%,var(--line))}
+.quote{margin:16px 0 20px;padding:14px 18px;border:1px solid color-mix(in srgb,#d97706 40%,var(--line));background:var(--surface2);border-radius:10px;font-style:italic;color:var(--text)}
+.quote cite{display:block;margin-top:6px;font-style:normal;font-size:12.2px;color:var(--muted);font-weight:600}
+.chart-card{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:20px 0 26px}
+.chart-title{font-size:14.2px;font-weight:750;margin:0 0 10px;color:var(--text)}
+.chart-card svg{width:100%;height:auto;display:block}
+.quiz{margin:18px 0 22px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);padding:12px 16px}
+.quiz summary{cursor:pointer;font-weight:700;font-size:13.8px;color:var(--brand)}
+.quiz p{margin:10px 0 0;font-size:13.8px}
+.article code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(max-width:960px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">WB</div>
+      <h2>Préceptes de Warren Buffett</h2>
+      <p>Cours complet en 10 chapitres : MOAT, Owner Earnings, allocation du capital, Munger &amp; check-list Berkshire.</p>
+    </div>
+    <div class="toc-search"><input id="toc-filter" type="search" placeholder="Filtrer un chapitre…" /></div>
+    <div class="nav-label">Sommaire</div>
+    <nav id="TOC">
+      <ul>
+        <li><a href="#ch1">1. Philosophie propriétaire, Mr. Market &amp; Cercle de compétence</a></li>
+        <li><a href="#ch2">2. Les 5 sources de MOAT (avantage concurrentiel durable)</a></li>
+        <li><a href="#ch3">3. Owner Earnings : la vraie capacité bénéficiaire</a></li>
+        <li><a href="#ch4">4. Rentabilité du capital, 1-Dollar Test &amp; Look-Through</a></li>
+        <li><a href="#ch5">5. Allocation du capital, Rachats &amp; Float d'assurance</a></li>
+        <li><a href="#ch6">6. Marge de sécurité, Concentration &amp; Temps long</a></li>
+        <li><a href="#ch7">7. Qualité du management &amp; Signaux d'alerte</a></li>
+        <li><a href="#ch8">8. Charlie Munger : Inversion &amp; Modèles mentaux</a></li>
+        <li><a href="#ch9">9. Études de cas : See's Candies, Apple vs Dexter Shoe</a></li>
+        <li><a href="#ch10">10. Check-list Buffett &amp; Outils dans clAIr</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Académie Finance · Grands Maîtres · Cours 4</div>
+      <h1>Les Préceptes de Warren Buffett &amp; Charlie Munger</h1>
+      <p>Comment évaluer une entreprise comme un propriétaire de long terme : passer du « mégot de cigare » de Benjamin Graham à la « merveilleuse entreprise à un prix juste », calculer les Owner Earnings et exploiter l'irrationalité de Mr. Market.</p>
+      <div class="chips">
+        <span class="chip">10 chapitres</span>
+        <span class="chip">MOAT · Owner Earnings · Float</span>
+        <span class="chip">Marge de sécurité · 1-Dollar Test</span>
+        <span class="chip">Lettres Berkshire Hathaway · Munger</span>
+      </div>
+      <div class="hero-actions">
+        <button id="theme-toggle" type="button">◐ &nbsp; Thème sombre</button>
+      </div>
+    </header>
+
+    <article class="article">
+      <p class="lead">En plus de soixante ans à la tête de Berkshire Hathaway, Warren Buffett et Charlie Munger ont prouvé qu'une discipline simple — acheter des entreprises compréhensibles dotées d'un avantage concurrentiel durable, dirigées par des managers intègres, à un prix offrant une marge de sécurité — surperforme durablement les stratégies complexes.</p>
+
+      <h2 id="ch1">1. Philosophie propriétaire, Mr. Market &amp; Cercle de compétence</h2>
+      <div class="obj"><strong>Objectifs :</strong> Distinguer spéculation et investissement propriétaire ; utiliser la métaphore de Mr. Market à son avantage ; tracer son propre cercle de compétence.</div>
+      <p>Buffett résume son approche par trois axiomes hérités de Benjamin Graham (<em>The Intelligent Investor</em>, chap. 8 et 20) et enrichis par Charlie Munger :</p>
+      <ul>
+        <li><strong>Une action est une part d'entreprise réelle</strong> : avant d'acheter un titre, demandez-vous si vous seriez heureux de posséder 100 % de cette société si la Bourse fermait pendant 5 ans.</li>
+        <li><strong>Mr. Market est votre serviteur, jamais votre guide</strong> : chaque jour, un associé maniaco-dépressif vous propose un prix pour racheter vos parts ou vous vendre les siennes. Quand il est euphorique, ignorez-le (ou vendez) ; quand il panique, profitez de ses soldes.</li>
+        <li><strong>Le Cercle de compétence</strong> : la taille du cercle importe beaucoup moins que la lucidité sur ses frontières. Buffett classe 95 % des dossiers dans la pile <em>« Too Hard »</em> (« Trop difficile ») sans aucun regret.</li>
+      </ul>
+      <div class="quote">
+        « Règle n° 1 : ne jamais perdre d'argent. Règle n° 2 : ne jamais oublier la règle n° 1. »
+        <cite>— Warren Buffett (sur la préservation permanente du capital, non sur la volatilité à court terme)</cite>
+      </div>
+      <div class="warn"><p><strong>Contre-exemple :</strong> Acheter une biotech prometteuse ou un logiciel d'IA complexe parce que « tout le monde en parle », sans savoir estimer ses flux de trésorerie dans 10 ans, sort immédiatement du cercle de compétence — même si l'action monte à court terme.</p></div>
+
+      <h2 id="ch2">2. Les 5 sources de MOAT (avantage concurrentiel durable)</h2>
+      <div class="obj"><strong>Objectifs :</strong> Identifier les 5 douves économiques qui protègent les marges sur 10–20 ans et repérer une érosion précoce du MOAT.</div>
+      <p>Dans une économie capitaliste, toute entreprise très rentable attire des concurrents qui finissent par éroder ses marges (retour à la moyenne). Le <strong>MOAT</strong> (douve autour du château économique) est la barrière structurelle qui empêche cette érosion.</p>
+      <div class="chart-card">
+        <div class="chart-title">Architecture d'un MOAT durable — Le château économique de Buffett</div>
+        <svg viewBox="0 0 820 230" role="img" aria-label="Les cinq sources de MOAT autour du château économique">
+          <rect x="280" y="70" width="260" height="90" rx="14" fill="var(--soft)" stroke="var(--brand)" stroke-width="2"/>
+          <text x="410" y="106" text-anchor="middle" font-weight="800" font-size="15" fill="var(--text)">CHÂTEAU ÉCONOMIQUE</text>
+          <text x="410" y="128" text-anchor="middle" font-size="12" fill="var(--muted)">ROIC &gt; 15 % durable · Pricing Power</text>
+          <text x="410" y="146" text-anchor="middle" font-size="11.5" fill="var(--up)">Cash-flows prévisibles à 10 ans</text>
+
+          <rect x="16" y="16" width="220" height="54" rx="10" fill="var(--soft2)" stroke="var(--brand2)" stroke-width="1.4"/>
+          <text x="126" y="38" text-anchor="middle" font-weight="700" font-size="12.5" fill="var(--text)">1. Actifs intangibles</text>
+          <text x="126" y="56" text-anchor="middle" font-size="11" fill="var(--muted)">Marques (Coca-Cola), brevets, licences</text>
+
+          <rect x="16" y="90" width="220" height="54" rx="10" fill="var(--soft2)" stroke="var(--brand2)" stroke-width="1.4"/>
+          <text x="126" y="112" text-anchor="middle" font-weight="700" font-size="12.5" fill="var(--text)">2. Coûts de transfert</text>
+          <text x="126" y="130" text-anchor="middle" font-size="11" fill="var(--muted)">ERP, écosystème Apple, banques</text>
+
+          <rect x="16" y="164" width="220" height="54" rx="10" fill="var(--soft2)" stroke="var(--brand2)" stroke-width="1.4"/>
+          <text x="126" y="186" text-anchor="middle" font-weight="700" font-size="12.5" fill="var(--text)">3. Effet de réseau</text>
+          <text x="126" y="204" text-anchor="middle" font-size="11" fill="var(--muted)">Visa, Mastercard, places de marché</text>
+
+          <rect x="584" y="42" width="220" height="60" rx="10" fill="var(--soft2)" stroke="var(--brand2)" stroke-width="1.4"/>
+          <text x="694" y="66" text-anchor="middle" font-weight="700" font-size="12.5" fill="var(--text)">4. Avantage de coût</text>
+          <text x="694" y="84" text-anchor="middle" font-size="11" fill="var(--muted)">GEICO, Costco, logistique/échelle</text>
+
+          <rect x="584" y="128" width="220" height="60" rx="10" fill="var(--soft2)" stroke="var(--brand2)" stroke-width="1.4"/>
+          <text x="694" y="152" text-anchor="middle" font-weight="700" font-size="12.5" fill="var(--text)">5. Échelle efficiente</text>
+          <text x="694" y="170" text-anchor="middle" font-size="11" fill="var(--muted)">Chemins de fer (BNSF), aéroports, pipelines</text>
+
+          <line x1="236" y1="43" x2="280" y2="92" stroke="var(--brand2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <line x1="236" y1="117" x2="280" y2="117" stroke="var(--brand2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <line x1="236" y1="191" x2="280" y2="140" stroke="var(--brand2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <line x1="584" y1="72" x2="540" y2="100" stroke="var(--brand2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <line x1="584" y1="158" x2="540" y2="132" stroke="var(--brand2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        </svg>
+      </div>
+      <p><strong>Le test ultime du Pricing Power :</strong> Buffett affirme que « la décision la plus importante pour évaluer une entreprise est son pouvoir de fixation des prix ». Si vous devez faire une prière avant d'augmenter vos tarifs de 5 %, vous n'avez pas de MOAT.</p>
+
+      <h2 id="ch3">3. Owner Earnings : la vraie capacité bénéficiaire</h2>
+      <div class="obj"><strong>Objectifs :</strong> Calculer les Owner Earnings d'une société à partir de ses états financiers et comprendre pourquoi Buffett se méfie de l'EBITDA.</div>
+      <p>Dans sa lettre aux actionnaires Berkshire Hathaway de 1986, Buffett rejette le résultat net comptable seul et qualifie l'EBITDA de métrique trompeuse (« La fée des dents paie-t-elle les dépenses d'investissement ? »). Il introduit les <strong>Owner Earnings</strong> (bénéfices du propriétaire) :</p>
+      <div class="formula">
+        Owner Earnings = Résultat Net + Dotations aux amortissements (D&amp;A) − CAPEX de maintenance − Δ BFR nécessaire
+        <span class="caption">Lettre Berkshire Hathaway 1986 — Argent réellement disponible chaque année pour le propriétaire sans affaiblir la position concurrentielle.</span>
+      </div>
+      <h3>Exemple chiffré résolu</h3>
+      <p>Soit une société industrielle affichant : Résultat Net = <code>120 M€</code>, D&amp;A = <code>45 M€</code>, CAPEX total = <code>70 M€</code> (dont <code>50 M€</code> de maintenance des usines et <code>20 M€</code> pour construire une nouvelle ligne de production), et une hausse de BFR de <code>5 M€</code>.</p>
+      <ul>
+        <li><strong>Free Cash Flow classique</strong> = 120 + 45 − 70 − 5 = <code>90 M€</code> (pénalise l'investissement de croissance).</li>
+        <li><strong>Owner Earnings</strong> = 120 + 45 − 50 − 5 = <code>110 M€</code> (mesure la capacité de génération de cash à périmètre constant).</li>
+      </ul>
+      <details class="quiz">
+        <summary>Testez votre réflexe : Pourquoi une compagnie aérienne a-t-elle souvent des Owner Earnings bien inférieurs à son Résultat Net ?</summary>
+        <p>Parce que le renouvellement de la flotte (CAPEX de maintenance) coûte en réalité plus cher que les amortissements comptables historiques (D&amp;A) en raison de l'inflation des prix des avions. L'entreprise consomme tout son cash juste pour rester sur place.</p>
+      </details>
+
+      <h2 id="ch4">4. Rentabilité du capital, 1-Dollar Test &amp; Look-Through</h2>
+      <div class="obj"><strong>Objectifs :</strong> Vérifier qu'un ROE élevé ne provient pas d'un endettement excessif et appliquer le test du « 1 dollar conservé ».</div>
+      <p>Buffett préfère les entreprises <em>asset-light</em> (peu gourmandes en capital tangible) capables de générer un fort rendement sur capitaux propres <strong>sans levier financier</strong> :</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Métrique</th><th>Seuil Buffett indicatif</th><th>Piège à vérifier</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>ROE (Return on Equity)</strong></td><td>&gt; 15 % stable sur 5–10 ans</td><td>Un ROE de 30 % obtenu avec <code>Dette/Fonds propres &gt; 2×</code> est fragile ; vérifier le <strong>ROIC</strong> et le <strong>ROCE</strong>.</td></tr>
+            <tr><td><strong>Marge brute &amp; opérationnelle</strong></td><td>Marge brute &gt; 40 %, EBIT &gt; 15–20 %</td><td>Vérifier la stabilité sur tout un cycle économique, pas uniquement au pic.</td></tr>
+            <tr><td><strong>Test du 1 Dollar (1-Dollar Test)</strong></td><td>Chaque 1 $ de bénéfice non distribué doit créer ≥ 1 $ de valeur boursière sur 5 ans</td><td>Si une entreprise retient 10 Md$ de profits sur 5 ans mais que sa capitalisation ne progresse que de 3 Md$, elle détruit de la valeur.</td></tr>
+            <tr><td><strong>Look-Through Earnings</strong></td><td>Bénéfices consolidés + quote-part des bénéfices non distribués des participations</td><td>Les dividendes seuls sous-estiment la vraie création de valeur des filiales qui réinvestissent à haut ROIC.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="ch5">5. Allocation du capital, Rachats &amp; Float d'assurance</h2>
+      <div class="obj"><strong>Objectifs :</strong> Hiérarchiser les 5 usages possibles du Free Cash Flow et distinguer un rachat d'actions créateur d'un rachat destructeur.</div>
+      <p>Un dirigeant dispose de <strong>5 leviers d'allocation du capital</strong> : (1) réinvestir dans le cœur de métier, (2) acquérir d'autres entreprises, (3) rembourser la dette, (4) racheter ses propres actions, (5) verser un dividende.</p>
+      <ul>
+        <li><strong>Le meilleur usage</strong> : réinvestir dans un MOAT à 20 %+ de ROIC (croissance composée interne sans friction fiscale).</li>
+        <li><strong>Rachats d'actions (Buybacks)</strong> : ils ne créent de la valeur <em>que si le cours est inférieur à la valeur intrinsèque</em>. Racheter ses actions à 35× les bénéfices quand l'entreprise en vaut 18× détruit du capital pour les actionnaires restants.</li>
+        <li><strong>Le Float (flottant d'assurance)</strong> : chez GEICO et Berkshire Re, les clients paient leurs primes aujourd'hui et les sinistres sont réglés des années plus tard. Si le ratio combiné est &lt; 100 %, Berkshire dispose de milliards de dollars de capital gratuit (voire rémunéré) à investir à long terme.</li>
+      </ul>
+
+      <h2 id="ch6">6. Marge de sécurité, Concentration &amp; Temps long</h2>
+      <div class="obj"><strong>Objectifs :</strong> Appliquer la marge de sécurité face à l'incertitude des prévisions et comprendre l'approche concentrée de Buffett.</div>
+      <p>« Si vous construisez un pont capable de supporter 30 tonnes, faites-y passer des camions de 10 tonnes. » Même avec une excellente entreprise, nos hypothèses de croissance peuvent se tromper. Une <strong>marge de sécurité de 25 % à 40 %</strong> sous la valeur intrinsèque absorbe les erreurs de jugement et les chocs macroéconomiques.</p>
+      <div class="master"><p><strong>La carte à 20 poinçons :</strong> Buffett explique qu'un investisseur ferait beaucoup mieux s'il recevait à sa naissance une carte limitée à 20 investissements pour toute sa vie. Cette contrainte force à attendre des « balles faciles dans la zone idéale » plutôt que de sur-trader.</p></div>
+      <p>Sur la diversification : « La diversification est une protection contre l'ignorance. Elle a très peu de sens si vous savez ce que vous faites » (Buffett, 1996). En pratique, pour un investisseur particulier, un portefeuille de <strong>10 à 20 convictions fortes</strong> (ou un ETF S&amp;P 500 si l'on ne souhaite pas analyser individuellement les bilans) constitue l'équilibre recommandé par Buffett lui-même.</p>
+
+      <h2 id="ch7">7. Qualité du management &amp; Signaux d'alerte</h2>
+      <div class="obj"><strong>Objectifs :</strong> Évaluer l'alignement et la candeur des dirigeants à travers leurs rapports annuels.</div>
+      <p>Buffett recherche trois qualités chez un dirigeant : <strong>intelligence, énergie et intégrité</strong> — « et s'il n'a pas la troisième, les deux premières vous ruineront ». Indicateurs concrets à vérifier dans les rapports annuels :</p>
+      <ul>
+        <li><strong>Candeur face aux erreurs</strong> : les meilleurs PDG reconnaissent leurs échecs ouvertement (comme Buffett dans ses lettres) au lieu de blâmer la météo ou les taux de change.</li>
+        <li><strong>Alignement actionnarial</strong> : part de capital détenue par les dirigeants (<em>skin in the game</em>), rémunération indexée sur le ROIC/FCF par action et non sur la taille brute du CA.</li>
+        <li><strong>Signaux d'alerte</strong> : dilution chronique par stock-options (<code>SBC &gt; 15 % du FCF</code>), acquisitions « transformantes » payées au prix fort (explosion du <em>Goodwill</em>), ajustements comptables récurrents (« EBITDA ajusté hors tout ce qui coûte cher »).</li>
+      </ul>
+
+      <h2 id="ch8">8. Charlie Munger : Inversion &amp; Modèles mentaux</h2>
+      <div class="obj"><strong>Objectifs :</strong> Appliquer le principe d'inversion pour éliminer les catastrophes avant de chercher la performance.</div>
+      <p>C'est Charlie Munger qui a fait évoluer Buffett du <em>Deep Value</em> pur (acheter des entreprises médiocres très bon marché, les « mégots de cigare ») vers le <strong>Quality Value</strong> : <em>« Il vaut bien mieux acheter une entreprise merveilleuse à un prix juste qu'une entreprise juste à un prix merveilleux. »</em></p>
+      <ul>
+        <li><strong>L'Inversion (« Invert, always invert »)</strong> : au lieu de demander « comment gagner 20 % par an ? », demandez « comment être certain de perdre mon capital ? » (surendettement, industrie en déclin structurel, direction malhonnête, levier sur marge) et éliminez systématiquement ces causes.</li>
+        <li><strong>L'effet Lollapalooza</strong> : la convergence de plusieurs facteurs positifs (ou biais psychologiques négatifs : preuve sociale, FOMO, biais de confirmation) produit des effets non linéaires massifs.</li>
+        <li><strong>Le treillis de modèles mentaux</strong> : croiser comptabilité, psychologie, microéconomie, probabilités et histoire pour éviter l'effet « homme avec un marteau qui voit tout comme un clou ».</li>
+      </ul>
+
+      <h2 id="ch9">9. Études de cas : See's Candies, Apple vs Dexter Shoe</h2>
+      <div class="obj"><strong>Objectifs :</strong> Comparer les caractéristiques financières des plus grands succès et des pires erreurs de Berkshire Hathaway.</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Entreprise</th><th>Verdict</th><th>Leçon financière clé</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>See's Candies (1972)</strong></td><td>Succès fondateur</td><td>Achetée 25 M$ (3× les fonds propres). Besoin en capital quasi nul, marque locale irrésistible, hausses de prix annuelles : plus de 2 Md$ de profits cumulés renvoyés à Berkshire pour financer d'autres achats.</td></tr>
+            <tr><td><strong>Coca-Cola (1988)</strong></td><td>MOAT mondial</td><td>Achetée après le krach de 1987 à ~15× les bénéfices avec un ROE &gt; 30 % et une expansion internationale visible. Les dividendes annuels dépassent aujourd'hui 50 % du coût d'achat initial chaque année.</td></tr>
+            <tr><td><strong>Apple (2016)</strong></td><td>Écosystème &amp; Buybacks</td><td>Achetée à ~10–12× les bénéfices comme une entreprise de biens de consommation à coûts de transfert colossaux (iOS), pas comme un pari tech spéculatif. Les rachats massifs d'actions ont fait grimper la part de Berkshire sans débourser un dollar de plus.</td></tr>
+            <tr><td><strong>Dexter Shoe (1993)</strong></td><td>Contre-exemple</td><td>Erreur qualifiée de « pire deal » par Buffett : MOAT détruit par la concurrence asiatique à bas coût, et payée en <em>actions Berkshire</em> (double erreur : acheter un actif qui tombe à zéro avec une monnaie qui vaudra des milliards).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="ch10">10. Check-list Buffett &amp; Outils dans clAIr</h2>
+      <div class="obj"><strong>Objectifs :</strong> Traduire immédiatement les préceptes de Buffett en requêtes Screener et contrôles sur la Fiche Valeur de clAIr.</div>
+      <div class="box"><p><strong>Check-list opérationnelle en 8 points :</strong> (1) Métier simple et compréhensible dans mon cercle de compétence ; (2) MOAT identifiable (marque, coût de transfert, réseau, coût, échelle) ; (3) CA et FCF en croissance régulière sur 5–10 ans ; (4) ROIC / ROE &gt; 15 % sans levier excessif ; (5) Dette nette / FCF &lt; 3 ans ; (6) Owner Earnings proches ou supérieurs au Résultat Net ; (7) Management intègre, pas de dilution WASO ; (8) Prix offrant une marge de sécurité ≥ 25 %.</p></div>
+      <p>Dans <strong>clAIr Finance</strong>, vous pouvez appliquer directement ces critères via :</p>
+      <ul>
+        <li><strong>Screener → Presets</strong> : <code>Buffettology</code>, <code>Quality Compounders</code>, <code>Moat &amp; Cash</code>.</li>
+        <li><strong>Fiche Valeur → Scores Fondamentaux</strong> : scores <code>Buffett</code>, <code>Quality</code>, <code>Piotroski</code>, <code>Beneish</code> et <code>MOAT</code>.</li>
+        <li><strong>Fiche Valeur → Valorisations Intrinsèques</strong> : modèles <code>DCF Owner Earnings</code>, <code>Buffett 10-Year</code> et <code>EPV</code> (Greenwald).</li>
+      </ul>
+    </article>
+  </main>
+</div>
+<script>
+(function(){
+  const btn = document.getElementById('theme-toggle');
+  function apply(mode){
+    document.documentElement.dataset.theme = mode;
+    if(btn) btn.textContent = mode === 'dark' ? '◐ \u00a0 Thème clair' : '◐ \u00a0 Thème sombre';
+  }
+  if(btn) btn.addEventListener('click', () => apply(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  const filter = document.getElementById('toc-filter');
+  if(filter){
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      document.querySelectorAll('#TOC li').forEach(li => {
+        li.style.display = !q || li.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

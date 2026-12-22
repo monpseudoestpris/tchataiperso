@@ -17,6 +17,8 @@ import {
   Table2,
 } from "lucide-react";
 
+import { DocReaderModal } from "@/components/doc-reader-modal";
+import type { ExternalDocumentSource } from "@/components/document-reader-panel";
 import { FinanceRichReport } from "@/components/finance-rich-report";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
@@ -73,6 +75,8 @@ export function FinanceReportsPanel({
   const [tablesFilterByReport, setTablesFilterByReport] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedTableKey, setCopiedTableKey] = useState<string | null>(null);
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [readerExternalDoc, setReaderExternalDoc] = useState<ExternalDocumentSource | null>(null);
   const { isOffline } = useOfflineMode();
 
   useEffect(() => {
@@ -268,7 +272,7 @@ export function FinanceReportsPanel({
               type="file"
               accept=".pdf,.docx,.txt,.md,.csv"
               onChange={e => setFile(e.target.files?.[0] || null)}
-              disabled={importing || isOffline}
+              disabled={importing}
             />
           </label>
         ) : (
@@ -278,8 +282,12 @@ export function FinanceReportsPanel({
               rows={5}
               value={rawText}
               onChange={e => setRawText(e.target.value)}
-              placeholder={isOffline ? OFFLINE_DISABLED_REASON : "Collez ici le communiqué de résultats trimestriels, chiffres clés et commentaires de la direction..."}
-              disabled={importing || isOffline}
+              placeholder={
+                isOffline
+                  ? "Collez ici le texte du rapport pour l'archiver localement hors-ligne (sans synthèse IA)…"
+                  : "Collez ici le communiqué de résultats trimestriels, chiffres clés et commentaires de la direction..."
+              }
+              disabled={importing}
             />
           </label>
         )}
@@ -288,11 +296,23 @@ export function FinanceReportsPanel({
           <button
             type="submit"
             className="finance-insert-btn"
-            disabled={importing || isOffline}
-            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+            disabled={importing}
+            title={
+              isOffline
+                ? "Archive le document localement (extraction texte locale, sans appel IA)"
+                : undefined
+            }
           >
             {importing ? <LoaderCircle size={14} className="spin" /> : <FileText size={14} />}
-            <span>{importing ? "Extraction OCR page par page, tableaux & synthèse IA…" : "Importer, analyser & stocker"}</span>
+            <span>
+              {importing
+                ? isOffline
+                  ? "Archivage local hors-ligne…"
+                  : "Extraction OCR page par page, tableaux & synthèse IA…"
+                : isOffline
+                  ? "Importer & archiver (hors-ligne)"
+                  : "Importer, analyser & stocker"}
+            </span>
           </button>
         </div>
       </form>
@@ -371,14 +391,34 @@ export function FinanceReportsPanel({
                       <span>{copiedId === report.id ? "Copié" : "Copier"}</span>
                     </button>
                     {report.has_file && (
-                      <a
-                        href={`/api/finance/reports/${report.id}/file`}
-                        className="finance-copy-btn"
-                        title="Télécharger le fichier d'origine"
-                      >
-                        <Download size={13} />
-                        <span>Source</span>
-                      </a>
+                      <>
+                        <button
+                          type="button"
+                          className="finance-copy-btn"
+                          title="Lire ce rapport dans le Lecteur de Documents intégré"
+                          onClick={() => {
+                            setReaderExternalDoc({
+                              id: report.id,
+                              title: report.title,
+                              filename: report.filename || `${report.title}.pdf`,
+                              kind: (report.filename || "").toLowerCase().endsWith(".pdf") ? "pdf" : "text",
+                              url: `/api/finance/reports/${report.id}/file`,
+                            });
+                            setReaderOpen(true);
+                          }}
+                        >
+                          <BookOpen size={13} />
+                          <span>Lecteur</span>
+                        </button>
+                        <a
+                          href={`/api/finance/reports/${report.id}/file`}
+                          className="finance-copy-btn"
+                          title="Télécharger le fichier d'origine"
+                        >
+                          <Download size={13} />
+                          <span>Source</span>
+                        </a>
+                      </>
                     )}
                     {onOpenReportAsDoc && (
                       <>
@@ -572,6 +612,15 @@ export function FinanceReportsPanel({
           })}
         </div>
       )}
+      <DocReaderModal
+        open={readerOpen}
+        initialRoot="bourse"
+        initialExternalDoc={readerExternalDoc}
+        onClose={() => {
+          setReaderOpen(false);
+          setReaderExternalDoc(null);
+        }}
+      />
     </div>
   );
 }

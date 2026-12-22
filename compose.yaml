@@ -35,7 +35,9 @@ services:
       FINANCE_DATA_DIR: /app/finance_data
       FINANCE_BACKUP_DIR: /app/finance_backups
       BOOKS_BACKUP_DIR: /app/books_backups
+      WRITING_VAULT_DIR: /app/writing_vault
       BRAIN_DATA_DIR: /app/brain_data
+      LOCAL_BOURSE_DOCS_DIR: /app/local_docs/bourse
       # L'environnement du shell est prioritaire sur .env (clés cloud injectées).
       LLM_API_KEY: ${LLM_API_KEY:-}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
@@ -82,7 +84,9 @@ services:
       - finance_data:/app/finance_data
       - ./data/finance_backups:/app/finance_backups
       - ./data/books_backups:/app/books_backups
+      - ./data/writing_vault:/app/writing_vault
       - brain_data:/app/brain_data
+      - ${LOCAL_BOURSE_DOCS_HOST_DIR:-/home/chabert/Documents/Bourse}:/app/local_docs/bourse:ro
       - ~/.config/gcloud/application_default_credentials.json:/run/secrets/gcp-adc.json:ro
     ports:
       - "127.0.0.1:8001:8001"

@@ -56,6 +56,7 @@ const CURRENCY_ARTIFACT_RE =
 const HEADING_RE = /^(#{1,4})\s+(.+)$/;
 const HR_RE = /^\s*(?:---|\*\*\*|___)\s*$/;
 const BULLET_RE = /^(\s*)([*+-])(\s+)(?!\[[ xX]\])/;
+const INLINE_IMAGE_RE = /^!\[([^\]]*)\]\((\/api\/brain\/assets\/[A-Za-z0-9._%-]+)\)\s*$/;
 const BOLD_RE = /\*\*([^*\n]+?)\*\*/g;
 const ITALIC_RE = /(?<!\*)\*(?!\*|\s)([^*\n]+?)(?<!\s|\*)\*(?!\*)/g;
 const TABLE_ROW_RE = /^\s*\|.+\|\s*$/;
@@ -181,6 +182,58 @@ class KatexMathWidget extends WidgetType {
       el.textContent = fallbackReadableTex(this.expr);
     }
     return el;
+  }
+
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+class MarkdownImageWidget extends WidgetType {
+  constructor(
+    private readonly alt: string,
+    private readonly src: string,
+  ) {
+    super();
+  }
+
+  eq(other: MarkdownImageWidget): boolean {
+    return other.alt === this.alt && other.src === this.src;
+  }
+
+  toDOM(): HTMLElement {
+    const figure = document.createElement("figure");
+    figure.className = "cm-brain-inline-figure";
+    figure.style.margin = "10px 0";
+    figure.style.padding = "8px";
+    figure.style.borderRadius = "10px";
+    figure.style.border = "1px solid var(--border-subtle, rgba(148, 163, 184, 0.28))";
+    figure.style.background = "var(--bg-subtle, rgba(148, 163, 184, 0.08))";
+    figure.style.display = "inline-flex";
+    figure.style.flexDirection = "column";
+    figure.style.alignItems = "center";
+    figure.style.maxWidth = "100%";
+
+    const img = document.createElement("img");
+    img.src = this.src;
+    img.alt = this.alt || "Illustration";
+    img.loading = "lazy";
+    img.style.maxWidth = "100%";
+    img.style.maxHeight = "440px";
+    img.style.borderRadius = "6px";
+    img.style.objectFit = "contain";
+    img.style.display = "block";
+    figure.appendChild(img);
+
+    if (this.alt) {
+      const cap = document.createElement("figcaption");
+      cap.textContent = this.alt;
+      cap.style.marginTop = "6px";
+      cap.style.fontSize = "0.78rem";
+      cap.style.opacity = "0.75";
+      figure.appendChild(cap);
+    }
+    return figure;
   }
 
   ignoreEvent(): boolean {
@@ -352,6 +405,31 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
       const text = line.text;
 
       if (!tableCoveredLines.has(line.number) && !overlapsReplaced(line.from, line.to)) {
+        const imgMatch = INLINE_IMAGE_RE.exec(text.trim());
+        if (imgMatch) {
+          const alt = imgMatch[1] ?? "";
+          const src = imgMatch[2] ?? "";
+          if (src) {
+            if (!isActive) {
+              replacedRanges.push({ from: line.from, to: line.to });
+              marks.push({
+                from: line.from,
+                to: line.to,
+                deco: Decoration.replace({ widget: new MarkdownImageWidget(alt, src) }),
+              });
+            } else {
+              marks.push({
+                from: line.to,
+                to: line.to,
+                deco: Decoration.widget({ widget: new MarkdownImageWidget(alt, src), side: 1 }),
+              });
+            }
+            if (line.to >= to) break;
+            pos = line.to + 1;
+            continue;
+          }
+        }
+
         if (!isActive && HR_RE.test(text)) {
           replacedRanges.push({ from: line.from, to: line.to });
           marks.push({

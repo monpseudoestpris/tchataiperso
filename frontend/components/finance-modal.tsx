@@ -67,6 +67,10 @@ import { FinancePortfolioPanel } from "@/components/finance-portfolio-panel";
 import { FinanceEarningsCalendarPanel } from "@/components/finance-earnings-calendar";
 import { FinanceInsidersPanel } from "@/components/finance-insiders-panel";
 import { FinanceSectorsPanel } from "@/components/finance-sectors-panel";
+import {
+  loadCachedPrincipalIndices,
+  saveCachedPrincipalIndices,
+} from "@/lib/finance-markets-offline-cache";
 import { FinanceThematicReportsPanel } from "@/components/finance-thematic-reports-panel";
 import {
   formatEarningsCountdown,
@@ -982,14 +986,21 @@ export function FinanceModal({
         }
       }
 
+      const cachedIdx = loadCachedPrincipalIndices();
+      if (cachedIdx) {
+        setIndices(prev => (prev.length > 0 ? prev : cachedIdx.indices));
+        setWarehouseStats(prev => prev ?? cachedIdx.warehouse);
+      }
+
       const [inds, idxRes] = await Promise.all([
         fetchCustomIndicators().catch(() => null),
         fetchPrincipalIndices(!isOffline).catch(() => null),
       ]);
       if (inds) setCustomIndicators(inds);
-      if (idxRes) {
+      if (idxRes && (idxRes.indices?.length ?? 0) > 0) {
         setIndices(idxRes.indices || []);
         setWarehouseStats(idxRes.warehouse || null);
+        saveCachedPrincipalIndices(idxRes.indices || [], idxRes.warehouse || null);
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Impossible d'actualiser les listes de suivi.");
@@ -1188,8 +1199,11 @@ export function FinanceModal({
     setMinorQuotesLoaded(true);
     fetchPrincipalIndices(!isOffline, "all")
       .then(r => {
-        setIndices(r.indices || []);
-        setWarehouseStats(r.warehouse || null);
+        if ((r.indices?.length ?? 0) > 0) {
+          setIndices(r.indices || []);
+          setWarehouseStats(r.warehouse || null);
+          saveCachedPrincipalIndices(r.indices || [], r.warehouse || null);
+        }
       })
       .catch(() => {});
   }
@@ -1200,8 +1214,11 @@ export function FinanceModal({
     await loadDetails(target);
     fetchPrincipalIndices(false)
       .then(r => {
-        setIndices(r.indices || []);
-        setWarehouseStats(r.warehouse || null);
+        if ((r.indices?.length ?? 0) > 0) {
+          setIndices(r.indices || []);
+          setWarehouseStats(r.warehouse || null);
+          saveCachedPrincipalIndices(r.indices || [], r.warehouse || null);
+        }
       })
       .catch(() => {});
   }
@@ -2366,6 +2383,42 @@ export function FinanceModal({
                     >
                       <strong>Cours 3 · Trading &amp; Gestion du Risque (12 chap.)</strong>
                       <small>Position sizing, Stop-Loss, espérance, backtest &amp; psychologie</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("course_buffett")}
+                    >
+                      <strong>Cours 4 · Préceptes de Warren Buffett (10 chap.)</strong>
+                      <small>MOAT, Owner Earnings, 1-Dollar Test, Float, Munger &amp; check-list</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("course_investors")}
+                    >
+                      <strong>Cours 5 · Peter Lynch &amp; Grands Investisseurs (12 chap.)</strong>
+                      <small>6 catégories Lynch, PEG, Graham, Fisher, Greenblatt, Piotroski, Marks</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("course_divergences")}
+                    >
+                      <strong>Cours 6 · Divergences sur Indicateurs (10 chap.)</strong>
+                      <small>Régulières &amp; cachées avec schémas SVG, RSI/MACD/MFI &amp; pièges</small>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="finance-guides-item"
+                      onClick={() => openHelpGuide("local_library")}
+                    >
+                      <strong>Bibliothèque Bourse &amp; Lecteur PDF/Doc</strong>
+                      <small>Lire /Documents/Bourse/ ou tout fichier local (.pdf, .doc, .txt)</small>
                     </button>
                     <button
                       type="button"

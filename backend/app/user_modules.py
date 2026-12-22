@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-# Ordre canonique des 18 modules/studios activables dans les paramètres utilisateur.
+# Ordre canonique des 20 modules/studios activables dans les paramètres utilisateur.
 # Doit rester aligné avec frontend/lib/user-modules.ts et studio-standalone-registry.ts.
 USER_MODULE_IDS: tuple[str, ...] = (
     # Savoir & Notes
@@ -13,7 +13,9 @@ USER_MODULE_IDS: tuple[str, ...] = (
     "learn",
     "visual-docs",
     "books",
+    "doc-reader",
     # Création
+    "writing",
     "images",
     "presentations",
     "pages",

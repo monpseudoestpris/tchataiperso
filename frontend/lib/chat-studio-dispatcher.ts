@@ -25,6 +25,8 @@ export type StudioToolId =
   | "voice_fullscreen"
   | "miniature_paint"
   | "books"
+  | "doc_reader"
+  | "writing"
   | "toolbox";
 
 export interface ChatToolAction {
@@ -105,6 +107,53 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     placeholderHint: "Titre du livre (ou Entrée pour ouvrir)",
     keywords: ["livre", "lecture", "resume", "chapitre", "flashcards", "quiz", "gouts"],
     directOpenWhenEmpty: true,
+  },
+  {
+    command: "ecriture",
+    studio: "writing",
+    label: "Studio Création Littéraire",
+    description: "Traitement de texte hors-ligne, ouvrages & chapitres, 10 écrivains célèbres, ateliers d'écriture & scénarios illustrés",
+    placeholderHint: "Entrée pour ouvrir le Studio Création Littéraire",
+    keywords: ["ecriture", "roman", "nouvelle", "atelier", "litterature", "scenario", "jdr", "synonymes"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "lecteur",
+    studio: "doc_reader",
+    label: "Lecteur de Documents",
+    description: "Lire PDF, Word (.doc/.docx), RTF, TXT, Markdown, CSV et la bibliothèque locale Bourse (100 % hors-ligne)",
+    placeholderHint: "Entrée pour ouvrir le Lecteur de Documents",
+    keywords: ["lecteur", "pdf", "doc", "docx", "txt", "bourse", "liseuse", "local"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "pdf",
+    studio: "doc_reader",
+    label: "Lire un PDF / Document local",
+    description: "Ouvrir la liseuse PDF/DOC/TXT et les cours locaux de /Documents/Bourse",
+    placeholderHint: "Entrée pour ouvrir le lecteur PDF",
+    keywords: ["pdf", "lecteur", "bourse", "cours", "rapport"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "atelier",
+    studio: "writing",
+    label: "Atelier d'Écriture",
+    description: "Mode Apprentissage : exercices d'écriture avec classe d'élèves aléatoires et professeur IA",
+    placeholderHint: "Entrée pour ouvrir les ateliers d'écriture",
+    keywords: ["atelier", "ecriture", "prof", "eleves", "exercice"],
+    directOpenWhenEmpty: true,
+    defaultTab: "workshop",
+  },
+  {
+    command: "roman",
+    studio: "writing",
+    label: "Écrire un Ouvrage / Roman",
+    description: "Ouvrir le traitement de texte WYSIWYG multi-chapitres (100 % hors-ligne)",
+    placeholderHint: "Entrée pour ouvrir vos ouvrages",
+    keywords: ["roman", "chapitre", "livre", "ecrire", "manuscrit"],
+    directOpenWhenEmpty: true,
+    defaultTab: "write",
   },
   {
     command: "pages",
