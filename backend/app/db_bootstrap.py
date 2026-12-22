@@ -19,6 +19,7 @@ from . import language_models  # noqa: F401  (enregistre les tables Langues dans
 from . import code_models  # noqa: F401  (enregistre les tables Studio Code dans Base.metadata — ADR-0015)
 from . import arena_models  # noqa: F401  (enregistre les tables Arène de Réflexion dans Base.metadata)
 from . import book_models  # noqa: F401  (enregistre les tables Fiches de Lecture dans Base.metadata)
+from . import writing_models  # noqa: F401  (enregistre les tables Studio Création Littéraire dans Base.metadata)
 from .flashback import models as flashback_models  # noqa: F401  (tables Studio Cours Flashback — ADR-0018)
 from .flashback import models_learning as flashback_models_learning  # noqa: F401
 
@@ -316,6 +317,23 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
             missing = db.scalar(text(f"SELECT count(*) FROM {table} WHERE user_id IS NULL"))
         if missing:
             raise RuntimeError(f"{missing} ligne(s) de {table} sans propriétaire; exécutez `migrate-legacy --owner <admin>`. ")
+
+    if inspector.has_table("writing_auto_stories"):
+        auto_cols = {c["name"] for c in inspector.get_columns("writing_auto_stories")}
+        with engine.begin() as conn:
+            if "outline_md" not in auto_cols:
+                conn.execute(text("ALTER TABLE writing_auto_stories ADD COLUMN outline_md TEXT NOT NULL DEFAULT ''"))
+            if "outline_validated" not in auto_cols:
+                default_bool = "FALSE" if engine.dialect.name != "sqlite" else "0"
+                conn.execute(text(f"ALTER TABLE writing_auto_stories ADD COLUMN outline_validated BOOLEAN NOT NULL DEFAULT {default_bool}"))
+            if "pitch_md" not in auto_cols:
+                conn.execute(text("ALTER TABLE writing_auto_stories ADD COLUMN pitch_md TEXT NOT NULL DEFAULT ''"))
+            if "npcs_json" not in auto_cols:
+                json_type = "JSON" if engine.dialect.name != "sqlite" else "TEXT"
+                conn.execute(text(f"ALTER TABLE writing_auto_stories ADD COLUMN npcs_json {json_type} NOT NULL DEFAULT '[]'"))
+            if "items_json" not in auto_cols:
+                json_type = "JSON" if engine.dialect.name != "sqlite" else "TEXT"
+                conn.execute(text(f"ALTER TABLE writing_auto_stories ADD COLUMN items_json {json_type} NOT NULL DEFAULT '[]'"))
 
     with sessions() as db:
         if not db.scalar(select(User.id).where(User.is_admin.is_(True), User.active.is_(True))):

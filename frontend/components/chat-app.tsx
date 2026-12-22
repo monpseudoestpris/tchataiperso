@@ -50,6 +50,7 @@ import { PresentationStudioModal } from "@/components/presentation-studio-modal"
 import { SoundStudioModal } from "@/components/sound-studio-modal";
 import { MiniaturePaintModal } from "@/components/miniature-paint-modal";
 import { BookSheetsModal } from "@/components/book-sheets-modal";
+import { WritingStudioModal } from "@/components/writing-studio-modal";
 import { FinanceModal, type FinanceMainTab } from "@/components/finance-modal";
 import { EarningsTodayAlertModal } from "@/components/earnings-today-alert-modal";
 import { MultiAgentModal } from "@/components/multi-agent-modal";
@@ -1469,6 +1470,8 @@ export function ChatApp() {
   const [soundStudioOpen, setSoundStudioOpen] = useState(false);
   const [miniaturePaintOpen, setMiniaturePaintOpen] = useState(false);
   const [bookSheetsOpen, setBookSheetsOpen] = useState(false);
+  const [writingStudioOpen, setWritingStudioOpen] = useState(false);
+  const [writingStudioTab, setWritingStudioTab] = useState<string | null>(null);
   const [bookSheetsPrompt, setBookSheetsPrompt] = useState<string | null>(null);
   const [soundStudioPrompt, setSoundStudioPrompt] = useState("");
   const [soundStudioInitialTab, setSoundStudioInitialTab] = useState<"effects" | "music" | "voice" | "library">("effects");
@@ -2671,6 +2674,11 @@ export function ChatApp() {
       case "books": {
         setBookSheetsPrompt(action.prompt?.trim() ? action.prompt.trim() : null);
         setBookSheetsOpen(true);
+        break;
+      }
+      case "writing": {
+        setWritingStudioTab(action.tab ?? null);
+        setWritingStudioOpen(true);
         break;
       }
       case "images": {
@@ -5430,6 +5438,16 @@ export function ChatApp() {
         }}
       />
     )}
+    {writingStudioOpen && (
+      <WritingStudioModal
+        open={writingStudioOpen}
+        initialTab={writingStudioTab}
+        onClose={() => {
+          setWritingStudioOpen(false);
+          setWritingStudioTab(null);
+        }}
+      />
+    )}
     {adminOpen && user.is_admin && <AdminPanel currentUser={user} onClose={() => setAdminOpen(false)} />}
     {familyModalOpen && (
       <FamilyModal
@@ -5562,6 +5580,10 @@ export function ChatApp() {
         setBookSheetsPrompt(draft.trim() || null);
         setBookSheetsOpen(true);
       }}
+      onOpenWriting={() => {
+        setWritingStudioTab(null);
+        setWritingStudioOpen(true);
+      }}
       onOpenMultiAgent={() => setShowMultiAgentModal(true)}
       onOpenFinance={() => openFinanceModal()}
       onOpenWebPages={() => openWebPagesModal()}
@@ -5646,6 +5668,10 @@ export function ChatApp() {
       onOpenBooks={() => {
         setBookSheetsPrompt(draft.trim() || null);
         setBookSheetsOpen(true);
+      }}
+      onOpenWriting={() => {
+        setWritingStudioTab(null);
+        setWritingStudioOpen(true);
       }}
       onOpenVideos={() => {
         setVideoLibraryInitialId(null);

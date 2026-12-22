@@ -7,7 +7,7 @@ import {
   type CoverageLevel,
   type MiniaturePaint,
 } from "@/lib/miniature-paint-catalog";
-import { contrastInkForHex } from "@/lib/miniature-paint-color";
+import { contrastInkForHex, normalizeHex } from "@/lib/miniature-paint-color";
 import {
   evaluateMix,
   solvePaintMix,
@@ -147,10 +147,28 @@ export function MiniaturePaintMixerTab({
         <div className={styles.splitGridWideLeft}>
           <section className={styles.card}>
             <div className={styles.cardHeader}>
-              <h3 className={styles.cardTitle}>
-                <FlaskConical size={16} />
-                Recettes proposées pour {activeHex}
-              </h3>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <h3 className={styles.cardTitle}>
+                  <FlaskConical size={16} />
+                  Couleur cible :
+                </h3>
+                <div className={styles.colorPickerCard} style={{ padding: "4px 10px 4px 4px" }}>
+                  <label
+                    className={styles.colorPickerSwatch}
+                    style={{ width: 28, height: 28, background: activeHex }}
+                    title="Cliquer pour changer la couleur cible à reproduire"
+                  >
+                    <input
+                      type="color"
+                      className={styles.colorPickerInput}
+                      value={activeHex}
+                      aria-label="Choisir la couleur cible"
+                      onChange={(e) => onUseColor(normalizeHex(e.target.value))}
+                    />
+                  </label>
+                  <span className={styles.activeHexText}>{activeHex}</span>
+                </div>
+              </div>
               <span className={styles.deltaBadge}>
                 {ownedPaints.length} / {MINIATURE_PAINTS.length} pots actifs
               </span>

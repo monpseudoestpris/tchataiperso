@@ -9,6 +9,7 @@ import {
 import {
   computeHueShiftedRamp,
   contrastInkForHex,
+  normalizeHex,
 } from "@/lib/miniature-paint-color";
 import styles from "./miniature-paint-modal.module.css";
 
@@ -46,10 +47,29 @@ export function MiniaturePaintHueShiftTab({
       {/* Choix d'ambiance lumineuse */}
       <section className={styles.card}>
         <div className={styles.cardHeader}>
-          <h3 className={styles.cardTitle}>
-            <SunMedium size={16} />
-            Ambiance lumineuse (Hue Shifting)
-          </h3>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <h3 className={styles.cardTitle}>
+              <SunMedium size={16} />
+              Ambiance lumineuse (Hue Shifting)
+            </h3>
+            <div className={styles.colorPickerCard} style={{ padding: "4px 10px 4px 4px" }}>
+              <label
+                className={styles.colorPickerSwatch}
+                style={{ width: 28, height: 28, background: activeHex }}
+                title="Cliquer pour changer la couleur de base"
+              >
+                <input
+                  type="color"
+                  className={styles.colorPickerInput}
+                  value={activeHex}
+                  aria-label="Choisir la couleur de base"
+                  onChange={(e) => onUseColor(normalizeHex(e.target.value))}
+                />
+              </label>
+              <span style={{ fontSize: "0.74rem", fontWeight: 600 }}>Base</span>
+              <span className={styles.activeHexText}>{activeHex}</span>
+            </div>
+          </div>
           <button
             type="button"
             className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}

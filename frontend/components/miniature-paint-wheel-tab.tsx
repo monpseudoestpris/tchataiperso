@@ -33,12 +33,12 @@ const HARMONIES: ReadonlyArray<{ id: HarmonyId; label: string }> = [
   { id: "monochrome", label: "Monochrome" },
 ];
 
-const WHEEL_SEGMENTS = 36;
-const CX = 150;
-const CY = 150;
-const R_OUTER = 132;
-const R_INNER = 78;
-const R_MARKER = 105;
+const WHEEL_SEGMENTS = 48;
+const CX = 210;
+const CY = 210;
+const R_OUTER = 192;
+const R_INNER = 112;
+const R_MARKER = 152;
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number): [number, number] {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -92,8 +92,8 @@ export function MiniaturePaintWheelTab({
     const svg = svgRef.current;
     if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 300 - CX;
-    const y = ((e.clientY - rect.top) / rect.height) * 300 - CY;
+    const x = ((e.clientX - rect.left) / rect.width) * 420 - CX;
+    const y = ((e.clientY - rect.top) / rect.height) * 420 - CY;
     const angle = wrapHue((Math.atan2(y, x) * 180) / Math.PI + 90);
     const rgbH = wheelMode === "ryb" ? rybHueToRgbHue(angle) : angle;
     onChangeHex(hslToHex({ h: rgbH, s: Math.max(hsl.s, 20), l: clamp(hsl.l, 18, 82) }));
@@ -150,7 +150,7 @@ export function MiniaturePaintWheelTab({
         <div className={styles.wheelStage}>
           <svg
             ref={svgRef}
-            viewBox="0 0 300 300"
+            viewBox="0 0 420 420"
             className={styles.wheelSvg}
             role="img"
             aria-label="Roue chromatique interactive"
@@ -169,13 +169,13 @@ export function MiniaturePaintWheelTab({
             {wheelSlices.map((s) => (
               <path key={s.idx} d={s.path} fill={s.fill} />
             ))}
-            <circle cx={CX} cy={CY} r={R_INNER - 6} fill={activeHex} stroke="rgba(255,255,255,0.45)" strokeWidth="2.5" />
+            <circle cx={CX} cy={CY} r={R_INNER - 8} fill={activeHex} stroke="rgba(255,255,255,0.48)" strokeWidth="3" />
             <text
               x={CX}
-              y={CY - 4}
+              y={CY - 6}
               textAnchor="middle"
               fill={contrastInkForHex(activeHex)}
-              fontSize="14"
+              fontSize="20"
               fontWeight="700"
               fontFamily="var(--font-mono)"
             >
@@ -183,11 +183,11 @@ export function MiniaturePaintWheelTab({
             </text>
             <text
               x={CX}
-              y={CY + 15}
+              y={CY + 20}
               textAnchor="middle"
               fill={contrastInkForHex(activeHex)}
-              fontSize="10.5"
-              opacity="0.82"
+              fontSize="14"
+              opacity="0.86"
             >
               {wheelMode === "ryb" ? "RYB" : "RVB"} {Math.round(baseWheelDeg)}°
             </text>
@@ -207,10 +207,10 @@ export function MiniaturePaintWheelTab({
                 <circle
                   cx={pt.x}
                   cy={pt.y}
-                  r={idx === 0 ? 11 : 8.5}
+                  r={idx === 0 ? 15 : 11.5}
                   fill={pt.hex}
                   stroke="#ffffff"
-                  strokeWidth={idx === 0 ? 3 : 2}
+                  strokeWidth={idx === 0 ? 3.5 : 2.5}
                 />
               </g>
             ))}

@@ -2,6 +2,7 @@
 
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
+import { MINIATURE_PAINTS } from "@/lib/miniature-paint-catalog";
 import { contrastInkForHex, normalizeHex } from "@/lib/miniature-paint-color";
 import { computePaintGradient } from "@/lib/miniature-paint-mixer";
 import styles from "./miniature-paint-modal.module.css";
@@ -29,9 +30,24 @@ export function MiniaturePaintGradientsTab({
 }: MiniaturePaintGradientsTabProps) {
   const [colorA, setColorA] = useState<string>(activeHex);
   const [colorB, setColorB] = useState<string>("#F4C81E");
+  const [hexDraftA, setHexDraftA] = useState<string>(activeHex);
+  const [hexDraftB, setHexDraftB] = useState<string>("#F4C81E");
   const [stepsCount, setStepsCount] = useState<3 | 5 | 7>(5);
   const [pivotDirection, setPivotDirection] = useState<"auto" | "warm" | "cool">("auto");
   const [usePivot, setUsePivot] = useState<boolean>(true);
+  const [pickingTarget, setPickingTarget] = useState<"A" | "B">("A");
+
+  const applyColorA = (raw: string) => {
+    const norm = normalizeHex(raw, colorA);
+    setColorA(norm);
+    setHexDraftA(norm);
+  };
+
+  const applyColorB = (raw: string) => {
+    const norm = normalizeHex(raw, colorB);
+    setColorB(norm);
+    setHexDraftB(norm);
+  };
 
   const result = useMemo(
     () => computePaintGradient(colorA, colorB, stepsCount, pivotDirection),
@@ -43,7 +59,7 @@ export function MiniaturePaintGradientsTab({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      {/* Sélection Couleur A -> Couleur B + Presets */}
+      {/* Sélection Couleur A -> Couleur B avec pickers visibles + saisie Hex + palette rapide */}
       <section className={styles.card}>
         <div className={styles.cardHeader}>
           <h3 className={styles.cardTitle}>Dégradé Couleur A → Couleur B : que mettre au milieu ?</h3>
@@ -63,18 +79,46 @@ export function MiniaturePaintGradientsTab({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <div className={styles.activeColorPill}>
-            <label className={styles.colorInputWrap} style={{ background: colorA }}>
+          {/* Picker Couleur A */}
+          <div
+            className={styles.colorPickerCard}
+            style={{
+              borderColor: pickingTarget === "A" ? "var(--accent-primary)" : undefined,
+            }}
+            onClick={() => setPickingTarget("A")}
+          >
+            <label
+              className={styles.colorPickerSwatch}
+              style={{ background: colorA }}
+              title="Cliquer pour choisir la couleur de départ A"
+            >
               <input
                 type="color"
-                className={styles.nativeColorInput}
+                className={styles.colorPickerInput}
                 value={colorA}
                 aria-label="Couleur de départ A"
-                onChange={(e) => setColorA(normalizeHex(e.target.value))}
+                onChange={(e) => applyColorA(e.target.value)}
               />
             </label>
-            <span style={{ fontSize: "0.78rem", fontWeight: 600 }}>Départ A</span>
-            <span className={styles.activeHexText}>{colorA}</span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ink-secondary)" }}>
+                Départ A (cliquez le carré)
+              </span>
+              <input
+                type="text"
+                value={hexDraftA}
+                className={styles.hexTextInput}
+                aria-label="Code hexadécimal Couleur A"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setHexDraftA(val);
+                  if (/^#?[0-9a-fA-F]{6}$/.test(val.trim())) {
+                    setColorA(normalizeHex(val, colorA));
+                  }
+                }}
+                onBlur={() => setHexDraftA(colorA)}
+              />
+            </div>
           </div>
 
           <button
@@ -82,8 +126,8 @@ export function MiniaturePaintGradientsTab({
             className={styles.actionBtn}
             onClick={() => {
               const prevA = colorA;
-              setColorA(colorB);
-              setColorB(prevA);
+              applyColorA(colorB);
+              applyColorB(prevA);
             }}
             title="Inverser A et B"
           >
@@ -91,28 +135,97 @@ export function MiniaturePaintGradientsTab({
             Inverser
           </button>
 
-          <div className={styles.activeColorPill}>
-            <label className={styles.colorInputWrap} style={{ background: colorB }}>
+          {/* Picker Couleur B */}
+          <div
+            className={styles.colorPickerCard}
+            style={{
+              borderColor: pickingTarget === "B" ? "var(--accent-primary)" : undefined,
+            }}
+            onClick={() => setPickingTarget("B")}
+          >
+            <label
+              className={styles.colorPickerSwatch}
+              style={{ background: colorB }}
+              title="Cliquer pour choisir la couleur d'arrivée B"
+            >
               <input
                 type="color"
-                className={styles.nativeColorInput}
+                className={styles.colorPickerInput}
                 value={colorB}
                 aria-label="Couleur d'arrivée B"
-                onChange={(e) => setColorB(normalizeHex(e.target.value))}
+                onChange={(e) => applyColorB(e.target.value)}
               />
             </label>
-            <span style={{ fontSize: "0.78rem", fontWeight: 600 }}>Arrivée B</span>
-            <span className={styles.activeHexText}>{colorB}</span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--ink-secondary)" }}>
+                Arrivée B (cliquez le carré)
+              </span>
+              <input
+                type="text"
+                value={hexDraftB}
+                className={styles.hexTextInput}
+                aria-label="Code hexadécimal Couleur B"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setHexDraftB(val);
+                  if (/^#?[0-9a-fA-F]{6}$/.test(val.trim())) {
+                    setColorB(normalizeHex(val, colorB));
+                  }
+                }}
+                onBlur={() => setHexDraftB(colorB)}
+              />
+            </div>
           </div>
 
           <button
             type="button"
             className={styles.actionBtn}
-            onClick={() => setColorA(activeHex)}
-            title="Reprendre la couleur active de l'atelier comme Couleur A"
+            onClick={() => (pickingTarget === "A" ? applyColorA(activeHex) : applyColorB(activeHex))}
+            title={`Appliquer ${activeHex} sur la couleur ${pickingTarget}`}
           >
-            Utiliser couleur active ({activeHex})
+            Mettre {activeHex} en {pickingTarget}
           </button>
+        </div>
+
+        {/* Palette rapide 1-clic pour remplir A ou B */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+            <span className={styles.presetLabel}>
+              Palette rapide → clique pour remplir {pickingTarget === "A" ? "Départ A" : "Arrivée B"}
+            </span>
+            <div className={styles.segmented}>
+              <button
+                type="button"
+                className={styles.segBtn}
+                data-active={pickingTarget === "A"}
+                onClick={() => setPickingTarget("A")}
+              >
+                Cibler A
+              </button>
+              <button
+                type="button"
+                className={styles.segBtn}
+                data-active={pickingTarget === "B"}
+                onClick={() => setPickingTarget("B")}
+              >
+                Cibler B
+              </button>
+            </div>
+          </div>
+          <div className={styles.pillRow}>
+            {MINIATURE_PAINTS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={styles.presetChip}
+                onClick={() => (pickingTarget === "A" ? applyColorA(p.hex) : applyColorB(p.hex))}
+                title={`${p.name} (${p.hex})`}
+              >
+                <span className={styles.presetDot} style={{ background: p.hex }} />
+                <span>{p.shortName}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className={styles.pillRow}>
@@ -123,8 +236,8 @@ export function MiniaturePaintGradientsTab({
               className={styles.pillBtn}
               data-active={colorA === p.a && colorB === p.b}
               onClick={() => {
-                setColorA(p.a);
-                setColorB(p.b);
+                applyColorA(p.a);
+                applyColorB(p.b);
               }}
             >
               {p.label}
@@ -207,17 +320,15 @@ export function MiniaturePaintGradientsTab({
           )}
         </div>
 
-        {/* Aperçu continu du dégradé */}
         <div
           style={{
-            height: 36,
+            height: 38,
             borderRadius: "var(--radius-md, 12px)",
             border: "1px solid var(--border-strong)",
             background: `linear-gradient(90deg, ${displayedSteps.map((s) => s.hex).join(", ")})`,
           }}
         />
 
-        {/* Paliers détaillés avec ratios */}
         <div className={styles.rampStrip}>
           {displayedSteps.map((step) => {
             const ink = contrastInkForHex(step.hex);

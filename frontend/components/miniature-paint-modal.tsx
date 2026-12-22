@@ -57,7 +57,7 @@ const TABS: ReadonlyArray<{
 }> = [
   { id: "wheel", label: "Roue & Harmonies", icon: Palette },
   { id: "volumes", label: "Volumes 3D", icon: Box },
-  { id: "effects", label: "Effets (NMM, Glacis, Lavis)", icon: Sparkles },
+  { id: "effects", label: "NMM · Métaux", icon: Sparkles },
   { id: "gradients", label: "Dégradés A → B", icon: Blend },
   { id: "mixer", label: "Mélanges & Couvrance", icon: Droplets },
   { id: "hueshift", label: "Décalage de teinte", icon: SunMedium },
@@ -156,7 +156,7 @@ export function MiniaturePaintModal({
           <div className={styles.titleBlock}>
             <h2 className={styles.title}>Atelier Peinture Figurines</h2>
             <p className={styles.subtitle}>
-              Roue RYB · Ombres 3D · NMM / Glacis / Lavis · Kubelka-Munk · Hue Shifting · 100 % hors-ligne
+              Roue RYB · Modèles 3D · NMM · Dégradés · Kubelka-Munk · Hue Shifting · 100 % hors-ligne
             </p>
           </div>
         </div>
@@ -276,7 +276,7 @@ export function MiniaturePaintModal({
         )}
 
         {activeTab === "effects" && (
-          <MiniaturePaintEffectsTab activeHex={activeHex} />
+          <MiniaturePaintEffectsTab />
         )}
 
         {activeTab === "gradients" && (
