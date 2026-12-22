@@ -1519,19 +1519,17 @@ async def list_principal_indices(
                 SELECT symbol, fetched_at, normalized_json
                 FROM finance_raw_snapshots
                 WHERE payload_type = 'index_quote' AND normalized_json IS NOT NULL
+                ORDER BY fetched_at DESC
                 """
             ).fetchall():
                 sym_k = str(r["symbol"] or "").strip().upper()
-                if not sym_k:
-                    continue
-                is_fresh = (now_ts - float(r["fetched_at"] or 0.0)) <= _INDEX_QUOTE_TTL_SEC
-                if not include_quotes and not offline and not is_fresh:
+                if not sym_k or sym_k in snap_quotes_by_ticker:
                     continue
                 try:
                     parsed = json.loads(r["normalized_json"])
                 except (TypeError, ValueError):
                     continue
-                if isinstance(parsed, dict) and (sym_k not in snap_quotes_by_ticker or is_fresh):
+                if isinstance(parsed, dict):
                     snap_quotes_by_ticker[sym_k] = parsed
 
     items: list[dict[str, Any]] = []

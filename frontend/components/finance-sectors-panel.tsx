@@ -32,6 +32,10 @@ import {
   type SectorHeatmapResponse,
   type SectorHeatmapRow,
 } from "@/lib/finance-markets-api";
+import {
+  loadCachedSectorHeatmap,
+  saveCachedSectorHeatmap,
+} from "@/lib/finance-markets-offline-cache";
 
 import styles from "./finance-sectors-panel.module.css";
 
@@ -75,29 +79,46 @@ export function FinanceSectorsPanel({
   const [expandedSector, setExpandedSector] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
-  const [payload, setPayload] = useState<SectorHeatmapResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [payload, setPayload] = useState<SectorHeatmapResponse | null>(() =>
+    loadCachedSectorHeatmap("all", "all", "cap_weighted"),
+  );
+  const [loading, setLoading] = useState(
+    () => !loadCachedSectorHeatmap("all", "all", "cap_weighted"),
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
+    const cached = loadCachedSectorHeatmap(scope, cap, mode);
 
     fetchFinanceSectorHeatmap({ mode, scope, cap, sortHorizon }, controller.signal)
       .then((res) => {
         if (!cancelled) {
-          setPayload(res);
+          if (res.sectors.length > 0) {
+            saveCachedSectorHeatmap(res);
+            setPayload(res);
+          } else if (cached) {
+            setPayload(cached);
+          } else {
+            setPayload(res);
+          }
           setError(null);
           setLoading(false);
         }
       })
       .catch((err: unknown) => {
         if (cancelled || controller.signal.aborted) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Impossible de charger les tendances sectorielles.",
-        );
+        if (cached) {
+          setPayload(cached);
+          setError(null);
+        } else {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Impossible de charger les tendances sectorielles.",
+          );
+        }
         setLoading(false);
       });
 

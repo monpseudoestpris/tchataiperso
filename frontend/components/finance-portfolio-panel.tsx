@@ -617,11 +617,10 @@ export function FinancePortfolioPanel({
           <button
             type="button"
             className={`${styles.actionBtn} ${styles.actionBtnAccent}`}
-            disabled={isOffline}
             onClick={() => setShowScreenshotImport(true)}
             title={
               isOffline
-                ? OFFLINE_DISABLED_REASON
+                ? "Importer ou compléter un portefeuille hors-ligne depuis CSV, TSV, Excel (.xlsx) ou LibreOffice (.ods)"
                 : "Importer ou compléter un portefeuille depuis des captures d'écran (Ctrl+V), Excel, PDF, Word (.doc/.docx) ou texte collé"
             }
           >

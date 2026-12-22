@@ -7,13 +7,17 @@ actions par secteur GICS à partir de `finance_screener_snapshots`.
 
 from __future__ import annotations
 
+import logging
 import math
+import sqlite3
 import statistics
 from pathlib import Path
 from typing import Any
 
 from .finance_peers import _SECTOR_ALIAS_MAP, _SECTOR_LABELS_FR
-from .finance_warehouse import _connect, init_warehouse
+from .finance_warehouse import _connect, get_snapshot, init_warehouse, save_snapshot
+
+_logger = logging.getLogger("uvicorn.error")
 
 VALID_AGGREGATION_MODES: frozenset[str] = frozenset({"cap_weighted", "median", "trimmed_mean"})
 VALID_HORIZONS: tuple[str, ...] = ("1d", "1w", "1m", "3m", "ytd", "1y")
@@ -294,7 +298,7 @@ def get_sector_heatmap(
         )
     )
 
-    return {
+    payload: dict[str, Any] = {
         "mode": safe_mode,
         "scope": safe_scope,
         "cap": safe_cap,
@@ -305,3 +309,16 @@ def get_sector_heatmap(
         "available_scopes": list(SCOPE_OPTIONS),
         "sectors": sectors_payload,
     }
+    cache_key = f"__SECTORS_HEATMAP__:{safe_scope}:{safe_cap}:{safe_mode}"
+    if payload["total_stocks"] > 0 and payload["sector_count"] > 0:
+        try:
+            save_snapshot(db_path, cache_key, "local_cache", "sectors_heatmap_cache", None, payload)
+        except (sqlite3.Error, OSError) as exc:
+            _logger.debug("Sauvegarde cache sectors_heatmap ignorée : %s", exc)
+    else:
+        cached = get_snapshot(db_path, cache_key, "sectors_heatmap_cache", max_age_seconds=None)
+        if isinstance(cached, dict) and isinstance(cached.get("normalized"), dict):
+            restored = dict(cached["normalized"])
+            restored["sort_horizon"] = safe_horizon
+            return restored
+    return payload

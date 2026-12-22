@@ -13,6 +13,7 @@ import asyncio
 import datetime
 import logging
 import math
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from .finance_warehouse import (
     get_snapshot,
     get_stored_eod_bars,
     init_warehouse,
+    save_snapshot,
     upsert_eod_bars,
     warehouse_db_path,
 )
@@ -74,7 +76,10 @@ def _load_bars_for_candidates(db_path: Path, candidates: list[str]) -> tuple[lis
 
 
 def _read_cached_quote(db_path: Path, ticker: str, kind: str) -> tuple[float | None, float | None]:
-    snap = get_snapshot(db_path, ticker, kind, max_age_seconds=24 * 3600.0)
+    # Toujours conserver la dernière cotation connue en base (même > 24 h / week-end / hors-ligne).
+    snap = get_snapshot(db_path, ticker, kind, max_age_seconds=24 * 3600.0) or get_snapshot(
+        db_path, ticker, kind, max_age_seconds=None
+    )
     if not isinstance(snap, dict):
         return None, None
     payload = snap.get("normalized") if isinstance(snap.get("normalized"), dict) else snap
@@ -174,7 +179,7 @@ def get_markets_overview(
     ]
     as_of = max(dates) if dates else None
 
-    return {
+    payload: dict[str, Any] = {
         "as_of": as_of,
         "include_minor_indices": include_minor_indices,
         "indices_count": len(indices),
@@ -184,6 +189,17 @@ def get_markets_overview(
         "indices": indices,
         "commodities": commodities,
     }
+    cache_key = "__MARKETS_OVERVIEW__:all" if include_minor_indices else "__MARKETS_OVERVIEW__:major"
+    if payload["indices_with_data"] > 0 or payload["commodities_with_data"] > 0:
+        try:
+            save_snapshot(db_path, cache_key, "local_cache", "markets_overview_cache", None, payload)
+        except (sqlite3.Error, OSError) as exc:
+            _logger.debug("Sauvegarde cache markets_overview ignorée : %s", exc)
+    else:
+        cached = get_snapshot(db_path, cache_key, "markets_overview_cache", max_age_seconds=None)
+        if isinstance(cached, dict) and isinstance(cached.get("normalized"), dict):
+            return cached["normalized"]
+    return payload
 
 
 async def _hydrate_one_ticker(

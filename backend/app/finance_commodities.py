@@ -502,13 +502,13 @@ async def list_commodities(
         code = defn["code"]
         eod_ticker = str(defn["eod_ticker"]).upper()
         q = quotes_by_code.get(code) or {}
-        if not q and (not include_quotes or offline):
+        if q.get("last_price") is None:
             snap = get_snapshot(
                 db_path,
                 eod_ticker,
                 "commodity_quote",
-                max_age_seconds=None if offline else _COMMODITY_QUOTE_TTL_SEC,
-            )
+                max_age_seconds=None if (offline or include_quotes) else _COMMODITY_QUOTE_TTL_SEC,
+            ) or get_snapshot(db_path, eod_ticker, "commodity_quote", max_age_seconds=None)
             if snap and isinstance(snap.get("normalized"), dict):
                 q = snap["normalized"]
 

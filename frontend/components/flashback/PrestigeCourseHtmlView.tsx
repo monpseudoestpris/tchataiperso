@@ -260,11 +260,16 @@ function CourseYoutubeCard({
               key={`${m.seconds}-${idx}`}
               type="button"
               className={styles.youtubeMomentBtn}
+              disabled={isOffline}
               onClick={() => {
                 setStartSeconds(m.seconds);
                 setPlaying(true);
               }}
-              title={`Lire à partir de ${m.seconds} s dans le lecteur`}
+              title={
+                isOffline
+                  ? OFFLINE_DISABLED_REASON
+                  : `Lire à partir de ${m.seconds} s dans le lecteur`
+              }
             >
               {m.label}
             </button>

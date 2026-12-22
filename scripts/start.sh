@@ -19,10 +19,13 @@ Modes :
 Options :
   --lan          Expose l'application sur le réseau local en HTTPS (:3443, requis pour Micro & Jarvis) + HTTP (:3001)
   --https        Alias explicite de --lan (active le proxy HTTPS Caddy + certificat mkcert sur :3443)
+  --offline      Démarre avec les images locales sans reconstruire ni contacter Docker Hub (alias : --no-build)
+  --no-build     Alias de --offline
   -h, --help     Affiche cette aide
 
 Exemples :
   ./scripts/start.sh
+  ./scripts/start.sh --offline
   ./scripts/start.sh --lan
   ./scripts/start.sh dev
   ./scripts/start.sh dev --lan
@@ -32,6 +35,7 @@ EOF
 
 mode="prod"
 lan_flag=()
+no_build=false
 extra_args=()
 
 for arg in "$@"; do
@@ -42,6 +46,9 @@ for arg in "$@"; do
       ;;
     --lan|--https)
       lan_flag=(--lan)
+      ;;
+    --offline|--no-build)
+      no_build=true
       ;;
     prod|dev|local|stop|logs|status)
       if [[ "$mode" != "prod" && "$mode" != "$arg" ]]; then
@@ -59,9 +66,15 @@ done
 
 case "$mode" in
   prod)
+    if [[ "$no_build" == true ]]; then
+      exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} up --no-build --pull never -d --wait ${extra_args[@]+"${extra_args[@]}"}
+    fi
     exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} up --build -d --wait ${extra_args[@]+"${extra_args[@]}"}
     ;;
   dev)
+    if [[ "$no_build" == true ]]; then
+      exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} dev --no-build --pull never ${extra_args[@]+"${extra_args[@]}"}
+    fi
     exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} dev ${extra_args[@]+"${extra_args[@]}"}
     ;;
   local)

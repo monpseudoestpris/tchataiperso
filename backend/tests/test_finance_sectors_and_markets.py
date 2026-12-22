@@ -129,3 +129,57 @@ def test_markets_overview_computes_returns_and_sparkline(tmp_path: Path) -> None
     # Avec indices secondaires activés
     overview_all = get_markets_overview(db_path, include_minor_indices=True)
     assert overview_all["indices_count"] > overview["indices_count"]
+
+
+def test_sector_heatmap_and_markets_overview_persist_offline_cache(tmp_path: Path) -> None:
+    """Les snapshots Secteurs & Marchés survivent même si la base screener est vidée ou les quotes ont > 24 h."""
+    import time
+
+    from app.finance_warehouse import save_snapshot
+
+    db_path = tmp_path / "finance_warehouse.db"
+    _seed_screener_rows(db_path)
+
+    # 1. Secteurs : calcule puis persiste le snapshot local ; si la table screener est vide, restitue le cache.
+    first = get_sector_heatmap(db_path, mode="cap_weighted", scope="all", sort_horizon="1m")
+    assert first["sector_count"] == 2
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM finance_screener_snapshots")
+    restored = get_sector_heatmap(db_path, mode="cap_weighted", scope="all", sort_horizon="1y")
+    assert restored["sector_count"] == 2
+    assert restored["total_stocks"] == 5
+    assert restored["sort_horizon"] == "1y"
+
+    # 2. Marchés : une cotation index_quote ou commodity_quote vieille de 72 h reste lue hors-ligne.
+    save_snapshot(
+        db_path,
+        "FCHI.INDX",
+        "EODHD",
+        "index_quote",
+        None,
+        {"last_price": 7654.32, "change_pct": 0.85, "as_of": "2026-12-18"},
+    )
+    save_snapshot(
+        db_path,
+        "XAUUSD.FOREX",
+        "EODHD",
+        "commodity_quote",
+        None,
+        {"last_price": 2712.5, "change_pct": 1.12, "as_of": "2026-12-18"},
+    )
+    stale_ts = time.time() - 72 * 3600.0
+    with _connect(db_path) as conn:
+        conn.execute(
+            "UPDATE finance_raw_snapshots SET fetched_at = ? WHERE payload_type IN ('index_quote', 'commodity_quote')",
+            (stale_ts,),
+        )
+
+    overview = get_markets_overview(db_path, include_minor_indices=False)
+    cac = next(it for it in overview["indices"] if it["code"] == "CAC40")
+    gold = next(it for it in overview["commodities"] if it["code"] == "GOLD_USD")
+    assert cac["has_data"] is True
+    assert cac["price"] == pytest.approx(7654.32)
+    assert cac["perf_1d"] == pytest.approx(0.85)
+    assert gold["has_data"] is True
+    assert gold["price"] == pytest.approx(2712.5)
+    assert gold["perf_1d"] == pytest.approx(1.12)

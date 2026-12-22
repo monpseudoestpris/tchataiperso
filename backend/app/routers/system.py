@@ -335,6 +335,12 @@ async def prepare_shutdown(
         await asyncio.to_thread(backup_all_users_books_to_disk, request.app.state.sessions, settings, reason="shutdown")
     except Exception:
         pass
+    try:
+        from ..writing_vault import backup_all_users_writing_to_disk
+
+        await asyncio.to_thread(backup_all_users_writing_to_disk, request.app.state.sessions, settings)
+    except Exception:
+        pass
 
     # 5. Flush / checkpoint de la base principale
     main_db_flushed = False

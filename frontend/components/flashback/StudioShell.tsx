@@ -61,7 +61,7 @@ import type { OscoursContextualTrigger } from "@/lib/flashback/oscoursApi";
 import type { IngestionJobItemDto } from "@/lib/flashback/processInboxApi";
 import type { UrlSourceKind } from "@/lib/flashback/ingestionApi";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
-import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
+import { useOfflineMode } from "@/lib/offline-mode";
 import { AudioRecorderPanel } from "./AudioRecorderPanel";
 import { ChatPersonasPanel } from "./ChatPersonasPanel";
 import { CourseAppendDialog } from "./CourseAppendDialog";
@@ -1235,10 +1235,9 @@ export default function StudioShell({
                 <button
                   type="button"
                   className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
-                  disabled={isOffline}
                   onClick={() => setCreateModal("course")}
                   aria-label="Nouveau cours"
-                  title={isOffline ? OFFLINE_DISABLED_REASON : "Créer un nouveau cours"}
+                  title="Créer un nouveau cours (fonctionne hors-ligne)"
                 >
                   <Plus size={14} strokeWidth={2} aria-hidden="true" />
                 </button>

@@ -75,7 +75,18 @@ fi
 if [[ "${1:-}" == dev ]]; then
   compose_files+=(-f compose.dev.yaml)
   shift
-  set -- up --build --renew-anon-volumes "$@"
+  dev_has_no_build=false
+  for dev_arg in "$@"; do
+    if [[ "$dev_arg" == "--no-build" ]]; then
+      dev_has_no_build=true
+      break
+    fi
+  done
+  if [[ "$dev_has_no_build" == true ]]; then
+    set -- up --renew-anon-volumes "$@"
+  else
+    set -- up --build --renew-anon-volumes "$@"
+  fi
 fi
 if [[ -z "${CLOUD_CA_BUNDLE:-}" && -n "${SSL_CERT_FILE:-}" ]]; then
   export CLOUD_CA_BUNDLE="$SSL_CERT_FILE"
@@ -146,7 +157,60 @@ for arg in "$@"; do
   esac
 done
 
+is_registry_unreachable() {
+  if [[ -n "${HTTPS_PROXY:-${HTTP_PROXY:-}}" ]]; then
+    return 1
+  fi
+  ! python3 -c "import socket; socket.create_connection(('registry-1.docker.io', 443), 2).close()" >/dev/null 2>&1
+}
+
+local_build_images_exist() {
+  docker image inspect tchataiperso-clair-api tchataiperso-clair-web tchataiperso-clair-hermes >/dev/null 2>&1
+}
+
 if [[ "${1:-}" == up ]]; then
+  wants_build=false
+  for arg in "$@"; do
+    if [[ "$arg" == "--build" ]]; then
+      wants_build=true
+      break
+    fi
+  done
+
+  if [[ "$wants_build" == true ]]; then
+    offline_fallback=false
+    if ! docker compose "${compose_files[@]}" build; then
+      if is_registry_unreachable && local_build_images_exist; then
+        echo "⚠️  Mode hors-ligne détecté : reconstruction Docker impossible sans réseau." >&2
+        echo "   Démarrage avec les images locales existantes (--no-build --pull never)." >&2
+        offline_fallback=true
+      else
+        exit 1
+      fi
+    fi
+
+    # Le build ayant déjà réussi (ou repli hors-ligne activé), remplacer `--build` en place
+    # (avant tout nom de service positionnel) pour éviter un second build dans `up`.
+    has_pull_flag=false
+    for arg in "$@"; do
+      case "$arg" in
+        --pull|--pull=*) has_pull_flag=true ;;
+      esac
+    done
+    rewritten_args=()
+    for arg in "$@"; do
+      if [[ "$arg" == "--build" ]]; then
+        rewritten_args+=(--no-build)
+        if [[ "$offline_fallback" == true && "$has_pull_flag" == false ]]; then
+          rewritten_args+=(--pull never)
+        fi
+      else
+        rewritten_args+=("$arg")
+      fi
+    done
+    set -- "${rewritten_args[@]}"
+  fi
+
   docker compose "${compose_files[@]}" down --remove-orphans
 fi
 

@@ -9,6 +9,10 @@ import {
   classifyHeatmapTone,
   type HeatmapThresholdHorizon,
 } from "@/lib/finance-market-heatmap";
+import {
+  loadCachedCommodities,
+  saveCachedCommodities,
+} from "@/lib/finance-markets-offline-cache";
 
 import cardStyles from "./finance-indices-cards.module.css";
 import styles from "./finance-commodities-strip.module.css";
@@ -43,9 +47,9 @@ export function FinanceCommoditiesStrip({
   onSelectCommodity: (eodTicker: string, displayName: string) => void;
   onAddWatchlist?: (eodTicker: string) => Promise<void>;
 }) {
-  const [items, setItems] = useState<CommodityQuoteItem[]>([]);
+  const [items, setItems] = useState<CommodityQuoteItem[]>(() => loadCachedCommodities() ?? []);
   const [category, setCategory] = useState<CategoryFilter>("all");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => (loadCachedCommodities()?.length ?? 0) === 0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addingTicker, setAddingTicker] = useState<string | null>(null);
@@ -55,16 +59,27 @@ export function FinanceCommoditiesStrip({
 
   useEffect(() => {
     let cancelled = false;
+    const cached = loadCachedCommodities();
     fetchFinanceCommodities(true, !isOffline && reloadTick > 0)
       .then(res => {
         if (!cancelled) {
-          setItems(res.items || []);
+          const nextItems = res.items || [];
+          if (nextItems.length > 0) {
+            saveCachedCommodities(nextItems);
+            setItems(nextItems);
+          } else if (cached && cached.length > 0) {
+            setItems(cached);
+          }
           setError(null);
         }
       })
       .catch(err => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Impossible de charger les matières premières.");
+          if (cached && cached.length > 0) {
+            setItems(cached);
+          } else {
+            setError(err instanceof Error ? err.message : "Impossible de charger les matières premières.");
+          }
         }
       })
       .finally(() => {
