@@ -593,3 +593,136 @@ def test_doc_reader_explicit_ocr_mode_vertex_without_images(tmp_path: Path, monk
         assert data["ocr_provider"] == "vertex"
         assert data["ocr_fallback_warning"] is None
         assert data["images_count"] == 0
+
+
+def test_doc_reader_summarize_offline_empty_pdf_demo_and_text_formats(tmp_path: Path) -> None:
+    docs_dir = tmp_path / "bourse"
+    docs_dir.mkdir(parents=True)
+    (docs_dir / "vide.pdf").write_bytes(_make_minimal_pdf())
+    (docs_dir / "notes.txt").write_text(
+        "Warren Buffett insiste sur la marge de sécurité et le ROIC élevé supérieur à 15 % sur dix ans. "
+        "L'avantage concurrentiel durable protège les flux de trésorerie disponibles.",
+        encoding="utf-8",
+    )
+    (docs_dir / "analyse.docx").write_bytes(
+        _make_minimal_docx(
+            "L'analyse fondamentale compare le rendement des capitaux investis au coût du capital sur un cycle complet."
+        )
+    )
+
+    with _build_client(tmp_path, docs_dir) as client:
+        # 0) Vérifie aussi la correction de extract_document_content pour les fichiers .txt
+        txt_content = client.get("/api/doc-reader/content", params={"root": "bourse", "path": "notes.txt"})
+        assert txt_content.status_code == 200, txt_content.text
+        assert txt_content.json()["kind"] == "text"
+        assert "marge de sécurité" in txt_content.json()["text"]
+
+        # 1) Sans auth -> 401
+        anon = TestClient(client.app, base_url="http://testserver", headers={"Origin": "http://testserver"})
+        assert anon.post("/api/doc-reader/summarize", json={"root": "bourse", "path": "notes.txt"}).status_code == 401
+
+        # 2) Path traversal bloqué -> 403
+        bad = client.post("/api/doc-reader/summarize", json={"root": "bourse", "path": "../secret.txt"})
+        assert bad.status_code in (400, 403, 404)
+
+        # 3) PDF vide / scanné sans texte -> 422 explicite
+        empty_res = client.post("/api/doc-reader/summarize", json={"root": "bourse", "path": "vide.pdf"})
+        assert empty_res.status_code == 422
+        assert "scanné" in empty_res.json()["detail"].lower() or "texte" in empty_res.json()["detail"].lower()
+
+        # 4) Résumé et analyse en mode démo (bibliothèque, upload stateless et texte brut)
+        sum_res = client.post(
+            "/api/doc-reader/summarize",
+            json={"root": "bourse", "path": "notes.txt", "mode": "summary"},
+        )
+        assert sum_res.status_code == 200, sum_res.text
+        sdata = sum_res.json()
+        assert sdata["mode"] == "summary"
+        assert sdata["demo_used"] is True
+        assert "### En bref" in sdata["content_markdown"]
+        assert sdata["char_count"] >= 40
+        assert sdata["extract_ms"] >= 1
+
+        ana_res = client.post(
+            "/api/doc-reader/summarize-upload",
+            files={"file": ("rapport.docx", _make_minimal_docx("Étude complète des flux de trésorerie libres et de la valorisation DCF sur dix ans."), "application/octet-stream")},
+            data={"mode": "analysis", "focus": "Points clés DCF"},
+        )
+        assert ana_res.status_code == 200, ana_res.text
+        adata = ana_res.json()
+        assert adata["mode"] == "analysis"
+        assert "### Thèse centrale" in adata["content_markdown"]
+        assert "Points clés DCF" in adata["content_markdown"]
+
+        txt_res = client.post(
+            "/api/doc-reader/summarize-text",
+            json={
+                "title": "Note externe",
+                "text": "Le ratio PEG de Peter Lynch compare le PER à la croissance attendue des bénéfices par action sur 3 à 5 ans.",
+                "mode": "summary",
+            },
+        )
+        assert txt_res.status_code == 200, txt_res.text
+        assert txt_res.json()["title"] == "Note externe"
+
+        # 5) Mode Hors-Ligne -> 503 OFFLINE_MODE sur les 3 routes
+        off = client.post("/api/system/offline-mode", json={"offline": True})
+        assert off.status_code == 200
+        off_lib = client.post("/api/doc-reader/summarize", json={"root": "bourse", "path": "notes.txt"})
+        assert off_lib.status_code == 503
+        assert "OFFLINE_MODE" in str(off_lib.json())
+        off_txt = client.post(
+            "/api/doc-reader/summarize-text",
+            json={"title": "Note", "text": "Texte suffisamment long pour dépasser le seuil minimal de quarante caractères."},
+        )
+        assert off_txt.status_code == 503
+
+
+def test_doc_reader_summarize_calls_fast_model_and_falls_back(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from app import doc_reader_summary
+
+    docs_dir = tmp_path / "bourse"
+    docs_dir.mkdir(parents=True)
+    (docs_dir / "memo.md").write_text(
+        "# Mémo Bourse\n\nLe free cash flow a progressé de 18 % en 2025 avec une marge opérationnelle de 27 %.",
+        encoding="utf-8",
+    )
+
+    seen_models: list[str] = []
+
+    async def _fake_post(_settings, payload, **_kwargs):
+        seen_models.append(payload["model"])
+        if len(seen_models) == 1:
+            return SimpleNamespace(status_code=503, text="upstream busy")
+        return SimpleNamespace(
+            status_code=200,
+            _data={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "### En bref\nCroissance solide du FCF (+18 %) et marge à 27 %.",
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(doc_reader_summary, "has_llm_access", lambda _s, _m=None: True)
+    monkeypatch.setattr(doc_reader_summary, "can_fallback_to_model", lambda _s, p, f: p != f)
+    monkeypatch.setattr(doc_reader_summary, "post_chat_completion", _fake_post)
+    monkeypatch.setattr(doc_reader_summary, "check_response", lambda r, _p: None)
+    monkeypatch.setattr(doc_reader_summary, "json_body", lambda r, _p: r._data)
+
+    with _build_client(tmp_path, docs_dir) as client:
+        client.app.state.settings.demo_mode = False
+        res = client.post(
+            "/api/doc-reader/summarize",
+            json={"root": "bourse", "path": "memo.md", "mode": "summary"},
+        )
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert seen_models == ["google/gemini-3.5-flash-lite", "google/gemini-3.8-flash"]
+        assert data["model"] == "google/gemini-3.8-flash"
+        assert data["demo_used"] is False
+        assert "+18 %" in data["content_markdown"]

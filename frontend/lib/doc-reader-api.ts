@@ -16,6 +16,22 @@ export interface DocReaderRoot {
 
 export type BrainHtmlTheme = "editorial" | "dark" | "sepia" | "magazine" | "minimal";
 export type DocReaderOcrMode = "none" | "vertex" | "mistral";
+export type DocSummaryMode = "summary" | "analysis";
+
+export interface DocSummaryResponse {
+  title: string;
+  mode: DocSummaryMode;
+  content_markdown: string;
+  model: string;
+  extract_ms: number;
+  llm_ms: number;
+  char_count: number;
+  truncated: boolean;
+  page_start: number | null;
+  page_end: number | null;
+  page_count: number | null;
+  demo_used: boolean;
+}
 
 export interface SendToBrainResponse {
   note_id: string;
@@ -246,6 +262,90 @@ export async function parseLocalUploadedDoc(
     signal,
   });
   return readJsonOrThrow<DocContentResponse>(res);
+}
+
+export async function summarizeLibraryDoc(
+  params: {
+    root: string;
+    path: string;
+    mode: DocSummaryMode;
+    page_start?: number;
+    page_end?: number;
+    focus?: string;
+  },
+  signal?: AbortSignal,
+): Promise<DocSummaryResponse> {
+  const res = await fetch("/api/doc-reader/summarize", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...offlineHeaders() },
+    body: JSON.stringify(params),
+    signal,
+  });
+  return readJsonOrThrow<DocSummaryResponse>(res);
+}
+
+export async function summarizeUploadedDoc(
+  params: {
+    file: File;
+    mode: DocSummaryMode;
+    page_start?: number;
+    page_end?: number;
+    focus?: string;
+  },
+  signal?: AbortSignal,
+): Promise<DocSummaryResponse> {
+  const form = new FormData();
+  form.append("file", params.file);
+  form.append("mode", params.mode);
+  if (params.page_start && params.page_start >= 1) form.append("page_start", String(params.page_start));
+  if (params.page_end && params.page_end >= 1) form.append("page_end", String(params.page_end));
+  if (params.focus?.trim()) form.append("focus", params.focus.trim());
+  const res = await fetch("/api/doc-reader/summarize-upload", {
+    method: "POST",
+    credentials: "include",
+    headers: offlineHeaders(),
+    body: form,
+    signal,
+  });
+  return readJsonOrThrow<DocSummaryResponse>(res);
+}
+
+export async function summarizeRawTextDoc(
+  params: {
+    title: string;
+    text: string;
+    mode: DocSummaryMode;
+    focus?: string;
+  },
+  signal?: AbortSignal,
+): Promise<DocSummaryResponse> {
+  const res = await fetch("/api/doc-reader/summarize-text", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...offlineHeaders() },
+    body: JSON.stringify(params),
+    signal,
+  });
+  return readJsonOrThrow<DocSummaryResponse>(res);
+}
+
+export async function fetchSameOriginPdfAsFile(
+  pdfUrl: string,
+  title: string,
+  signal?: AbortSignal,
+): Promise<File> {
+  const res = await fetch(pdfUrl, {
+    credentials: "include",
+    headers: offlineHeaders(),
+    signal,
+  });
+  if (!res.ok) {
+    throw new Error(`Impossible de récupérer le PDF externe (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  const filename = title.toLowerCase().endsWith(".pdf") ? title : `${title}.pdf`;
+  return new File([blob], filename, { type: "application/pdf" });
 }
 
 export function buildDocReaderFileUrl(root: string, path: string, download = false): string {

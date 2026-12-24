@@ -29,7 +29,15 @@ from ..doc_reader import (
     resolve_safe_document_path,
 )
 from ..doc_reader_brain import send_document_to_brain_html
+from ..doc_reader_summary import (
+    MAX_FOCUS_CHARS,
+    MAX_SUMMARY_INPUT_CHARS,
+    summarize_extracted_text,
+    summarize_library_document,
+    summarize_uploaded_document,
+)
 from ..models import User
+from ..offline_mode import require_online_mode
 
 router = APIRouter(prefix="/api/doc-reader", tags=["doc-reader"])
 
@@ -49,6 +57,22 @@ class SendToBrainRequest(BaseModel):
     chapter_title: str | None = Field(None, max_length=180)
     use_ocr: bool = False
     ocr_mode: str = Field("none", pattern="^(none|vertex|mistral)$")
+
+
+class SummarizeLibraryRequest(BaseModel):
+    root: str = Field("bourse", min_length=1, max_length=32)
+    path: str = Field(..., min_length=1, max_length=512)
+    mode: str = Field("summary", pattern="^(summary|analysis)$")
+    page_start: int | None = Field(None, ge=1)
+    page_end: int | None = Field(None, ge=1)
+    focus: str = Field("", max_length=MAX_FOCUS_CHARS)
+
+
+class SummarizeTextRequest(BaseModel):
+    title: str = Field("Document", min_length=1, max_length=160)
+    text: str = Field(..., min_length=1, max_length=MAX_SUMMARY_INPUT_CHARS)
+    mode: str = Field("summary", pattern="^(summary|analysis)$")
+    focus: str = Field("", max_length=MAX_FOCUS_CHARS)
 
 
 @router.get("/roots")
@@ -256,3 +280,78 @@ async def send_uploaded_doc_to_brain(
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/summarize")
+async def summarize_library_doc(
+    payload: SummarizeLibraryRequest,
+    _user: User = Depends(current_user),
+    _online: None = Depends(require_online_mode),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Extrait rapidement le texte d'un document de la bibliothèque locale et produit un résumé ou une analyse IA."""
+    _, resolved, _ = resolve_safe_document_path(
+        settings, payload.root, payload.path, max_bytes=MAX_STREAM_FILE_BYTES
+    )
+    return await summarize_library_document(
+        settings,
+        resolved,
+        mode=payload.mode,
+        page_start=payload.page_start,
+        page_end=payload.page_end,
+        focus=payload.focus,
+    )
+
+
+@router.post("/summarize-upload")
+async def summarize_uploaded_doc(
+    file: UploadFile = File(...),
+    mode: str = Form("summary"),
+    page_start: int | None = Form(None),
+    page_end: int | None = Form(None),
+    focus: str = Form(""),
+    _user: User = Depends(current_user),
+    _online: None = Depends(require_online_mode),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Extrait rapidement un fichier local soumis par le navigateur (stateless) et produit un résumé ou une analyse IA."""
+    filename = file.filename or "document.txt"
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_DOC_FILE_BYTES:
+            raise HTTPException(413, f"Fichier trop volumineux (max {MAX_DOC_FILE_BYTES // (1024 * 1024)} Mo).")
+        chunks.append(chunk)
+    raw = b"".join(chunks)
+    if not raw:
+        raise HTTPException(422, "Le fichier soumis est vide.")
+    return await summarize_uploaded_document(
+        settings,
+        raw,
+        filename,
+        mode=mode,
+        page_start=page_start,
+        page_end=page_end,
+        focus=focus,
+    )
+
+
+@router.post("/summarize-text")
+async def summarize_raw_text_doc(
+    payload: SummarizeTextRequest,
+    _user: User = Depends(current_user),
+    _online: None = Depends(require_online_mode),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Résume ou analyse un texte déjà chargé dans le Lecteur de Documents (ex. document externe)."""
+    return await summarize_extracted_text(
+        settings,
+        title=payload.title,
+        text=payload.text,
+        mode=payload.mode,
+        focus=payload.focus,
+    )

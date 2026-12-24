@@ -82,4 +82,15 @@ test("Le composant autonome doc-reader est câblé en studio standalone et dans 
   assert.match(panel, /sendLibraryDocToBrain/);
   assert.match(panel, /sendUploadDocToBrain/);
   assert.match(panel, /2ᵉ Cerveau \(HTML\)/);
+  assert.match(panel, /DocReaderSummaryDrawer/);
+  assert.match(panel, /Résumé IA/);
+
+  const drawer = readRel("components/doc-reader-summary-drawer.tsx");
+  assert.match(drawer, /summarizeLibraryDoc/);
+  assert.match(drawer, /summarizeUploadedDoc/);
+  assert.match(drawer, /summarizeRawTextDoc/);
+  assert.match(drawer, /safeGetStorageItem/);
+  assert.match(drawer, /safeSetStorageItem/);
+  assert.match(drawer, /Résumé rapide/);
+  assert.match(drawer, /Analyse/);
 });

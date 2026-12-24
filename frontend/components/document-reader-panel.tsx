@@ -26,6 +26,7 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 
@@ -54,6 +55,7 @@ import {
 } from "@/lib/doc-reader-api";
 import { buildStandaloneStudioHref } from "@/lib/studio-standalone-registry";
 import { useOfflineMode } from "@/lib/offline-mode";
+import { DocReaderSummaryDrawer, type SummaryDocTarget } from "@/components/doc-reader-summary-drawer";
 import styles from "./document-reader-panel.module.css";
 
 export interface ExternalDocumentSource {
@@ -218,6 +220,7 @@ export function DocumentReaderPanel({
   const [outlineFilter, setOutlineFilter] = useState("");
   const [pdfHashPage, setPdfHashPage] = useState<number | null>(null);
   const [jumpPageInput, setJumpPageInput] = useState("");
+  const [showSummary, setShowSummary] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
@@ -771,6 +774,37 @@ export function DocumentReaderPanel({
   const isPdfActive = Boolean(activeDoc?.pdfUrl);
   const showTextToolbar = Boolean(activeDoc && (!isPdfActive || pdfViewMode === "text"));
 
+  const summaryDocTarget = useMemo<SummaryDocTarget | null>(() => {
+    if (!activeDoc) return null;
+    if (activeDoc.source === "library") {
+      return {
+        docId: `lib:${activeDoc.root}:${activeDoc.path}`,
+        source: "library",
+        name: activeDoc.name,
+        ext: activeDoc.ext,
+        root: activeDoc.root,
+        path: activeDoc.path,
+      };
+    }
+    if (activeDoc.source === "local") {
+      return {
+        docId: `local:${activeDoc.id}`,
+        source: "local",
+        name: activeDoc.name,
+        ext: activeDoc.ext,
+        file: activeDoc.file,
+      };
+    }
+    return {
+      docId: `ext:${activeDoc.id}`,
+      source: "external",
+      name: activeDoc.name,
+      ext: activeDoc.ext,
+      pdfUrl: activeDoc.pdfUrl,
+      text: activeDoc.content?.text ?? null,
+    };
+  }, [activeDoc]);
+
   return (
     <div
       className={styles.shell}
@@ -1066,6 +1100,22 @@ export function DocumentReaderPanel({
                     </button>
                   )}
                 </>
+              )}
+
+              {activeDoc && (
+                <button
+                  type="button"
+                  className={`${styles.toolBtn} ${showSummary ? styles.toolBtnActive : ""}`}
+                  title={
+                    isOffline
+                      ? "Ouvrir le résumé IA (consulte le résumé déjà en cache ; génération désactivée hors-ligne)"
+                      : "Extraction texte rapide & résumé / analyse par modèle rapide"
+                  }
+                  onClick={() => setShowSummary((v) => !v)}
+                >
+                  <Sparkles size={13} />
+                  <span>Résumé IA</span>
+                </button>
               )}
 
               {activeDoc && activeDoc.source !== "external" && (
@@ -1399,7 +1449,8 @@ export function DocumentReaderPanel({
               </div>
             )}
 
-          <div className={styles.stage}>
+          <div className={`${styles.stage} ${showSummary && summaryDocTarget ? styles.stageWithSummary : ""}`}>
+            <div className={styles.stageMain}>
             {!activeDoc ? (
               <div className={styles.emptyState}>
                 <BookOpen size={34} />
@@ -1517,6 +1568,16 @@ export function DocumentReaderPanel({
                 </div>
               </div>
             ) : null}
+            </div>
+            {showSummary && summaryDocTarget && (
+              <DocReaderSummaryDrawer
+                doc={summaryDocTarget}
+                pdfMeta={activeDoc?.source === "library" ? pdfMeta : null}
+                pdfHashPage={pdfHashPage}
+                isOffline={isOffline}
+                onClose={() => setShowSummary(false)}
+              />
+            )}
           </div>
         </section>
       </div>

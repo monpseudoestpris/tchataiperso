@@ -617,6 +617,8 @@ def extract_document_content(raw_bytes: bytes, filename: str) -> dict[str, Any]:
         except json.JSONDecodeError:
             return {**base, "kind": "text", "text": text_slice, "truncated": truncated}
 
+    return {**base, "kind": "text", "text": text_slice, "truncated": truncated}
+
 
 def _open_pdf_reader(resolved: Path) -> PdfReader:
     try:
@@ -746,89 +748,29 @@ def extract_pdf_page_range(
         "truncated": truncated,
     }
 
-    return {**base, "kind": "text", "text": text_slice, "truncated": truncated}
 
-
-def _open_pdf_reader(resolved: Path) -> PdfReader:
-    try:
-        reader = PdfReader(str(resolved), strict=False)
-        if reader.is_encrypted:
-            if not reader.decrypt(""):
-                raise HTTPException(422, "Ce PDF exige un mot de passe d'ouverture.")
-        return reader
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(422, f"Impossible d'ouvrir ce PDF : {exc}") from exc
-
-
-def get_pdf_metadata(resolved: Path) -> dict[str, Any]:
-    """Lit le nombre de pages et la table des matières (signets) d'un PDF sur disque sans charger tout le texte."""
-    if resolved.suffix.lower() != ".pdf":
-        raise HTTPException(422, "Les métadonnées PDF ne s'appliquent qu'aux fichiers .pdf.")
-    reader = _open_pdf_reader(resolved)
-    page_count = len(reader.pages)
-    outline_items: list[dict[str, Any]] = []
-
-    def _walk_outline(items: Any, level: int) -> None:
-        if not isinstance(items, list) or len(outline_items) >= MAX_OUTLINE_ITEMS:
-            return
-        for item in items:
-            if len(outline_items) >= MAX_OUTLINE_ITEMS:
-                break
-            if isinstance(item, list):
-                _walk_outline(item, level + 1)
-                continue
-            title = str(getattr(item, "title", "") or "").strip()
-            if not title:
-                continue
-            try:
-                page_idx = reader.get_destination_page_number(item)
-            except Exception:
-                continue
-            if page_idx is None or page_idx < 0 or page_idx >= page_count:
-                continue
-            outline_items.append({
-                "title": title[:180],
-                "page": int(page_idx) + 1,
-                "level": level,
-            })
-
-    try:
-        raw_outline = reader.outline
-        if raw_outline:
-            _walk_outline(raw_outline, 0)
-    except Exception:
-        outline_items = []
-
-    # Trier par page croissante (certains PDF compilés ont des signets dans le désordre) puis estimer end_page
-    outline_items.sort(key=lambda item: item["page"])
-    for idx, entry in enumerate(outline_items):
-        next_page: int | None = None
-        for nxt in outline_items[idx + 1:]:
-            if nxt["page"] > entry["page"]:
-                next_page = nxt["page"] - 1
-                break
-        entry["end_page"] = min(page_count, next_page if next_page is not None else page_count)
-
-    return {
-        "filename": resolved.name,
-        "title": resolved.stem,
-        "size_bytes": resolved.stat().st_size,
-        "page_count": page_count,
-        "outline": outline_items,
-    }
-
-
-def extract_pdf_page_range(
-    resolved: Path,
+def extract_pdf_bytes_page_range(
+    raw_bytes: bytes,
+    filename: str,
     *,
     page_start: int = 1,
     page_end: int | None = None,
     max_span: int = MAX_PDF_EXTRACT_SPAN,
 ) -> dict[str, Any]:
-    """Extrait uniquement la plage de pages demandée d'un PDF sur disque (supporte 10 000+ pages en < 200 ms)."""
-    reader = _open_pdf_reader(resolved)
+    """Extrait rapidement une plage de pages d'un PDF en mémoire (upload stateless)."""
+    safe_name = Path(filename or "document.pdf").name
+    if len(raw_bytes) > MAX_DOC_FILE_BYTES:
+        raise HTTPException(413, f"Fichier trop volumineux (max {MAX_DOC_FILE_BYTES // (1024 * 1024)} Mo).")
+    try:
+        reader = PdfReader(io.BytesIO(raw_bytes), strict=False)
+        if reader.is_encrypted:
+            if not reader.decrypt(""):
+                raise HTTPException(422, "Ce PDF exige un mot de passe d'ouverture.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(422, f"Impossible d'ouvrir ce PDF : {exc}") from exc
+
     page_count = len(reader.pages)
     if page_count < 1:
         raise HTTPException(422, "Le PDF ne contient aucune page.")
@@ -864,10 +806,10 @@ def extract_pdf_page_range(
     joined = "\n\n".join(chunks)
     truncated = capped or len(joined) > MAX_TEXT_OUTPUT_CHARS or end < page_count
     return {
-        "filename": resolved.name,
-        "title": resolved.stem,
+        "filename": safe_name,
+        "title": Path(safe_name).stem,
         "ext": "pdf",
-        "size_bytes": resolved.stat().st_size,
+        "size_bytes": len(raw_bytes),
         "kind": "pdf",
         "page_count": page_count,
         "page_start": start,
