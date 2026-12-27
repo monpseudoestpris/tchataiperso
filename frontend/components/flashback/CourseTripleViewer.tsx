@@ -1,38 +1,28 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
-  Brain,
   Check,
-  Columns2,
   Compass,
   FileAudio,
   FileText,
-  FolderSync,
   Image as ImageIcon,
   LifeBuoy,
   ListChecks,
   Loader2,
-  MessageSquarePlus,
   Pencil,
-  Plus,
-  RefreshCw,
   Sparkles,
-  Terminal,
-  Trash2,
-  Users,
   Video,
   X,
 } from "lucide-react";
-import { backgroundJobsStore, taskKeys } from "@/lib/flashback/backgroundJobsStore";
 import { type CourseAiDigestDto } from "@/lib/flashback/courseDocuments";
 import { formatCourseAddedDate } from "@/lib/flashback/courseCatalog";
-import { uploadVaultFilesBatch, type UrlSourceKind } from "@/lib/flashback/ingestionApi";
+import { type UrlSourceKind } from "@/lib/flashback/ingestionApi";
 import type { CourseRecord } from "@/lib/flashback/localFirstStore";
 import type { ThemeId } from "@/lib/flashback/themes";
+import { CourseActionsMenu } from "./CourseActionsMenu";
 import { CourseDigestDebugModal } from "./CourseDigestDebugModal";
-import { CourseInsertMenu } from "./CourseInsertMenu";
 import { CourseSynthesisTfPanel } from "./CourseSynthesisTfPanel";
 import { CourseWhyItMattersCard } from "./CourseWhyItMattersCard";
 import { HybridCourseEditor } from "./HybridCourseEditor";
@@ -95,7 +85,6 @@ export function CourseTripleViewer({
   onRenameCourseTitle,
   onOpenAppendDialog,
   onOpenCourseBuilderAppend,
-  onCourseRefreshRequested,
   onDeleteDocument,
   onChangeMarkdown,
   onRestoredFromServer,
@@ -135,7 +124,6 @@ export function CourseTripleViewer({
   };
 
   const [reclassifying, setReclassifying] = useState(false);
-  const [quickAttaching, setQuickAttaching] = useState(false);
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const editingTitle = Boolean(activeCourseId && editingCourseId === activeCourseId);
   const [titleDraft, setTitleDraft] = useState("");
@@ -144,10 +132,6 @@ export function CourseTripleViewer({
   const [whyOpen, setWhyOpen] = useState(false);
   const [synthesisTfOpen, setSynthesisTfOpen] = useState(false);
   const styledScrollRef = useRef<HTMLDivElement | null>(null);
-  const inputBaseId = useId();
-  const quickDocInputId = `${inputBaseId}-quick-doc`;
-  const quickAudioInputId = `${inputBaseId}-quick-audio`;
-  const quickImageInputId = `${inputBaseId}-quick-image`;
 
   useEffect(() => {
     if (!jumpTarget || !activeCourse || jumpTarget.courseId !== activeCourse.id) {
@@ -206,58 +190,7 @@ export function CourseTripleViewer({
     }
   }
 
-  async function handleQuickFilesUpload(files: File[]) {
-    if (!activeCourse || quickAttaching || files.length === 0) {
-      return;
-    }
-    setQuickAttaching(true);
-    try {
-      const targetCourseId = activeCourse.id;
-      const data = await uploadVaultFilesBatch({
-        files,
-        themeId: activeCourse.theme_id,
-        targetCourseId,
-        courseMode: activeCourse.course_mode,
-        nativeLanguage: activeCourse.native_language,
-        targetLanguage: activeCourse.target_language,
-      });
-      backgroundJobsStore.startImportPolling(
-        taskKeys.importScope(`course-${targetCourseId}`),
-        data.source_id,
-        () => {
-          onCourseRefreshRequested?.(targetCourseId);
-        },
-      );
-      onCourseRefreshRequested?.(targetCourseId);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Erreur lors de l'ajout au cours.");
-    } finally {
-      setQuickAttaching(false);
-    }
-  }
-
   const courseDocs = activeCourse?.documents ?? [];
-  const openHiddenInput = (elementId: string) => {
-    const el = typeof document !== "undefined" ? document.getElementById(elementId) : null;
-    if (el instanceof HTMLInputElement) {
-      el.click();
-    }
-  };
-  const insertActions = activeCourse
-    ? {
-        onAddYoutubeVideo: () =>
-          onOpenAppendDialog?.(activeCourse, { channel: "url", urlKind: "youtube" }),
-        onAddAudioFile: () => openHiddenInput(quickAudioInputId),
-        onAddDocumentFile: () => openHiddenInput(quickDocInputId),
-        onAddImageFile: () => openHiddenInput(quickImageInputId),
-        onAddWebUrl: () =>
-          onOpenAppendDialog?.(activeCourse, { channel: "url", urlKind: "web_url" }),
-        onAddAiSections: onOpenCourseBuilderAppend
-          ? () => onOpenCourseBuilderAppend(activeCourse)
-          : undefined,
-      }
-    : null;
-
   const addedDate = activeCourse
     ? formatCourseAddedDate(activeCourse.created_at, activeCourse.updated_at)
     : null;
@@ -266,48 +199,6 @@ export function CourseTripleViewer({
     <div className={`${styles.courseWorkbench} ${styles.courseWorkbenchExpanded}`}>
       {activeCourse && (
         <article className={styles.viewerSheet}>
-          <input
-            id={quickDocInputId}
-            type="file"
-            hidden
-            multiple
-            accept=".pdf,.doc,.docx,.rtf,.pptx"
-            onChange={(e) => {
-              const selected = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              if (selected.length > 0) {
-                void handleQuickFilesUpload(selected);
-              }
-            }}
-          />
-          <input
-            id={quickAudioInputId}
-            type="file"
-            hidden
-            multiple
-            accept=".wav,.mp3,.m4a,.ogg,.webm,.flac,audio/*"
-            onChange={(e) => {
-              const selected = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              if (selected.length > 0) {
-                void handleQuickFilesUpload(selected);
-              }
-            }}
-          />
-          <input
-            id={quickImageInputId}
-            type="file"
-            hidden
-            multiple
-            accept="image/*"
-            onChange={(e) => {
-              const selected = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              if (selected.length > 0) {
-                void handleQuickFilesUpload(selected);
-              }
-            }}
-          />
 
           <div
             className={styles.sectionHeader}
@@ -322,7 +213,7 @@ export function CourseTripleViewer({
                 minWidth: 0,
               }}
             >
-              <div className={styles.tripleViewTabs} role="tablist" aria-label="Triple vue du cours">
+              <div className={styles.tripleViewTabs} role="tablist" aria-label="Affichage du cours">
                 <button
                   type="button"
                   role="tab"
@@ -333,19 +224,7 @@ export function CourseTripleViewer({
                   onClick={() => selectTab("styled_html")}
                 >
                   <Sparkles size={13} strokeWidth={1.75} aria-hidden="true" />
-                  HTML
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "ocr_markdown"}
-                  className={`${styles.tabBtn} ${
-                    activeTab === "ocr_markdown" ? styles.tabBtnActive : ""
-                  }`}
-                  onClick={() => selectTab("ocr_markdown")}
-                >
-                  <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
-                  Markdown
+                  Cours illustré
                 </button>
                 <button
                   type="button"
@@ -357,24 +236,12 @@ export function CourseTripleViewer({
                   onClick={() => selectTab("original")}
                 >
                   <BookOpen size={13} strokeWidth={1.75} aria-hidden="true" />
-                  Original
+                  Document original
                   {(activeCourse.documents?.length ?? activeCourse.document_count ?? 1) > 1 && (
                     <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>
                       ({activeCourse.documents?.length ?? activeCourse.document_count})
                     </span>
                   )}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "split_view"}
-                  className={`${styles.tabBtn} ${
-                    activeTab === "split_view" ? styles.tabBtnActive : ""
-                  }`}
-                  onClick={() => selectTab("split_view")}
-                >
-                  <Columns2 size={13} strokeWidth={1.75} aria-hidden="true" />
-                  Côte-à-côte
                 </button>
               </div>
 
@@ -546,119 +413,36 @@ export function CourseTripleViewer({
                   <span>Oscours !</span>
                 </button>
               )}
-              {onSendCourseToChat && (
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
-                  onClick={() => onSendCourseToChat(activeCourse)}
-                  title="Ouvrir une conversation monClair ancrée sur ce cours"
-                  aria-label={`Discuter dans monClair à propos de ${activeCourse.title}`}
-                >
-                  <MessageSquarePlus size={13} strokeWidth={1.85} aria-hidden="true" />
-                  <span>Discuter dans monClair</span>
-                </button>
-              )}
-              {onExportCourseToBrain && (
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
-                  onClick={() => onExportCourseToBrain(activeCourse)}
-                  title="Exporter ce cours vers la base de connaissances Brain"
-                  aria-label={`Exporter le cours ${activeCourse.title} vers Brain`}
-                >
-                  <Brain size={13} strokeWidth={1.85} aria-hidden="true" />
-                  <span>Exporter vers Brain</span>
-                </button>
-              )}
-              {onShareCourseWithFamily && (
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
-                  onClick={() => onShareCourseWithFamily(activeCourse)}
-                  title="Partager ce cours avec les membres de la Famille"
-                  aria-label={`Partager le cours ${activeCourse.title} avec la Famille`}
-                >
-                  <Users size={13} strokeWidth={1.85} aria-hidden="true" />
-                  <span>Partager Famille</span>
-                </button>
-              )}
-              {insertActions && (
-                <CourseInsertMenu
-                  actions={insertActions}
-                  busy={quickAttaching}
-                  label="Ajouter"
-                  variant="primary"
-                  align="end"
-                />
-              )}
-              {onOpenAppendDialog && (
-                <button
-                  type="button"
-                  className={styles.btnSecondary}
-                  style={{ padding: "0.26rem 0.48rem", fontSize: "0.76rem" }}
-                  onClick={() => onOpenAppendDialog(activeCourse)}
-                  title="Importer plusieurs fichiers, liens ou sections IA"
-                  aria-label="Importer plusieurs"
-                >
-                  <Plus size={14} strokeWidth={1.85} aria-hidden="true" />
-                  Multi
-                </button>
-              )}
-              {onRegenerateCourse && (
-                <button
-                  type="button"
-                  className={styles.btnSecondary}
-                  style={{ padding: "0.26rem 0.48rem", fontSize: "0.76rem" }}
-                  onClick={() => void onRegenerateCourse(activeCourse.id)}
-                  disabled={regenerating}
-                  title="Fusionner et régénérer le cours HTML complet en arrière-plan"
-                  aria-label="Régénérer le cours"
-                >
-                  <RefreshCw
-                    size={13}
-                    strokeWidth={1.85}
-                    className={regenerating ? styles.spinIcon : undefined}
-                    aria-hidden="true"
-                  />
-                  {regenerating ? "Régén…" : "Régénérer"}
-                </button>
-              )}
-              {onAutoClassifyCourse && (
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  style={{ padding: "0.26rem 0.42rem" }}
-                  onClick={() => void handleReclassify()}
-                  disabled={reclassifying}
-                  title="Reclasser automatiquement ce cours dans la bonne matière"
-                  aria-label="Reclasser ce cours"
-                >
-                  <FolderSync size={14} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              )}
-              <button
-                type="button"
-                className={styles.btnGhost}
-                style={{ padding: "0.26rem 0.42rem" }}
-                onClick={() => setDigestDebugOpen(true)}
-                title="Debug : Condensé IA haute densité (économie de tokens)"
-                aria-label="Debug : Condensé IA"
-              >
-                <Terminal size={14} strokeWidth={1.85} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={styles.btnGhost}
-                style={{ padding: "0.26rem 0.42rem" }}
-                onClick={() => onSoftDeleteCourse(activeCourse.id)}
-                title="Supprimer ce cours (confirmation demandée)"
-                aria-label={`Supprimer le cours ${activeCourse.title}`}
-              >
-                <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-              </button>
+              <CourseActionsMenu
+                courseTitle={activeCourse.title}
+                activeTab={activeTab}
+                regenerating={regenerating}
+                reclassifying={reclassifying}
+                onSelectTab={selectTab}
+                onSendToChat={
+                  onSendCourseToChat ? () => onSendCourseToChat(activeCourse) : undefined
+                }
+                onExportToBrain={
+                  onExportCourseToBrain ? () => onExportCourseToBrain(activeCourse) : undefined
+                }
+                onShareWithFamily={
+                  onShareCourseWithFamily ? () => onShareCourseWithFamily(activeCourse) : undefined
+                }
+                onOpenAppendDialog={
+                  onOpenAppendDialog ? () => onOpenAppendDialog(activeCourse) : undefined
+                }
+                onAddAiSections={
+                  onOpenCourseBuilderAppend
+                    ? () => onOpenCourseBuilderAppend(activeCourse)
+                    : undefined
+                }
+                onRegenerate={
+                  onRegenerateCourse ? () => void onRegenerateCourse(activeCourse.id) : undefined
+                }
+                onAutoClassify={onAutoClassifyCourse ? () => void handleReclassify() : undefined}
+                onOpenDigestDebug={() => setDigestDebugOpen(true)}
+                onSoftDelete={() => onSoftDeleteCourse(activeCourse.id)}
+              />
             </div>
           </div>
 

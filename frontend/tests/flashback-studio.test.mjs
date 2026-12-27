@@ -203,6 +203,6 @@ test("StemExerciseLab exposes 2 modes (Sur mesure / Photo d'exo & Propositions a
   assert.match(methodoApiTs, /\/methodo\/generate/);
   assert.match(methodoApiTs, /\/methodo\/to-flashcards/);
   assert.match(workshopsTsx, /MethodoAutomatismesPanel/);
-  assert.match(workshopsTsx, /Labos actifs/);
+  assert.match(workshopsTsx, /Autres ateliers/);
   assert.match(labTsx, /Mode Focus/);
 });

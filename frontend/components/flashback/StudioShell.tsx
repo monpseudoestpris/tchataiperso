@@ -19,7 +19,6 @@ import {
   Plus,
   Presentation,
   RefreshCw,
-  SlidersHorizontal,
   Sparkles,
   Wand2,
   Zap,
@@ -57,9 +56,11 @@ import {
   saveStoredThemeId,
   type ThemeId,
 } from "@/lib/flashback/themes";
+import { saveLastOpenedChapter } from "@/lib/flashback/lastChapterStorage";
 import type { OscoursContextualTrigger } from "@/lib/flashback/oscoursApi";
 import type { IngestionJobItemDto } from "@/lib/flashback/processInboxApi";
 import type { UrlSourceKind } from "@/lib/flashback/ingestionApi";
+import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
 import { useOfflineMode } from "@/lib/offline-mode";
 import { AudioRecorderPanel } from "./AudioRecorderPanel";
@@ -76,6 +77,7 @@ import { ProcessInboxDrawer } from "./ProcessInboxDrawer";
 import { MasteryDashboardPanel, StudioRestitutionPanel } from "./StudioAndMasteryPanel";
 import { StudioNoticeToast } from "./StudioNoticeToast";
 import styles from "./StudioShell.module.css";
+import mStyles from "./StudioToolsMenu.module.css";
 import { SubjectCourseCatalog } from "./SubjectCourseCatalog";
 import { ThemeAmbientBackdrop } from "./ThemeAmbientBackdrop";
 import { ThemeExplorerModal, type TargetWorkspaceModule } from "./ThemeExplorerModal";
@@ -897,6 +899,20 @@ export default function StudioShell({
     }
   }
 
+  const authUserId = boot.status === "authenticated" ? boot.user.id : null;
+  const inCourseStage = workspaceView === "course" && Boolean(activeSubject) && Boolean(activeTheme);
+
+  useEffect(() => {
+    if (!authUserId || !inCourseStage || !activeSubject || !activeTheme) {
+      return;
+    }
+    saveLastOpenedChapter(authUserId, {
+      subjectId: activeSubject.id,
+      themeId: activeTheme.id,
+      courseId: activeCourse?.id ?? null,
+    });
+  }, [authUserId, inCourseStage, activeSubject, activeTheme, activeCourse?.id]);
+
   if (boot.status === "loading") {
     return (
       <div
@@ -997,11 +1013,10 @@ export default function StudioShell({
       (k) => k.startsWith("studio:") && k.endsWith(`:${activeTid}`),
     );
 
-  const inCourseStage = workspaceView === "course" && Boolean(activeSubject) && Boolean(activeTheme);
-  const isThemesSidebarOpen = !focusMode && !sidebarCollapsed && sidebarTab === "themes";
+  const isSidebarVisible = !focusMode && !sidebarCollapsed;
 
-  function handleToggleThemesSidebar() {
-    if (isThemesSidebarOpen) {
+  function handleToggleSidebar() {
+    if (isSidebarVisible) {
       setSidebarCollapsed(true);
       return;
     }
@@ -1014,7 +1029,6 @@ export default function StudioShell({
       }
     }
     setSidebarCollapsed(false);
-    setSidebarTab("themes");
   }
 
   function handleSelectThemeFromSidebar(theme: ThemeRecord) {
@@ -1023,6 +1037,7 @@ export default function StudioShell({
     setSelectedThemeId(theme.id);
     setCatalogThemeFilterId(theme.id);
     setSelectedCourseId(null);
+    setWorkspaceView("course");
   }
 
   async function handleUpdateTheme(updated: ThemeRecord) {
@@ -1072,28 +1087,26 @@ export default function StudioShell({
           sidebarToggle={
             <button
               type="button"
-              className={`${isThemesSidebarOpen ? styles.btnPrimary : styles.btnGhost} ${styles.iconBtnCompact}`}
-              onClick={handleToggleThemesSidebar}
-              aria-expanded={isThemesSidebarOpen}
+              className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
+              onClick={handleToggleSidebar}
+              aria-expanded={isSidebarVisible}
               aria-controls="workspace-sidebar"
               aria-label={
-                isThemesSidebarOpen
-                  ? "Masquer la barre latérale des thèmes"
-                  : "Afficher la barre latérale avec tous les thèmes"
+                isSidebarVisible
+                  ? "Masquer la barre latérale des matières"
+                  : "Afficher la barre latérale des matières"
               }
               title={
-                isThemesSidebarOpen
-                  ? "Masquer la barre latérale des thèmes"
-                  : "Afficher la barre latérale avec tous les thèmes"
+                isSidebarVisible
+                  ? "Masquer la barre latérale"
+                  : "Afficher la barre latérale"
               }
             >
-              {isThemesSidebarOpen ? (
-                <PanelLeftClose size={14} strokeWidth={1.9} aria-hidden="true" />
+              {isSidebarVisible ? (
+                <PanelLeftClose size={15} strokeWidth={1.9} aria-hidden="true" />
               ) : (
-                <PanelLeftOpen size={14} strokeWidth={1.9} aria-hidden="true" />
+                <PanelLeftOpen size={15} strokeWidth={1.9} aria-hidden="true" />
               )}
-              <span>Thèmes</span>
-              <span className="tabular-nums">{snapshot.themes.length}</span>
             </button>
           }
           onBrandClick={() => setWorkspaceView("catalog")}
@@ -1104,109 +1117,120 @@ export default function StudioShell({
                   type="button"
                   className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
                   onClick={() => setWorkspaceView("catalog")}
-                  title={`Revenir au catalogue (${activeSubject.name})`}
-                  aria-label={`Revenir au catalogue (${activeSubject.name})`}
+                  title="Revenir à l'accueil"
+                  aria-label="Revenir à l'accueil"
                 >
                   <ArrowLeft size={13} strokeWidth={2} aria-hidden="true" />
                 </button>
-                <span
-                  className={styles.topbarThemeTitle}
-                  title={`${activeTheme.title} · ${activeSubject.name} (${activeTheme.native_language.toUpperCase()}) · Capacité ${themeCapacityPct} %`}
-                >
-                  {activeTheme.title}
-                </span>
+                <div className={mStyles.breadcrumbWrap} aria-label="Fil d'Ariane du chapitre">
+                  <button
+                    type="button"
+                    className={mStyles.breadcrumbSubject}
+                    onClick={() => {
+                      setCatalogSubjectId(activeSubject.id);
+                      setCatalogThemeFilterId(null);
+                      setWorkspaceView("catalog");
+                    }}
+                    title={`Voir tous les chapitres de ${activeSubject.name}`}
+                  >
+                    {activeSubject.name}
+                  </button>
+                  <span className={mStyles.breadcrumbSep} aria-hidden="true">
+                    ›
+                  </span>
+                  <span
+                    className={mStyles.breadcrumbChapter}
+                    title={`${activeTheme.title} · ${activeSubject.name} (${activeTheme.native_language.toUpperCase()}) · Capacité ${themeCapacityPct} %`}
+                  >
+                    {activeTheme.title}
+                  </span>
+                </div>
                 <button
                   type="button"
                   className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
                   onClick={() => setEditingTheme(activeTheme)}
-                  title={`Éditer le thème « ${activeTheme.title} »`}
-                  aria-label={`Éditer le thème ${activeTheme.title}`}
+                  title={`Modifier le chapitre « ${activeTheme.title} »`}
+                  aria-label={`Modifier le chapitre ${activeTheme.title}`}
                 >
-                  <Pencil size={13} strokeWidth={1.9} aria-hidden="true" />
+                  <Pencil size={12} strokeWidth={1.9} aria-hidden="true" />
                 </button>
               </div>
             ) : undefined
           }
           centerSlot={
             inCourseStage && activeTheme ? (
-              <nav className={styles.tripleViewTabs} aria-label="Espaces pédagogiques du thème">
+              <nav className={styles.tripleViewTabs} aria-label="Espaces pédagogiques du chapitre">
                 <button
                   type="button"
                   className={`${styles.tabBtn} ${activeModule === "courses" ? styles.tabBtnActive : ""}`}
                   onClick={() => setActiveModule("courses")}
-                  title="1. Cours & Triple Vue"
+                  title="Lire le cours et le document original"
                 >
                   <BookOpen size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Cours
+                  Le Cours
                   {coursesBusy && (
                     <span className={styles.livePulseDot} aria-label="Opération en cours" />
                   )}
                 </button>
                 <button
                   type="button"
-                  className={`${styles.tabBtn} ${activeModule === "oscours" ? styles.tabBtnActive : ""}`}
-                  onClick={() => setActiveModule("oscours")}
-                  title="Oscours, j'ai rien compris ! (Parcours Déclic pas-à-pas)"
-                >
-                  <LifeBuoy size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Oscours !
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.tabBtn} ${activeModule === "chats" ? styles.tabBtnActive : ""}`}
-                  onClick={() => setActiveModule("chats")}
-                  title="2. Chats Personas"
-                >
-                  <MessageSquare size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Chat
-                  {chatsBusy && (
-                    <span className={styles.livePulseDot} aria-label="Génération en cours" />
-                  )}
-                </button>
-                <button
-                  type="button"
                   className={`${styles.tabBtn} ${activeModule === "workshops" ? styles.tabBtnActive : ""}`}
                   onClick={() => setActiveModule("workshops")}
-                  title="3. Ateliers & FSRS (Flashcards, Quiz, Labos)"
+                  title="Cartes mémoire, Quiz, Exercices et ateliers"
                 >
                   <Layers size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Exos
+                  S&apos;entraîner
                   {workshopsBusy && (
                     <span className={styles.livePulseDot} aria-label="Génération en cours" />
                   )}
                 </button>
                 <button
                   type="button"
+                  className={`${styles.tabBtn} ${
+                    activeModule === "oscours" || activeModule === "chats" ? styles.tabBtnActive : ""
+                  }`}
+                  onClick={() => {
+                    if (activeModule !== "oscours" && activeModule !== "chats") {
+                      setActiveModule("oscours");
+                    }
+                  }}
+                  title="Se faire expliquer simplement (Oscours !) ou poser une question à un tuteur"
+                >
+                  <LifeBuoy size={13} strokeWidth={1.9} aria-hidden="true" />
+                  Besoin d&apos;aide
+                  {chatsBusy && (
+                    <span className={styles.livePulseDot} aria-label="Réponse en cours" />
+                  )}
+                </button>
+                <button
+                  type="button"
                   className={`${styles.tabBtn} ${activeModule === "mindmap" ? styles.tabBtnActive : ""}`}
                   onClick={() => setActiveModule("mindmap")}
-                  title="4. Mindmap"
+                  title="Voir la carte mentale visuelle du chapitre"
                 >
                   <GitBranch size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Mindmap
+                  Carte mentale
                   {mindmapBusy && (
                     <span className={styles.livePulseDot} aria-label="Génération en cours" />
                   )}
                 </button>
                 <button
                   type="button"
-                  className={`${styles.tabBtn} ${activeModule === "studio" ? styles.tabBtnActive : ""}`}
-                  onClick={() => setActiveModule("studio")}
-                  title="5. Podcast & Slides"
+                  className={`${styles.tabBtn} ${
+                    activeModule === "mastery" || activeModule === "studio" ? styles.tabBtnActive : ""
+                  }`}
+                  onClick={() => {
+                    if (activeModule !== "mastery" && activeModule !== "studio") {
+                      setActiveModule("mastery");
+                    }
+                  }}
+                  title="Suivre sa progression et accéder aux podcasts, diapos et fiches mémo"
                 >
-                  <Presentation size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Studio
+                  <Award size={13} strokeWidth={1.9} aria-hidden="true" />
+                  Progression &amp; Médias
                   {studioBusy && (
                     <span className={styles.livePulseDot} aria-label="Génération en cours" />
                   )}
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.tabBtn} ${activeModule === "mastery" ? styles.tabBtnActive : ""}`}
-                  onClick={() => setActiveModule("mastery")}
-                  title="6. Pilotage"
-                >
-                  <Award size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Pilotage
                 </button>
               </nav>
             ) : undefined
@@ -1214,33 +1238,7 @@ export default function StudioShell({
           rightExtra={
             inCourseStage ? (
               <>
-                {activeModule === "courses" && (
-                  <button
-                    type="button"
-                    className={`${courseToolsOpen ? styles.btnPrimary : styles.btnGhost} ${styles.iconBtnCompact}`}
-                    onClick={() => setCourseToolsOpen((v) => !v)}
-                    aria-expanded={courseToolsOpen}
-                    aria-label="Outils du cours (Audio, Import, Fiche Mémo, Thèmes liés)"
-                    title="Outils du cours (Audio · Import · Fiche Mémo · Thèmes liés)"
-                  >
-                    <SlidersHorizontal size={14} strokeWidth={1.9} aria-hidden="true" />
-                    {audioRecordingActive && (
-                      <span
-                        className={styles.recordingDot}
-                        aria-label="Enregistrement audio en cours"
-                      />
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
-                  onClick={() => setCreateModal("course")}
-                  aria-label="Nouveau cours"
-                  title="Créer un nouveau cours (fonctionne hors-ligne)"
-                >
-                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                </button>
+                <AiPremiumToggle scope="flashback" compact />
                 {windowControls && <OfflineModeToggle variant="compact" />}
                 <button
                   type="button"
@@ -1264,11 +1262,16 @@ export default function StudioShell({
               </>
             ) : (
               <>
+                <AiPremiumToggle scope="flashback" compact />
                 {windowControls && <OfflineModeToggle variant="compact" />}
                 {windowControls}
               </>
             )
           }
+          courseToolsAvailable={inCourseStage && activeModule === "courses"}
+          courseToolsOpen={courseToolsOpen}
+          audioRecordingActive={audioRecordingActive}
+          onToggleCourseTools={() => setCourseToolsOpen((v) => !v)}
           onOpenInbox={() => setInboxOpen(true)}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenTrash={() => setCreateModal("trash")}
@@ -1398,6 +1401,7 @@ export default function StudioShell({
 
           {workspaceView === "catalog" ? (
             <SubjectCourseCatalog
+              userId={boot.user.id}
               activeSubject={catalogSubject}
               subjects={snapshot.subjects}
               themes={snapshot.themes}
@@ -1616,6 +1620,64 @@ export default function StudioShell({
                   </>
                 )}
               </div>
+
+              {(activeModule === "oscours" || activeModule === "chats") && (
+                <div className={mStyles.subModeBar} role="tablist" aria-label="Mode d'aide">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeModule === "oscours"}
+                    className={`${mStyles.subModeBtn} ${
+                      activeModule === "oscours" ? mStyles.subModeBtnActive : ""
+                    }`}
+                    onClick={() => setActiveModule("oscours")}
+                  >
+                    <LifeBuoy size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>Je n&apos;ai rien compris (Oscours !)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeModule === "chats"}
+                    className={`${mStyles.subModeBtn} ${
+                      activeModule === "chats" ? mStyles.subModeBtnActive : ""
+                    }`}
+                    onClick={() => setActiveModule("chats")}
+                  >
+                    <MessageSquare size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>Discuter avec un tuteur</span>
+                  </button>
+                </div>
+              )}
+
+              {(activeModule === "mastery" || activeModule === "studio") && (
+                <div className={mStyles.subModeBar} role="tablist" aria-label="Progression et médias">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeModule === "mastery"}
+                    className={`${mStyles.subModeBtn} ${
+                      activeModule === "mastery" ? mStyles.subModeBtnActive : ""
+                    }`}
+                    onClick={() => setActiveModule("mastery")}
+                  >
+                    <Award size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>Ma progression</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeModule === "studio"}
+                    className={`${mStyles.subModeBtn} ${
+                      activeModule === "studio" ? mStyles.subModeBtnActive : ""
+                    }`}
+                    onClick={() => setActiveModule("studio")}
+                  >
+                    <Presentation size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>Podcast, Diapos &amp; Mémo</span>
+                  </button>
+                </div>
+              )}
 
               <div key={activeModule} className={styles.moduleStage}>
                 {activeModule === "oscours" && (

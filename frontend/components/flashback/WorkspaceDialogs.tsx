@@ -2,17 +2,9 @@
 
 import React, { useState } from "react";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  CloudOff,
-  Inbox,
-  Loader2,
   LogOut,
-  RefreshCw,
   RotateCcw,
-  Share2,
   Trash2,
-  UserCircle2,
   X,
   Zap,
 } from "lucide-react";
@@ -25,7 +17,7 @@ import type {
 import type { ThemeId } from "@/lib/flashback/themes";
 import { AccessibleDialog } from "./AccessibleDialog";
 import styles from "./StudioShell.module.css";
-import { ThemePicker } from "./ThemePicker";
+import { StudioToolsMenu } from "./StudioToolsMenu";
 
 const PRESET_SUBJECTS: ReadonlyArray<{ name: string; color: SubjectColorToken }> = [
   { name: "Mathématiques", color: "cobalt" },
@@ -58,6 +50,10 @@ export interface StudioTopbarProps {
   onOpenTrash: () => void;
   onSelectTheme: (next: ThemeId) => void;
   onOpenClairBridges?: () => void;
+  courseToolsAvailable?: boolean;
+  courseToolsOpen?: boolean;
+  audioRecordingActive?: boolean;
+  onToggleCourseTools?: () => void;
   onLogout?: () => void;
   onCloseStudio?: () => void;
   closeStudioLabel?: string;
@@ -80,19 +76,14 @@ export function StudioTopbar({
   onOpenTrash,
   onSelectTheme,
   onOpenClairBridges,
+  courseToolsAvailable = false,
+  courseToolsOpen = false,
+  audioRecordingActive = false,
+  onToggleCourseTools,
   onLogout,
   onCloseStudio,
   closeStudioLabel,
 }: StudioTopbarProps) {
-  const syncLabel =
-    sync.kind === "saved"
-      ? "Sauvegardé (Local + BDD)"
-      : sync.kind === "saving"
-        ? `Synchronisation en cours (${sync.pendingCount})`
-        : sync.kind === "offline_queued"
-          ? `Protégé hors-ligne (${sync.pendingCount})`
-          : `Gardé en local (${sync.pendingCount})`;
-
   const resolvedCloseLabel = closeStudioLabel ?? "Fermer le Studio Cours";
 
   return (
@@ -103,8 +94,8 @@ export function StudioTopbar({
           type="button"
           className={styles.brandMarkBtn}
           onClick={onBrandClick}
-          title="Mes Cours — Retour au catalogue"
-          aria-label="Mes Cours — Retour au catalogue"
+          title="Mes Cours — Retour à l'accueil"
+          aria-label="Mes Cours — Retour à l'accueil"
         >
           <span className={styles.brandMark}>
             <Zap size={14} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
@@ -119,84 +110,23 @@ export function StudioTopbar({
       <div className={styles.topbarActions} style={{ flexWrap: "nowrap" }}>
         {rightExtra}
 
-        <span
-          className={`${styles.syncBadge} ${
-            sync.kind === "saved"
-              ? styles.syncSaved
-              : sync.kind === "sync_error"
-                ? styles.syncError
-                : styles.syncPending
-          }`}
-          aria-live="polite"
-          title={syncLabel}
-          aria-label={syncLabel}
-        >
-          <span className={styles.syncDot} aria-hidden="true" />
-          {sync.kind === "saved" && <CheckCircle2 size={13} strokeWidth={2} aria-hidden="true" />}
-          {sync.kind === "saving" && (
-            <RefreshCw size={13} strokeWidth={2} className={styles.spinIcon} aria-hidden="true" />
-          )}
-          {sync.kind === "offline_queued" && <CloudOff size={13} strokeWidth={2} aria-hidden="true" />}
-          {sync.kind === "sync_error" && <AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />}
-          {sync.kind !== "saved" && <span className="tabular-nums">{sync.pendingCount}</span>}
-        </span>
-
-        <ThemePicker themeId={themeId} onSelectTheme={onSelectTheme} compact />
-
-        {onOpenClairBridges && (
-          <button
-            type="button"
-            className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
-            onClick={onOpenClairBridges}
-            aria-label="Ponts monClair, Famille & Sauvegarde ZIP"
-            title="Ponts monClair, Famille & Sauvegarde ZIP"
-          >
-            <Share2 size={14} strokeWidth={1.85} aria-hidden="true" />
-            <span>Ponts</span>
-          </button>
-        )}
-
-        {onOpenInbox && (
-          <button
-            type="button"
-            className={`${inboxActiveCount > 0 ? styles.btnPrimary : styles.btnGhost} ${styles.iconBtnCompact}`}
-            onClick={onOpenInbox}
-            aria-label={`Ouvrir l'Inbox des processus en cours (${inboxActiveCount} actif)`}
-            title="Inbox des imports et processus en cours"
-          >
-            {inboxActiveCount > 0 ? (
-              <Loader2 size={14} strokeWidth={2.1} className={styles.spinIcon} aria-hidden="true" />
-            ) : (
-              <Inbox size={14} strokeWidth={1.85} aria-hidden="true" />
-            )}
-            {(inboxActiveCount > 0 || inboxFailedCount > 0) && (
-              <span className="tabular-nums" style={{ fontWeight: 700 }}>
-                {inboxActiveCount > 0 ? inboxActiveCount : `!${inboxFailedCount}`}
-              </span>
-            )}
-          </button>
-        )}
-
-        <button
-          type="button"
-          className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
-          onClick={onOpenProfile}
-          aria-label={`Mon profil (${userNativeLang.toUpperCase()})`}
-          title={`Profil (${userNativeLang.toUpperCase()}) · Passions & analogies IA`}
-        >
-          <UserCircle2 size={14} strokeWidth={1.85} aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.btnGhost} ${styles.iconBtnCompact}`}
-          onClick={onOpenTrash}
-          aria-label={`Ouvrir la corbeille de sécurité (${trashedCount} cours)`}
-          title={`Corbeille restaurable 30 jours (${trashedCount})`}
-        >
-          <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
-          {trashedCount > 0 && <span className="tabular-nums">{trashedCount}</span>}
-        </button>
+        <StudioToolsMenu
+          sync={sync}
+          userNativeLang={userNativeLang}
+          trashedCount={trashedCount}
+          inboxActiveCount={inboxActiveCount}
+          inboxFailedCount={inboxFailedCount}
+          themeId={themeId}
+          courseToolsAvailable={courseToolsAvailable}
+          courseToolsOpen={courseToolsOpen}
+          audioRecordingActive={audioRecordingActive}
+          onToggleCourseTools={onToggleCourseTools}
+          onSelectTheme={onSelectTheme}
+          onOpenClairBridges={onOpenClairBridges}
+          onOpenInbox={onOpenInbox}
+          onOpenProfile={onOpenProfile}
+          onOpenTrash={onOpenTrash}
+        />
 
         {onLogout && (
           <button

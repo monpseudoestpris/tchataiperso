@@ -1,13 +1,24 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import { ChevronLeft, ChevronRight, Cpu, Pencil, RotateCcw, RotateCw, ShieldCheck } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Cpu,
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  RotateCw,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { formatAnchorShortLabel } from "@/lib/flashback/citationFormat";
 import { SPRING_SMOOTH, SPRING_SNAPPY, TAP_SCALE } from "@/lib/flashback/motion";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { SmartMathContent } from "./RichMarkdownMath";
 import styles from "./StudioShell.module.css";
+import mStyles from "./StudioToolsMenu.module.css";
 import wStyles from "./WorkshopsPanel.module.css";
 
 export function suggestFsrsRatingFromTime(timeOnFrontMs: number): 1 | 2 | 3 | 4 {
@@ -48,7 +59,7 @@ const RATING_BUTTONS: ReadonlyArray<{
 }> = [
   { rating: 1, label: "1 · À revoir", hint: "Oubli · 10 min", toneClass: "rateAgain" },
   { rating: 2, label: "2 · Difficile", hint: "Hésitant · Court terme", toneClass: "rateHard" },
-  { rating: 3, label: "3 · Bien", hint: "Maîtrisé · Optimal FSRS", toneClass: "rateGood" },
+  { rating: 3, label: "3 · Bien", hint: "Maîtrisé · Révision espacée", toneClass: "rateGood" },
   { rating: 4, label: "4 · Facile", hint: "Instantané · Long terme", toneClass: "rateEasy" },
 ];
 
@@ -86,6 +97,7 @@ export function FlashcardDeck3D({
   onRate,
   onCardPatched,
   onEditCard,
+  onDeleteCard,
   onError,
 }: {
   themeId: string;
@@ -101,9 +113,30 @@ export function FlashcardDeck3D({
   onRate: (rating: 1 | 2 | 3 | 4) => void;
   onCardPatched?: (cardId: string, front: string, back: string) => void;
   onEditCard?: () => void;
+  onDeleteCard?: () => void;
   onError?: (msg: string) => void;
 }) {
   const { isOffline } = useOfflineMode();
+  const [cardMenuOpen, setCardMenuOpen] = useState(false);
+  const cardMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!cardMenuOpen) return;
+    function handleOutside(ev: MouseEvent) {
+      if (cardMenuRef.current && !cardMenuRef.current.contains(ev.target as Node)) {
+        setCardMenuOpen(false);
+      }
+    }
+    function handleEsc(ev: KeyboardEvent) {
+      if (ev.code === "Escape") setCardMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [cardMenuOpen]);
   const progressPct = Math.round(((cardIndex + 1) / Math.max(1, totalCards)) * 100);
   const cardIdentity = `${card.id}:${cardIndex}`;
   const [checkState, setCheckState] = useState<{
@@ -243,46 +276,90 @@ export function FlashcardDeck3D({
           Carte <strong>{cardIndex + 1}</strong> / {totalCards}
           {isWeaknessCopy && <span className={wStyles.weaknessBadge}>À consolider</span>}
         </span>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          {onEditCard && (
-            <button
-              type="button"
-              className={styles.btnGhost}
-              style={{ padding: "0.2rem 0.5rem", fontSize: "0.76rem" }}
-              onClick={onEditCard}
-              title="Modifier manuellement le recto et le verso de cette carte (disponible hors-ligne)"
-            >
-              <Pencil size={13} strokeWidth={1.9} aria-hidden="true" />
-              Modifier
-            </button>
-          )}
+        <div className={mStyles.menuRoot} ref={cardMenuRef}>
           <button
             type="button"
-            className={styles.btnGhost}
-            style={{ padding: "0.2rem 0.5rem", fontSize: "0.76rem" }}
-            disabled={isOffline}
-            title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
-            onClick={() =>
-              setCheckState({
-                identity: cardIdentity,
-                open: !checkOpen,
-                note: checkNote,
-                msg: null,
-              })
-            }
+            className={mStyles.triggerBtn}
+            style={{ minHeight: 28, padding: "0.2rem 0.45rem" }}
+            onClick={() => setCardMenuOpen((prev) => !prev)}
+            aria-haspopup="menu"
+            aria-expanded={cardMenuOpen}
+            aria-label="Options de cette carte"
+            title="Modifier, vérifier ou supprimer cette carte"
           >
-            <ShieldCheck size={13} strokeWidth={1.9} aria-hidden="true" />
-            Check la carte
+            <MoreHorizontal size={15} strokeWidth={2} aria-hidden="true" />
           </button>
-          {modelUsed && (
-            <span className={wStyles.modelPill}>
-              <Cpu size={12} strokeWidth={2} aria-hidden="true" />
-              {modelUsed}
-            </span>
+
+          {cardMenuOpen && (
+            <div className={mStyles.popover} role="menu" aria-label="Actions sur la carte">
+              {onEditCard && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={mStyles.menuItem}
+                  onClick={() => {
+                    setCardMenuOpen(false);
+                    onEditCard();
+                  }}
+                >
+                  <span className={mStyles.menuItemLeft}>
+                    <Pencil size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span>Modifier cette carte</span>
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                className={mStyles.menuItem}
+                disabled={isOffline}
+                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+                onClick={() => {
+                  setCardMenuOpen(false);
+                  setCheckState({
+                    identity: cardIdentity,
+                    open: !checkOpen,
+                    note: checkNote,
+                    msg: null,
+                  });
+                }}
+              >
+                <span className={mStyles.menuItemLeft}>
+                  <ShieldCheck size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span>Vérifier la carte (IA)</span>
+                </span>
+              </button>
+              {onDeleteCard && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={mStyles.menuItem}
+                  style={{ color: "var(--status-err-ink, #dc2626)" }}
+                  onClick={() => {
+                    setCardMenuOpen(false);
+                    onDeleteCard();
+                  }}
+                >
+                  <span className={mStyles.menuItemLeft}>
+                    <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                    <span>Supprimer cette carte</span>
+                  </span>
+                </button>
+              )}
+              <div className={mStyles.divider} />
+              <div className={mStyles.syncFooter} style={{ flexDirection: "column", alignItems: "flex-start", gap: "0.2rem" }}>
+                {modelUsed && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                    <Cpu size={12} aria-hidden="true" />
+                    {modelUsed}
+                  </span>
+                )}
+                <span className="tabular-nums">
+                  Stabilité FSRS : {card.stability.toFixed(1)}j · Répétitions : {card.reps}
+                </span>
+              </div>
+            </div>
           )}
-          <span className="tabular-nums">
-            Stabilité FSRS : {card.stability.toFixed(1)}j · Répétitions : {card.reps}
-          </span>
         </div>
       </div>
 

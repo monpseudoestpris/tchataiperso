@@ -31,25 +31,21 @@ test("CourseStudioModal mounts FlashbackStudioShell in full-screen layout with a
   assert.match(css, /font-variant-numeric:\s*tabular-nums/);
 });
 
-test("FlashbackThemeCloud wires the weighted disciplinary word cloud into Catalog, Sidebar and Explorer", () => {
+test("FlashbackThemeCloud wires the weighted disciplinary word cloud into ThemeExplorerModal (Ctrl+K)", () => {
   const logic = fs.readFileSync(path.join(root, "lib", "flashback", "themeWordCloud.ts"), "utf8");
   const cloudCss = fs.readFileSync(
     path.join(root, "components", "flashback", "FlashbackThemeCloud.module.css"),
     "utf8",
   );
-  const catalogTsx = fs.readFileSync(
-    path.join(root, "components", "flashback", "SubjectCourseCatalog.tsx"),
-    "utf8",
-  );
-  const sidebarTsx = fs.readFileSync(
-    path.join(root, "components", "flashback", "WorkspaceSidebar.tsx"),
+  const explorerTsx = fs.readFileSync(
+    path.join(root, "components", "flashback", "ThemeExplorerModal.tsx"),
     "utf8",
   );
 
   assert.match(logic, /export function buildFlashbackCloudItems/);
   assert.match(logic, /from "@\/lib\/course-theme-cloud"/);
-  assert.match(catalogTsx, /<FlashbackThemeCloud/);
-  assert.match(sidebarTsx, /<FlashbackThemeCloud/);
+  assert.match(explorerTsx, /resolveSubjectTone/);
+  assert.match(explorerTsx, /FlashbackThemeCloud\.module\.css/);
   assert.doesNotMatch(cloudCss, /transition:\s*all\b/);
   assert.match(cloudCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(cloudCss, /font-variant-numeric:\s*tabular-nums/);

@@ -14,7 +14,6 @@ import {
   Flame,
   Layers,
   Mic,
-  Pencil,
   Plus,
   RotateCcw,
   Shuffle,
@@ -33,7 +32,8 @@ import { BlankPageLab, QuickDrillLab, SaboteurLab } from "./ActiveRecallLabs";
 import { CommentaryLab } from "./CommentaryLab";
 import { DifficultySlider10, difficultyTierFromLevel10 } from "./DifficultySlider10";
 import { FlashcardDeck3D } from "./FlashcardDeck3D";
-import { GenerationHistoryPicker, formatHistoryDate } from "./GenerationHistoryPicker";
+import { FlashcardsManageDrawer } from "./FlashcardsManageDrawer";
+import { formatHistoryDate } from "./GenerationHistoryPicker";
 import { MethodoAutomatismesPanel } from "./MethodoAutomatismesPanel";
 import { QuizStepViewer } from "./QuizStepViewer";
 import { RecitationLab } from "./RecitationLab";
@@ -64,7 +64,10 @@ type ActiveSubWorkshop =
   | "methodo"
   | "stem_exercises";
 
-const ACTIVE_LAB_SUBTABS: ReadonlyArray<{ id: ActiveSubWorkshop; label: string }> = [
+const OTHER_WORKSHOP_SUBTABS: ReadonlyArray<{ id: ActiveSubWorkshop; label: string }> = [
+  { id: "methodo", label: "Méthodo" },
+  { id: "commentary", label: "Commentaire & Rédaction" },
+  { id: "failed", label: "Erreurs à revoir" },
   { id: "recitation", label: "Réciter 10×10" },
   { id: "blank_page", label: "Page Blanche" },
   { id: "saboteur", label: "Trouver l'Erreur" },
@@ -243,6 +246,7 @@ function WorkshopsPanelScoped({
   onError,
 }: WorkshopsPanelProps) {
   const [subTab, setSubTabState] = useState<ActiveSubWorkshop>(() => readStoredSubTab(themeId));
+  const [fcManageOpen, setFcManageOpen] = useState(false);
   const [difficultyLevel, setDifficultyLevelState] = useState<number>(() =>
     readStoredDifficulty(themeId),
   );
@@ -1129,7 +1133,7 @@ function WorkshopsPanelScoped({
             onClick={() => setSubTab("flashcards")}
           >
             <Layers size={14} strokeWidth={1.75} aria-hidden="true" />
-            Flashcards FSRS ({cards.length})
+            Cartes mémoire ({cards.length})
             {runningKeys.has(fcTaskKey) && (
               <span className={styles.livePulseDot} aria-label="Génération en cours" />
             )}
@@ -1142,7 +1146,7 @@ function WorkshopsPanelScoped({
             onClick={() => setSubTab("quiz")}
           >
             <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
-            Quiz 5x5 & Examen
+            Quiz
             {runningKeys.has(quizTaskKey) && (
               <span className={styles.livePulseDot} aria-label="Génération en cours" />
             )}
@@ -1157,48 +1161,14 @@ function WorkshopsPanelScoped({
             <Sigma size={14} strokeWidth={1.75} aria-hidden="true" />
             Exercices
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "methodo"}
-            className={`${styles.tabBtn} ${subTab === "methodo" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("methodo")}
-          >
-            <Compass size={14} strokeWidth={1.75} aria-hidden="true" />
-            Méthodo
-            {runningKeys.has(`methodo:cards:${themeId}`) && (
-              <span className={styles.livePulseDot} aria-label="Génération en cours" />
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "commentary"}
-            className={`${styles.tabBtn} ${subTab === "commentary" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("commentary")}
-          >
-            <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
-            Commentaire &amp; Rédaction
-            {(runningKeys.has(taskKeys.commentaryTopics(themeId)) ||
-              runningKeys.has(taskKeys.commentarySession(themeId))) && (
-              <span className={styles.livePulseDot} aria-label="Génération en cours" />
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "failed"}
-            className={`${styles.tabBtn} ${subTab === "failed" ? styles.tabBtnActive : ""}`}
-            onClick={() => setSubTab("failed")}
-          >
-            <AlertOctagon size={14} strokeWidth={1.75} aria-hidden="true" />
-            Ratées ({failedItems.length})
-          </button>
 
           <div className={wStyles.labsMenuWrap}>
             {(() => {
-              const activeLab = ACTIVE_LAB_SUBTABS.find((l) => l.id === subTab);
-              const anyLabBusy =
+              const activeOther = OTHER_WORKSHOP_SUBTABS.find((l) => l.id === subTab);
+              const anyOtherBusy =
+                runningKeys.has(`methodo:cards:${themeId}`) ||
+                runningKeys.has(taskKeys.commentaryTopics(themeId)) ||
+                runningKeys.has(taskKeys.commentarySession(themeId)) ||
                 runningKeys.has(taskKeys.blankPage(themeId)) ||
                 runningKeys.has(taskKeys.saboteur(themeId)) ||
                 runningKeys.has(taskKeys.drill(themeId));
@@ -1208,18 +1178,45 @@ function WorkshopsPanelScoped({
                     type="button"
                     aria-expanded={labsMenuOpen}
                     aria-haspopup="menu"
-                    className={`${styles.tabBtn} ${activeLab ? styles.tabBtnActive : ""}`}
+                    className={`${styles.tabBtn} ${activeOther ? styles.tabBtnActive : ""}`}
                     onClick={() => setLabsMenuOpen((prev) => !prev)}
                   >
                     <Brain size={14} strokeWidth={1.75} aria-hidden="true" />
-                    {activeLab ? activeLab.label : "Labos actifs"}
-                    {anyLabBusy && (
-                      <span className={styles.livePulseDot} aria-label="Labo en cours" />
+                    {activeOther ? activeOther.label : "Autres ateliers"}
+                    {anyOtherBusy && (
+                      <span className={styles.livePulseDot} aria-label="Atelier en cours" />
                     )}
                     <ChevronDown size={13} aria-hidden="true" />
                   </button>
                   {labsMenuOpen && (
-                    <div className={wStyles.labsMenuDropdown} role="menu" aria-label="Labos actifs">
+                    <div className={wStyles.labsMenuDropdown} role="menu" aria-label="Autres ateliers">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${wStyles.labsMenuItem} ${subTab === "methodo" ? wStyles.labsMenuItemActive : ""}`}
+                        onClick={() => setSubTab("methodo")}
+                      >
+                        <Compass size={14} aria-hidden="true" />
+                        <span>Méthodo</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${wStyles.labsMenuItem} ${subTab === "commentary" ? wStyles.labsMenuItemActive : ""}`}
+                        onClick={() => setSubTab("commentary")}
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        <span>Commentaire &amp; Rédaction</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${wStyles.labsMenuItem} ${subTab === "failed" ? wStyles.labsMenuItemActive : ""}`}
+                        onClick={() => setSubTab("failed")}
+                      >
+                        <AlertOctagon size={14} aria-hidden="true" />
+                        <span>Erreurs à revoir ({failedItems.length})</span>
+                      </button>
                       <button
                         type="button"
                         role="menuitem"
@@ -1264,19 +1261,18 @@ function WorkshopsPanelScoped({
           </div>
         </div>
 
-        {(subTab === "flashcards" || subTab === "quiz") && (
+        {subTab === "quiz" && (
           <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
             <select
               className={styles.selectInput}
               style={{ width: "auto", padding: "0.4rem 0.7rem", fontSize: "0.83rem" }}
               value={targetCount}
               onChange={(e) => setTargetCount(Number(e.target.value))}
-              aria-label="Nombre d'éléments à générer (par vagues de 5)"
-              title="Générés progressivement par vagues de 5 (max 30)"
+              aria-label="Nombre de questions à générer"
             >
               {WORKSHOP_COUNT_OPTIONS.map((n) => (
                 <option key={n} value={n}>
-                  {n} {subTab === "quiz" ? "questions" : "cartes"} (5×{n / 5})
+                  {n} questions
                 </option>
               ))}
             </select>
@@ -1293,158 +1289,116 @@ function WorkshopsPanelScoped({
 
       {subTab === "flashcards" && (
         <div className={wStyles.workshopStageFill}>
-          <div className={wStyles.workshopActionStrip}>
-            <div className={styles.topbarActions}>
-              <button
-                type="button"
-                className={`${styles.btnPrimary} tabular-nums`}
-                onClick={() => void generateFlashcards5x5()}
-                disabled={fcLoading || isOffline}
-                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
-              >
-                <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-                {fcLoading ? fcProgressLabel : `Nouveau set (+${targetCount} cartes)`}
-              </button>
-              <button
-                type="button"
-                className={styles.btnSecondary}
-                onClick={() => setManualCardEditor((m) => (m === "create" ? null : "create"))}
-                title="Créer une flashcard FSRS manuellement (100 % hors-ligne)"
-              >
-                <Plus size={14} strokeWidth={1.9} aria-hidden="true" />
-                Carte manuelle
-              </button>
-              {activeCard && (
-                <button
-                  type="button"
-                  className={styles.btnSecondary}
-                  onClick={() => setManualCardEditor((m) => (m === "edit" ? null : "edit"))}
-                  title="Modifier le recto et le verso de cette carte (100 % hors-ligne)"
-                >
-                  <Pencil size={13} strokeWidth={1.9} aria-hidden="true" />
-                  Modifier
-                </button>
-              )}
-              <button
-                type="button"
-                className={styles.btnSecondary}
-                onClick={() => setFocusModalMode("flashcards")}
-                disabled={fcLoading || isOffline}
-                title={isOffline ? OFFLINE_DISABLED_REASON : "Cibler une partie précise du cours avec un prompt ou 10 suggestions automatiques"}
-              >
-                <Target size={14} strokeWidth={1.9} aria-hidden="true" />
-                Cibler une partie…
-              </button>
-              {focusPrompt.trim() && (
-                <span className={styles.modeChip} title={focusPrompt}>
-                  Cible : {focusPrompt.trim().slice(0, 36)}
-                  {focusPrompt.trim().length > 36 ? "…" : ""}
+          {cards.length > 0 && (
+            <div
+              className={wStyles.workshopActionStrip}
+              style={{ justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                {cardSets.length > 0 && (
+                  <select
+                    className={styles.selectInput}
+                    style={{ width: "auto", maxWidth: "260px", padding: "0.34rem 0.65rem", fontSize: "0.82rem" }}
+                    value={fcSetFilter}
+                    onChange={(e) => selectFlashcardSet(e.target.value)}
+                    aria-label="Choisir un paquet de cartes mémoire"
+                  >
+                    <option value="all">Toutes les cartes ({cards.length})</option>
+                    {cardSets.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label} ({s.card_count ?? 0})
+                      </option>
+                    ))}
+                    {legacyCardCount > 0 && (
+                      <option value="legacy">Cartes précédentes ({legacyCardCount})</option>
+                    )}
+                  </select>
+                )}
+
+                <div className={styles.tripleViewTabs} role="group" aria-label="Filtrer les cartes">
                   <button
                     type="button"
-                    onClick={() => setFocusPrompt("")}
-                    aria-label="Retirer le ciblage"
-                    style={{
-                      background: "transparent",
-                      border: "none",
-                      color: "inherit",
-                      cursor: "pointer",
-                      padding: 0,
-                      display: "inline-flex",
+                    className={`${styles.tabBtn} ${fcFilterMode === "due" ? styles.tabBtnActive : ""}`}
+                    onClick={() => {
+                      setFcFilterMode("due");
+                      setFcSetFilter("all");
+                      setCardIndex(0);
+                      setFlipped(false);
                     }}
                   >
-                    <X size={12} />
+                    À réviser ({dueCards.length})
                   </button>
-                </span>
-              )}
-              {activeCard && (
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  onClick={() =>
-                    setPendingConfirm({
-                      title: "Supprimer cette flashcard ?",
-                      detail: "Cette carte sera définitivement retirée de ton paquet de révision.",
-                      confirmLabel: "Supprimer la carte",
-                      onConfirm: deleteCurrentFlashcard,
-                    })
-                  }
-                  title="Supprimer cette flashcard"
-                >
-                  <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
-                  Enlever cette carte
-                </button>
-              )}
-              {cards.length > 0 && (
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  style={{ marginLeft: "0.75rem" }}
-                  onClick={() =>
-                    setPendingConfirm({
-                      title: `Supprimer les ${cards.length} flashcards ?`,
-                      detail:
-                        "Toutes les cartes FSRS et leur progression sur ce thème seront supprimées définitivement.",
-                      confirmLabel: `Supprimer les ${cards.length} cartes`,
-                      onConfirm: clearAllFlashcards,
-                    })
-                  }
-                  title="Supprimer toutes les flashcards de ce thème"
-                >
-                  <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
-                  Tout vider ({cards.length})
-                </button>
-              )}
-            </div>
-            {cards.length > 0 && (
-              <div className={styles.tripleViewTabs} role="group" aria-label="Filtre des flashcards FSRS">
-                <button
-                  type="button"
-                  className={`${styles.tabBtn} ${fcFilterMode === "due" ? styles.tabBtnActive : ""}`}
-                  title="Révision espacée commune à tous les sets"
-                  onClick={() => {
-                    setFcFilterMode("due");
-                    setFcSetFilter("all");
-                    setCardIndex(0);
-                    setFlipped(false);
-                  }}
-                >
-                  À réviser ({dueCards.length})
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.tabBtn} ${fcFilterMode === "all" ? styles.tabBtnActive : ""}`}
-                  onClick={() => {
-                    setFcFilterMode("all");
-                    setCardIndex(0);
-                    setFlipped(false);
-                  }}
-                >
-                  {fcSetFilter === "all" ? `Toutes (${cards.length})` : `Ce set (${setScopedCards.length})`}
-                </button>
+                  <button
+                    type="button"
+                    className={`${styles.tabBtn} ${fcFilterMode === "all" ? styles.tabBtnActive : ""}`}
+                    onClick={() => {
+                      setFcFilterMode("all");
+                      setCardIndex(0);
+                      setFlipped(false);
+                    }}
+                  >
+                    {fcSetFilter === "all" ? `Toutes (${cards.length})` : `Ce paquet (${setScopedCards.length})`}
+                  </button>
+                </div>
               </div>
-            )}
-            {cardSets.length > 0 && (
-              <GenerationHistoryPicker
-                title="Sets de flashcards"
-                items={[
-                  { id: "all", label: "Toutes les cartes", meta: `${cards.length} cartes`, deletable: false },
-                  ...cardSets.map((s) => ({
-                    id: s.id,
-                    label: s.label,
-                    meta: [formatHistoryDate(s.created_at), `${s.card_count ?? 0} cartes`, s.difficulty_tier?.toUpperCase() ?? ""]
-                      .filter(Boolean)
-                      .join(" · "),
-                  })),
-                  ...(legacyCardCount > 0
-                    ? [{ id: "legacy", label: "Cartes précédentes", meta: `${legacyCardCount} cartes`, deletable: false }]
-                    : []),
-                ]}
-                activeId={fcSetFilter}
-                onSelect={selectFlashcardSet}
-                onDelete={(id) => void deleteFlashcardSet(id)}
-              />
-            )}
-          </div>
+
+              <button
+                type="button"
+                className={fcManageOpen ? styles.btnPrimary : styles.btnSecondary}
+                style={{ padding: "0.36rem 0.72rem", fontSize: "0.82rem" }}
+                onClick={() => setFcManageOpen((prev) => !prev)}
+                aria-expanded={fcManageOpen}
+              >
+                <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                {fcLoading ? fcProgressLabel : "Créer / Gérer"}
+              </button>
+            </div>
+          )}
+
+          {fcManageOpen && (
+            <FlashcardsManageDrawer
+              themeId={themeId}
+              targetCount={targetCount}
+              countOptions={WORKSHOP_COUNT_OPTIONS}
+              difficultyLevel={difficultyLevel}
+              focusPrompt={focusPrompt}
+              fcLoading={fcLoading}
+              fcProgressLabel={fcProgressLabel}
+              isOffline={isOffline}
+              totalCards={cards.length}
+              cardSets={cardSets}
+              activeSetFilter={fcSetFilter}
+              formatHistoryDate={formatHistoryDate}
+              onChangeTargetCount={setTargetCount}
+              onChangeDifficulty={setDifficultyLevel}
+              onClearFocusPrompt={() => setFocusPrompt("")}
+              onOpenFocusModal={() => setFocusModalMode("flashcards")}
+              onGenerateNewSet={() => void generateFlashcards5x5()}
+              onToggleManualCard={() => setManualCardEditor((m) => (m === "create" ? null : "create"))}
+              onSelectSet={(id) => {
+                selectFlashcardSet(id);
+                setFcManageOpen(false);
+              }}
+              onRequestDeleteSet={(set) =>
+                setPendingConfirm({
+                  title: `Supprimer le paquet « ${set.label} » ?`,
+                  detail: "Les cartes de ce paquet seront définitivement supprimées.",
+                  confirmLabel: "Supprimer le paquet",
+                  onConfirm: () => deleteFlashcardSet(set.id),
+                })
+              }
+              onRequestClearAll={() =>
+                setPendingConfirm({
+                  title: `Supprimer les ${cards.length} cartes mémoire ?`,
+                  detail:
+                    "Toutes les cartes et leur progression sur ce chapitre seront supprimées définitivement.",
+                  confirmLabel: `Supprimer les ${cards.length} cartes`,
+                  onConfirm: clearAllFlashcards,
+                })
+              }
+              onClose={() => setFcManageOpen(false)}
+            />
+          )}
 
           {manualCardEditor && (
             <ManualFlashcardDrawer
@@ -1479,6 +1433,14 @@ function WorkshopsPanelScoped({
               onRate={(rating) => void rateCurrentFlashcard(rating)}
               onCardPatched={handleFlashcardPatched}
               onEditCard={() => setManualCardEditor((m) => (m === "edit" ? null : "edit"))}
+              onDeleteCard={() =>
+                setPendingConfirm({
+                  title: "Supprimer cette carte mémoire ?",
+                  detail: "Cette carte sera définitivement retirée de ton paquet de révision.",
+                  confirmLabel: "Supprimer la carte",
+                  onConfirm: deleteCurrentFlashcard,
+                })
+              }
               onError={onError}
             />
           ) : cards.length > 0 && fcFilterMode === "due" ? (
@@ -1487,9 +1449,9 @@ function WorkshopsPanelScoped({
               title="Session du jour terminée — toutes tes cartes dues sont consolidées !"
               message={
                 <>
-                  Tes {cards.length} flashcards de ce thème sont planifiées par FSRS pour tes
-                  prochaines révisions optimales. Tu peux revoir librement tout le paquet ou générer
-                  de nouvelles cartes.
+                  Tes {cards.length} cartes mémoire de ce chapitre sont planifiées pour tes
+                  prochaines révisions. Tu peux revoir librement tout le paquet ou générer de
+                  nouvelles cartes.
                 </>
               }
             >
@@ -1518,9 +1480,9 @@ function WorkshopsPanelScoped({
           ) : (
             <div className={wStyles.emptyWorkshopHero}>
               <Layers size={28} strokeWidth={1.6} aria-hidden="true" />
-              <strong>Aucune flashcard active sur ce thème</strong>
+              <strong>Aucune carte mémoire dans ce chapitre</strong>
               <p style={{ margin: 0, maxWidth: "56ch", color: "var(--ink-secondary)" }}>
-                Lance un premier paquet de 5 flashcards autonomes ou crée une carte FSRS manuellement (disponible hors-ligne).
+                Crée un premier paquet de cartes pour t&apos;entraîner ou ajoute une carte manuelle (disponible hors-ligne).
               </p>
               <div className={styles.topbarActions}>
                 <button
@@ -1531,7 +1493,7 @@ function WorkshopsPanelScoped({
                   title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
                 >
                   <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
-                  {fcLoading ? fcProgressLabel : `Générer ${targetCount} flashcards (5 par 5)`}
+                  {fcLoading ? fcProgressLabel : `Générer ${targetCount} cartes mémoire`}
                 </button>
                 <button
                   type="button"
@@ -1539,7 +1501,7 @@ function WorkshopsPanelScoped({
                   onClick={() => setManualCardEditor("create")}
                 >
                   <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
-                  Créer une carte manuelle
+                  Carte manuelle
                 </button>
               </div>
             </div>
