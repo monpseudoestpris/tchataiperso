@@ -141,7 +141,7 @@ case "${1:-}" in
       esac
     done
     ;;
-  start|restart)
+  start|restart|quick-restart)
     for arg in "$@"; do
       case "$arg" in
         -a|--attach|--attach=true) link_timing=before ;;
@@ -167,6 +167,39 @@ is_registry_unreachable() {
 local_build_images_exist() {
   docker image inspect tchataiperso-clair-api tchataiperso-clair-web tchataiperso-clair-hermes >/dev/null 2>&1
 }
+
+if [[ "${1:-}" == quick-restart ]]; then
+  shift
+  qr_no_build=false
+  qr_services=()
+  for arg in "$@"; do
+    case "$arg" in
+      --no-build|--offline) qr_no_build=true ;;
+      *) qr_services+=("$arg") ;;
+    esac
+  done
+  if [[ ${#qr_services[@]} -eq 0 ]]; then
+    qr_services=(clair-api clair-web)
+  fi
+  if [[ "$qr_no_build" == true ]]; then
+    docker compose "${compose_files[@]}" restart "${qr_services[@]}"
+  else
+    if ! docker compose "${compose_files[@]}" build "${qr_services[@]}"; then
+      if is_registry_unreachable && local_build_images_exist; then
+        echo "⚠️  Mode hors-ligne détecté : reconstruction Docker impossible sans réseau." >&2
+        echo "   Redémarrage des services ciblés sans rebuild." >&2
+        docker compose "${compose_files[@]}" restart "${qr_services[@]}"
+        print_site_link
+        exit 0
+      else
+        exit 1
+      fi
+    fi
+    docker compose "${compose_files[@]}" up -d --no-build --no-deps --force-recreate --wait "${qr_services[@]}"
+  fi
+  print_site_link
+  exit 0
+fi
 
 if [[ "${1:-}" == up ]]; then
   wants_build=false

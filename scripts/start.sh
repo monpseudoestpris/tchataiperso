@@ -12,6 +12,8 @@ Modes :
   (aucun)        Démarre l'application en production (Docker, arrière-plan)
   dev            Démarre en mode développement avec hot-reload (même BDD/uploads que la prod)
   local          Démarre API + Web en local sans conteneurs (via scripts/dev.sh)
+  restart [svc]  Reconstruit et redémarre uniquement le(s) service(s) ciblé(s) sans tout relancer
+                 (défaut : clair-api clair-web ; alias acceptés : web, api, hermes, db, searxng)
   stop           Arrête les services sans supprimer les données
   logs [svc]     Suit les logs en direct (ex: logs clair-api)
   status         Affiche l'état des services
@@ -29,6 +31,10 @@ Exemples :
   ./scripts/start.sh --lan
   ./scripts/start.sh dev
   ./scripts/start.sh dev --lan
+  ./scripts/start.sh restart              # Reconstruit et redémarre clair-api + clair-web
+  ./scripts/start.sh restart web          # Reconstruit et redémarre uniquement clair-web
+  ./scripts/start.sh restart api          # Reconstruit et redémarre uniquement clair-api
+  ./scripts/start.sh restart --no-build   # Redémarre clair-api + clair-web sans rebuild
   ./scripts/start.sh stop
 EOF
 }
@@ -50,7 +56,7 @@ for arg in "$@"; do
     --offline|--no-build)
       no_build=true
       ;;
-    prod|dev|local|stop|logs|status)
+    prod|dev|local|restart|stop|logs|status)
       if [[ "$mode" != "prod" && "$mode" != "$arg" ]]; then
         echo "Erreur : plusieurs modes spécifiés ($mode et $arg)." >&2
         usage >&2
@@ -79,6 +85,27 @@ case "$mode" in
     ;;
   local)
     exec "$repo_dir/scripts/dev.sh" ${lan_flag[@]+"${lan_flag[@]}"} ${extra_args[@]+"${extra_args[@]}"}
+    ;;
+  restart)
+    restart_services=()
+    for target in ${extra_args[@]+"${extra_args[@]}"}; do
+      case "$target" in
+        web|front|frontend|clair-web) restart_services+=(clair-web) ;;
+        api|back|backend|clair-api) restart_services+=(clair-api) ;;
+        hermes|clair-hermes) restart_services+=(clair-hermes) ;;
+        db|postgres|clair-db) restart_services+=(clair-db) ;;
+        searxng|clair-searxng) restart_services+=(clair-searxng) ;;
+        caddy|clair-caddy) restart_services+=(clair-caddy) ;;
+        *) restart_services+=("$target") ;;
+      esac
+    done
+    if [[ ${#restart_services[@]} -eq 0 ]]; then
+      restart_services=(clair-api clair-web)
+    fi
+    if [[ "$no_build" == true ]]; then
+      exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} quick-restart --no-build "${restart_services[@]}"
+    fi
+    exec "$repo_dir/scripts/compose.sh" ${lan_flag[@]+"${lan_flag[@]}"} quick-restart "${restart_services[@]}"
     ;;
   stop)
     if [[ -x "$repo_dir/scripts/backup.sh" ]]; then
