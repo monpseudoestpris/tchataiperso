@@ -8,8 +8,13 @@ import {
   searchUnifiedFinanceGlossary,
 } from "@/lib/finance-glossary";
 
-export function FinanceHelpGlossaryPanel() {
-  const [query, setQuery] = useState("");
+export function FinanceHelpGlossaryPanel({ initialQuery = "" }: { initialQuery?: string } = {}) {
+  const [query, setQuery] = useState(initialQuery);
+  const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
+  if (initialQuery !== prevInitialQuery) {
+    setPrevInitialQuery(initialQuery);
+    setQuery(initialQuery);
+  }
   const [category, setCategory] = useState("all");
 
   const categories = useMemo(() => {

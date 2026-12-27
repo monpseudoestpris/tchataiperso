@@ -5,7 +5,7 @@ import { FinanceAiHistoryPanel } from "@/components/finance-ai-history-panel";
 import { FinanceConfirmDeleteButton } from "@/components/finance-confirm-delete-button";
 import { FinanceCustomIndicatorModal } from "@/components/finance-custom-indicator-modal";
 import { FinanceDebugPanel } from "@/components/finance-debug-panel";
-import { FinanceDossierPanel } from "@/components/finance-dossier-panel";
+import { FinanceDossierPanel, type DossierSubTab } from "@/components/finance-dossier-panel";
 import { FinanceEufundBrowser } from "@/components/finance-eufund-browser";
 import { FinanceExpertsPanel } from "@/components/finance-experts-panel";
 import { FinanceFullscreenTickerSwitcher } from "@/components/finance-fullscreen-ticker-switcher";
@@ -13,6 +13,22 @@ import {
   FinanceGlobalTickerSearch,
   FinanceHeaderSyncPill,
 } from "@/components/finance-global-ticker-search";
+import { FinanceHeaderToolsMenu } from "@/components/finance-header-tools-menu";
+import { FinanceSidebarNav } from "@/components/finance-sidebar-nav";
+import { FinanceStockCompactHeader } from "@/components/finance-stock-compact-header";
+import { FinanceStockQuickFilter } from "@/components/finance-stock-quick-filter";
+import { scrollAndHighlightElement } from "@/lib/finance-jump-highlight";
+import {
+  getFinanceBreadcrumb,
+  loadLastFinanceSymbol,
+  loadLastFinanceTab,
+  loadRecentFinanceTickers,
+  recordRecentFinanceTicker,
+  saveLastFinanceSymbol,
+  saveLastFinanceTab,
+  type RecentFinanceTicker,
+} from "@/lib/finance-nav-prefs";
+import type { OmnisearchAction } from "@/lib/finance-omnisearch";
 import {
   resolveMainTabAfterGlobalTickerSelect,
   resolveMainTabAfterWatchlistSelect,
@@ -72,11 +88,6 @@ import {
   saveCachedPrincipalIndices,
 } from "@/lib/finance-markets-offline-cache";
 import { FinanceThematicReportsPanel } from "@/components/finance-thematic-reports-panel";
-import {
-  formatEarningsCountdown,
-  formatEarningsDateShort,
-  formatEarningsTimingShort,
-} from "@/lib/finance-api";
 import { FinanceScreenerPanel } from "@/components/finance-screener-panel";
 import { FinanceCommoditiesStrip } from "@/components/finance-commodities-strip";
 import { FinanceSyncPanel } from "@/components/finance-sync-panel";
@@ -86,16 +97,14 @@ import { FinanceWatchlistTable } from "@/components/finance-watchlist-table";
 import { loadSavedWatchlistColumns, saveWatchlistColumns } from "@/lib/finance-watchlist-columns";
 import { buildStandaloneStudioHref } from "@/lib/studio-standalone-registry";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
 import { QuitAppButton } from "@/components/quit-app-modal";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
   AlertTriangle,
-  ArrowDownRight,
-  ArrowUpRight,
   Award,
   BarChart3,
-  Briefcase,
   Bug,
   Calendar,
   CalendarDays,
@@ -106,36 +115,33 @@ import {
   ClipboardList,
   Coins,
   Copy,
-  Database,
   ExternalLink,
   FileText,
   Flame,
-  FlaskConical,
   GitCompareArrows,
   Globe2,
   HelpCircle,
   History,
-  LayoutDashboard,
+  Layers,
   LineChart,
   LoaderCircle,
   Maximize2,
   MessageSquarePlus,
   Minimize2,
   Newspaper,
-  PanelLeftClose,
-  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
   Plus,
   RefreshCw,
+  Scale,
   Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   TrendingUp,
   UserCheck,
-  Trophy,
+  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -176,6 +182,7 @@ import {
   type FinanceSyncProgress,
   type FinanceWatchlistMeta,
   type FinancialDashboardData,
+  type FinancialDossier,
   type FinancialStatements,
   type IndexCompositionResponse,
   type IndexConstituent,
@@ -226,6 +233,10 @@ type MainTab = FinanceMainTab;
 
 type ActiveTab =
   | "dossier"
+  | "valuation_scores"
+  | "ratios"
+  | "catalog_508"
+  | "stakeholders"
   | "stock_key"
   | "metrics_us"
   | "valuation"
@@ -467,6 +478,8 @@ export function FinanceModal({
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [data, setData] = useState<FinancialDashboardData | null>(initialData || null);
+  const [activeDossier, setActiveDossier] = useState<FinancialDossier | null>(null);
+  const [recentTickers, setRecentTickers] = useState<RecentFinanceTicker[]>(() => loadRecentFinanceTickers());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mainTab, setMainTab] = useState<MainTab>("fundamentals");
@@ -563,6 +576,7 @@ export function FinanceModal({
   const [editingIndicator, setEditingIndicator] = useState<CustomIndicator | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpGuide, setHelpGuide] = useState<FinanceHelpGuideId>("intrinsic");
+  const [helpGlossaryQuery, setHelpGlossaryQuery] = useState<string>("");
   const [guidesMenuOpen, setGuidesMenuOpen] = useState(false);
   const guidesMenuRef = useRef<HTMLDivElement>(null);
   const [pendingBacktestImport, setPendingBacktestImport] = useState<PendingScreenerBacktestImport | null>(null);
@@ -588,9 +602,10 @@ export function FinanceModal({
     };
   }, [guidesMenuOpen]);
 
-  function openHelpGuide(guide: FinanceHelpGuideId = "intrinsic") {
+  function openHelpGuide(guide: FinanceHelpGuideId = "intrinsic", glossaryQuery = "") {
     setGuidesMenuOpen(false);
     setHelpGuide(guide);
+    setHelpGlossaryQuery(glossaryQuery);
     setHelpOpen(true);
   }
   const [indices, setIndices] = useState<PrincipalIndexInfo[]>([]);
@@ -700,7 +715,9 @@ export function FinanceModal({
     }
   }
 
-  const [portfolioInitialSubView, setPortfolioInitialSubView] = useState<"my_portfolio" | "generator" | undefined>(undefined);
+  const [portfolioInitialSubView, setPortfolioInitialSubView] = useState<
+    "my_portfolio" | "generator" | "architect" | "optimizer" | undefined
+  >(undefined);
 
   const currentOpenSessionKey = isOpen ? `${initialQuery ?? ""}::${initialData?.symbol ?? ""}::${initialMainTab ?? ""}` : null;
   if (currentOpenSessionKey !== prevOpenSessionKey) {
@@ -713,8 +730,13 @@ export function FinanceModal({
         setMainTab(initialMainTab);
       } else if (initialData || (initialQuery || "").trim()) {
         setMainTab("fundamentals");
-      } else if (!data) {
-        setMainTab("search_indices");
+      } else {
+        const savedTab = loadLastFinanceTab() as MainTab | null;
+        if (savedTab && (savedTab !== "fundamentals" && savedTab !== "chart_tech" || data)) {
+          setMainTab(savedTab);
+        } else if (!data) {
+          setMainTab("search_indices");
+        }
       }
     }
   }
@@ -723,8 +745,10 @@ export function FinanceModal({
     if (next === "portfolio_generator") {
       setPortfolioInitialSubView("generator");
       setMainTab("portfolio");
+      saveLastFinanceTab("portfolio");
     } else {
       setMainTab(next);
+      saveLastFinanceTab(next);
     }
     if (next === "chart_tech" && data) {
       void ensureBarsForTab(activeChartTab, data);
@@ -732,6 +756,44 @@ export function FinanceModal({
     window.requestAnimationFrame(() => {
       modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     });
+  }
+
+  function handleOmnisearchAction(action: OmnisearchAction) {
+    if (action.kind === "ticker") {
+      handleGlobalSelectTicker(action.target, action.displayName);
+      return;
+    }
+    if (action.kind === "help_guide") {
+      openHelpGuide(action.guide, action.glossaryQuery || "");
+      return;
+    }
+    if (action.kind === "main_tab") {
+      if (
+        action.subView === "my_portfolio" ||
+        action.subView === "generator" ||
+        action.subView === "architect" ||
+        action.subView === "optimizer"
+      ) {
+        setPortfolioInitialSubView(action.subView);
+      }
+      switchMainTab(action.tab as MainTab);
+      if (action.elementId) {
+        scrollAndHighlightElement(action.elementId, { delayMs: 140 });
+      }
+      return;
+    }
+    if (action.kind === "stock_target") {
+      setMainTab("fundamentals");
+      saveLastFinanceTab("fundamentals");
+      setActiveTab(action.stockTab as ActiveTab);
+      if (action.elementId) {
+        scrollAndHighlightElement(action.elementId, { delayMs: 180 });
+      } else {
+        window.requestAnimationFrame(() => {
+          modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      }
+    }
   }
 
   // Synchronize synchronous state when opening modal or changing initial props
@@ -795,8 +857,9 @@ export function FinanceModal({
     if (targetQuery) {
       void openFetchRef.current.loadDetails(targetQuery);
     } else if (!openFetchRef.current.hasData && initialMainTab !== "screener") {
-      // Default to Air Liquide if no initial query; offline fallback to first local warehouse symbol if absent
-      void openFetchRef.current.loadDetails("Air Liquide", { fallbackToFirstLocal: true });
+      const lastSym = loadLastFinanceSymbol();
+      // Default to last visited symbol or Air Liquide; offline fallback to first local warehouse symbol if absent
+      void openFetchRef.current.loadDetails(lastSym || "Air Liquide", { fallbackToFirstLocal: true });
     }
   }, [isOpen, initialQuery, initialData, initialMainTab]);
 
@@ -1326,6 +1389,20 @@ export function FinanceModal({
         ]);
         if (seq !== tickerRequestSeqRef.current) return;
         setData(dailyRes);
+        const recTarget = (dailyRes.eod_ticker || dailyRes.yahoo_symbol || dailyRes.symbol || q).trim();
+        if (recTarget) {
+          saveLastFinanceSymbol(recTarget);
+          setRecentTickers(
+            recordRecentFinanceTicker({
+              symbol: dailyRes.symbol || recTarget,
+              target: recTarget,
+              name: dailyRes.long_name || dailyRes.short_name || dailyRes.symbol || recTarget,
+              price: dailyRes.price,
+              currency: dailyRes.currency,
+              changePct: dailyRes.change_percent,
+            }),
+          );
+        }
         setDailyBars(dailyRes.eod_bars || []);
         setLoadedDailyRange(widestDaily);
         setIntradayBarsByRange(
@@ -1969,284 +2046,50 @@ export function FinanceModal({
 
   function renderHeroBanner(showTabShortcuts = false) {
     if (!data) return null;
+    void showTabShortcuts;
+    const recInfo = formatAnalystRecommendation(data.financial_stats.analysts.recommendation);
+    const targetListId = heroFollowListId || activeListId;
+    const curSet = new Set(
+      [data.symbol, data.yahoo_symbol, data.eod_ticker]
+        .filter(Boolean)
+        .map(s => String(s).toUpperCase()),
+    );
+    const isFollowedInActive =
+      (!targetListId || targetListId === activeListId) &&
+      watchlist.some(
+        w =>
+          curSet.has(w.symbol.toUpperCase()) ||
+          curSet.has(w.yahoo_symbol.toUpperCase()) ||
+          curSet.has(w.eod_ticker.toUpperCase()),
+      );
     return (
-      <div className="finance-hero-banner">
-        <div className="finance-hero-left">
-          {/* Nom de l'action affichée + tickers */}
-          <div className="finance-hero-identity">
-            <div className="finance-hero-title-row">
-              <h3 className="finance-hero-company-name">
-                {data.long_name || data.short_name || data.symbol}
-              </h3>
-              <div className="finance-hero-tags">
-                <span className="finance-symbol-tag" title="Symbole boursier principal">
-                  {data.symbol}
-                </span>
-                {data.yahoo_symbol && data.yahoo_symbol !== data.symbol && (
-                  <span className="finance-symbol-tag is-alt" title="Ticker Yahoo Finance">
-                    Yahoo: {data.yahoo_symbol}
-                  </span>
-                )}
-                {data.exchange && (
-                  <span className="finance-exchange-tag" title="Place boursière">
-                    {data.exchange}
-                  </span>
-                )}
-                {data.isin && (
-                  <span className="finance-isin-tag" title="Code ISIN">
-                    ISIN: {data.isin}
-                  </span>
-                )}
-                {data.next_earnings && (
-                  <button
-                    type="button"
-                    className="finance-isin-tag"
-                    style={{
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      borderColor: "color-mix(in srgb, var(--accent) 45%, var(--border-subtle))",
-                    }}
-                    title={`Prochaine publication de résultats : ${data.next_earnings.report_date}${data.next_earnings.timing ? ` (${data.next_earnings.timing})` : ""}${data.next_earnings.eps_estimate != null ? ` · BPA est. ${data.next_earnings.eps_estimate.toFixed(2)} ${data.next_earnings.currency}` : ""}`}
-                    onClick={() => {
-                      setMainTab("fundamentals");
-                      setActiveTab("dossier");
-                      window.requestAnimationFrame(() => {
-                        document.getElementById("dossier-calendrier")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                      });
-                    }}
-                  >
-                    <CalendarDays size={12} aria-hidden="true" />
-                    <span>
-                      Résultats : {formatEarningsDateShort(data.next_earnings.report_date)}
-                      {(() => {
-                        const cd = formatEarningsCountdown(data.next_earnings.days_until);
-                        const tm = formatEarningsTimingShort(data.next_earnings.timing_code);
-                        const parts = [cd, tm].filter(Boolean);
-                        return parts.length > 0 ? ` (${parts.join(" · ")})` : "";
-                      })()}
-                    </span>
-                  </button>
-                )}
-                {(() => {
-                  const targetListId = heroFollowListId || activeListId;
-                  const isFollowedInActive =
-                    (!targetListId || targetListId === activeListId) &&
-                    watchlist.some(w => {
-                      const curSet = new Set(
-                        [data.symbol, data.yahoo_symbol, data.eod_ticker]
-                          .filter(Boolean)
-                          .map(s => String(s).toUpperCase()),
-                      );
-                      return (
-                        curSet.has(w.symbol.toUpperCase()) ||
-                        curSet.has(w.yahoo_symbol.toUpperCase()) ||
-                        curSet.has(w.eod_ticker.toUpperCase())
-                      );
-                    });
-                  return (
-                    <span className="finance-hero-follow-group">
-                      {watchlists.length > 1 && (
-                        <select
-                          className="finance-hero-follow-select"
-                          value={targetListId || ""}
-                          onChange={e => setHeroFollowListId(e.target.value)}
-                          aria-label="Choisir la liste cible"
-                          title="Liste dans laquelle ajouter l'action"
-                        >
-                          {watchlists.map(wl => (
-                            <option key={wl.id} value={wl.id}>
-                              {wl.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <button
-                        type="button"
-                        className={`finance-hero-follow-btn ${isFollowedInActive ? "is-followed" : ""}`}
-                        onClick={() => void handleHeroFollowCurrent()}
-                        disabled={heroFollowBusy}
-                        title={
-                          isFollowedInActive
-                            ? "Action déjà suivie dans cette liste"
-                            : "Ajouter cette action à la liste de suivi"
-                        }
-                      >
-                        {heroFollowBusy ? (
-                          <LoaderCircle size={13} className="spin" />
-                        ) : isFollowedInActive ? (
-                          <Check size={13} />
-                        ) : (
-                          <Plus size={13} />
-                        )}
-                        <span>{isFollowedInActive ? "Suivie" : "Suivre"}</span>
-                      </button>
-                    </span>
-                  );
-                })()}
-                <button
-                  type="button"
-                  className="finance-hero-follow-btn"
-                  onClick={() => void handleFullReloadSymbol()}
-                  disabled={fullReloading || isOffline}
-                  title={
-                    isOffline
-                      ? OFFLINE_DISABLED_REASON
-                      : "Tout recharger pour ce titre (cours, fondamentaux, valorisations intrinsèques, scores et historique)"
-                  }
-                  aria-label="Tout recharger pour ce titre"
-                >
-                  <RefreshCw size={13} className={fullReloading ? "spin" : ""} />
-                  <span>{fullReloading ? "Rechargement…" : "Tout recharger"}</span>
-                </button>
-              </div>
-            </div>
-            {data.short_name && data.long_name && data.short_name !== data.long_name && (
-              <p className="finance-hero-company-sub">{data.short_name}</p>
-            )}
-          </div>
-
-          <div className="finance-price-row">
-            <span className="finance-hero-price">
-              {data.price != null ? data.price.toFixed(2) : "N/A"}{" "}
-              <small className="finance-hero-curr">{data.currency}</small>
-            </span>
-            {data.change_percent != null && (
-              <span
-                className={`finance-hero-change ${data.change_percent >= 0 ? "is-up" : "is-down"}`}
-              >
-                {data.change_percent >= 0 ? (
-                  <ArrowUpRight size={18} />
-                ) : (
-                  <ArrowDownRight size={18} />
-                )}
-                <span>
-                  {data.change ? `${data.change >= 0 ? "+" : ""}${data.change.toFixed(2)} ` : ""}
-                  ({data.change_percent >= 0 ? "+" : ""}
-                  {data.change_percent.toFixed(2)}%)
-                </span>
-              </span>
-            )}
-          </div>
-          <div className="finance-hero-sub-stats">
-            <span>
-              Ouv. : <strong>{data.open != null ? data.open.toFixed(2) : "-"}</strong>
-            </span>
-            <span>·</span>
-            <span>
-              Haut : <strong>{data.high != null ? data.high.toFixed(2) : "-"}</strong>
-            </span>
-            <span>·</span>
-            <span>
-              Bas : <strong>{data.low != null ? data.low.toFixed(2) : "-"}</strong>
-            </span>
-            <span>·</span>
-            <span>
-              Volume :{" "}
-              <strong>
-                {data.volume != null ? data.volume.toLocaleString("fr-FR") : "-"}
-              </strong>
-            </span>
-            <span>·</span>
-            <span>
-              Clôt. veille :{" "}
-              <strong>
-                {data.previous_close != null ? data.previous_close.toFixed(2) : "-"}
-              </strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="finance-hero-right">
-          {(() => {
-            const recInfo = formatAnalystRecommendation(data.financial_stats.analysts.recommendation);
-            const rawTarget = data.financial_stats.analysts.target_mean;
-            const hasValidTarget = rawTarget && rawTarget !== "N/A" && rawTarget.trim() !== "";
-            const hasOpinions = !!data.financial_stats.analysts.opinions_count;
-            const isNonEquityInstrument =
-              /\.(FOREX|INDX|CC)$/i.test(data.eod_ticker || data.symbol || "") ||
-              data.exchange === "FOREX" ||
-              data.exchange === "INDX";
-            if (isNonEquityInstrument && !hasOpinions && !hasValidTarget && recInfo.tone === "neutral") {
-              return (
-                <div className="finance-analyst-badge-hero">
-                  <div className="finance-analyst-hero-header">
-                    <span className="finance-analyst-hero-label">Couverture Marché</span>
-                  </div>
-                  <div className="finance-analyst-hero-body">
-                    <span className="finance-rec-pill tone-neutral">
-                      {data.exchange === "INDX" ? "Indice" : "Marché Spot"}
-                    </span>
-                    <span className="finance-analyst-hero-no-target">
-                      Hors couverture analystes actions
-                    </span>
-                  </div>
-                </div>
-              );
-            }
-            return (
-              <div className="finance-analyst-badge-hero">
-                <div className="finance-analyst-hero-header">
-                  <span className="finance-analyst-hero-label">Consensus Analystes</span>
-                  {hasOpinions && (
-                    <span className="finance-analyst-hero-count">
-                      ({data.financial_stats.analysts.opinions_count} avis)
-                    </span>
-                  )}
-                </div>
-                <div className="finance-analyst-hero-body">
-                  <span className={`finance-rec-pill tone-${recInfo.tone}`}>
-                    {recInfo.label}
-                  </span>
-                  {hasValidTarget ? (
-                    <div className="finance-analyst-hero-target-wrap">
-                      <span className="finance-analyst-hero-target">
-                        Obj. moyen : <strong>{data.financial_stats.analysts.target_mean} {data.currency}</strong>
-                      </span>
-                      {data.financial_stats.analysts.upside_potential_pct != null && (
-                        <span
-                          className={`finance-upside-chip ${
-                            data.financial_stats.analysts.upside_potential_pct >= 0 ? "is-up" : "is-down"
-                          }`}
-                        >
-                          {data.financial_stats.analysts.upside_potential_pct >= 0 ? "+" : ""}
-                          {data.financial_stats.analysts.upside_potential_pct.toFixed(1)}%
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="finance-analyst-hero-no-target">Objectif non renseigné</span>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
-
-          {showTabShortcuts && (
-            <div className="finance-hero-tab-shortcuts">
-              <button
-                type="button"
-                className="finance-hero-shortcut-btn"
-                onClick={() => switchMainTab("fundamentals")}
-              >
-                <ClipboardList size={13} />
-                <span>Fondamentaux &amp; Ratios</span>
-                <ChevronRight size={13} />
-              </button>
-              <button
-                type="button"
-                className="finance-hero-shortcut-btn is-primary"
-                onClick={() => switchMainTab("chart_tech")}
-              >
-                <LineChart size={13} />
-                <span>Cours &amp; Indicateurs techniques</span>
-                <ChevronRight size={13} />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      <FinanceStockCompactHeader
+        data={data}
+        activeMode={
+          mainTab === "chart_tech"
+            ? "chart_tech"
+            : mainTab === "fundamentals"
+              ? "fundamentals"
+              : null
+        }
+        onSwitchMode={mode => switchMainTab(mode)}
+        recInfo={recInfo}
+        watchlists={watchlists}
+        targetListId={targetListId}
+        isFollowed={isFollowedInActive}
+        followBusy={heroFollowBusy}
+        onChangeTargetList={setHeroFollowListId}
+        onFollowCurrent={() => void handleHeroFollowCurrent()}
+        fullReloading={fullReloading}
+        isOffline={isOffline}
+        onFullReload={() => void handleFullReloadSymbol()}
+        onOpenNextEarnings={() => {
+          if (!data.next_earnings) return;
+          setMainTab("fundamentals");
+          setActiveTab("stakeholders");
+          scrollAndHighlightElement("dossier-calendrier", { delayMs: 180 });
+        }}
+      />
     );
   }
 
@@ -2266,24 +2109,30 @@ export function FinanceModal({
         onClick={e => e.stopPropagation()}
         aria-label="Tableau de bord financier & Courbe de cours"
       >
-        {/* Header */}
+        {/* Header épuré : Fil d'Ariane + Omnisearch centrale + Synchro / Listes / Aide / ⋯ Outils */}
         <div className="finance-modal-header">
           <div className="finance-modal-header-top">
             <div className="finance-modal-title-wrap">
               <span className="finance-modal-badge-icon">
-                <LineChart size={20} />
+                <LineChart size={18} />
               </span>
-              <div>
-                <div className="finance-modal-title-row">
-                  <h2>{data?.short_name || "Analyse Boursière"}</h2>
-                  {data?.symbol && <span className="finance-symbol-tag">{data.symbol}</span>}
-                </div>
-                <p className="finance-modal-sub">
-                  {data?.long_name
-                    ? `${data.long_name} · Marché : ${data.exchange}${data.isin ? ` · ISIN : ${data.isin}` : ""}`
-                    : "Cours de bourse en temps réel & données financières complètes"}
-                </p>
-              </div>
+              <nav className="finance-header-breadcrumb" aria-label="Fil d'Ariane Finance">
+                {getFinanceBreadcrumb(mainTab, data?.symbol || null).map((crumb, idx, arr) => {
+                  const isLast = idx === arr.length - 1;
+                  return (
+                    <span key={`${crumb}-${idx}`} className="finance-header-breadcrumb-crumb">
+                      {idx > 0 && (
+                        <ChevronRight size={13} className="finance-header-breadcrumb-sep" aria-hidden="true" />
+                      )}
+                      {isLast ? (
+                        <span className="finance-header-breadcrumb-current">{crumb}</span>
+                      ) : (
+                        <span>{crumb}</span>
+                      )}
+                    </span>
+                  );
+                })}
+              </nav>
             </div>
 
             <FinanceGlobalTickerSearch
@@ -2292,14 +2141,29 @@ export function FinanceModal({
               currentEodTicker={data?.eod_ticker}
               currentYahooSymbol={data?.yahoo_symbol}
               watchlist={watchlist}
+              recentTickers={recentTickers}
+              activeData={data}
+              activeDossier={
+                activeDossier &&
+                data &&
+                (activeDossier.symbol.toUpperCase() === data.symbol.toUpperCase() ||
+                  activeDossier.symbol.toUpperCase() === (data.eod_ticker || "").toUpperCase())
+                  ? activeDossier
+                  : null
+              }
               tickerSyncStatus={tickerSyncStatus}
               isFetchingDetails={loading}
               onSelectTicker={handleGlobalSelectTicker}
+              onOmnisearchAction={handleOmnisearchAction}
             />
 
             <div className="finance-modal-header-actions">
-              <OfflineModeToggle variant="compact" />
-              <QuitAppButton variant="compact" />
+              {isOffline && (
+                <span className="finance-offline-header-pill" title="Mode Hors-Ligne actif (données locales uniquement)">
+                  <WifiOff size={12} aria-hidden="true" />
+                  <span>Hors-ligne</span>
+                </span>
+              )}
               <FinanceHeaderSyncPill
                 syncProgress={syncProgress}
                 tickerSyncStatus={tickerSyncStatus}
@@ -2319,7 +2183,6 @@ export function FinanceModal({
                 {watchlistSidebarOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
                 <span>Listes ({watchlist.length})</span>
               </button>
-              <FinanceThemeSwitcher />
               <div className="finance-guides-menu-wrap" ref={guidesMenuRef}>
                 <button
                   type="button"
@@ -2459,30 +2322,30 @@ export function FinanceModal({
                   </div>
                 )}
               </div>
-              {!standalone && (
-                <>
-                  <a
-                    href={buildStandaloneStudioHref("finance", {
-                      symbol: data?.symbol || query || null,
-                      tab: mainTab,
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="finance-help-btn"
-                    title="Ouvrir Marchés Financiers dans un nouvel onglet indépendant"
-                    aria-label="Ouvrir Marchés Financiers dans un nouvel onglet"
-                  >
-                    <ExternalLink size={14} />
-                    <span>Onglet</span>
-                  </a>
-                  <StudioFullscreenButton
-                    isFullscreen={isModalFullscreen}
-                    onToggle={toggleModalFullscreen}
-                    className="finance-modal-close-btn"
-                    size={17}
-                  />
-                </>
-              )}
+              <AiPremiumToggle scope="finance" compact />
+              <FinanceHeaderToolsMenu
+                themeControl={<FinanceThemeSwitcher />}
+                offlineControl={<OfflineModeToggle variant="compact" />}
+                quitControl={<QuitAppButton variant="compact" />}
+                standaloneHref={
+                  !standalone
+                    ? buildStandaloneStudioHref("finance", {
+                        symbol: data?.symbol || query || null,
+                        tab: mainTab,
+                      })
+                    : null
+                }
+                fullscreenControl={
+                  !standalone ? (
+                    <StudioFullscreenButton
+                      isFullscreen={isModalFullscreen}
+                      onToggle={toggleModalFullscreen}
+                      className="finance-modal-close-btn"
+                      size={16}
+                    />
+                  ) : undefined
+                }
+              />
               <button
                 type="button"
                 className="finance-modal-close-btn"
@@ -2505,196 +2368,29 @@ export function FinanceModal({
             aria-label="Sections principales Finances"
             data-collapsed={navCollapsed ? "true" : "false"}
           >
-            <div className="finance-nav-top-row">
-              {!navCollapsed && (
-                <span className="finance-nav-brand-label">Navigation</span>
-              )}
-              <button
-                type="button"
-                className="finance-nav-collapse-btn"
-                onClick={toggleNavCollapsed}
-                aria-label={navCollapsed ? "Déployer le menu Finances" : "Réduire le menu Finances"}
-                title={navCollapsed ? "Déployer le menu" : "Réduire le menu"}
-              >
-                {navCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-              </button>
-            </div>
-
-            <div className="finance-nav-group">
-              {!navCollapsed && <span className="finance-nav-group-label">Marchés</span>}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "search_indices"}
-                className={`finance-main-tab-btn ${mainTab === "search_indices" ? "active" : ""}`}
-                onClick={() => switchMainTab("search_indices")}
-                title="Grands Indices, Matières Premières, Recherche & Compositions"
-              >
-                <Globe2 size={15} />
-                <span className="finance-main-tab-label">Marchés &amp; Indices</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "sectors"}
-                className={`finance-main-tab-btn ${mainTab === "sectors" ? "active" : ""}`}
-                onClick={() => switchMainTab("sectors")}
-                title="Tendances moyennes & Heatmap des secteurs (1J à 1A)"
-              >
-                <Flame size={15} />
-                <span className="finance-main-tab-label">Secteurs</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "journal"}
-                className={`finance-main-tab-btn ${mainTab === "journal" ? "active" : ""}`}
-                onClick={() => switchMainTab("journal")}
-                title="Le Journal de la Bourse : Actualités EODHD de vos entreprises & indices suivis + Presse financière SearXNG"
-              >
-                <Newspaper size={15} />
-                <span className="finance-main-tab-label">Journal Bourse</span>
-              </button>
-            </div>
-
-            <div className="finance-nav-group">
-              {!navCollapsed && <span className="finance-nav-group-label">Analyse</span>}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "cockpit"}
-                className={`finance-main-tab-btn ${mainTab === "cockpit" ? "active" : ""}`}
-                onClick={() => switchMainTab("cockpit")}
-                title="Cockpit Pro (Vue Uncle Stock Classic) : Tableau multi-vues + 4 colonnes Scores, Ratios, Graphiques & News"
-              >
-                <LayoutDashboard size={15} />
-                <span className="finance-main-tab-label">Cockpit Pro</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "fundamentals"}
-                className={`finance-main-tab-btn ${mainTab === "fundamentals" ? "active" : ""}`}
-                onClick={() => switchMainTab("fundamentals")}
-                title="Fondamentaux & Ratios"
-              >
-                <ClipboardList size={15} />
-                <span className="finance-main-tab-label">Fiche Valeur</span>
-                {!navCollapsed && data?.symbol && (
-                  <span className="finance-main-tab-meta">{data.symbol}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "chart_tech"}
-                className={`finance-main-tab-btn ${mainTab === "chart_tech" ? "active" : ""}`}
-                onClick={() => switchMainTab("chart_tech")}
-                title="Cours & Indicateurs techniques"
-              >
-                <LineChart size={15} />
-                <span className="finance-main-tab-label">Graphique</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "screener"}
-                className={`finance-main-tab-btn ${mainTab === "screener" ? "active" : ""}`}
-                onClick={() => switchMainTab("screener")}
-                title="Screener Fondamental & Technique"
-              >
-                <SlidersHorizontal size={15} />
-                <span className="finance-main-tab-label">Screener</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "thematic_reports"}
-                className={`finance-main-tab-btn ${mainTab === "thematic_reports" ? "active" : ""}`}
-                onClick={() => switchMainTab("thematic_reports")}
-                title="Rapports Thématiques : REIT & Infrastructures, Holdings & PE, Convictions des Gérants"
-              >
-                <Sparkles size={15} />
-                <span className="finance-main-tab-label">Rapports</span>
-              </button>
-            </div>
-
-            <div className="finance-nav-group">
-              {!navCollapsed && <span className="finance-nav-group-label">Suivi</span>}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "portfolio"}
-                className={`finance-main-tab-btn ${mainTab === "portfolio" ? "active" : ""}`}
-                onClick={() => switchMainTab("portfolio")}
-                title="Portefeuille unifié : Mes Positions, Générateur 14 critères, Stratège IA & Optimiseur Quant"
-              >
-                <Briefcase size={15} />
-                <span className="finance-main-tab-label">Portefeuille</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "earnings"}
-                className={`finance-main-tab-btn ${mainTab === "earnings" ? "active" : ""}`}
-                onClick={() => switchMainTab("earnings")}
-                title="Calendrier des publications de résultats (EODHD)"
-              >
-                <CalendarDays size={15} />
-                <span className="finance-main-tab-label">Résultats</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "insiders"}
-                className={`finance-main-tab-btn ${mainTab === "insiders" ? "active" : ""}`}
-                onClick={() => switchMainTab("insiders")}
-                title="Transactions d'initiés SEC Form 4 & Cluster Buys (EODHD)"
-              >
-                <UserCheck size={15} />
-                <span className="finance-main-tab-label">Insiders</span>
-              </button>
-            </div>
-
-            <div className="finance-nav-group">
-              {!navCollapsed && <span className="finance-nav-group-label">Outils</span>}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "data_sync"}
-                className={`finance-main-tab-btn ${mainTab === "data_sync" ? "active" : ""}`}
-                onClick={() => switchMainTab("data_sync")}
-                title="Données EODHD, Synchronisations, Sauvegardes & Intégrité"
-              >
-                <Database size={15} />
-                <span className="finance-main-tab-label">Données &amp; Sécurité</span>
-                {!navCollapsed && syncProgress?.is_running && (
-                  <span className="finance-main-tab-meta">{syncProgress.percent}%</span>
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "trading_game"}
-                className={`finance-main-tab-btn ${mainTab === "trading_game" ? "active" : ""}`}
-                onClick={() => switchMainTab("trading_game")}
-                title="Défi Replay Trading"
-              >
-                <Trophy size={15} />
-                <span className="finance-main-tab-label">Replay</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mainTab === "backtest"}
-                className={`finance-main-tab-btn ${mainTab === "backtest" ? "active" : ""}`}
-                onClick={() => switchMainTab("backtest")}
-                title="Backtest VectorBT PRO"
-              >
-                <FlaskConical size={15} />
-                <span className="finance-main-tab-label">Backtest</span>
-              </button>
-            </div>
+            <FinanceSidebarNav
+              mainTab={mainTab}
+              navCollapsed={navCollapsed}
+              onToggleCollapse={toggleNavCollapsed}
+              onSelectTab={tab => switchMainTab(tab as MainTab)}
+              onOpenMarkets={() => switchMainTab("search_indices")}
+              onOpenThematicReports={() => switchMainTab("thematic_reports")}
+              onOpenEarnings={() => switchMainTab("earnings")}
+              activeStock={
+                data
+                  ? {
+                      symbol: data.symbol,
+                      name: data.long_name || data.short_name || data.symbol,
+                      price: data.price,
+                      currency: data.currency,
+                      changePct: data.change_percent,
+                    }
+                  : null
+              }
+              recentTickers={recentTickers}
+              onSelectRecentTicker={(target, name) => handleGlobalSelectTicker(target, name)}
+              syncProgress={syncProgress}
+            />
           </nav>
 
           <div className="finance-modal-body" ref={modalBodyRef}>
@@ -2704,6 +2400,58 @@ export function FinanceModal({
                 <span>{error}</span>
                 <button type="button" onClick={() => void loadDetails(query)}>
                   <RefreshCw size={14} /> Réessayer
+                </button>
+              </div>
+            )}
+
+            {/* Barre segmentée groupe Marchés & Secteurs */}
+            {(mainTab === "search_indices" || mainTab === "sectors") && (
+              <div className="finance-group-subnav" role="tablist" aria-label="Sous-vues Marchés et Secteurs">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mainTab === "search_indices"}
+                  className={`finance-group-subnav-btn ${mainTab === "search_indices" ? "active" : ""}`}
+                  onClick={() => switchMainTab("search_indices")}
+                >
+                  <Globe2 size={14} />
+                  <span>Indices &amp; Matières premières</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mainTab === "sectors"}
+                  className={`finance-group-subnav-btn ${mainTab === "sectors" ? "active" : ""}`}
+                  onClick={() => switchMainTab("sectors")}
+                >
+                  <Flame size={14} />
+                  <span>Heatmap Secteurs</span>
+                </button>
+              </div>
+            )}
+
+            {/* Barre segmentée groupe Résultats & Insiders */}
+            {(mainTab === "earnings" || mainTab === "insiders") && (
+              <div className="finance-group-subnav" role="tablist" aria-label="Sous-vues Résultats et Insiders">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mainTab === "earnings"}
+                  className={`finance-group-subnav-btn ${mainTab === "earnings" ? "active" : ""}`}
+                  onClick={() => switchMainTab("earnings")}
+                >
+                  <CalendarDays size={14} />
+                  <span>Calendrier Résultats</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mainTab === "insiders"}
+                  className={`finance-group-subnav-btn ${mainTab === "insiders" ? "active" : ""}`}
+                  onClick={() => switchMainTab("insiders")}
+                >
+                  <UserCheck size={14} />
+                  <span>Transactions Insiders</span>
                 </button>
               </div>
             )}
@@ -3585,216 +3333,314 @@ export function FinanceModal({
               </>
             )}
 
-            {/* ONGLET 2 : Fondamentaux & Ratios classés par type */}
+            {/* ONGLET 2 : Fiche Valeur aplatie en 6 onglets niveau 1 */}
             {(mainTab === "fundamentals" || mountedMainTabs.fundamentals) && data && (
               <div hidden={mainTab !== "fundamentals"}>
                 {renderHeroBanner(false)}
                 <div className="finance-stats-section">
-                  <div
-                    className="finance-tabs-nav"
-                    role="tablist"
-                    aria-label="Sections de la Fiche Valeur"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === "dossier"}
-                      className={`finance-tab-btn ${activeTab === "dossier" ? "active" : ""}`}
-                      onClick={() => setActiveTab("dossier")}
-                    >
-                      <ClipboardList size={15} />
-                      <span>Fiche Complète</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={
-                        activeTab === "fundamentals" ||
-                        activeTab === "stock_key" ||
-                        activeTab === "balance_sheet"
-                      }
-                      className={`finance-tab-btn ${
-                        activeTab === "fundamentals" ||
-                        activeTab === "stock_key" ||
-                        activeTab === "balance_sheet"
-                          ? "active"
-                          : ""
-                      }`}
-                      onClick={() => setActiveTab("fundamentals")}
-                      title="États financiers complets (Stock & Key, Compte de résultat, Bilan, Cash Flow, BPA)"
-                    >
-                      <BarChart3 size={15} />
-                      <span>États Financiers</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === "metrics_us"}
-                      className={`finance-tab-btn ${activeTab === "metrics_us" ? "active" : ""}`}
-                      onClick={() => setActiveTab("metrics_us")}
-                      title="Matrice historique des métriques par catégorie"
-                    >
-                      <SlidersHorizontal size={15} />
-                      <span>Métriques (Hist.)</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === "peers"}
-                      className={`finance-tab-btn ${activeTab === "peers" ? "active" : ""}`}
-                      onClick={() => setActiveTab("peers")}
-                      title="Concurrents directs (même industrie) et sociétés du même secteur"
-                    >
-                      <GitCompareArrows size={15} />
-                      <span>Concurrents &amp; Secteur</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === "news"}
-                      className={`finance-tab-btn ${activeTab === "news" ? "active" : ""}`}
-                      onClick={() => setActiveTab("news")}
-                    >
-                      <Newspaper size={15} />
-                      <span>Actualités &amp; Veille</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={
-                        activeTab === "moat" ||
-                        activeTab === "experts" ||
-                        activeTab === "reports" ||
-                        activeTab === "slides" ||
-                        activeTab === "ai_history"
-                      }
-                      className={`finance-tab-btn ${
-                        activeTab === "moat" ||
-                        activeTab === "experts" ||
-                        activeTab === "reports" ||
-                        activeTab === "slides" ||
-                        activeTab === "ai_history"
-                          ? "active"
-                          : ""
-                      }`}
-                      onClick={() => {
-                        if (
-                          activeTab !== "moat" &&
-                          activeTab !== "experts" &&
-                          activeTab !== "reports" &&
-                          activeTab !== "slides" &&
-                          activeTab !== "ai_history"
-                        ) {
-                          setActiveTab("moat");
-                        }
-                      }}
-                      title="Analyses IA & Documents : MOAT, Avis d'experts, Rapports PDF, Fiche Slides & Archives"
-                    >
-                      <Sparkles size={15} />
-                      <span>Studio IA</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === "debug"}
-                      className={`finance-tab-btn ${activeTab === "debug" ? "active" : ""}`}
-                      onClick={() => setActiveTab("debug")}
-                      title="Audit complet : toutes les métriques fondamentales, formules et détails de calcul"
-                    >
-                      <Bug size={15} />
-                      <span>Vérif. Calculs</span>
-                    </button>
-                  </div>
+                  {(() => {
+                    const isFinancesGroup =
+                      activeTab === "ratios" ||
+                      activeTab === "fundamentals" ||
+                      activeTab === "stock_key" ||
+                      activeTab === "balance_sheet" ||
+                      activeTab === "metrics_us" ||
+                      activeTab === "catalog_508" ||
+                      activeTab === "debug";
+                    const isPeersGroup = activeTab === "peers" || activeTab === "stakeholders";
+                    const isStudioGroup =
+                      activeTab === "moat" ||
+                      activeTab === "experts" ||
+                      activeTab === "reports" ||
+                      activeTab === "slides" ||
+                      activeTab === "ai_history";
+                    const isDossierTab =
+                      activeTab === "dossier" ||
+                      activeTab === "valuation_scores" ||
+                      activeTab === "ratios" ||
+                      activeTab === "catalog_508" ||
+                      activeTab === "stakeholders";
+                    const dossierForcedTab: DossierSubTab =
+                      activeTab === "valuation_scores"
+                        ? "valuation_scores"
+                        : activeTab === "ratios"
+                          ? "ratios"
+                          : activeTab === "catalog_508"
+                            ? "catalog"
+                            : activeTab === "stakeholders"
+                              ? "stakeholders_calendar"
+                              : "synthese";
+                    const matchingDossier =
+                      activeDossier &&
+                      (activeDossier.symbol.toUpperCase() === data.symbol.toUpperCase() ||
+                        activeDossier.symbol.toUpperCase() === (data.eod_ticker || "").toUpperCase())
+                        ? activeDossier
+                        : null;
 
-                  {(activeTab === "moat" ||
-                    activeTab === "experts" ||
-                    activeTab === "reports" ||
-                    activeTab === "slides" ||
-                    activeTab === "ai_history") && (
-                    <div
-                      role="tablist"
-                      aria-label="Outils Studio IA de la valeur"
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: 8,
-                        padding: "8px 0 12px",
-                        borderBottom: "1px solid var(--border-subtle, var(--border))",
-                        marginBottom: 12,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === "moat"}
-                        className={`finance-tab-btn ${activeTab === "moat" ? "active" : ""}`}
-                        onClick={() => setActiveTab("moat")}
-                      >
-                        <ShieldCheck size={14} />
-                        <span>MOAT</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === "experts"}
-                        className={`finance-tab-btn ${activeTab === "experts" ? "active" : ""}`}
-                        onClick={() => setActiveTab("experts")}
-                      >
-                        <Award size={14} />
-                        <span>Avis de l&apos;expert</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === "reports"}
-                        className={`finance-tab-btn ${activeTab === "reports" ? "active" : ""}`}
-                        onClick={() => setActiveTab("reports")}
-                      >
-                        <FileText size={14} />
-                        <span>Rapports trimestriels</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === "slides"}
-                        className={`finance-tab-btn ${activeTab === "slides" ? "active" : ""}`}
-                        onClick={() => setActiveTab("slides")}
-                        title="Générer 1 à 5 slides condensées (Gemini 4 Neon + Nano Banana 3)"
-                      >
-                        <Sparkles size={14} />
-                        <span>Fiche Slides</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === "ai_history"}
-                        className={`finance-tab-btn ${activeTab === "ai_history" ? "active" : ""}`}
-                        onClick={() => setActiveTab("ai_history")}
-                      >
-                        <History size={14} />
-                        <span>Archives IA</span>
-                      </button>
-                    </div>
-                  )}
+                    return (
+                      <>
+                        <div className="finance-tabs-nav-row">
+                          <div
+                            className="finance-tabs-nav"
+                            role="tablist"
+                            aria-label="Sections de la Fiche Valeur"
+                          >
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "dossier"}
+                              className={`finance-tab-btn ${activeTab === "dossier" ? "active" : ""}`}
+                              onClick={() => setActiveTab("dossier")}
+                            >
+                              <ClipboardList size={15} />
+                              <span>Synthèse</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "valuation_scores"}
+                              className={`finance-tab-btn ${activeTab === "valuation_scores" ? "active" : ""}`}
+                              onClick={() => setActiveTab("valuation_scores")}
+                              title="Valeurs intrinsèques, 31 scores Uncle Stock, IH/Piotroski/Altman, Risque & Performance"
+                            >
+                              <Scale size={15} />
+                              <span>Valorisation &amp; Scores</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={isFinancesGroup}
+                              className={`finance-tab-btn ${isFinancesGroup ? "active" : ""}`}
+                              onClick={() => {
+                                if (!isFinancesGroup) setActiveTab("ratios");
+                              }}
+                              title="Ratios clés, États financiers, Métriques historiques, 508 Paramètres & Vérif. Calculs"
+                            >
+                              <BarChart3 size={15} />
+                              <span>Finances &amp; Ratios</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={isPeersGroup}
+                              className={`finance-tab-btn ${isPeersGroup ? "active" : ""}`}
+                              onClick={() => {
+                                if (!isPeersGroup) setActiveTab("peers");
+                              }}
+                              title="Concurrents & Secteur, Consensus Analystes, Insiders, Fonds, Dividendes & Calendrier BPA"
+                            >
+                              <GitCompareArrows size={15} />
+                              <span>Concurrents &amp; Parties</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "news"}
+                              className={`finance-tab-btn ${activeTab === "news" ? "active" : ""}`}
+                              onClick={() => setActiveTab("news")}
+                            >
+                              <Newspaper size={15} />
+                              <span>Actualités</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={isStudioGroup}
+                              className={`finance-tab-btn ${isStudioGroup ? "active" : ""}`}
+                              onClick={() => {
+                                if (!isStudioGroup) setActiveTab("moat");
+                              }}
+                              title="Analyses IA & Documents : MOAT, Avis d'experts, Rapports PDF, Fiche Slides & Archives"
+                            >
+                              <Sparkles size={15} />
+                              <span>Studio IA &amp; Docs</span>
+                            </button>
+                          </div>
 
-                {/* Tab 0: Fiche Complète (Investisseur Institutionnel) */}
-                {(activeTab === "dossier" || mountedSubTabs.dossier) && (
-                  <div className="finance-tab-content" hidden={activeTab !== "dossier"}>
-                    <FinanceDossierPanel
-                      symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
-                      syncVersion={tickerSyncVersion}
-                      onBackgroundSyncDetected={handleBackgroundSyncDetected}
-                      onInsertIntoChat={onInsertIntoChat}
-                      onOpenHelp={openHelpGuide}
-                      onOpenInsiders={targetSym => {
-                        setInsidersSymbolFilter(targetSym);
-                        switchMainTab("insiders");
-                      }}
-                      onOpenPeers={() => setActiveTab("peers")}
-                      onOpenSlides={() => setActiveTab("slides")}
-                    />
-                  </div>
-                )}
+                          <FinanceStockQuickFilter
+                            data={data}
+                            dossier={matchingDossier}
+                            onSelectAction={handleOmnisearchAction}
+                          />
+                        </div>
+
+                        {isFinancesGroup && (
+                          <div className="finance-group-subnav" role="tablist" aria-label="Sous-vues Finances et Ratios">
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "ratios"}
+                              className={`finance-group-subnav-btn ${activeTab === "ratios" ? "active" : ""}`}
+                              onClick={() => setActiveTab("ratios")}
+                            >
+                              <BarChart3 size={13} />
+                              <span>Ratios clés</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={
+                                activeTab === "fundamentals" ||
+                                activeTab === "stock_key" ||
+                                activeTab === "balance_sheet"
+                              }
+                              className={`finance-group-subnav-btn ${
+                                activeTab === "fundamentals" ||
+                                activeTab === "stock_key" ||
+                                activeTab === "balance_sheet"
+                                  ? "active"
+                                  : ""
+                              }`}
+                              onClick={() => setActiveTab("fundamentals")}
+                            >
+                              <ClipboardList size={13} />
+                              <span>États Financiers</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "metrics_us"}
+                              className={`finance-group-subnav-btn ${activeTab === "metrics_us" ? "active" : ""}`}
+                              onClick={() => setActiveTab("metrics_us")}
+                            >
+                              <SlidersHorizontal size={13} />
+                              <span>Métriques (Hist.)</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "catalog_508"}
+                              className={`finance-group-subnav-btn ${activeTab === "catalog_508" ? "active" : ""}`}
+                              onClick={() => setActiveTab("catalog_508")}
+                            >
+                              <Layers size={13} />
+                              <span>508 Paramètres</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "debug"}
+                              className={`finance-group-subnav-btn ${activeTab === "debug" ? "active" : ""}`}
+                              onClick={() => setActiveTab("debug")}
+                              title="Audit complet : toutes les métriques fondamentales, formules et détails de calcul"
+                            >
+                              <Bug size={13} />
+                              <span>Vérif. Calculs</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {isPeersGroup && (
+                          <div className="finance-group-subnav" role="tablist" aria-label="Sous-vues Concurrents et Parties">
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "peers"}
+                              className={`finance-group-subnav-btn ${activeTab === "peers" ? "active" : ""}`}
+                              onClick={() => setActiveTab("peers")}
+                            >
+                              <GitCompareArrows size={13} />
+                              <span>Concurrents &amp; Secteur</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "stakeholders"}
+                              className={`finance-group-subnav-btn ${activeTab === "stakeholders" ? "active" : ""}`}
+                              onClick={() => setActiveTab("stakeholders")}
+                            >
+                              <CalendarDays size={13} />
+                              <span>Analystes, Insiders &amp; Dividendes</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {isStudioGroup && (
+                          <div className="finance-group-subnav" role="tablist" aria-label="Outils Studio IA de la valeur">
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "moat"}
+                              className={`finance-group-subnav-btn ${activeTab === "moat" ? "active" : ""}`}
+                              onClick={() => setActiveTab("moat")}
+                            >
+                              <ShieldCheck size={13} />
+                              <span>MOAT</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "experts"}
+                              className={`finance-group-subnav-btn ${activeTab === "experts" ? "active" : ""}`}
+                              onClick={() => setActiveTab("experts")}
+                            >
+                              <Award size={13} />
+                              <span>Avis de l&apos;expert</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "reports"}
+                              className={`finance-group-subnav-btn ${activeTab === "reports" ? "active" : ""}`}
+                              onClick={() => setActiveTab("reports")}
+                            >
+                              <FileText size={13} />
+                              <span>Rapports trimestriels</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "slides"}
+                              className={`finance-group-subnav-btn ${activeTab === "slides" ? "active" : ""}`}
+                              onClick={() => setActiveTab("slides")}
+                              title="Générer 1 à 5 slides condensées (Gemini 4 Neon + Nano Banana 3)"
+                            >
+                              <Sparkles size={13} />
+                              <span>Fiche Slides</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={activeTab === "ai_history"}
+                              className={`finance-group-subnav-btn ${activeTab === "ai_history" ? "active" : ""}`}
+                              onClick={() => setActiveTab("ai_history")}
+                            >
+                              <History size={13} />
+                              <span>Archives IA</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Instance unique FinanceDossierPanel pilotée par la barre Fiche Valeur */}
+                        {(isDossierTab ||
+                          mountedSubTabs.dossier ||
+                          mountedSubTabs.valuation_scores ||
+                          mountedSubTabs.ratios ||
+                          mountedSubTabs.catalog_508 ||
+                          mountedSubTabs.stakeholders) && (
+                          <div className="finance-tab-content" hidden={!isDossierTab}>
+                            <FinanceDossierPanel
+                              symbol={data.eod_ticker || data.yahoo_symbol || data.symbol}
+                              syncVersion={tickerSyncVersion}
+                              forcedSubTab={dossierForcedTab}
+                              hideInternalSubTabs
+                              onDossierLoaded={setActiveDossier}
+                              onBackgroundSyncDetected={handleBackgroundSyncDetected}
+                              onInsertIntoChat={onInsertIntoChat}
+                              onOpenHelp={openHelpGuide}
+                              onOpenInsiders={targetSym => {
+                                setInsidersSymbolFilter(targetSym);
+                                switchMainTab("insiders");
+                              }}
+                              onOpenPeers={() => setActiveTab("peers")}
+                              onOpenSlides={() => setActiveTab("slides")}
+                              onOpenCatalog={() => setActiveTab("catalog_508")}
+                            />
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
 
                 {/* Tab 0b: Avis de l'expert (Buffett, Lynch, Munger, Graham, Damodaran...) */}
                 {(activeTab === "experts" || mountedSubTabs.experts) && (
@@ -4089,6 +3935,7 @@ export function FinanceModal({
       <FinanceHelpModal
         isOpen={helpOpen}
         initialGuide={helpGuide}
+        initialGlossaryQuery={helpGlossaryQuery}
         onClose={() => setHelpOpen(false)}
       />
 

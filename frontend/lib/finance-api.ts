@@ -39,7 +39,7 @@ export async function fetchFinanceDividends(
   return api<StockDividendsResponse>(`/finance/dividends?${qs.toString()}`, { signal });
 }
 
-export type ScreenerAssetType = "" | "stock" | "etf";
+export type ScreenerAssetType = "" | "stock" | "etf" | "fund";
 
 export type ScreenerEtfExchangeInfo = {
   code: string;
@@ -129,6 +129,7 @@ export type SavedScreenerColumnGroup =
   | "dividends"
   | "scores_iv"
   | "technical"
+  | "long_term"
   | "custom";
 
 export type SavedScreenerFilterConfig = {
@@ -222,6 +223,7 @@ export type ScreenerCoverage = {
   with_fundamentals: number;
   stock_count?: number;
   etf_count?: number;
+  fund_count?: number;
   warehouse_symbols_count: number;
   sectors: string[];
   exchanges: string[];
@@ -284,6 +286,16 @@ export type ScreenerRow = {
   change_6m_vs_sector_pct?: number | null;
   change_ytd_pct: number | null;
   change_1y_pct: number | null;
+  change_3y_pct?: number | null;
+  change_5y_pct?: number | null;
+  change_10y_pct?: number | null;
+  change_20y_pct?: number | null;
+  cagr_5y_pct?: number | null;
+  cagr_10y_pct?: number | null;
+  volatility_5y_pct?: number | null;
+  max_drawdown_5y_pct?: number | null;
+  sharpe_5y?: number | null;
+  sortino_5y?: number | null;
   rs_12m_pct?: number | null;
   dist_52w_high_pct: number | null;
   dist_52w_low_pct: number | null;

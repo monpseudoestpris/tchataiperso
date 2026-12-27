@@ -1713,6 +1713,104 @@ async def start_load_all_missing_background(
     }
 
 
+async def _run_eufund_bulk_locked(
+    settings: Settings,
+    *,
+    mode: str = "monthly_5y_20y",
+    currency_filter: str = "EUR",
+) -> dict[str, Any]:
+    global _DAILY_SYNC_RUNNING
+    from .finance_eufund_bulk import run_eufund_bulk_backfill
+
+    async with _get_daily_sync_lock():
+        _DAILY_SYNC_RUNNING = True
+        started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        _update_sync_progress(
+            is_running=True,
+            trigger="manual",
+            phase="eufund_bulk",
+            current_label="Préparation du Backfill Bulk .EUFUND…",
+            completed_steps=0,
+            total_steps=10,
+            fundamentals_done=0,
+            fundamentals_total=0,
+            started_at=started_iso,
+        )
+
+        def _on_progress(done_n: int, tot_n: int, label: str) -> None:
+            _update_sync_progress(
+                phase="eufund_bulk",
+                current_label=label,
+                completed_steps=done_n,
+                total_steps=max(1, tot_n),
+            )
+
+        try:
+            res = await run_eufund_bulk_backfill(
+                settings,
+                mode=mode,
+                currency_filter=currency_filter,
+                progress_cb=_on_progress,
+                should_stop=lambda: not _DAILY_SYNC_RUNNING,
+            )
+            msg = (
+                f"Bulk .EUFUND : {res.get('dates_fetched', 0)} séance(s) chargée(s), "
+                f"{res.get('funds_rebuilt', 0)} fonds indexé(s) au Screener."
+            )
+            _update_sync_progress(
+                last_message=msg,
+                last_completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            )
+            return res
+        finally:
+            _DAILY_SYNC_RUNNING = False
+            _update_sync_progress(
+                is_running=False,
+                phase="idle",
+                current_label="",
+                completed_steps=1,
+                total_steps=1,
+                percent=100,
+            )
+
+
+async def start_eufund_bulk_background(
+    settings: Settings,
+    *,
+    mode: str = "monthly_5y_20y",
+    currency_filter: str = "EUR",
+) -> dict[str, Any]:
+    """Lance le Backfill Bulk Historique `.EUFUND` en tâche de fond détachée (arrêt coopératif supporté)."""
+    started = _spawn_detached_sync_task(
+        _run_eufund_bulk_locked(settings, mode=mode, currency_filter=currency_filter),
+        phase="eufund_bulk",
+        label="Backfill Bulk Historique .EUFUND…",
+        trigger="manual",
+    )
+    state = await get_daily_sync_state(settings)
+    return {
+        **state,
+        "started": started,
+        "already_running": not started,
+        "summary": {"skipped": not started, "background": started},
+    }
+
+
+async def run_eufund_bulk_now(
+    settings: Settings,
+    *,
+    mode: str = "monthly_5y_20y",
+    currency_filter: str = "EUR",
+) -> dict[str, Any]:
+    """Exécute en premier plan le Backfill Bulk Historique `.EUFUND`."""
+    if _get_daily_sync_lock().locked():
+        state = await get_daily_sync_state(settings)
+        return {**state, "started": False, "already_running": True, "summary": {"skipped": True, "reason": "already_running"}}
+    res = await _run_eufund_bulk_locked(settings, mode=mode, currency_filter=currency_filter)
+    state = await get_daily_sync_state(settings)
+    return {**state, "started": True, "already_running": False, "summary": {"skipped": False, **res}}
+
+
 def _resolve_sync_timezone(tz_name: str) -> datetime.tzinfo:
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 

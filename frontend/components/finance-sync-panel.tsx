@@ -46,6 +46,7 @@ import {
 } from "@/lib/api";
 
 import { FinanceBackupsPanel } from "./finance-backups-panel";
+import { FinanceEufundBulkCard } from "./finance-eufund-bulk-card";
 import { FinanceExchangePicker, type ExchangePickerItem } from "./finance-exchange-picker";
 import { FinanceHelpBanner } from "./finance-help-banner";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
@@ -165,7 +166,7 @@ function SyncSourceRow({
  * 3. Pied de page — calls API EODHD, état de la base synchronisée et migration / réindexation.
  */
 export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: FinanceSyncPanelProps) {
-  const [sectionTab, setSectionTab] = useState<"sync" | "backups">("sync");
+  const [sectionTab, setSectionTab] = useState<"essential" | "markets" | "quota" | "backups">("essential");
   const [prefs, setPrefs] = useState<FinanceSyncPreferences | null>(null);
   const [indices, setIndices] = useState<FinanceSyncAvailableIndex[]>([]);
   const [exchanges, setExchanges] = useState<SupportedExchangeInfo[]>([]);
@@ -1035,12 +1036,32 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
           <button
             type="button"
             role="tab"
-            aria-selected={sectionTab === "sync"}
-            className={sectionTab === "sync" ? styles.primaryBtn : styles.ghostBtn}
-            onClick={() => setSectionTab("sync")}
+            aria-selected={sectionTab === "essential"}
+            className={sectionTab === "essential" ? styles.primaryBtn : styles.ghostBtn}
+            onClick={() => setSectionTab("essential")}
+          >
+            <TrendingUp size={13} />
+            <span>Essentiel</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === "markets"}
+            className={sectionTab === "markets" ? styles.primaryBtn : styles.ghostBtn}
+            onClick={() => setSectionTab("markets")}
           >
             <Database size={13} />
-            <span>Synchronisation &amp; Sources</span>
+            <span>Bourses &amp; Fonds EU</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === "quota"}
+            className={sectionTab === "quota" ? styles.primaryBtn : styles.ghostBtn}
+            onClick={() => setSectionTab("quota")}
+          >
+            <CalendarClock size={13} />
+            <span>Quota &amp; Maintenance</span>
           </button>
           <button
             type="button"
@@ -1064,42 +1085,23 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
         </div>
       ) : prefs ? (
         <>
-          <FinanceHelpBanner
-            storageId="data_sync"
-            title="Comprendre les crédits EODHD & bien démarrer"
-            summary="Barème exact des appels réseau (1 / 5 / 10 / 100 crédits) et réglages recommandés"
-            points={[
-              {
-                label: "Barème des crédits EODHD",
-                text: "Cours EOD / Calendrier = 1 crédit · News = 5 · Fondamentaux / Insiders = 10 · Bulk 1 bourse = 100 · Consultations locales = 0.",
-                termKey: "eodhd_credits_scale",
-              },
-              {
-                label: "Réglage recommandé",
-                text: "Activez vos Watchlists + 2 à 3 grands indices (CAC 40, S&P 500, EuroStoxx 50) et laissez la file des fondamentaux tourner à 10 % du quota.",
-              },
-              {
-                label: "Sécurité des données",
-                text: "Vos sauvegardes automatiques (onglet Sauvegardes & Intégrité) tournent chaque nuit à 04h même hors-ligne ou synchro en pause.",
-              },
-            ]}
-          />
-          {/* Bloc 1 : Les Cours (tous les jours) */}
-          <section className={styles.card} aria-label="Les cours et historiques quotidiens">
-            <div className={styles.cardHead}>
-              <div className={styles.titleRow}>
-                <span className={styles.titleIcon}>
-                  <TrendingUp size={17} />
-                </span>
-                <div className={styles.titleText}>
-                  <h3>1. Les Cours · Cotations, historiques &amp; indicateurs (tous les jours)</h3>
-                  <p className={styles.subtitle}>
-                    Activez <strong>Tous les jours</strong> sur les sources que vous voulez tenir à jour
-                    automatiquement, ou cliquez sur <strong>Charger tout de suite</strong> en 1 seul clic.
-                  </p>
+          {sectionTab === "essential" && (
+            <>
+              {/* Suivi & Indices essentiels */}
+              <section className={styles.card} aria-label="Mes suivis, indices et matières premières">
+                <div className={styles.cardHead}>
+                  <div className={styles.titleRow}>
+                    <span className={styles.titleIcon}>
+                      <TrendingUp size={17} />
+                    </span>
+                    <div className={styles.titleText}>
+                      <h3>Mes suivis, Indices &amp; Matières premières</h3>
+                      <p className={styles.subtitle}>
+                        Sources prioritaires mises à jour chaque nuit (ou en 1 clic via <strong>Charger tout de suite</strong>).
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
 
             {/* Suivi & Indices */}
             <div className={styles.sectionGroup}>
@@ -1242,6 +1244,49 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                 </div>
               )}
             </div>
+          </section>
+
+              {/* Plan Données Fondamentales */}
+              <FinanceFundamentalsPlanCard
+                prefs={prefs}
+                exchangeSources={exchangeSources}
+                watchlistStocksCount={totalWatchlistStocks}
+                selectedIndicesStocksCount={selectedIndicesStocksCount}
+                disabled={disabledAll || isOffline}
+                refreshingList={refreshingCatalogList}
+                refreshKey={usageRefreshKey}
+                onChangePrefs={next => void persistPrefs(next)}
+                onRefreshList={() => void handleRefreshExchangesList()}
+              />
+            </>
+          )}
+
+          {sectionTab === "markets" && (
+            <>
+              <FinanceEufundBulkCard
+                disabled={disabledAll}
+                refreshKey={usageRefreshKey}
+                onLaunched={(stateRes, msg) => {
+                  applyStateResponse(stateRes);
+                  setRunning(true);
+                  setSavedBanner(msg);
+                }}
+              />
+
+              <section className={styles.card} aria-label="Bourses Actions, ETFs et Catalogues EODHD">
+                <div className={styles.cardHead}>
+                  <div className={styles.titleRow}>
+                    <span className={styles.titleIcon}>
+                      <Database size={17} />
+                    </span>
+                    <div className={styles.titleText}>
+                      <h3>Bourses Actions, ETFs &amp; Catalogues EODHD</h3>
+                      <p className={styles.subtitle}>
+                        Choisissez les places boursières à maintenir à jour ou chargez un catalogue de recherche (1 crédit).
+                      </p>
+                    </div>
+                  </div>
+                </div>
 
             {/* Actions par Bourse */}
             <div className={styles.sectionGroup}>
@@ -1466,30 +1511,43 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
               )}
             </div>
           </section>
+            </>
+          )}
 
-          {/* Bloc 2 : Les Données Fondamentales (petit à petit & après publications) */}
-          <FinanceFundamentalsPlanCard
-            prefs={prefs}
-            exchangeSources={exchangeSources}
-            watchlistStocksCount={totalWatchlistStocks}
-            selectedIndicesStocksCount={selectedIndicesStocksCount}
-            disabled={disabledAll || isOffline}
-            refreshingList={refreshingCatalogList}
-            refreshKey={usageRefreshKey}
-            onChangePrefs={next => void persistPrefs(next)}
-            onRefreshList={() => void handleRefreshExchangesList()}
-          />
+          {sectionTab === "quota" && (
+            <>
+              <FinanceHelpBanner
+                storageId="data_sync"
+                title="Comprendre les crédits EODHD & bien démarrer"
+                summary="Barème exact des appels réseau (1 / 5 / 10 / 100 crédits) et réglages recommandés"
+                points={[
+                  {
+                    label: "Barème des crédits EODHD",
+                    text: "Cours EOD / Calendrier = 1 crédit · News = 5 · Fondamentaux / Insiders = 10 · Bulk 1 bourse = 100 · Consultations locales = 0.",
+                    termKey: "eodhd_credits_scale",
+                  },
+                  {
+                    label: "Réglage recommandé",
+                    text: "Activez vos Watchlists + 2 à 3 grands indices (CAC 40, S&P 500, EuroStoxx 50) et utilisez le Backfill Bulk (100 crédits/date) pour les fonds .EUFUND.",
+                  },
+                  {
+                    label: "Sécurité des données",
+                    text: "Vos sauvegardes automatiques (onglet Sauvegardes & Intégrité) tournent chaque nuit à 04h même hors-ligne ou synchro en pause.",
+                  },
+                ]}
+              />
 
-          {/* Bloc 3 : En bas — Calls API, Données synchronisées & Maintenance */}
-          <FinanceSyncFooter
-            refreshKey={usageRefreshKey}
-            disabled={disabledAll}
-            isSyncActive={isSyncActive}
-            warehouseSources={warehouseSources}
-            screenerSummary={screenerSummary}
-            onUpgradeWarehouse={forceAll => void handleUpgradeWarehouse(forceAll)}
-            onRebuildScreener={() => void handleRebuildScreener()}
-          />
+              <FinanceSyncFooter
+                refreshKey={usageRefreshKey}
+                disabled={disabledAll}
+                isSyncActive={isSyncActive}
+                warehouseSources={warehouseSources}
+                screenerSummary={screenerSummary}
+                onUpgradeWarehouse={forceAll => void handleUpgradeWarehouse(forceAll)}
+                onRebuildScreener={() => void handleRebuildScreener()}
+              />
+            </>
+          )}
         </>
       ) : null}
     </section>

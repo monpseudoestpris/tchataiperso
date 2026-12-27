@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
+  Compass,
   LoaderCircle,
   Search,
   Sparkles,
@@ -22,6 +24,8 @@ import {
   searchFinanceCatalog,
   type CatalogSearchItem,
   type FinanceSyncProgress,
+  type FinancialDashboardData,
+  type FinancialDossier,
   type TickerSyncStatus,
   type WatchlistItem,
 } from "@/lib/api";
@@ -31,6 +35,14 @@ import {
   getAdjacentWatchlistItems,
   type GlobalTickerOption,
 } from "@/lib/finance-global-ticker-helpers";
+import { getAllUnifiedFinanceGlossaryItems } from "@/lib/finance-glossary";
+import type { RecentFinanceTicker } from "@/lib/finance-nav-prefs";
+import {
+  searchFinanceOmnisearch,
+  type OmnisearchAction,
+  type OmnisearchGroup,
+  type OmnisearchResult,
+} from "@/lib/finance-omnisearch";
 
 import styles from "./finance-global-ticker-search.module.css";
 
@@ -40,10 +52,35 @@ type FinanceGlobalTickerSearchProps = {
   currentEodTicker?: string | null;
   currentYahooSymbol?: string | null;
   watchlist: WatchlistItem[];
+  recentTickers?: RecentFinanceTicker[];
+  activeData?: FinancialDashboardData | null;
+  activeDossier?: FinancialDossier | null;
   tickerSyncStatus?: TickerSyncStatus | null;
   isFetchingDetails?: boolean;
   onSelectTicker: (target: string, displayName?: string) => void | Promise<void>;
+  onOmnisearchAction?: (action: OmnisearchAction) => void;
 };
+
+const OMNI_GROUP_LABELS: Record<OmnisearchGroup, string> = {
+  recent: "Titres récents",
+  tickers: "Titres & Catalogue",
+  stock_data: "Sur cette action",
+  screens: "Écrans & Outils",
+  glossary: "Glossaire & Cours",
+};
+
+const OMNI_GROUP_ORDER: readonly OmnisearchGroup[] = [
+  "recent",
+  "tickers",
+  "stock_data",
+  "screens",
+  "glossary",
+];
+
+type UnifiedFlatEntry =
+  | { kind: "legacy"; option: GlobalTickerOption }
+  | { kind: "omni"; result: OmnisearchResult }
+  | { kind: "direct"; target: string };
 
 export function FinanceGlobalTickerSearch({
   isModalOpen,
@@ -51,9 +88,13 @@ export function FinanceGlobalTickerSearch({
   currentEodTicker,
   currentYahooSymbol,
   watchlist,
+  recentTickers = [],
+  activeData = null,
+  activeDossier = null,
   tickerSyncStatus,
   isFetchingDetails = false,
   onSelectTicker,
+  onOmnisearchAction,
 }: FinanceGlobalTickerSearchProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -62,6 +103,8 @@ export function FinanceGlobalTickerSearch({
   const [catalogMatches, setCatalogMatches] = useState<CatalogSearchItem[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+
+  const isOmnisearchEnabled = Boolean(onOmnisearchAction);
 
   const currentKeys = useMemo(
     () => buildCurrentTickerKeys(currentSymbol, currentEodTicker, currentYahooSymbol),
@@ -129,31 +172,107 @@ export function FinanceGlobalTickerSearch({
   const trimmedSearch = searchText.trim();
   const effectiveCatalogLoading = trimmedSearch.length >= 2 && catalogLoading;
 
-  const options = useMemo<GlobalTickerOption[]>(
-    () =>
-      buildGlobalTickerOptions({
-        searchText,
-        watchlist,
-        catalogMatches: trimmedSearch.length >= 2 ? catalogMatches : [],
-        currentKeys,
-      }),
-    [searchText, trimmedSearch.length, watchlist, catalogMatches, currentKeys],
+  const glossaryItems = useMemo(
+    () => (isOmnisearchEnabled && isOpen && trimmedSearch.length >= 2 ? getAllUnifiedFinanceGlossaryItems() : []),
+    [isOmnisearchEnabled, isOpen, trimmedSearch.length],
   );
 
-  const safeHighlightedIndex = options.length > 0 ? Math.min(highlightedIndex, options.length - 1) : 0;
+  const legacyOptions = useMemo<GlobalTickerOption[]>(
+    () =>
+      isOmnisearchEnabled
+        ? []
+        : buildGlobalTickerOptions({
+            searchText,
+            watchlist,
+            catalogMatches: trimmedSearch.length >= 2 ? catalogMatches : [],
+            currentKeys,
+          }),
+    [isOmnisearchEnabled, searchText, trimmedSearch.length, watchlist, catalogMatches, currentKeys],
+  );
 
-  const commitOption = useCallback(
-    (option: GlobalTickerOption) => {
-      setIsOpen(false);
-      setSearchText("");
-      setHighlightedIndex(0);
-      inputRef.current?.blur();
-      void onSelectTicker(
-        option.target,
-        option.source === "direct" ? option.target : option.displayName,
+  const omniResults = useMemo<OmnisearchResult[]>(
+    () =>
+      isOmnisearchEnabled
+        ? searchFinanceOmnisearch({
+            query: searchText,
+            watchlist,
+            recentTickers,
+            catalogMatches: trimmedSearch.length >= 2 ? catalogMatches : [],
+            currentKeys,
+            data: activeData,
+            dossier: activeDossier,
+            glossaryItems,
+          })
+        : [],
+    [
+      isOmnisearchEnabled,
+      searchText,
+      trimmedSearch.length,
+      watchlist,
+      recentTickers,
+      catalogMatches,
+      currentKeys,
+      activeData,
+      activeDossier,
+      glossaryItems,
+    ],
+  );
+
+  const flatEntries = useMemo<UnifiedFlatEntry[]>(() => {
+    if (!isOmnisearchEnabled) {
+      return legacyOptions.map(option => ({ kind: "legacy", option }));
+    }
+    const entries: UnifiedFlatEntry[] = [];
+    for (const grp of OMNI_GROUP_ORDER) {
+      for (const r of omniResults) {
+        if (r.group === grp) entries.push({ kind: "omni", result: r });
+      }
+    }
+    if (trimmedSearch.length >= 2) {
+      const upperTrim = trimmedSearch.toUpperCase();
+      const hasExactTicker = omniResults.some(
+        r =>
+          r.action.kind === "ticker" &&
+          (r.action.target.toUpperCase() === upperTrim || (r.badge || "").toUpperCase() === upperTrim),
       );
+      if (!hasExactTicker) {
+        entries.push({ kind: "direct", target: trimmedSearch });
+      }
+    }
+    return entries;
+  }, [isOmnisearchEnabled, legacyOptions, omniResults, trimmedSearch]);
+
+  const safeHighlightedIndex = flatEntries.length > 0 ? Math.min(highlightedIndex, flatEntries.length - 1) : 0;
+
+  const closeAndReset = useCallback(() => {
+    setIsOpen(false);
+    setSearchText("");
+    setHighlightedIndex(0);
+    inputRef.current?.blur();
+  }, []);
+
+  const commitEntry = useCallback(
+    (entry: UnifiedFlatEntry) => {
+      closeAndReset();
+      if (entry.kind === "legacy") {
+        void onSelectTicker(
+          entry.option.target,
+          entry.option.source === "direct" ? entry.option.target : entry.option.displayName,
+        );
+        return;
+      }
+      if (entry.kind === "direct") {
+        void onSelectTicker(entry.target, entry.target);
+        return;
+      }
+      const action = entry.result.action;
+      if (action.kind === "ticker") {
+        void onSelectTicker(action.target, action.displayName);
+      } else {
+        onOmnisearchAction?.(action);
+      }
     },
-    [onSelectTicker],
+    [closeAndReset, onSelectTicker, onOmnisearchAction],
   );
 
   const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -161,24 +280,22 @@ export function FinanceGlobalTickerSearch({
     if (code === "ArrowDown") {
       event.preventDefault();
       if (!isOpen) setIsOpen(true);
-      setHighlightedIndex(prev => (options.length > 0 ? (prev + 1) % options.length : 0));
+      setHighlightedIndex(prev => (flatEntries.length > 0 ? (prev + 1) % flatEntries.length : 0));
       return;
     }
     if (code === "ArrowUp") {
       event.preventDefault();
       if (!isOpen) setIsOpen(true);
-      setHighlightedIndex(prev => (options.length > 0 ? (prev - 1 + options.length) % options.length : 0));
+      setHighlightedIndex(prev => (flatEntries.length > 0 ? (prev - 1 + flatEntries.length) % flatEntries.length : 0));
       return;
     }
     if (code === "Enter" || code === "NumpadEnter") {
       event.preventDefault();
-      const chosen = options[safeHighlightedIndex];
+      const chosen = flatEntries[safeHighlightedIndex];
       if (chosen) {
-        commitOption(chosen);
+        commitEntry(chosen);
       } else if (trimmedSearch) {
-        setIsOpen(false);
-        setSearchText("");
-        inputRef.current?.blur();
+        closeAndReset();
         void onSelectTicker(trimmedSearch, trimmedSearch);
       }
       return;
@@ -186,9 +303,7 @@ export function FinanceGlobalTickerSearch({
     if (code === "Escape") {
       if (isOpen || searchText) {
         event.stopPropagation();
-        setIsOpen(false);
-        setSearchText("");
-        inputRef.current?.blur();
+        closeAndReset();
       }
     }
   };
@@ -196,12 +311,8 @@ export function FinanceGlobalTickerSearch({
   const isBgTickerSyncing = Boolean(tickerSyncStatus?.syncing);
   const showSpinner = isFetchingDetails || isBgTickerSyncing;
 
-  const watchlistOptions = options.filter(o => o.source === "watchlist");
-  const catalogOptions = options.filter(o => o.source === "catalog");
-  const directOptions = options.filter(o => o.source === "direct");
-
-  const renderOption = (opt: GlobalTickerOption) => {
-    const flatIdx = options.indexOf(opt);
+  const renderLegacyOption = (opt: GlobalTickerOption) => {
+    const flatIdx = flatEntries.findIndex(e => e.kind === "legacy" && e.option.id === opt.id);
     const isHighlighted = flatIdx === safeHighlightedIndex;
     return (
       <button
@@ -213,7 +324,7 @@ export function FinanceGlobalTickerSearch({
         onMouseEnter={() => setHighlightedIndex(flatIdx)}
         onMouseDown={e => {
           e.preventDefault();
-          commitOption(opt);
+          commitEntry({ kind: "legacy", option: opt });
         }}
       >
         <span className={styles.optionLeft}>
@@ -247,6 +358,65 @@ export function FinanceGlobalTickerSearch({
     );
   };
 
+  const renderOmniOption = (res: OmnisearchResult) => {
+    const flatIdx = flatEntries.findIndex(e => e.kind === "omni" && e.result.id === res.id);
+    const isHighlighted = flatIdx === safeHighlightedIndex;
+    const isCurrentTicker =
+      res.action.kind === "ticker" &&
+      (currentKeys.has(res.action.target.toUpperCase()) ||
+        currentKeys.has((res.badge || "").toUpperCase()));
+
+    return (
+      <button
+        key={res.id}
+        type="button"
+        role="option"
+        aria-selected={isHighlighted}
+        className={`${styles.optionBtn} ${isHighlighted ? styles.isHighlighted : ""} ${isCurrentTicker ? styles.isCurrent : ""}`}
+        onMouseEnter={() => setHighlightedIndex(flatIdx)}
+        onMouseDown={e => {
+          e.preventDefault();
+          commitEntry({ kind: "omni", result: res });
+        }}
+      >
+        <span className={styles.optionLeft}>
+          {res.group === "screens" ? (
+            <Compass size={13} className={styles.searchIcon} />
+          ) : res.group === "glossary" ? (
+            <BookOpen size={13} className={styles.searchIcon} />
+          ) : res.group === "stock_data" ? (
+            <Sparkles size={13} className={styles.searchIcon} />
+          ) : (
+            <span className={styles.symbolPill}>{res.badge || res.title.slice(0, 6)}</span>
+          )}
+          <span className={styles.optionTexts}>
+            <span className={styles.optionName}>{res.title}</span>
+            {res.subtitle && <span className={styles.optionSub}>{res.subtitle}</span>}
+          </span>
+        </span>
+        <span className={styles.optionRight}>
+          {res.valuePreview && (
+            <span
+              className={`${styles.priceText} ${
+                res.valueTone === "pos"
+                  ? styles.valuePreviewPos
+                  : res.valueTone === "neg"
+                    ? styles.valuePreviewNeg
+                    : ""
+              }`}
+            >
+              {res.valuePreview}
+            </span>
+          )}
+          {res.badge && res.group !== "recent" && res.group !== "tickers" && (
+            <span className={styles.metaBadge}>{res.badge}</span>
+          )}
+          {isCurrentTicker && <Check size={13} />}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <div className={styles.root} ref={rootRef}>
       <div className={`${styles.inputShell} ${isOpen ? styles.isOpen : ""}`}>
@@ -263,11 +433,13 @@ export function FinanceGlobalTickerSearch({
           aria-expanded={isOpen}
           aria-controls="finance-global-ticker-listbox"
           aria-autocomplete="list"
-          aria-label="Rechercher ou changer de ticker depuis n'importe quel onglet"
+          aria-label="Rechercher un titre, une métrique, un écran ou un cours"
           placeholder={
-            currentSymbol
-              ? `Changer de ticker (${currentSymbol})…`
-              : "Rechercher un ticker, nom, ISIN, fonds…"
+            isOmnisearchEnabled
+              ? "Rechercher un titre, un ratio, un écran ou un cours…"
+              : currentSymbol
+                ? `Changer de ticker (${currentSymbol})…`
+                : "Rechercher un ticker, nom, ISIN, fonds…"
           }
           value={searchText}
           onFocus={() => setIsOpen(true)}
@@ -353,45 +525,114 @@ export function FinanceGlobalTickerSearch({
           id="finance-global-ticker-listbox"
           className={styles.dropdown}
           role="listbox"
-          aria-label="Résultats de recherche ticker"
+          aria-label="Résultats de recherche Finance"
         >
-          {watchlistOptions.length > 0 && (
+          {isOmnisearchEnabled ? (
             <>
-              <div className={styles.sectionHeader}>
-                <span>Liste de suivi</span>
-                <span>{watchlistOptions.length}</span>
-              </div>
-              {watchlistOptions.map(renderOption)}
-            </>
-          )}
+              {OMNI_GROUP_ORDER.map(grp => {
+                const items = omniResults.filter(r => r.group === grp);
+                if (items.length === 0 && !(grp === "tickers" && effectiveCatalogLoading)) return null;
+                const label =
+                  grp === "stock_data" && currentSymbol
+                    ? `Sur ${currentSymbol}`
+                    : OMNI_GROUP_LABELS[grp];
+                return (
+                  <div key={grp} className={styles.omniGroupWrap}>
+                    <div className={styles.sectionHeader}>
+                      <span>{label}</span>
+                      {grp === "tickers" && effectiveCatalogLoading ? (
+                        <LoaderCircle size={11} className="spin" />
+                      ) : (
+                        <span>{items.length}</span>
+                      )}
+                    </div>
+                    {items.map(renderOmniOption)}
+                  </div>
+                );
+              })}
 
-          {(catalogOptions.length > 0 || effectiveCatalogLoading) && (
+              {flatEntries.some(e => e.kind === "direct") && (
+                <div className={styles.omniGroupWrap}>
+                  <div className={styles.sectionHeader}>
+                    <span>Recherche directe</span>
+                  </div>
+                  {(() => {
+                    const directIdx = flatEntries.findIndex(e => e.kind === "direct");
+                    const isHighlighted = directIdx === safeHighlightedIndex;
+                    return (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={isHighlighted}
+                        className={`${styles.optionBtn} ${isHighlighted ? styles.isHighlighted : ""}`}
+                        onMouseEnter={() => setHighlightedIndex(directIdx)}
+                        onMouseDown={e => {
+                          e.preventDefault();
+                          commitEntry({ kind: "direct", target: trimmedSearch });
+                        }}
+                      >
+                        <span className={styles.optionLeft}>
+                          <Sparkles size={13} className={styles.searchIcon} />
+                          <span className={styles.optionTexts}>
+                            <span className={styles.optionName}>Rechercher « {trimmedSearch} »</span>
+                            <span className={styles.optionSub}>
+                              Recherche directe EODHD / Yahoo Finance (synchro en arrière-plan)
+                            </span>
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {flatEntries.length === 0 && !effectiveCatalogLoading && (
+                <div className={styles.emptyState}>
+                  Aucun résultat. Essayez un ticker (AI.PA), un ratio (ROIC), un score (Piotroski) ou un écran (Backtest).
+                </div>
+              )}
+            </>
+          ) : (
             <>
-              <div className={styles.sectionHeader}>
-                <span>Catalogue &amp; Entrepôt</span>
-                {effectiveCatalogLoading ? (
-                  <LoaderCircle size={11} className="spin" />
-                ) : (
-                  <span>{catalogOptions.length}</span>
-                )}
-              </div>
-              {catalogOptions.map(renderOption)}
-            </>
-          )}
+              {legacyOptions.filter(o => o.source === "watchlist").length > 0 && (
+                <>
+                  <div className={styles.sectionHeader}>
+                    <span>Liste de suivi</span>
+                    <span>{legacyOptions.filter(o => o.source === "watchlist").length}</span>
+                  </div>
+                  {legacyOptions.filter(o => o.source === "watchlist").map(renderLegacyOption)}
+                </>
+              )}
 
-          {directOptions.length > 0 && (
-            <>
-              <div className={styles.sectionHeader}>
-                <span>Recherche libre</span>
-              </div>
-              {directOptions.map(renderOption)}
-            </>
-          )}
+              {(legacyOptions.filter(o => o.source === "catalog").length > 0 || effectiveCatalogLoading) && (
+                <>
+                  <div className={styles.sectionHeader}>
+                    <span>Catalogue &amp; Entrepôt</span>
+                    {effectiveCatalogLoading ? (
+                      <LoaderCircle size={11} className="spin" />
+                    ) : (
+                      <span>{legacyOptions.filter(o => o.source === "catalog").length}</span>
+                    )}
+                  </div>
+                  {legacyOptions.filter(o => o.source === "catalog").map(renderLegacyOption)}
+                </>
+              )}
 
-          {options.length === 0 && !effectiveCatalogLoading && (
-            <div className={styles.emptyState}>
-              Tapez au moins 2 caractères (ticker, entreprise, ISIN, matière première ou fonds EUFUND).
-            </div>
+              {legacyOptions.filter(o => o.source === "direct").length > 0 && (
+                <>
+                  <div className={styles.sectionHeader}>
+                    <span>Recherche libre</span>
+                  </div>
+                  {legacyOptions.filter(o => o.source === "direct").map(renderLegacyOption)}
+                </>
+              )}
+
+              {legacyOptions.length === 0 && !effectiveCatalogLoading && (
+                <div className={styles.emptyState}>
+                  Tapez au moins 2 caractères (ticker, entreprise, ISIN, matière première ou fonds EUFUND).
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

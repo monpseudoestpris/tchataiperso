@@ -69,6 +69,20 @@ def apply_warehouse_additive_migrations(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE finance_screener_snapshots ADD COLUMN is_primary_listing INTEGER NOT NULL DEFAULT 1"
         )
+    for col_name in (
+        "change_3y_pct",
+        "change_5y_pct",
+        "change_10y_pct",
+        "change_20y_pct",
+        "cagr_5y_pct",
+        "cagr_10y_pct",
+        "volatility_5y_pct",
+        "max_drawdown_5y_pct",
+        "sharpe_5y",
+        "sortino_5y",
+    ):
+        if col_name not in scr_cols:
+            conn.execute(f"ALTER TABLE finance_screener_snapshots ADD COLUMN {col_name} REAL")
 
     for idx_sql in (
         "CREATE INDEX IF NOT EXISTS idx_fin_scr_geo ON finance_screener_snapshots (market_zone, country, exchange)",
@@ -77,6 +91,7 @@ def apply_warehouse_additive_migrations(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_fin_scr_asset_sec_ind ON finance_screener_snapshots (asset_type, sector, industry)",
         "CREATE INDEX IF NOT EXISTS idx_fin_scr_primary ON finance_screener_snapshots (is_primary_listing, asset_type)",
         "CREATE INDEX IF NOT EXISTS idx_fin_scr_isin ON finance_screener_snapshots (isin)",
+        "CREATE INDEX IF NOT EXISTS idx_fin_scr_asset_type ON finance_screener_snapshots (asset_type)",
     ):
         conn.execute(idx_sql)
 

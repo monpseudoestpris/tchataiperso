@@ -3436,6 +3436,47 @@ export async function stopFinanceSyncNow(): Promise<{ stopped: boolean; progress
   });
 }
 
+export type FinanceEufundBulkMode = "express_20y" | "monthly_5y_20y" | "monthly_20y";
+
+export type FinanceEufundBulkModeSummary = {
+  id: FinanceEufundBulkMode;
+  label: string;
+  description: string;
+  total_dates: number;
+  loaded_dates: number;
+  missing_dates: number;
+  estimated_credits: number;
+};
+
+export type FinanceEufundBulkSummary = {
+  catalog_total: number;
+  catalog_eur: number;
+  screener_funds_total: number;
+  screener_funds_with_bars: number;
+  loaded_bulk_dates_count: number;
+  bulk_cost_per_date: number;
+  modes: FinanceEufundBulkModeSummary[];
+};
+
+export async function fetchEufundBulkSummary(): Promise<FinanceEufundBulkSummary> {
+  return api<FinanceEufundBulkSummary>("/finance/sync-preferences/eufund-bulk-summary");
+}
+
+export async function runEufundBulkBackfill(options: {
+  mode: FinanceEufundBulkMode;
+  currency_filter?: "EUR" | "ALL";
+  background?: boolean;
+}): Promise<FinanceSyncStateResponse> {
+  return api<FinanceSyncStateResponse>("/finance/sync-preferences/eufund-bulk-run", {
+    method: "POST",
+    body: JSON.stringify({
+      mode: options.mode,
+      currency_filter: options.currency_filter ?? "EUR",
+      background: options.background ?? true,
+    }),
+  });
+}
+
 export async function upgradeFinanceWarehouseToEodhd(options?: {
   include_bars?: boolean;
   include_fundamentals?: boolean;

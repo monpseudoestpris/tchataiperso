@@ -60,10 +60,20 @@ DEFAULT_UNCLE_STOCK_CATEGORIES: dict[str, str] = {
 _SAVED_SCREENER_STRIPE_LOCKS: tuple[threading.Lock, ...] = tuple(threading.Lock() for _ in range(64))
 
 _ALLOWED_TIMEFRAMES = {"day", "week", "month", "quarter"}
-_ALLOWED_ASSET_TYPES = {"", "stock", "etf"}
+_ALLOWED_ASSET_TYPES = {"", "stock", "etf", "fund"}
 _ALLOWED_UNIVERSE_TYPES = {"all", "watchlist"}
 _ALLOWED_SCORING_METHODS = {"percentile", "zscore_msci"}
-_ALLOWED_COLUMN_GROUPS = {"preset", "overview", "valuation", "quality", "dividends", "scores_iv", "technical", "custom"}
+_ALLOWED_COLUMN_GROUPS = {
+    "preset",
+    "overview",
+    "valuation",
+    "quality",
+    "dividends",
+    "scores_iv",
+    "technical",
+    "long_term",
+    "custom",
+}
 _ALLOWED_RULE_KINDS = {"metric", "score", "compare", "signal"}
 _ALLOWED_METRIC_OPS = {"gt", "gte", "lt", "lte", "eq", "neq", "between", "is_not_null"}
 _ALLOWED_COMPARE_OPS = {"gt", "gte", "lt", "lte"}

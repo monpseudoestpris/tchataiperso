@@ -244,6 +244,16 @@ export function shortColumnHeader(colKey: string, meta?: ScreenerFieldMeta): str
   if (colKey === "allen_ev_ebitda") return "Allen EV/EB";
   if (colKey === "ebit_yield_pct") return "EBIT Yield";
   if (colKey === "change_6m_vs_sector_pct") return "6M vs Sect.";
+  if (colKey === "change_3y_pct") return "3A";
+  if (colKey === "change_5y_pct") return "5A";
+  if (colKey === "change_10y_pct") return "10A";
+  if (colKey === "change_20y_pct") return "20A";
+  if (colKey === "cagr_5y_pct") return "CAGR 5A";
+  if (colKey === "cagr_10y_pct") return "CAGR 10A";
+  if (colKey === "volatility_5y_pct") return "Vol. 5A";
+  if (colKey === "max_drawdown_5y_pct") return "MaxDD 5A";
+  if (colKey === "sharpe_5y") return "Sharpe 5A";
+  if (colKey === "sortino_5y") return "Sortino 5A";
   if (colKey === "ni_cagr_5y_pct") return "RN 5A";
   if (colKey === "net_debt_to_equity_pct") return "DN/FP";
   if (colKey === "fcf_to_lt_debt_5y_pct") return "FCF/DLT 5A";

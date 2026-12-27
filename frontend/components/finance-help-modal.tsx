@@ -136,11 +136,17 @@ const GUIDE_ORDER: FinanceHelpGuideId[] = [
 type FinanceHelpModalProps = {
   isOpen: boolean;
   initialGuide?: FinanceHelpGuideId;
+  initialGlossaryQuery?: string;
   onClose: () => void;
 };
 
 /** Fenêtre d'aide à onglets affichant les guides complets (Valeurs intrinsèques & Scores Uncle Stock). */
-export function FinanceHelpModal({ isOpen, initialGuide = "intrinsic", onClose }: FinanceHelpModalProps) {
+export function FinanceHelpModal({
+  isOpen,
+  initialGuide = "intrinsic",
+  initialGlossaryQuery = "",
+  onClose,
+}: FinanceHelpModalProps) {
   const theme = useInterfaceTheme();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [tabState, setTabState] = useState<{ initial: FinanceHelpGuideId; current: FinanceHelpGuideId }>({
@@ -246,7 +252,7 @@ export function FinanceHelpModal({ isOpen, initialGuide = "intrinsic", onClose }
         {selectedGuide === "start" ? (
           <FinanceHelpStartPanel onOpenGuide={(gid) => setTabState({ initial: initialGuide, current: gid })} />
         ) : selectedGuide === "glossary" ? (
-          <FinanceHelpGlossaryPanel />
+          <FinanceHelpGlossaryPanel initialQuery={initialGlossaryQuery} />
         ) : selectedGuide === "local_library" ? (
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <DocumentReaderPanel initialRoot="bourse" compact />

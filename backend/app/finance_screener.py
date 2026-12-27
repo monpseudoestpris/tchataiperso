@@ -225,6 +225,16 @@ SCREENER_FIELDS: tuple[dict[str, Any], ...] = (
     {"key": "change_3m_pct", "label": "Variation 3 Mois (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Variation sur 3 mois (%)"},
     {"key": "change_ytd_pct", "label": "Variation YTD (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Variation depuis le 1er janvier (%)"},
     {"key": "change_1y_pct", "label": "Variation 1 An (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Variation sur 1 an (%)"},
+    {"key": "change_3y_pct", "label": "Performance 3 Ans (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Performance cumulée sur 3 ans (%)"},
+    {"key": "change_5y_pct", "label": "Performance 5 Ans (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Performance cumulée sur 5 ans (%)"},
+    {"key": "change_10y_pct", "label": "Performance 10 Ans (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Performance cumulée sur 10 ans (%)"},
+    {"key": "change_20y_pct", "label": "Performance 20 Ans (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Performance cumulée sur 20 ans (%)"},
+    {"key": "cagr_5y_pct", "label": "CAGR 5 Ans (%/an)", "category": "performance", "type": "number", "unit": "pct", "description": "Rendement annualisé composé sur 5 ans (%/an)"},
+    {"key": "cagr_10y_pct", "label": "CAGR 10 Ans (%/an)", "category": "performance", "type": "number", "unit": "pct", "description": "Rendement annualisé composé sur 10 ans (%/an)"},
+    {"key": "volatility_5y_pct", "label": "Volatilité 5 Ans (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Volatilité annualisée sur 5 ans (%)"},
+    {"key": "max_drawdown_5y_pct", "label": "Max Drawdown 5 Ans (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Pire baisse pic-à-creux observée sur 5 ans (%)"},
+    {"key": "sharpe_5y", "label": "Ratio de Sharpe 5 Ans", "category": "performance", "type": "number", "unit": "x", "description": "Rendement excédentaire annualisé divisé par la volatilité sur 5 ans"},
+    {"key": "sortino_5y", "label": "Ratio de Sortino 5 Ans", "category": "performance", "type": "number", "unit": "x", "description": "Rendement excédentaire annualisé divisé par la volatilité baissière sur 5 ans"},
     {"key": "dist_52w_high_pct", "label": "Écart Plus-Haut 52S (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Distance en % par rapport au plus haut 52 semaines"},
     {"key": "dist_52w_low_pct", "label": "Écart Plus-Bas 52S (%)", "category": "performance", "type": "number", "unit": "pct", "description": "Distance en % par rapport au plus bas 52 semaines"},
     {"key": "rel_volume_20d", "label": "Volume relatif (×20)", "category": "technical", "type": "number", "unit": "ratio", "supports_timeframe": True, "description": "Dernier volume / moyenne des 20 dernières barres"},
@@ -512,7 +522,10 @@ def build_screener_snapshot_from_dossier(
     intr = dossier.get("intrinsic_valuation") or {}
     us_scores = dossier.get("uncle_stock_scores") or {}
 
+    from .finance_eufund_bulk import compute_long_term_perf_and_risk
+
     tech = compute_technical_snapshot(bars or [], interval="day")
+    lt_perf = compute_long_term_perf_and_risk(bars or [])
     price = _num(cap.get("price")) or tech["price"]
     market_cap = _num(cap.get("market_cap")) or _num(hdr.get("market_cap"))
     currency_val = str(dossier.get("currency") or (meta or {}).get("currency") or "")
@@ -694,7 +707,11 @@ def build_screener_snapshot_from_dossier(
         or (meta or {}).get("type")
         or ""
     ).strip().lower()
-    asset_type = "etf" if raw_type == "etf" else "stock"
+    asset_type = (
+        "etf"
+        if raw_type == "etf"
+        else ("fund" if ("fund" in raw_type or eod_tkr.endswith(".EUFUND")) else "stock")
+    )
 
     return {
         "symbol": canonical,
@@ -721,6 +738,16 @@ def build_screener_snapshot_from_dossier(
         "change_3m_pct": tech["change_3m_pct"],
         "change_ytd_pct": tech["change_ytd_pct"],
         "change_1y_pct": tech["change_1y_pct"],
+        "change_3y_pct": lt_perf["change_3y_pct"],
+        "change_5y_pct": lt_perf["change_5y_pct"],
+        "change_10y_pct": lt_perf["change_10y_pct"],
+        "change_20y_pct": lt_perf["change_20y_pct"],
+        "cagr_5y_pct": lt_perf["cagr_5y_pct"],
+        "cagr_10y_pct": lt_perf["cagr_10y_pct"],
+        "volatility_5y_pct": lt_perf["volatility_5y_pct"],
+        "max_drawdown_5y_pct": lt_perf["max_drawdown_5y_pct"],
+        "sharpe_5y": lt_perf["sharpe_5y"],
+        "sortino_5y": lt_perf["sortino_5y"],
         "dist_52w_high_pct": tech["dist_52w_high_pct"],
         "dist_52w_low_pct": tech["dist_52w_low_pct"],
         "pe_ttm": sanitize_positive_multiple(pe_ttm_val, digits=2),
@@ -863,7 +890,10 @@ def build_screener_snapshot_from_warehouse(
     if not bars and not ann_series and not eod_fund and not yahoo_sum:
         return None
 
+    from .finance_eufund_bulk import compute_long_term_perf_and_risk
+
     tech = compute_technical_snapshot(bars, interval="day")
+    lt_perf = compute_long_term_perf_and_risk(bars)
     mtf_rows = _build_mtf_rows(canonical, bars)
 
     gen = (eod_fund or {}).get("General") or {}
@@ -1248,6 +1278,16 @@ def build_screener_snapshot_from_warehouse(
         "change_3m_pct": tech["change_3m_pct"],
         "change_ytd_pct": tech["change_ytd_pct"],
         "change_1y_pct": tech["change_1y_pct"],
+        "change_3y_pct": lt_perf["change_3y_pct"],
+        "change_5y_pct": lt_perf["change_5y_pct"],
+        "change_10y_pct": lt_perf["change_10y_pct"],
+        "change_20y_pct": lt_perf["change_20y_pct"],
+        "cagr_5y_pct": lt_perf["cagr_5y_pct"],
+        "cagr_10y_pct": lt_perf["cagr_10y_pct"],
+        "volatility_5y_pct": lt_perf["volatility_5y_pct"],
+        "max_drawdown_5y_pct": lt_perf["max_drawdown_5y_pct"],
+        "sharpe_5y": lt_perf["sharpe_5y"],
+        "sortino_5y": lt_perf["sortino_5y"],
         "dist_52w_high_pct": tech["dist_52w_high_pct"],
         "dist_52w_low_pct": tech["dist_52w_low_pct"],
         "pe_ttm": _round_opt(pe_ttm, 2),
@@ -1572,7 +1612,8 @@ def _row_to_screener_dict(row: Any, *, main_tf: str) -> dict[str, Any]:
         d[f"score:{sid}"] = _num(d["scores"].get(sid))
 
     d["has_fundamentals"] = bool(d.get("has_fundamentals"))
-    d["asset_type"] = "etf" if str(d.get("asset_type") or "").strip().lower() == "etf" else "stock"
+    raw_at = str(d.get("asset_type") or "").strip().lower()
+    d["asset_type"] = "fund" if raw_at == "fund" else ("etf" if raw_at == "etf" else "stock")
     raw_idx = str(d.pop("indices_csv", "") or "")
     d["indices"] = [p for p in raw_idx.split(",") if p]
     d["timeframe"] = main_tf
@@ -1730,6 +1771,16 @@ def _select_projection_sql(main_tf: str) -> str:
         "s.change_3m_pct",
         "s.change_ytd_pct",
         "s.change_1y_pct",
+        "s.change_3y_pct",
+        "s.change_5y_pct",
+        "s.change_10y_pct",
+        "s.change_20y_pct",
+        "s.cagr_5y_pct",
+        "s.cagr_10y_pct",
+        "s.volatility_5y_pct",
+        "s.max_drawdown_5y_pct",
+        "s.sharpe_5y",
+        "s.sortino_5y",
         "s.dist_52w_high_pct",
         "s.dist_52w_low_pct",
         "s.pe_ttm",
@@ -2029,15 +2080,17 @@ def query_screener(
     if clean_asset == "etf":
         clauses.append("s.asset_type = ?")
         params.append("etf")
+    elif clean_asset == "fund":
+        clauses.append("s.asset_type = ?")
+        params.append("fund")
     elif clean_asset == "stock":
-        clauses.append("COALESCE(s.asset_type, 'stock') != ?")
-        params.append("etf")
+        clauses.append("COALESCE(s.asset_type, 'stock') NOT IN ('etf', 'fund')")
 
     u_type = (universe_type or "all").strip().lower()
     u_val = _norm_sym(universe_value or "")
     clean_search_raw = (search or "").strip()
-    if clean_asset != "etf" and u_type not in ("watchlist", "index") and "." not in clean_search_raw:
-        clauses.append("(s.asset_type = 'etf' OR COALESCE(s.is_primary_listing, 1) = 1)")
+    if clean_asset not in ("etf", "fund") and u_type not in ("watchlist", "index") and "." not in clean_search_raw:
+        clauses.append("(s.asset_type IN ('etf', 'fund') OR COALESCE(s.is_primary_listing, 1) = 1)")
     if u_type == "index" and u_val:
         clauses.append("s.indices_csv LIKE ?")
         params.append(f"%,{u_val},%")

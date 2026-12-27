@@ -1346,6 +1346,38 @@ async def stop_finance_sync_endpoint(
     return {"stopped": stopped, "progress": get_daily_sync_status()}
 
 
+@router.get("/sync-preferences/eufund-bulk-summary")
+def get_finance_eufund_bulk_summary_endpoint(
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Inventaire 100 % local (0 crédit, actif hors-ligne) pour le Backfill Bulk Historique `.EUFUND`."""
+    from ..finance_eufund_bulk import compute_eufund_bulk_summary
+
+    return compute_eufund_bulk_summary(settings)
+
+
+@router.post("/sync-preferences/eufund-bulk-run", dependencies=[Depends(require_online_mode)])
+async def run_finance_eufund_bulk_endpoint(
+    body: dict[str, Any] = Body(default_factory=dict),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Lance le Backfill Bulk Historique `.EUFUND` (100 crédits/date, arrêt coopératif & marge quota)."""
+    from ..finance_eufund_bulk import EUFUND_BULK_MODES
+    from ..finance_funds import run_eufund_bulk_now, start_eufund_bulk_background
+
+    mode = str(body.get("mode") or "monthly_5y_20y").strip()
+    if mode not in EUFUND_BULK_MODES:
+        raise HTTPException(400, f"Mode Bulk .EUFUND invalide : {mode}")
+    currency_filter = str(body.get("currency_filter") or "EUR").strip().upper()
+    if currency_filter not in ("EUR", "ALL"):
+        raise HTTPException(400, "currency_filter doit être 'EUR' ou 'ALL'.")
+    if bool(body.get("background", True)):
+        return await start_eufund_bulk_background(settings, mode=mode, currency_filter=currency_filter)
+    return await run_eufund_bulk_now(settings, mode=mode, currency_filter=currency_filter)
+
+
 @router.get("/funds/eufund")
 async def get_eufund_catalog_endpoint(
     q: str = Query("", max_length=100, description="Filtre par nom, ISIN ou code ticker"),

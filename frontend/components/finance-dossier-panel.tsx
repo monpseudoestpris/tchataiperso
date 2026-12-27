@@ -67,13 +67,15 @@ import {
 } from "@/lib/api";
 
 type DepthMode = "5" | "10" | "all";
-type DossierSubTab =
+export type DossierSubTab =
   | "synthese"
   | "scores"
   | "intrinsic"
+  | "valuation_scores"
   | "ratios"
   | "catalog"
   | "stakeholders"
+  | "stakeholders_calendar"
   | "statements"
   | "news"
   | "all";
@@ -279,21 +281,29 @@ function AnnualMatrixTable({
 export function FinanceDossierPanel({
   symbol,
   syncVersion = 0,
+  forcedSubTab = null,
+  hideInternalSubTabs = false,
+  onDossierLoaded,
   onBackgroundSyncDetected,
   onInsertIntoChat,
   onOpenHelp,
   onOpenInsiders,
   onOpenPeers,
   onOpenSlides,
+  onOpenCatalog,
 }: {
   symbol: string;
   syncVersion?: number;
+  forcedSubTab?: DossierSubTab | null;
+  hideInternalSubTabs?: boolean;
+  onDossierLoaded?: (dossier: FinancialDossier) => void;
   onBackgroundSyncDetected?: (status: TickerSyncStatus) => void;
   onInsertIntoChat?: (text: string) => void;
   onOpenHelp?: (guide?: FinanceHelpGuideId) => void;
   onOpenInsiders?: (symbol: string) => void;
   onOpenPeers?: () => void;
   onOpenSlides?: () => void;
+  onOpenCatalog?: () => void;
 }) {
   const [state, setState] = useState<{ symbol: string; data: FinancialDossier | null; error: string | null }>({
     symbol: "",
@@ -304,6 +314,10 @@ export function FinanceDossierPanel({
   useEffect(() => {
     onBackgroundSyncRef.current = onBackgroundSyncDetected;
   }, [onBackgroundSyncDetected]);
+  const onDossierLoadedRef = useRef(onDossierLoaded);
+  useEffect(() => {
+    onDossierLoadedRef.current = onDossierLoaded;
+  }, [onDossierLoaded]);
   const [refreshing, setRefreshing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -323,6 +337,7 @@ export function FinanceDossierPanel({
           setAiError(null);
           setSelectedAiId(null);
           setState({ symbol, data: res, error: null });
+          onDossierLoadedRef.current?.(res);
           if (res.sync_status?.syncing) {
             onBackgroundSyncRef.current?.(res.sync_status);
           }
@@ -342,6 +357,7 @@ export function FinanceDossierPanel({
     try {
       const res = await fetchFinanceDossier(symbol, true);
       setState({ symbol, data: res, error: null });
+      onDossierLoadedRef.current?.(res);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Erreur lors du rafraîchissement.";
       setState(prev => ({ ...prev, symbol, error: msg }));
@@ -468,7 +484,18 @@ export function FinanceDossierPanel({
   const an = stk.analysts;
   const reportingCurrency = dossier.reporting_currency || dossier.currency;
   const unitLabel = `(en Mlns ${reportingCurrency})`;
-  const show = (tab: DossierSubTab) => subTab === "all" || subTab === tab;
+  const effectiveSubTab: DossierSubTab = forcedSubTab ?? subTab;
+  const show = (tab: DossierSubTab) => {
+    if (effectiveSubTab === "all") return true;
+    if (effectiveSubTab === tab) return true;
+    if (effectiveSubTab === "valuation_scores" && (tab === "intrinsic" || tab === "scores")) return true;
+    if (effectiveSubTab === "stakeholders_calendar" && tab === "stakeholders") return true;
+    return false;
+  };
+  const showPerfRisk =
+    effectiveSubTab === "all" || effectiveSubTab === "synthese" || effectiveSubTab === "valuation_scores";
+  const showCalendar =
+    effectiveSubTab === "all" || effectiveSubTab === "statements" || effectiveSubTab === "stakeholders_calendar";
 
   const usSummary = dossier.uncle_stock_scores?.summary;
   const usBadge =
@@ -563,9 +590,13 @@ export function FinanceDossierPanel({
           {dossier.uncle_stock_catalog && (
             <button
               type="button"
-              className={`finance-tf-btn finance-help-inline-btn ${subTab === "catalog" ? "active" : ""}`}
+              className={`finance-tf-btn finance-help-inline-btn ${effectiveSubTab === "catalog" ? "active" : ""}`}
               onClick={() => {
-                setSubTab("catalog");
+                if (onOpenCatalog) {
+                  onOpenCatalog();
+                } else {
+                  setSubTab("catalog");
+                }
                 setCatalogExpanded(true);
               }}
               title="Accéder en visu à tous les 508 paramètres, historiques annuels, sous-métriques et formules"
@@ -588,7 +619,7 @@ export function FinanceDossierPanel({
       </div>
 
       {/* Sommaire complet (visible en vue "Tout voir") */}
-      {subTab === "all" && (
+      {effectiveSubTab === "all" && (
         <nav
           className="finance-dossier-toc-grid"
           aria-label="Sommaire du dossier"
@@ -702,6 +733,7 @@ export function FinanceDossierPanel({
       </div>
 
       {/* Navigation par sous-onglets de la fiche institutionnelle */}
+      {!hideInternalSubTabs && (
       <div className="finance-dossier-subtabs" role="tablist" aria-label="Sections de la fiche complète">
         {(
           [
@@ -740,9 +772,10 @@ export function FinanceDossierPanel({
           </button>
         ))}
       </div>
+      )}
 
       {/* Vue directe dédiée aux 508 paramètres Uncle Stock (ouverte immédiatement en tête) */}
-      {subTab === "catalog" && (
+      {effectiveSubTab === "catalog" && (
         <FinanceRatiosCatalogPanel
           catalog={dossier.uncle_stock_catalog}
           currency={reportingCurrency}
@@ -1223,7 +1256,7 @@ export function FinanceDossierPanel({
       ))}
 
       {/* Performance boursière ajustée des dividendes */}
-      {show("synthese") && (
+      {showPerfRisk && (
       <>
       <section id="dossier-perf" className="finance-dossier-section">
         <div className="finance-dossier-sec-head">
@@ -1941,7 +1974,11 @@ export function FinanceDossierPanel({
         limit={depth === "all" ? null : Number(depth)}
         annual={false}
       />
+      </>
+      )}
 
+      {showCalendar && (
+      <>
       {dossier.earnings_calendar && dossier.earnings_calendar.length > 0 && (
         <section id="dossier-calendrier" className="finance-dossier-section">
           <div className="finance-dossier-sec-head">

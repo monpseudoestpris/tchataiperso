@@ -366,6 +366,16 @@ CREATE TABLE IF NOT EXISTS finance_screener_snapshots (
     change_3m_pct REAL,
     change_ytd_pct REAL,
     change_1y_pct REAL,
+    change_3y_pct REAL,
+    change_5y_pct REAL,
+    change_10y_pct REAL,
+    change_20y_pct REAL,
+    cagr_5y_pct REAL,
+    cagr_10y_pct REAL,
+    volatility_5y_pct REAL,
+    max_drawdown_5y_pct REAL,
+    sharpe_5y REAL,
+    sortino_5y REAL,
     dist_52w_high_pct REAL,
     dist_52w_low_pct REAL,
     pe_ttm REAL,
@@ -2840,6 +2850,16 @@ _SCREENER_SNAPSHOT_COLS: tuple[str, ...] = (
     "change_3m_pct",
     "change_ytd_pct",
     "change_1y_pct",
+    "change_3y_pct",
+    "change_5y_pct",
+    "change_10y_pct",
+    "change_20y_pct",
+    "cagr_5y_pct",
+    "cagr_10y_pct",
+    "volatility_5y_pct",
+    "max_drawdown_5y_pct",
+    "sharpe_5y",
+    "sortino_5y",
     "dist_52w_high_pct",
     "dist_52w_low_pct",
     "pe_ttm",
@@ -2950,8 +2970,10 @@ def upsert_screener_snapshots(
             continue
         if col == "asset_type":
             update_parts.append(
-                "asset_type = CASE WHEN excluded.asset_type = 'etf' "
-                "OR finance_screener_snapshots.asset_type = 'etf' THEN 'etf' ELSE 'stock' END"
+                "asset_type = CASE "
+                "WHEN excluded.asset_type = 'fund' OR finance_screener_snapshots.asset_type = 'fund' THEN 'fund' "
+                "WHEN excluded.asset_type = 'etf' OR finance_screener_snapshots.asset_type = 'etf' THEN 'etf' "
+                "ELSE 'stock' END"
             )
         elif col in ("name", "exchange", "country", "market_zone", "currency", "sector", "industry", "cap_category", "indices_csv"):
             update_parts.append(f"{col} = COALESCE(NULLIF(excluded.{col}, ''), finance_screener_snapshots.{col})")
@@ -2995,7 +3017,8 @@ def upsert_screener_snapshots(
         if not sym:
             continue
         payload = {**row, "symbol": sym, "computed_at": row.get("computed_at") or now_iso}
-        payload["asset_type"] = "etf" if str(payload.get("asset_type") or "").strip().lower() == "etf" else "stock"
+        raw_at = str(payload.get("asset_type") or "").strip().lower()
+        payload["asset_type"] = "fund" if raw_at == "fund" else ("etf" if raw_at == "etf" else "stock")
         for txt_col in non_null_text_cols:
             if payload.get(txt_col) is None:
                 payload[txt_col] = ""
@@ -3223,37 +3246,45 @@ def resolve_symbol_asset_type(
     eod_ticker: str = "",
     raw_type: str = "",
 ) -> str:
-    """Résout le type d'actif Screener (`'etf'` ou `'stock'`) depuis le type brut ou l'entrepôt local."""
+    """Résout le type d'actif Screener (`'fund'`, `'etf'` ou `'stock'`) depuis le type brut ou l'entrepôt local."""
     raw_l = str(raw_type or "").strip().lower()
     if raw_l == "etf":
         return "etf"
-    keys = [k for k in {_norm_sym(symbol), _norm_sym(eod_ticker)} if k]
+    if raw_l == "fund" or "fund" in raw_l:
+        return "fund"
+    sym_u = _norm_sym(symbol)
+    eod_u = _norm_sym(eod_ticker)
+    if sym_u.endswith(".EUFUND") or eod_u.endswith(".EUFUND"):
+        return "fund"
+    keys = [k for k in {sym_u, eod_u} if k]
     if not keys or not db_path.exists():
         return "stock"
     marks = ", ".join("?" for _ in keys)
     with _connect(db_path) as conn:
-        exch_hit = conn.execute(
+        exch_row = conn.execute(
             f"""
-            SELECT 1 FROM finance_exchange_symbols
-            WHERE LOWER(COALESCE(type, '')) = 'etf'
-              AND (UPPER(eod_ticker) IN ({marks}) OR UPPER(symbol) IN ({marks}))
+            SELECT exchange_code, LOWER(COALESCE(type, '')) AS typ FROM finance_exchange_symbols
+            WHERE (UPPER(eod_ticker) IN ({marks}) OR UPPER(symbol) IN ({marks}))
+              AND (exchange_code = 'EUFUND' OR LOWER(COALESCE(type, '')) IN ('etf', 'fund', 'mutual fund'))
             LIMIT 1
             """,
             [*keys, *keys],
         ).fetchone()
-        if exch_hit:
+        if exch_row:
+            if str(exch_row["exchange_code"] or "").upper() == "EUFUND" or "fund" in str(exch_row["typ"] or ""):
+                return "fund"
             return "etf"
         scr_hit = conn.execute(
             f"""
-            SELECT 1 FROM finance_screener_snapshots
-            WHERE asset_type = 'etf'
+            SELECT asset_type FROM finance_screener_snapshots
+            WHERE asset_type IN ('etf', 'fund')
               AND (UPPER(symbol) IN ({marks}) OR UPPER(COALESCE(eod_ticker, '')) IN ({marks}))
             LIMIT 1
             """,
             [*keys, *keys],
         ).fetchone()
         if scr_hit:
-            return "etf"
+            return str(scr_hit["asset_type"] or "stock")
     return "stock"
 
 
@@ -3553,15 +3584,19 @@ def get_screener_coverage(db_path: Path, *, asset_type: str = "") -> dict[str, A
     from .finance_indices import INDEX_DEFINITIONS
 
     clean_asset = str(asset_type or "").strip().lower()
-    if clean_asset not in ("stock", "etf"):
+    if clean_asset not in ("stock", "etf", "fund"):
         clean_asset = ""
     asset_sql = (
         "asset_type = 'etf'"
         if clean_asset == "etf"
         else (
-            "(COALESCE(asset_type, 'stock') != 'etf' AND COALESCE(is_primary_listing, 1) = 1)"
-            if clean_asset == "stock"
-            else "(asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1)"
+            "asset_type = 'fund'"
+            if clean_asset == "fund"
+            else (
+                "(COALESCE(asset_type, 'stock') NOT IN ('etf', 'fund') AND COALESCE(is_primary_listing, 1) = 1)"
+                if clean_asset == "stock"
+                else "(asset_type IN ('etf', 'fund') OR COALESCE(is_primary_listing, 1) = 1)"
+            )
         )
     )
     if not db_path.exists():
@@ -3571,6 +3606,7 @@ def get_screener_coverage(db_path: Path, *, asset_type: str = "") -> dict[str, A
             "with_fundamentals": 0,
             "stock_count": 0,
             "etf_count": 0,
+            "fund_count": 0,
             "warehouse_symbols_count": 0,
             "sectors": [],
             "exchanges": [],
@@ -3590,11 +3626,12 @@ def get_screener_coverage(db_path: Path, *, asset_type: str = "") -> dict[str, A
             agg = conn.execute(
                 """
                 SELECT
-                    SUM(CASE WHEN asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1 THEN 1 ELSE 0 END) AS total,
-                    SUM(CASE WHEN (asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1) AND bars_count >= 20 THEN 1 ELSE 0 END) AS with_tech,
-                    SUM(CASE WHEN (asset_type = 'etf' OR COALESCE(is_primary_listing, 1) = 1) AND has_fundamentals = 1 THEN 1 ELSE 0 END) AS with_fund,
-                    SUM(CASE WHEN COALESCE(asset_type, 'stock') != 'etf' AND COALESCE(is_primary_listing, 1) = 1 THEN 1 ELSE 0 END) AS stock_cnt,
+                    SUM(CASE WHEN asset_type IN ('etf', 'fund') OR COALESCE(is_primary_listing, 1) = 1 THEN 1 ELSE 0 END) AS total,
+                    SUM(CASE WHEN (asset_type IN ('etf', 'fund') OR COALESCE(is_primary_listing, 1) = 1) AND bars_count >= 20 THEN 1 ELSE 0 END) AS with_tech,
+                    SUM(CASE WHEN (asset_type IN ('etf', 'fund') OR COALESCE(is_primary_listing, 1) = 1) AND has_fundamentals = 1 THEN 1 ELSE 0 END) AS with_fund,
+                    SUM(CASE WHEN COALESCE(asset_type, 'stock') NOT IN ('etf', 'fund') AND COALESCE(is_primary_listing, 1) = 1 THEN 1 ELSE 0 END) AS stock_cnt,
                     SUM(CASE WHEN asset_type = 'etf' THEN 1 ELSE 0 END) AS etf_cnt,
+                    SUM(CASE WHEN asset_type = 'fund' THEN 1 ELSE 0 END) AS fund_cnt,
                     MAX(computed_at) AS last_comp
                 FROM finance_screener_snapshots
                 """
@@ -3716,6 +3753,7 @@ def get_screener_coverage(db_path: Path, *, asset_type: str = "") -> dict[str, A
             "with_fundamentals": int((agg["with_fund"] if agg else 0) or 0),
             "stock_count": int((agg["stock_cnt"] if agg else 0) or 0),
             "etf_count": int((agg["etf_cnt"] if agg else 0) or 0),
+            "fund_count": int((agg["fund_cnt"] if agg else 0) or 0),
             "warehouse_symbols_count": wh_symbols_cnt,
             "sectors": sectors,
             "exchanges": exchanges,

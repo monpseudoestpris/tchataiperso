@@ -79,13 +79,13 @@ export async function fetchFinanceBackupStatus(
   checkIntegrity = false,
 ): Promise<FinanceBackupStatusResponse> {
   const qs = checkIntegrity ? "?check_integrity=true" : "";
-  return api<FinanceBackupStatusResponse>(`/api/finance/backups/status${qs}`);
+  return api<FinanceBackupStatusResponse>(`/finance/backups/status${qs}`);
 }
 
 export async function createFinanceBackupSnapshot(
   reason = "manual",
 ): Promise<{ saved: boolean; path: string }> {
-  return api<{ saved: boolean; path: string }>("/api/finance/backups/snapshot", {
+  return api<{ saved: boolean; path: string }>("/finance/backups/snapshot", {
     method: "POST",
     body: JSON.stringify({ reason }),
   });
@@ -153,7 +153,7 @@ export async function restoreFinanceHistorySnapshot(
   counts?: Record<string, number>;
   restored?: Record<string, number>;
 }> {
-  return api(`/api/finance/backups/restore-history/${encodeURIComponent(snapshotId)}`, {
+  return api(`/finance/backups/restore-history/${encodeURIComponent(snapshotId)}`, {
     method: "POST",
     body: JSON.stringify({ mode, dry_run: dryRun }),
   });
@@ -165,7 +165,7 @@ export async function createWarehouseOnlineSnapshot(): Promise<{
   created_at: string;
   integrity_ok: boolean;
 }> {
-  return api("/api/finance/backups/warehouse-snapshot", {
+  return api("/finance/backups/warehouse-snapshot", {
     method: "POST",
   });
 }

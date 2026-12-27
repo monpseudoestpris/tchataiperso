@@ -91,7 +91,20 @@ type FinanceScreenerPanelProps = {
   externalSectorRequest?: { nonce: number; sector: string } | null;
 };
 
-type ColumnGroup = "preset" | "overview" | "valuation" | "quality" | "dividends" | "scores_iv" | "technical" | "custom";
+type ColumnGroup = "preset" | "overview" | "long_term" | "valuation" | "quality" | "dividends" | "scores_iv" | "technical" | "custom";
+
+const LONG_TERM_COLUMNS: readonly string[] = [
+  "change_3y_pct",
+  "change_5y_pct",
+  "change_10y_pct",
+  "change_20y_pct",
+  "cagr_5y_pct",
+  "cagr_10y_pct",
+  "sharpe_5y",
+  "sortino_5y",
+  "volatility_5y_pct",
+  "max_drawdown_5y_pct",
+];
 
 const DIVIDENDS_COLUMNS: readonly string[] = [
   "dividend_yield_pct",
@@ -1002,7 +1015,9 @@ export function FinanceScreenerPanel({
     const groupCols =
       columnGroup === "overview"
         ? ["market_cap", "pe_ttm", "roic_pct", "ih_score", "rsi_14", "isopressure_20_50_diff", "supertrend_dir"]
-        : columnGroup === "valuation"
+        : columnGroup === "long_term"
+          ? LONG_TERM_COLUMNS
+          : columnGroup === "valuation"
           ? ["market_cap", "pe_ttm", "pe_forward", "peg_ratio", "ev_ebitda", "fcf_yield_pct", "dividend_yield_pct", "mos_intrinsic_pct"]
           : columnGroup === "quality"
             ? ["roic_pct", "roe_pct", "op_margin_pct", "net_debt_ebitda", "rev_cagr_3y_pct", "ih_score", "piotroski_f", "altman_z"]
@@ -1197,7 +1212,7 @@ export function FinanceScreenerPanel({
         </td>
       );
     }
-    if (columnGroup !== "preset" && columnGroup !== "dividends" && columnGroup !== "scores_iv" && columnGroup !== "custom") {
+    if (columnGroup !== "preset" && columnGroup !== "long_term" && columnGroup !== "dividends" && columnGroup !== "scores_iv" && columnGroup !== "custom") {
       if (colId === "market_cap") return <td key={colId} className={styles.numCol}>{fmtMcap(row.market_cap)}</td>;
       if (colId === "pe_ttm") return <td key={colId} className={styles.numCol}>{fmtNum(row.pe_ttm, 1, "×")}</td>;
       if (colId === "pe_forward") return <td key={colId} className={styles.numCol}>{fmtNum(row.pe_forward, 1, "×")}</td>;
@@ -1409,13 +1424,21 @@ export function FinanceScreenerPanel({
                   ["", "Tous", coverage?.total_snapshots ?? 0],
                   ["stock", "Actions", coverage?.stock_count ?? 0],
                   ["etf", "ETFs", coverage?.etf_count ?? 0],
+                  ["fund", "Fonds", coverage?.fund_count ?? 0],
                 ] as const
               ).map(([typeVal, typeLabel, cnt]) => (
                 <button
                   key={typeVal || "all"}
                   type="button"
                   className={`${styles.tfBtn} ${assetType === typeVal ? styles.tfBtnActive : ""}`}
-                  onClick={() => setAssetType(typeVal)}
+                  onClick={() => {
+                    setAssetType(typeVal);
+                    if (typeVal === "fund" && columnGroup !== "custom") {
+                      setColumnGroup("long_term");
+                      setSortBy("sharpe_5y");
+                      setSortDir("desc");
+                    }
+                  }}
                 >
                   {typeLabel} ({cnt.toLocaleString("fr-FR")})
                 </button>
@@ -2091,6 +2114,7 @@ export function FinanceScreenerPanel({
             {(
               [
                 ["overview", "Synthèse"],
+                ["long_term", "Perfs 1A–20A & Sharpe"],
                 ["valuation", "Valorisation"],
                 ["quality", "Qualité"],
                 ["dividends", "Dividendes"],
@@ -2182,7 +2206,7 @@ export function FinanceScreenerPanel({
                       const isTextCol = Boolean(spMeta);
                       const lookupKey = colKey.replace(/^(score|iv):/, "");
                       const staticMeta =
-                        columnGroup !== "preset" && columnGroup !== "dividends" && columnGroup !== "scores_iv" && columnGroup !== "custom"
+                        columnGroup !== "preset" && columnGroup !== "long_term" && columnGroup !== "dividends" && columnGroup !== "scores_iv" && columnGroup !== "custom"
                           ? getStaticScreenerColMeta(colKey)
                           : colKey === "symbol" || colKey === "price" || colKey === "change_1d_pct" || colKey === "change_1y_pct" || colKey === "sparkline" || colKey === "chart_action"
                             ? getStaticScreenerColMeta(colKey)

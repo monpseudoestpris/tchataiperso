@@ -137,16 +137,31 @@
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  right: 0;
+  width: min(540px, 92vw);
+  max-width: 92vw;
   min-width: 320px;
-  max-height: min(440px, 65dvh);
+  max-height: min(490px, 68dvh);
   overflow-y: auto;
   z-index: var(--z-dropdown, 60);
   padding: 6px;
   border-radius: var(--radius-lg, 12px);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-lg, 0 18px 40px rgba(15, 23, 42, 0.22));
+  box-shadow: var(--shadow-lg, 0 18px 40px color-mix(in srgb, var(--ink-primary) 18%, transparent));
+}
+
+.omniGroupWrap + .omniGroupWrap {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.valuePreviewPos {
+  color: var(--status-success-ink, var(--success));
+}
+
+.valuePreviewNeg {
+  color: var(--status-danger-ink, var(--danger));
 }
 
 .sectionHeader {
@@ -425,5 +440,15 @@
 
   .statusPill {
     max-width: 240px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inputShell,
+  .navBtn,
+  .optionBtn,
+  .statusPill,
+  .statusProgressFill {
+    transition: none;
   }
 }
