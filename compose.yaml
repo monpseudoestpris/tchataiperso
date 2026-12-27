@@ -55,9 +55,9 @@ services:
       IDEOGRAM_API_KEY: ${IDEOGRAM_API_KEY:-}
       EOD_HISTORICAL_DATA_KEY: ${EOD_HISTORICAL_DATA_KEY:-}
       ELEVEN_LABS_KEY: ${ELEVEN_LABS_KEY:-}
-      BLOG_MODEL: ${BLOG_MODEL:-google/gemini-3.5-flash-lite}
-      IMAGE_PROMPT_MODEL: ${IMAGE_PROMPT_MODEL:-google/gemini-helium}
-      SKILL_PROMPT_MODEL: ${SKILL_PROMPT_MODEL:-google/gemini-helium}
+      BLOG_MODEL: ${BLOG_MODEL:-google/gemini-3.8-flash}
+      IMAGE_PROMPT_MODEL: ${IMAGE_PROMPT_MODEL:-google/gemini-3.8-flash}
+      SKILL_PROMPT_MODEL: ${SKILL_PROMPT_MODEL:-google/gemini-3.8-flash}
       VISION_MODEL: ${VISION_MODEL:-google/gemini-3.8-flash}
       SUMMARY_MODEL: ${SUMMARY_MODEL:-google/gemini-3.5-flash-lite}
       DEEP_SEARCH_MAX_TOKENS: ${DEEP_SEARCH_MAX_TOKENS:-131072}
@@ -87,7 +87,7 @@ services:
       - ./data/writing_vault:/app/writing_vault
       - brain_data:/app/brain_data
       - ${LOCAL_BOURSE_DOCS_HOST_DIR:-/home/chabert/Documents/Bourse}:/app/local_docs/bourse:ro
-      - ./ai_models.yaml:/app/ai_models.yaml:ro
+      - ./ai_models.yaml:/app/ai_models.yaml
       - ~/.config/gcloud/application_default_credentials.json:/run/secrets/gcp-adc.json:ro
     ports:
       - "127.0.0.1:8001:8001"

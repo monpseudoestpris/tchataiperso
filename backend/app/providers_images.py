@@ -601,6 +601,17 @@ async def generate_image(
             image = bytes(content)
             if not _image_signature_matches(image, mime_type):
                 raise ProviderError("Le fichier renvoyé par Ideogram n'est pas une image valide.")
+            from .ai_usage import record_ai_usage_async
+
+            await record_ai_usage_async(
+                settings=settings,
+                model=model,
+                provider="ideogram",
+                call_kind="image",
+                unit_count=1.0,
+                status="ok",
+                http_status=200,
+            )
             return image, mime_type
         except httpx.TimeoutException:
             raise ProviderError("La génération ou le téléchargement Ideogram a dépassé le délai autorisé.") from None
@@ -716,6 +727,17 @@ async def generate_image(
         elif not _image_signature_matches(image, mime_type):
             raise ProviderError("Le fichier renvoyé par le générateur n'est pas une image reconnue.")
 
+        from .ai_usage import record_ai_usage_async
+
+        await record_ai_usage_async(
+            settings=settings,
+            model=model,
+            provider="openrouter",
+            call_kind="image",
+            unit_count=1.0,
+            status="ok",
+            http_status=200,
+        )
         return image, mime_type
     except httpx.TimeoutException:
         raise ProviderError("La génération d'image a dépassé le délai autorisé.") from None

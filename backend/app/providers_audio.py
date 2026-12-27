@@ -367,6 +367,17 @@ async def generate_sound_effect(
         if not mime_type or mime_type == "application/octet-stream":
             mime_type = "audio/wav" if "pcm" in output_format else "audio/mpeg"
 
+        from .ai_usage import record_ai_usage_async
+
+        await record_ai_usage_async(
+            settings=settings,
+            model="elevenlabs-sfx",
+            provider="elevenlabs",
+            call_kind="music",
+            unit_count=1.0,
+            status="ok",
+            http_status=200,
+        )
         return content, mime_type
     except httpx.TimeoutException:
         raise ProviderError("La génération de l'effet sonore ElevenLabs a dépassé le délai autorisé.") from None
@@ -435,6 +446,17 @@ async def generate_music(
         if not mime_type or mime_type == "application/octet-stream":
             mime_type = "audio/wav" if "pcm" in output_format else "audio/mpeg"
 
+        from .ai_usage import record_ai_usage_async
+
+        await record_ai_usage_async(
+            settings=settings,
+            model="elevenlabs-music",
+            provider="elevenlabs",
+            call_kind="music",
+            unit_count=1.0,
+            status="ok",
+            http_status=200,
+        )
         return content, mime_type
     except httpx.TimeoutException:
         raise ProviderError("La composition musicale ElevenLabs a dépassé le délai autorisé.") from None

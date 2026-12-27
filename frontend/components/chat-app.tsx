@@ -4645,7 +4645,7 @@ export function ChatApp() {
                     }}
                   >
                     <Shield size={15} />
-                    <span>Gestion des utilisateurs</span>
+                    <span>Administration &amp; Coûts IA</span>
                   </button>
                 )}
 

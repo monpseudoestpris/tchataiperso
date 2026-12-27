@@ -409,6 +409,20 @@ async def _execute_job_payload(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     """Exécute le travail réseau/IA d'un job HORS de toute transaction SQLite."""
+    from .ai_usage import usage_context
+
+    with usage_context(component="brain", operation=f"job/{job_kind}", user_id=user_id):
+        return await _execute_job_payload_inner(settings, brain_data_dir, user_id, note_id, job_kind, payload)
+
+
+async def _execute_job_payload_inner(
+    settings: Any,
+    brain_data_dir: Path,
+    user_id: str,
+    note_id: str,
+    job_kind: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
     tree = get_tree_summary(brain_data_dir, user_id)
     existing_folders = [f["path"] for f in tree.get("folders", []) if f.get("path")]
     existing_tags = [

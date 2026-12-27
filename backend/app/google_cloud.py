@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import threading
+import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -590,6 +591,8 @@ def adapt_openai_payload_for_google(
 
     if not adapted.get("stream"):
         adapted.pop("stream_options", None)
+    elif mode != "vertex_api_key" and "stream_options" not in adapted:
+        adapted["stream_options"] = {"include_usage": True}
 
     return adapted
 
@@ -886,12 +889,165 @@ def _extract_gemini_usage(native: dict[str, Any]) -> dict[str, int] | None:
         return None
     prompt_t = int(meta.get("promptTokenCount") or 0)
     comp_t = int(meta.get("candidatesTokenCount") or 0)
-    total_t = int(meta.get("totalTokenCount") or (prompt_t + comp_t))
+    think_t = int(meta.get("thoughtsTokenCount") or 0)
+    cache_t = int(meta.get("cachedContentTokenCount") or 0)
+    total_t = int(meta.get("totalTokenCount") or (prompt_t + comp_t + think_t))
     return {
         "prompt_tokens": prompt_t,
         "completion_tokens": comp_t,
+        "thinking_tokens": think_t,
+        "cached_tokens": cache_t,
         "total_tokens": total_t,
     }
+
+
+def _estimate_messages_input_tokens(payload: dict[str, Any]) -> int:
+    """Estimation heuristique (~4 car./token) utilisée uniquement si le fournisseur omet `usage`."""
+    messages = payload.get("messages")
+    if not isinstance(messages, list):
+        return 0
+    chars = 0
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        content = msg.get("content")
+        if isinstance(content, str):
+            chars += len(content)
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and isinstance(part.get("text"), str):
+                    chars += len(part["text"])
+                elif isinstance(part, dict) and part.get("type") == "image_url":
+                    chars += 1024
+    return max(1, chars // 4) if chars > 0 else 0
+
+
+def _parse_openai_usage_dict(usage_obj: Any) -> tuple[int, int, int, int] | None:
+    """Extrait `(input_tokens, output_tokens, thinking_tokens, cached_tokens)` d'un bloc `usage`."""
+    if not isinstance(usage_obj, dict):
+        return None
+    prompt_t = int(usage_obj.get("prompt_tokens") or 0)
+    comp_t = int(usage_obj.get("completion_tokens") or 0)
+    think_t = int(usage_obj.get("thinking_tokens") or 0)
+    if think_t == 0 and isinstance(usage_obj.get("completion_tokens_details"), dict):
+        think_t = int(usage_obj["completion_tokens_details"].get("reasoning_tokens") or 0)
+    cache_t = int(usage_obj.get("cached_tokens") or 0)
+    if cache_t == 0 and isinstance(usage_obj.get("prompt_tokens_details"), dict):
+        cache_t = int(usage_obj["prompt_tokens_details"].get("cached_tokens") or 0)
+    if prompt_t == 0 and comp_t == 0 and think_t == 0:
+        return None
+    return prompt_t, comp_t, think_t, cache_t
+
+
+async def _record_chat_response_usage(
+    settings: Any,
+    *,
+    model: str,
+    provider: str,
+    payload: dict[str, Any],
+    resp: httpx.Response,
+    started_at: float,
+    status_override: str | None = None,
+) -> None:
+    from .ai_usage import record_ai_usage_async
+
+    latency_ms = int((time.monotonic() - started_at) * 1000)
+    status = status_override or ("ok" if resp.is_success else "error")
+    in_t = out_t = think_t = cache_t = 0
+    heuristic = False
+    if resp.is_success:
+        try:
+            body = resp.json()
+            if isinstance(body, dict):
+                parsed = _parse_openai_usage_dict(body.get("usage"))
+                if parsed is not None:
+                    in_t, out_t, think_t, cache_t = parsed
+                else:
+                    in_t = _estimate_messages_input_tokens(payload)
+                    choices = body.get("choices") or []
+                    if choices and isinstance(choices[0], dict):
+                        txt = str(((choices[0].get("message") or {}).get("content")) or "")
+                        out_t = max(1, len(txt) // 4) if txt else 0
+                    heuristic = True
+        except Exception:
+            pass
+    await record_ai_usage_async(
+        settings=settings,
+        model=model,
+        provider=provider,
+        call_kind="llm",
+        input_tokens=in_t,
+        output_tokens=out_t,
+        thinking_tokens=think_t,
+        cached_tokens=cache_t,
+        tokens_are_heuristic=heuristic,
+        status=status,
+        http_status=resp.status_code,
+        latency_ms=latency_ms,
+    )
+
+
+async def _wrap_sse_usage(
+    sse_iter: AsyncIterator[str],
+    *,
+    settings: Any,
+    model: str,
+    provider: str,
+    payload: dict[str, Any],
+    http_status: int,
+    started_at: float,
+) -> AsyncIterator[str]:
+    from .ai_usage import record_ai_usage_async
+
+    usage_tuple: tuple[int, int, int, int] | None = None
+    output_chars = 0
+    failed = False
+    try:
+        async for chunk in sse_iter:
+            if chunk and chunk != "[DONE]":
+                try:
+                    parsed_chunk = json.loads(chunk)
+                    if isinstance(parsed_chunk, dict):
+                        u = _parse_openai_usage_dict(parsed_chunk.get("usage"))
+                        if u is not None:
+                            usage_tuple = u
+                        choices = parsed_chunk.get("choices")
+                        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                            delta = choices[0].get("delta") or {}
+                            if isinstance(delta, dict):
+                                output_chars += len(str(delta.get("content") or ""))
+                                output_chars += len(str(delta.get("reasoning_content") or ""))
+                except Exception:
+                    pass
+            yield chunk
+    except Exception:
+        failed = True
+        raise
+    finally:
+        latency_ms = int((time.monotonic() - started_at) * 1000)
+        if usage_tuple is not None:
+            in_t, out_t, think_t, cache_t = usage_tuple
+            heuristic = False
+        else:
+            in_t = _estimate_messages_input_tokens(payload)
+            out_t = max(1, output_chars // 4) if output_chars > 0 else 0
+            think_t = 0
+            cache_t = 0
+            heuristic = True
+        await record_ai_usage_async(
+            settings=settings,
+            model=model,
+            provider=provider,
+            call_kind="llm_stream",
+            input_tokens=in_t,
+            output_tokens=out_t,
+            thinking_tokens=think_t,
+            cached_tokens=cache_t,
+            tokens_are_heuristic=heuristic,
+            status="error" if failed else "ok",
+            http_status=http_status,
+            latency_ms=latency_ms,
+        )
 
 
 def gemini_native_to_openai_dict(native: dict[str, Any], model: str) -> dict[str, Any]:
@@ -1117,7 +1273,10 @@ def _openrouter_target(
     if extra_headers:
         for k, v in extra_headers.items():
             headers[k] = v
-    return url, headers, payload, "Fournisseur IA"
+    effective_payload = payload
+    if payload.get("stream") and "stream_options" not in payload:
+        effective_payload = {**payload, "stream_options": {"include_usage": True}}
+    return url, headers, effective_payload, "Fournisseur IA"
 
 
 def _google_chat_fallback_targets(
@@ -1236,9 +1395,14 @@ async def post_chat_completion(
         return await target_client.post(url, headers=headers, json=body)
 
     async def _run_with_client(active_client: httpx.AsyncClient) -> httpx.Response:
+        started_at = time.monotonic()
         if not use_gc:
             url, headers, body, _ = _openrouter_target(settings, payload, extra_headers)
-            return await _do_post(active_client, url, headers, body)
+            resp = await _do_post(active_client, url, headers, body)
+            await _record_chat_response_usage(
+                settings, model=model, provider="openrouter", payload=payload, resp=resp, started_at=started_at
+            )
+            return resp
 
         mode = resolve_google_cloud_mode(settings) or ""
         try:
@@ -1281,12 +1445,47 @@ async def post_chat_completion(
                         model,
                     )
                     or_url, or_headers, or_body, _ = _openrouter_target(settings, payload, extra_headers)
-                    return await _do_post(active_client, or_url, or_headers, or_body)
+                    or_resp = await _do_post(active_client, or_url, or_headers, or_body)
+                    await _record_chat_response_usage(
+                        settings,
+                        model=model,
+                        provider="openrouter",
+                        payload=payload,
+                        resp=or_resp,
+                        started_at=started_at,
+                        status_override="fallback" if or_resp.is_success else "error",
+                    )
+                    return or_resp
+                await _record_chat_response_usage(
+                    settings,
+                    model=f"google/{chosen_bare}",
+                    provider=mode or "vertex_oauth",
+                    payload=payload,
+                    resp=resp,
+                    started_at=started_at,
+                )
                 return resp
             if is_native:
                 native_json = json_body(resp, route_label)
                 converted = gemini_native_to_openai_dict(native_json, chosen_bare)
-                return httpx.Response(200, json=converted, request=resp.request)
+                final_resp = httpx.Response(200, json=converted, request=resp.request)
+                await _record_chat_response_usage(
+                    settings,
+                    model=f"google/{chosen_bare}",
+                    provider=mode or "vertex_api_key",
+                    payload=payload,
+                    resp=final_resp,
+                    started_at=started_at,
+                )
+                return final_resp
+            await _record_chat_response_usage(
+                settings,
+                model=f"google/{chosen_bare}",
+                provider=mode or "vertex_oauth",
+                payload=payload,
+                resp=resp,
+                started_at=started_at,
+            )
             return resp
         except (ProviderError, httpx.HTTPError) as exc:
             if fallback_or and has_or_key:
@@ -1296,7 +1495,17 @@ async def post_chat_completion(
                     model,
                 )
                 or_url, or_headers, or_body, _ = _openrouter_target(settings, payload, extra_headers)
-                return await _do_post(active_client, or_url, or_headers, or_body)
+                or_resp = await _do_post(active_client, or_url, or_headers, or_body)
+                await _record_chat_response_usage(
+                    settings,
+                    model=model,
+                    provider="openrouter",
+                    payload=payload,
+                    resp=or_resp,
+                    started_at=started_at,
+                    status_override="fallback" if or_resp.is_success else "error",
+                )
+                return or_resp
             raise
 
     if client is not None:
@@ -1356,6 +1565,7 @@ async def open_chat_stream(
     fallback_or = bool(getattr(settings, "google_cloud_fallback_openrouter", False))
     has_or_key = bool(clean_secret(getattr(settings, "llm_api_key", None)))
 
+    started_at = time.monotonic()
     async with AsyncExitStack() as stack:
         if client is not None:
             active_client = client
@@ -1371,11 +1581,34 @@ async def open_chat_stream(
                 active_client.stream("POST", url, headers=headers, json=body)
             )
             if not resp.is_success:
+                from .ai_usage import record_ai_usage_async
+
+                await record_ai_usage_async(
+                    settings=settings,
+                    model=model,
+                    provider="openrouter",
+                    call_kind="llm_stream",
+                    status="error",
+                    http_status=resp.status_code,
+                    latency_ms=int((time.monotonic() - started_at) * 1000),
+                )
                 if raise_on_error:
                     check_response(resp, provider_label)
                 yield resp, _empty_sse_data(), provider_label
             else:
-                yield resp, _iter_openai_sse_data(resp), provider_label
+                yield (
+                    resp,
+                    _wrap_sse_usage(
+                        _iter_openai_sse_data(resp),
+                        settings=settings,
+                        model=model,
+                        provider="openrouter",
+                        payload=payload,
+                        http_status=resp.status_code,
+                        started_at=started_at,
+                    ),
+                    provider_label,
+                )
             return
 
         mode = resolve_google_cloud_mode(settings) or ""
@@ -1407,7 +1640,19 @@ async def open_chat_stream(
                                 if is_native
                                 else _iter_openai_sse_data(resp)
                             )
-                            yield resp, sse_iter, route_label
+                            yield (
+                                resp,
+                                _wrap_sse_usage(
+                                    sse_iter,
+                                    settings=settings,
+                                    model=f"google/{cand_bare}",
+                                    provider=mode or "vertex_oauth",
+                                    payload=payload,
+                                    http_status=resp.status_code,
+                                    started_at=started_at,
+                                ),
+                                route_label,
+                            )
                             return
                         err_preview = ""
                         try:
@@ -1467,7 +1712,19 @@ async def open_chat_stream(
                     check_response(or_resp, provider_label)
                 yield or_resp, _empty_sse_data(), provider_label
             else:
-                yield or_resp, _iter_openai_sse_data(or_resp), provider_label
+                yield (
+                    or_resp,
+                    _wrap_sse_usage(
+                        _iter_openai_sse_data(or_resp),
+                        settings=settings,
+                        model=model,
+                        provider="openrouter",
+                        payload=payload,
+                        http_status=or_resp.status_code,
+                        started_at=started_at,
+                    ),
+                    provider_label,
+                )
             return
         except (ProviderError, httpx.HTTPError) as exc:
             if not (fallback_or and has_or_key):
@@ -1487,7 +1744,19 @@ async def open_chat_stream(
                     check_response(or_resp, provider_label)
                 yield or_resp, _empty_sse_data(), provider_label
             else:
-                yield or_resp, _iter_openai_sse_data(or_resp), provider_label
+                yield (
+                    or_resp,
+                    _wrap_sse_usage(
+                        _iter_openai_sse_data(or_resp),
+                        settings=settings,
+                        model=model,
+                        provider="openrouter",
+                        payload=payload,
+                        http_status=or_resp.status_code,
+                        started_at=started_at,
+                    ),
+                    provider_label,
+                )
             return
 
 
@@ -1725,6 +1994,7 @@ async def generate_google_cloud_image(
         assert last_resp is not None
         return last_resp
 
+    img_started_at = time.monotonic()
     try:
         if client is not None:
             response = await _exec_with_fallbacks(client)
@@ -1733,6 +2003,22 @@ async def generate_google_cloud_image(
                 response = await _exec_with_fallbacks(local_client)
         check_response(response, route_label)
         payload = json_body(response, route_label)
+        from .ai_usage import record_ai_usage_async
+
+        img_usage = _extract_gemini_usage(payload) or {}
+        await record_ai_usage_async(
+            settings=settings,
+            model=f"google/{bare}",
+            provider=mode or "vertex_oauth",
+            call_kind="image",
+            input_tokens=int(img_usage.get("prompt_tokens") or 0),
+            output_tokens=int(img_usage.get("completion_tokens") or 0),
+            thinking_tokens=int(img_usage.get("thinking_tokens") or 0),
+            unit_count=1.0,
+            status="ok",
+            http_status=response.status_code,
+            latency_ms=int((time.monotonic() - img_started_at) * 1000),
+        )
         max_bytes = (
             NB3_MAX_HIGHRES_BYTES
             if ((image_size or "").strip().upper() in {"4K", "8K"} or (task or "").strip().upper() == "UPSCALE")

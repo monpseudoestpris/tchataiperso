@@ -701,6 +701,17 @@ async def _transcribe_with_mistral(
         _REJECTED_MISTRAL_KEY_HASHES.add(hashlib.sha256(mistral_key.encode("utf-8")).hexdigest())
     check_response(response, "Mistral Voxtral")
     data = json_body(response, "Mistral Voxtral")
+    from .ai_usage import record_ai_usage_async
+
+    await record_ai_usage_async(
+        settings=settings,
+        model=str(form_data.get("model") or "voxtral-mini-latest"),
+        provider="mistral",
+        call_kind="stt",
+        unit_count=1.0,
+        status="ok",
+        http_status=response.status_code,
+    )
     transcript = str(data.get("text") or "").strip()
     return {
         "text": transcript,

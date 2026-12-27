@@ -135,4 +135,15 @@ async def call_gemini_decision_2(
     answers = body.get("answers")
     if not isinstance(answers, dict) or not answers:
         raise ProviderError("Réponse Gemini Decision 2 invalide : champ `answers` absent.")
+    from .ai_usage import record_ai_usage_async
+
+    await record_ai_usage_async(
+        settings=settings,
+        model=f"google/{GEMINI_DECISION_2_BARE_ID}",
+        provider=mode or "vertex_oauth",
+        call_kind="decision",
+        unit_count=1.0,
+        status="ok",
+        http_status=resp.status_code,
+    )
     return answers

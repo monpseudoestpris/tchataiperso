@@ -444,9 +444,21 @@ async def _call_mistral_ocr_batch(
                 raise providers.ProviderError("La réponse Mistral OCR dépasse la limite autorisée de 40 Mo par lot.")
             chunks.append(chunk)
     try:
-        return json.loads(b"".join(chunks))
+        parsed = json.loads(b"".join(chunks))
     except ValueError as exc:
         raise providers.ProviderError("Mistral OCR a renvoyé une réponse JSON invalide.") from exc
+    from .ai_usage import record_ai_usage_async
+
+    page_count = float(len(parsed.get("pages") or [])) if isinstance(parsed, dict) else float(len(pages or [1]))
+    await record_ai_usage_async(
+        model=model,
+        provider="mistral",
+        call_kind="ocr",
+        unit_count=max(1.0, page_count),
+        status="ok",
+        http_status=200,
+    )
+    return parsed
 
 
 def _is_transient_ocr_error(exc: Exception) -> bool:

@@ -4230,6 +4230,17 @@ async def extract_ocr(settings: Any, content: bytes, mime_type: str,
                         ))
                     if data.get("document_annotation") is not None:
                         result.annotations.append(_annotation(data["document_annotation"], DocumentAnnotation))
+                    from .ai_usage import record_ai_usage_async
+
+                    await record_ai_usage_async(
+                        settings=settings,
+                        model=model,
+                        provider="mistral",
+                        call_kind="ocr",
+                        unit_count=max(1.0, float(len(pages))),
+                        status="ok",
+                        http_status=200,
+                    )
                 except (ValueError, TypeError, KeyError, AttributeError, ValidationError):
                     raise ProviderError("Mistral OCR a renvoyé un document invalide ou incomplet.") from None
                 if len(result.model_dump_json().encode("utf-8")) > 4 * 1024 * 1024:

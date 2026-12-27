@@ -178,10 +178,13 @@ class FlashbackWorkerRuntime:
             self._update_progress(job_id=job_id, progress_pct=pct, message=msg)
 
         try:
+            from app.ai_usage import usage_context
+
             handler = _JOB_HANDLERS.get(job_kind)
             if handler is None:
                 raise ValueError(f"Type de job Flashback inconnu : '{job_kind}'.")
-            extra = handler(self._db, self._settings, user_id, payload, _report_progress)
+            with usage_context(component="flashback", operation=f"job/{job_kind}", user_id=user_id):
+                extra = handler(self._db, self._settings, user_id, payload, _report_progress)
             self._mark_completed(
                 job_id=job_id,
                 message="Traitement terminé sans perte.",

@@ -418,6 +418,17 @@ async def _extract_pdf_with_mistral_ocr(settings: Settings, content: bytes, page
             pages = data.get("pages")
             if not isinstance(pages, list) or sorted(int(p["index"]) for p in pages) != expected:
                 raise RuntimeError("Réponse Mistral OCR incomplète sur les pages attendues.")
+            from .ai_usage import record_ai_usage_async
+
+            await record_ai_usage_async(
+                settings=settings,
+                model=model,
+                provider="mistral",
+                call_kind="ocr",
+                unit_count=max(1.0, float(len(pages))),
+                status="ok",
+                http_status=200,
+            )
 
             for page in sorted(pages, key=lambda p: int(p["index"])):
                 page_num = int(page["index"]) + 1

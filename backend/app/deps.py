@@ -53,6 +53,9 @@ def current_user(request: Request) -> User:
         user = db.get(User, auth_session.user_id) if auth_session else None
         if not user or not user.active:
             raise HTTPException(401, "Session invalide ou expirée")
+        from .ai_usage import set_usage_user_id
+
+        set_usage_user_id(user.id)
         return user
 
 

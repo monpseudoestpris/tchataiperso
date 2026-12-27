@@ -16,9 +16,11 @@ from .finance_eodhd_usage import configure_usage_db
 from .finance_funds import configure_sync_state_db, stop_active_sync_task
 from .finance_warehouse import checkpoint_warehouse, warehouse_db_path
 from .ai_tier import request_ai_tier_scope
+from .ai_usage import configure_ai_usage_sessions, infer_component_from_path, usage_context
 from .offline_mode import OFFLINE_ERROR_CODE, OfflineModeError, is_offline_mode, request_offline_scope
 from .routers import (
     admin,
+    admin_usage,
     agent_teams,
     arena,
     attachments,
@@ -117,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         bootstrap_database(engine, sessions, settings)
+        configure_ai_usage_sessions(sessions)
         settings._sync_vault_overrides(force_reload=True)
         fin_db_path = warehouse_db_path(settings)
         configure_usage_db(fin_db_path)
@@ -195,6 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
             configure_usage_db(None)
             configure_sync_state_db(None)
+            configure_ai_usage_sessions(None)
             engine.dispose()
 
     app = FastAPI(title="monClair", version="0.1.0", lifespan=lifespan)
@@ -230,9 +234,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.refresh_from_env_file()
         server_offline = bool(getattr(app.state, "offline_mode", False)) or is_offline_mode(settings)
         effective_offline = "1" if server_offline else request.headers.get("x-clair-offline")
-        with request_offline_scope(effective_offline), request_ai_tier_scope(
-            request.headers.get("x-clair-ai-tier"),
-            request.headers.get("x-clair-ai-model"),
+        usage_comp, usage_op = infer_component_from_path(request.url.path)
+        with (
+            request_offline_scope(effective_offline),
+            request_ai_tier_scope(
+                request.headers.get("x-clair-ai-tier"),
+                request.headers.get("x-clair-ai-model"),
+            ),
+            usage_context(component=usage_comp, operation=usage_op),
         ):
             if request.url.path == "/api/hermes/mcp" or request.url.path.startswith("/api/hermes/mcp/"):
                 return await call_next(request)
@@ -255,6 +264,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(family.router)
     app.include_router(admin.router)
+    app.include_router(admin_usage.router)
     app.include_router(conversations.router)
     app.include_router(messages.router)
     app.include_router(research_reports.router)

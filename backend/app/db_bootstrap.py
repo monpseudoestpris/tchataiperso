@@ -20,6 +20,7 @@ from . import code_models  # noqa: F401  (enregistre les tables Studio Code dans
 from . import arena_models  # noqa: F401  (enregistre les tables Arène de Réflexion dans Base.metadata)
 from . import book_models  # noqa: F401  (enregistre les tables Fiches de Lecture dans Base.metadata)
 from . import writing_models  # noqa: F401  (enregistre les tables Studio Création Littéraire dans Base.metadata)
+from . import ai_usage_models  # noqa: F401  (enregistre la table télémétrie coûts IA dans Base.metadata)
 from .flashback import models as flashback_models  # noqa: F401  (tables Studio Cours Flashback — ADR-0018)
 from .flashback import models_learning as flashback_models_learning  # noqa: F401
 

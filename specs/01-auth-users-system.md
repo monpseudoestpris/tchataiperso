@@ -9,6 +9,7 @@
 - `invitations` (`Invitation`) : jeton à usage unique, `expires_at`, `used_at`, `created_by`.
 - `family_groups` (`FamilyGroup`) : foyer regroupant jusqu'à 12 comptes (`MAX_FAMILY_MEMBERS = 12`).
 - `api_key_overrides` (`ApiKeyOverride`) : surcharges chiffrées AES-256-GCM des 8 clés API autorisées (`llm_api_key`, `google_api_key`, `vertex_api_key`, `mistral_api_key`, `ideogram_api_key`, `eleven_labs_key`, `eod_historical_data_key`, `brave_api_key`).
+- `ai_usage_events` (`AiUsageEvent`, migration `0063`) : journal non-bloquant des appels IA externes (`day` Europe/Paris, `user_id`, `component`, `operation`, `provider`, `call_kind`, `model`, `ai_tier`, `input_tokens`, `output_tokens`, `thinking_tokens`, `cached_tokens`, `unit_count`, `estimated_cost_usd`, `pricing_source`, `status`, `http_status`, `latency_ms`). Désactivé en `DEMO_MODE=true`.
 
 ## 2. Contrats d'Endpoints
 
@@ -21,6 +22,10 @@
 | Admin | `GET /api/admin/users` | Admin | Liste tous les comptes. |
 | Admin | `POST /api/admin/invitations` | Admin | Génère un lien d'invitation à usage unique. |
 | Admin | `PATCH /api/admin/users/{user_id}` | Admin | Active/désactive un compte ou modifie son statut admin. |
+| Admin Usage | `GET /api/admin/usage/summary` | Admin | Agrégations KPI, par jour (Europe/Paris), composant, modèle, fournisseur, utilisateur en EUR/USD + résumé local EODHD du jour. |
+| Admin Usage | `GET /api/admin/usage/events` | Admin | Journal paginé (`limit <= 200`), filtrable et triable par liste blanche des appels IA. |
+| Admin Usage | `GET /api/admin/usage/export.csv` | Admin | Export CSV UTF-8 sécurisé (anti-injection formule `=+-@`) des événements filtrés. |
+| Admin Usage | `GET/PUT /api/admin/usage/models-config`, `POST .../reset` | Admin | Lit, édite à chaud ou réinitialise l'affectation tâches/paliers → modèles et le taux `usd_to_eur` dans `ai_models.yaml`. |
 | Famille | `GET/POST/PATCH /api/family` | Auth / Manager | Consulte, crée ou renomme le foyer. |
 | Famille | `POST /api/family/members` | Admin | Crée un nouveau membre dans le foyer (plafond 12). |
 | Famille | `POST /api/family/link` | Manager | Rattache un compte existant après vérification de son mot de passe. |
@@ -68,3 +73,4 @@
 - [ ] Derrière `X-Forwarded-Proto: https`, `login`, `logout` et `family/switch` positionnent tous le flag `Secure` sur `Set-Cookie`.
 - [ ] Après `POST /api/family/switch/{target_user_id}`, l'ancien jeton de session est révoqué en base (`401` s'il est rejoué), et `POST /api/family/link` refuse un 13e membre (`400`).
 - [x] Après `POST /api/system/offline-mode` (`{"offline": true}`), `GET /api/config` expose `"offline_mode": true` sans interroger OpenRouter, tout appel vers un fournisseur IA/Web/OCR/Audio externe échoue en `0 ms` avec `HTTP 503` (`code = "OFFLINE_MODE"`), et `{"offline": false}` restaure le fonctionnement en ligne et relance les jobs Cours mis en pause.
+- [x] `/api/admin/usage/*` retourne `401` sans session, `403` pour un non-admin, et `200` pour un admin avec filtres, tris multi-colonnes, conversion EUR (`ai_models.yaml`) et échappement CSV anti-formule.
