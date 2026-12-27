@@ -36,6 +36,8 @@ export function MermaidDiagramView({
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
+          // sanitizeSvgMarkup supprime <foreignObject> par sécurité XSS : forcer les labels SVG natifs (<text>/<tspan>)
+          htmlLabels: false,
           theme: detectDarkTheme() ? "dark" : "neutral",
           fontFamily: "var(--font-sans)",
         });

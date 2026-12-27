@@ -133,6 +133,7 @@ const CANONICAL_ATTR_MAP: Readonly<Record<string, string>> = {
   startoffset: "startOffset",
   role: "role",
   "aria-label": "aria-label",
+  "xml:space": "xml:space",
 };
 
 interface ParsedNode {

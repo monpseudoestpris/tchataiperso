@@ -572,3 +572,28 @@ test("clair-plot monotone cubic spline passes EXACTLY through all remarkable poi
     "graph",
   );
 });
+
+test("MermaidDiagramView force htmlLabels: false pour préserver les textes après sanitizeSvgMarkup", () => {
+  const mermaidViewSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/diagrams/MermaidDiagramView.tsx"),
+    "utf8",
+  );
+  assert.match(mermaidViewSrc, /htmlLabels:\s*false\b/);
+
+  const mermaidSvg = `
+    <svg id="clair_mmd_1" viewBox="0 0 420 140" xmlns="http://www.w3.org/2000/svg">
+      <g class="node">
+        <rect x="10" y="20" width="120" height="44" />
+        <g class="label">
+          <text x="70" y="42" text-anchor="middle">
+            <tspan xml:space="preserve" dy="0">Eau + CO2</tspan>
+          </text>
+        </g>
+      </g>
+    </svg>
+  `;
+  const clean = svgSanitizer.sanitizeSvgMarkup(mermaidSvg);
+  assert.equal(clean.ok, true);
+  assert.match(clean.svg, /Eau \+ CO2/);
+  assert.match(clean.svg, /xml:space="preserve"/);
+});
