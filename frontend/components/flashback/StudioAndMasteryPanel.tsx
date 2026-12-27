@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Award,
@@ -9,6 +9,7 @@ import {
   Download,
   ExternalLink,
   Headphones,
+  Maximize2,
   Mic2,
   Presentation,
   RefreshCw,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/flashback/bridgesApi";
 import { MathText, RichMarkdownMath } from "./RichMarkdownMath";
 import { TextSlideView } from "./TextSlideView";
+import { CourseSlideStage, type CourseSlideStageHandle } from "./CourseSlideStage";
 import { GenerationHistoryPicker, formatHistoryDate } from "./GenerationHistoryPicker";
 import { SLIDE_COUNT_MAX, SLIDE_COUNT_MIN, normalizeSlideRange } from "@/lib/flashback/slideRange";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
@@ -113,6 +115,7 @@ export function StudioRestitutionPanel({
   const [decks, setDecks] = useState<SlideDeckDto[]>([]);
   const [activeDeckId, setActiveDeckId] = useState<string | null>(null);
   const [slideIdx, setSlideIdx] = useState(0);
+  const slideStageRef = useRef<CourseSlideStageHandle | null>(null);
   const [exportingToPres, setExportingToPres] = useState(false);
 
   const [styleMode, setStyleMode] = useState<"notebooklm_visual" | "text_dense">(
@@ -788,59 +791,77 @@ export function StudioRestitutionPanel({
                   <Download size={14} strokeWidth={1.75} aria-hidden="true" />
                   Export PDF
                 </a>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  onClick={() => slideStageRef.current?.toggleFullscreen()}
+                  title="Afficher les diapositives en plein écran (touche F)"
+                >
+                  <Maximize2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                  Plein écran
+                </button>
               </div>
             </div>
 
-            {currentSlide.image_url ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                <h4 className={sStyles.slideHeroTitle}>
-                  {currentSlide.slide_number}. <MathText text={currentSlide.title} />
-                </h4>
-                <img
-                  src={normalizeStudioUrl(currentSlide.image_url)}
-                  alt={`Slide ${currentSlide.slide_number} — ${currentSlide.title}`}
-                  className={sStyles.slideImageStage}
-                />
-                <details>
-                  <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.88rem" }}>
-                    Afficher les blocs textuels de la slide ({currentSlide.bullets.length})
-                  </summary>
-                  <div className={sStyles.slideBentoGrid} style={{ marginTop: "0.65rem" }}>
-                    {currentSlide.bullets.map((b, bIdx) => (
-                      <div key={`${currentSlide.slide_number}-img-b-${bIdx}`} className={sStyles.slideBulletCard}>
-                        <span className={sStyles.slideBulletIndex}>{bIdx + 1}</span>
-                        <div className={sStyles.slideBulletBody}>
-                          <RichMarkdownMath markdown={b} compact />
+            <CourseSlideStage
+              stageHandleRef={slideStageRef}
+              slideIndex={slideIdx}
+              totalSlides={activeDeck.slides.length}
+              slideTitle={currentSlide.title}
+              slidesMeta={activeDeck.slides}
+              onSelectSlide={setSlideIdx}
+            >
+              {currentSlide.image_url ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                  <h4 className={sStyles.slideHeroTitle}>
+                    {currentSlide.slide_number}. <MathText text={currentSlide.title} />
+                  </h4>
+                  <img
+                    src={normalizeStudioUrl(currentSlide.image_url)}
+                    alt={`Slide ${currentSlide.slide_number} — ${currentSlide.title}`}
+                    className={sStyles.slideImageStage}
+                  />
+                  <details>
+                    <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.88rem" }}>
+                      Afficher les blocs textuels de la slide ({currentSlide.bullets.length})
+                    </summary>
+                    <div className={sStyles.slideBentoGrid} style={{ marginTop: "0.65rem" }}>
+                      {currentSlide.bullets.map((b, bIdx) => (
+                        <div key={`${currentSlide.slide_number}-img-b-${bIdx}`} className={sStyles.slideBulletCard}>
+                          <span className={sStyles.slideBulletIndex}>{bIdx + 1}</span>
+                          <div className={sStyles.slideBulletBody}>
+                            <RichMarkdownMath markdown={b} compact />
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-                {activeDeck.slide_style_mode === "notebooklm_visual" &&
-                  (completingMissing !== null || regenBusySlide === currentSlide.slide_number) && (
-                    <div
-                      role="status"
-                      style={{
-                        padding: "0.7rem 0.95rem",
-                        borderRadius: "var(--radius-md)",
-                        backgroundColor: "var(--subj-iris-bg)",
-                        border: "1px solid var(--subj-iris-border)",
-                        color: "var(--subj-iris-ink)",
-                        fontSize: "0.88rem",
-                        fontWeight: 500,
-                      }}
-                    >
-                      {completingMissing
-                        ? `Génération du visuel Nano Banana 3 HD en cours au compte-gouttes (${completingMissing.done}/${completingMissing.total})… L'image remplacera ce plan automatiquement.`
-                        : `Régénération du visuel Nano Banana 3 HD de la slide ${currentSlide.slide_number} en cours…`}
+                      ))}
                     </div>
-                  )}
-                <TextSlideView key={`${activeDeck.id}-${slideIdx}`} slide={currentSlide} index={slideIdx} />
-              </div>
-            )}
+                  </details>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                  {activeDeck.slide_style_mode === "notebooklm_visual" &&
+                    (completingMissing !== null || regenBusySlide === currentSlide.slide_number) && (
+                      <div
+                        role="status"
+                        style={{
+                          padding: "0.7rem 0.95rem",
+                          borderRadius: "var(--radius-md)",
+                          backgroundColor: "var(--subj-iris-bg)",
+                          border: "1px solid var(--subj-iris-border)",
+                          color: "var(--subj-iris-ink)",
+                          fontSize: "0.88rem",
+                          fontWeight: 500,
+                        }}
+                      >
+                        {completingMissing
+                          ? `Génération du visuel Nano Banana 3 HD en cours au compte-gouttes (${completingMissing.done}/${completingMissing.total})… L'image remplacera ce plan automatiquement.`
+                          : `Régénération du visuel Nano Banana 3 HD de la slide ${currentSlide.slide_number} en cours…`}
+                      </div>
+                    )}
+                  <TextSlideView key={`${activeDeck.id}-${slideIdx}`} slide={currentSlide} index={slideIdx} />
+                </div>
+              )}
+            </CourseSlideStage>
 
             <aside className={sStyles.speakerNotesBox}>
               <strong>Notes d&apos;orateur :</strong> <MathText text={currentSlide.speaker_notes} />

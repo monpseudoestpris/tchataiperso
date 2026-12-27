@@ -1,0 +1,280 @@
+/* ==========================================================================
+   CourseSlideStage — Scène de diaporama avec flèches transparentes,
+   navigation clavier et mode plein écran immersif.
+   ========================================================================== */
+
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.slideViewport {
+  position: relative;
+  width: 100%;
+}
+
+/* Flèches transparentes superposées sur la diapositive */
+.navArrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  background: rgba(15, 23, 42, 0.32);
+  color: #ffffff;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    0 6px 18px -4px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  opacity: 0.62;
+  transition:
+    opacity 160ms var(--ease-out-expo, ease),
+    background-color 160ms ease,
+    transform 160ms var(--ease-out-expo, ease),
+    border-color 160ms ease;
+}
+
+.navArrowLeft {
+  left: 0.75rem;
+}
+
+.navArrowRight {
+  right: 0.75rem;
+}
+
+.slideViewport:hover .navArrow:not(:disabled) {
+  opacity: 0.85;
+}
+
+.navArrow:hover:not(:disabled),
+.navArrow:focus-visible:not(:disabled) {
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(255, 255, 255, 0.65);
+  transform: translateY(-50%) scale(1.08);
+}
+
+.navArrow:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.96);
+}
+
+.navArrow:focus-visible {
+  outline: 2.5px solid var(--accent-primary, #f5c451);
+  outline-offset: 2px;
+}
+
+.navArrow:disabled {
+  opacity: 0.16;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* Bouton Plein écran discret en transparent en haut à droite de la diapo */
+.fullscreenOverlayBtn {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 0.55rem;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  background: rgba(15, 23, 42, 0.34);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  opacity: 0.68;
+  transition:
+    opacity 160ms ease,
+    background-color 160ms ease,
+    transform 160ms var(--ease-out-expo, ease);
+}
+
+.fullscreenOverlayBtn:hover,
+.fullscreenOverlayBtn:focus-visible {
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.76);
+  transform: scale(1.05);
+}
+
+.fullscreenOverlayBtn:focus-visible {
+  outline: 2.5px solid var(--accent-primary, #f5c451);
+  outline-offset: 2px;
+}
+
+.fullscreenBtnLabel {
+  line-height: 1;
+}
+
+/* Mode Plein Écran immersif */
+.stageFullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog, 60);
+  width: 100vw;
+  height: 100dvh;
+  padding: 1.25rem 1.5rem 0.9rem;
+  background: #090b10;
+  justify-content: center;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.stageFullscreen .slideViewport {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: min(1440px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stageFullscreen .slideViewport > :first-child {
+  width: 100%;
+  max-height: calc(100dvh - 6.2rem);
+  overflow-y: auto;
+}
+
+.stageFullscreen .slideViewport img {
+  width: 100%;
+  max-height: calc(100dvh - 7.5rem);
+  aspect-ratio: auto;
+  object-fit: contain;
+  background: #0f121a;
+}
+
+.stageFullscreen .navArrow {
+  width: 54px;
+  height: 54px;
+  background: rgba(15, 23, 42, 0.44);
+}
+
+.stageFullscreen .navArrowLeft {
+  left: 1rem;
+}
+
+.stageFullscreen .navArrowRight {
+  right: 1rem;
+}
+
+.stageFullscreen .fullscreenOverlayBtn {
+  top: 0.5rem;
+  right: 0.5rem;
+  padding: 0 0.8rem;
+  background: rgba(15, 23, 42, 0.62);
+  opacity: 0.88;
+}
+
+.fullscreenHud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(20, 24, 34, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f8fafc;
+  max-width: 100%;
+}
+
+.fullscreenCounter {
+  font-size: 0.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+}
+
+.fullscreenDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.fullscreenDot {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.fullscreenDot:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.fullscreenDotActive {
+  background: var(--accent-primary, #f5c451);
+  color: var(--ink-on-accent, #100c04);
+  border-color: transparent;
+}
+
+.fullscreenHint {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .navArrow {
+    width: 38px;
+    height: 38px;
+  }
+
+  .navArrowLeft {
+    left: 0.4rem;
+  }
+
+  .navArrowRight {
+    right: 0.4rem;
+  }
+
+  .fullscreenHint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navArrow,
+  .fullscreenOverlayBtn,
+  .fullscreenDot {
+    transition: none;
+  }
+}

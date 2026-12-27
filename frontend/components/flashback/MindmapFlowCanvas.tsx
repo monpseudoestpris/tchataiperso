@@ -13,7 +13,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  X,
 } from "lucide-react";
 import {
   backgroundJobsStore,
@@ -27,6 +26,7 @@ import {
   type FlatMindmapData,
 } from "@/lib/flashback/mindmapLayout";
 import { MathText } from "./RichMarkdownMath";
+import { MindmapNodeModal } from "./MindmapNodeModal";
 import mStyles from "./MindmapFlowCanvas.module.css";
 import styles from "./StudioShell.module.css";
 import { GenerationHistoryPicker, formatHistoryDate } from "./GenerationHistoryPicker";
@@ -339,13 +339,13 @@ export function MindmapFlowCanvas({
       return;
     }
     function onKey(ev: KeyboardEvent) {
-      if (ev.code === "Escape") {
+      if (ev.code === "Escape" && !inspectorOpen) {
         setFullscreen(false);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen]);
+  }, [fullscreen, inspectorOpen]);
 
   function handleWheel(ev: React.WheelEvent<HTMLDivElement>) {
     if (!ev.ctrlKey && !ev.metaKey && !fullscreen) {
@@ -498,56 +498,18 @@ export function MindmapFlowCanvas({
           onPointerLeave={handlePointerUp}
           onWheel={handleWheel}
         >
-          {/* Inspecteur pédagogique du nœud sélectionné */}
+          {/* Modale pédagogique du nœud sélectionné */}
           {inspectorOpen && activeNode && (
-            <aside className={mStyles.inspectorCard} aria-label="Détail du concept sélectionné">
-              <div className={mStyles.inspectorHeader}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  {activeNode.parentLabel && (
-                    <div className={mStyles.inspectorBreadcrumb}>
-                      <span>{stripLatexForPlainDisplay(activeNode.parentLabel).slice(0, 34)}</span>
-                      {activeNode.relation && (
-                        <span className={mStyles.inspectorRelationPill}>{activeNode.relation}</span>
-                      )}
-                    </div>
-                  )}
-                  <div className={mStyles.inspectorTitle}>
-                    {activeNode.emoji !== "◦" ? `${activeNode.emoji} ` : ""}
-                    <MathText text={activeNode.cleanLabel} />
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  style={{ padding: "0.18rem" }}
-                  aria-label="Fermer le détail du nœud"
-                  onClick={() => setInspectorOpen(false)}
-                >
-                  <X size={14} strokeWidth={2} />
-                </button>
-              </div>
-              <p className={mStyles.inspectorSummary}>
-                {activeNode.summary ? (
-                  <MathText text={activeNode.summary} />
-                ) : (
-                  "Régénère la Mindmap pour obtenir une explication autonome détaillée et les liens sémantiques sur chaque nœud."
-                )}
-              </p>
-              {activeNode.hasChildren && (
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                  <button
-                    type="button"
-                    className={styles.btnSecondary}
-                    style={{ padding: "0.24rem 0.6rem", fontSize: "0.76rem" }}
-                    onClick={() => toggleNodeBranch(activeNode.id)}
-                  >
-                    {activeNode.isExpanded
-                      ? "Replier cette branche"
-                      : `Déplier (${activeNode.childCount} sous-notions)`}
-                  </button>
-                </div>
-              )}
-            </aside>
+            <MindmapNodeModal
+              node={activeNode}
+              categoryLabel={
+                COLOR_LEGEND.find(
+                  (item) => item.color.toLowerCase() === (activeNode.color ?? "").toLowerCase(),
+                )?.label ?? (activeNode.depth === 0 ? "Thème central" : null)
+              }
+              onClose={() => setInspectorOpen(false)}
+              onToggleBranch={toggleNodeBranch}
+            />
           )}
 
           {/* Contrôles flottants haut-droite */}
