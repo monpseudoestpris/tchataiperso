@@ -3390,6 +3390,52 @@ export async function ensureFinanceSyncCatalogCounts(codes?: string[]): Promise<
   });
 }
 
+export type FinanceSyncMissingSummary = {
+  missing_catalogs: string[];
+  missing_catalogs_count: number;
+  missing_watchlist_bars: number;
+  missing_commodities: number;
+  missing_index_bars: number;
+  incomplete_indices: string[];
+  missing_stock_bars: number;
+  missing_stock_bars_by_exchange: Record<string, number>;
+  missing_etf_bars: number;
+  missing_etf_bars_by_exchange: Record<string, number>;
+  total_missing_bars: number;
+  missing_fundamentals: number;
+  fundamentals_breakdown: {
+    never_loaded: number;
+    reported: number;
+    due: number;
+    boosted: number;
+  };
+  total_missing_items: number;
+  estimated_calls: number;
+  safety_floor_pct: number;
+};
+
+export async function fetchFinanceSyncMissingSummary(): Promise<FinanceSyncMissingSummary> {
+  return api<FinanceSyncMissingSummary>("/finance/sync-preferences/missing-summary");
+}
+
+export async function runFinanceLoadAllMissing(options?: {
+  include_catalogs?: boolean;
+  include_bars?: boolean;
+  include_fundamentals?: boolean;
+  background?: boolean;
+}): Promise<FinanceSyncStateResponse> {
+  return api<FinanceSyncStateResponse>("/finance/sync-preferences/load-missing", {
+    method: "POST",
+    body: JSON.stringify(options ?? {}),
+  });
+}
+
+export async function stopFinanceSyncNow(): Promise<{ stopped: boolean; progress: FinanceSyncProgress }> {
+  return api<{ stopped: boolean; progress: FinanceSyncProgress }>("/finance/sync-preferences/stop", {
+    method: "POST",
+  });
+}
+
 export async function upgradeFinanceWarehouseToEodhd(options?: {
   include_bars?: boolean;
   include_fundamentals?: boolean;

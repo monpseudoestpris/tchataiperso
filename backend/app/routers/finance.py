@@ -1294,6 +1294,58 @@ async def ensure_finance_sync_counts_endpoint(
     return await ensure_exchange_catalog_counts(settings, codes=clean_codes)
 
 
+@router.get("/sync-preferences/missing-summary")
+def get_finance_sync_missing_summary_endpoint(
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Retourne l'inventaire 100 % local (0 crédit API) de tout ce qui manque sur les sources Finance configurées."""
+    from ..finance_sync_missing import compute_missing_data_summary
+
+    return compute_missing_data_summary(settings)
+
+
+@router.post("/sync-preferences/load-missing", dependencies=[Depends(require_online_mode)])
+async def run_finance_load_all_missing_endpoint(
+    body: dict[str, Any] = Body(default_factory=dict),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Lance en une seule fois le chargement complet de toutes les données manquantes (catalogues, cours EOD, fondamentaux)."""
+    from ..finance_funds import run_load_all_missing_now, start_load_all_missing_background
+
+    include_catalogs = bool(body.get("include_catalogs", True))
+    include_bars = bool(body.get("include_bars", True))
+    include_fundamentals = bool(body.get("include_fundamentals", True))
+    if not (include_catalogs or include_bars or include_fundamentals):
+        raise HTTPException(400, "Sélectionnez au moins un type de données à charger.")
+    if bool(body.get("background", True)):
+        return await start_load_all_missing_background(
+            settings,
+            include_catalogs=include_catalogs,
+            include_bars=include_bars,
+            include_fundamentals=include_fundamentals,
+        )
+    return await run_load_all_missing_now(
+        settings,
+        include_catalogs=include_catalogs,
+        include_bars=include_bars,
+        include_fundamentals=include_fundamentals,
+    )
+
+
+@router.post("/sync-preferences/stop")
+async def stop_finance_sync_endpoint(
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Arrête proprement toute synchronisation ou chargement massif Finance en cours."""
+    from ..finance_funds import get_daily_sync_status, stop_active_sync_task
+
+    stopped = await stop_active_sync_task(reason="Synchronisation arrêtée à votre demande.")
+    return {"stopped": stopped, "progress": get_daily_sync_status()}
+
+
 @router.get("/funds/eufund")
 async def get_eufund_catalog_endpoint(
     q: str = Query("", max_length=100, description="Filtre par nom, ISIN ou code ticker"),

@@ -254,15 +254,36 @@ def get_missing_bar_symbols_for_exchange(
     exchange_code: str,
     asset_type: str,
     limit: int = DEFAULT_SOURCE_HYDRATE_BATCH,
+    *,
+    exclude_symbols: set[str] | None = None,
 ) -> list[str]:
     """Retourne jusqu'à `limit` tickers sans historique EOD pour une bourse et un type (`stock` | `etf`)."""
     clean_code = _norm_sym(exchange_code)
     if not db_path.exists() or not clean_code or limit <= 0:
         return []
+    safe_limit = max(1, min(300, int(limit)))
+    excluded = {_norm_sym(s) for s in (exclude_symbols or set()) if _norm_sym(s)}
     is_etf = str(asset_type or "").strip().lower() == "etf"
     type_sql = "asset_type = 'etf'" if is_etf else "COALESCE(asset_type, 'stock') != 'etf'"
+    out: list[str] = []
     with _connect(db_path) as conn:
-        rows = conn.execute(
+        if not excluded:
+            rows = conn.execute(
+                f"""
+                SELECT COALESCE(NULLIF(eod_ticker, ''), symbol) AS target_sym
+                FROM finance_screener_snapshots
+                WHERE UPPER(exchange) = ?
+                  AND {type_sql}
+                  AND price IS NULL
+                  AND COALESCE(bars_count, 0) = 0
+                ORDER BY (market_cap IS NULL) ASC, market_cap DESC, symbol ASC
+                LIMIT ?
+                """,
+                (clean_code, safe_limit),
+            ).fetchall()
+            return [_norm_sym(str(r["target_sym"] or "")) for r in rows if r["target_sym"]]
+
+        cur = conn.execute(
             f"""
             SELECT COALESCE(NULLIF(eod_ticker, ''), symbol) AS target_sym
             FROM finance_screener_snapshots
@@ -271,11 +292,17 @@ def get_missing_bar_symbols_for_exchange(
               AND price IS NULL
               AND COALESCE(bars_count, 0) = 0
             ORDER BY (market_cap IS NULL) ASC, market_cap DESC, symbol ASC
-            LIMIT ?
             """,
-            (clean_code, max(1, min(300, int(limit)))),
-        ).fetchall()
-    return [_norm_sym(str(r["target_sym"] or "")) for r in rows if r["target_sym"]]
+            (clean_code,),
+        )
+        for r in cur:
+            sym = _norm_sym(str(r["target_sym"] or ""))
+            if not sym or sym in excluded:
+                continue
+            out.append(sym)
+            if len(out) >= safe_limit:
+                break
+    return out
 
 
 async def hydrate_exchange_missing_bars_with_safety(
@@ -284,17 +311,38 @@ async def hydrate_exchange_missing_bars_with_safety(
     asset_type: str,
     *,
     max_batch: int = DEFAULT_SOURCE_HYDRATE_BATCH,
+    exclude_symbols: set[str] | None = None,
     on_progress: Callable[[int, int, str], None] | None = None,
 ) -> dict[str, Any]:
     """Charge un lot d'historiques EOD manquants (1 call / titre) en respectant la marge de sécurité du quota."""
     from .finance_screener import hydrate_screener_bars_batch
 
     if settings.demo_mode:
-        return {"targeted": 0, "loaded": 0, "errors": 0, "calls": 0, "stopped_reason": "Mode démo actif"}
+        return {
+            "targeted": 0,
+            "loaded": 0,
+            "errors": 0,
+            "calls": 0,
+            "attempted_symbols": [],
+            "stopped_reason": "Mode démo actif",
+        }
     db_path = warehouse_db_path(settings)
-    missing_syms = get_missing_bar_symbols_for_exchange(db_path, exchange_code, asset_type, limit=max_batch)
+    missing_syms = get_missing_bar_symbols_for_exchange(
+        db_path,
+        exchange_code,
+        asset_type,
+        limit=max_batch,
+        exclude_symbols=exclude_symbols,
+    )
     if not missing_syms:
-        return {"targeted": 0, "loaded": 0, "errors": 0, "calls": 0, "stopped_reason": None}
+        return {
+            "targeted": 0,
+            "loaded": 0,
+            "errors": 0,
+            "calls": 0,
+            "attempted_symbols": [],
+            "stopped_reason": None,
+        }
 
     if settings.enabled(settings.eod_historical_data_key):
         prefs = get_sync_preferences(db_path)
@@ -309,6 +357,7 @@ async def hydrate_exchange_missing_bars_with_safety(
                     "loaded": 0,
                     "errors": 0,
                     "calls": 0,
+                    "attempted_symbols": [],
                     "stopped_reason": "Quota du compte sous la marge de sécurité",
                 }
 
@@ -318,6 +367,7 @@ async def hydrate_exchange_missing_bars_with_safety(
         "loaded": int(res.get("loaded") or 0),
         "errors": int(res.get("errors") or 0),
         "calls": int(res.get("calls") or 0),
+        "attempted_symbols": missing_syms,
         "stopped_reason": res.get("stopped_reason"),
     }
 
@@ -328,19 +378,32 @@ async def run_daily_bulk_and_missing_bars_sync(
     full_data_codes: list[str],
     stock_price_codes: list[str],
     etf_exch_codes: list[str],
+    on_progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Exécute la synchro quotidienne des cours en bulk (mutualisée Actions + ETFs) et complète un lot manquant."""
     from .finance_exchange_full_sync import get_full_exchange_coverage, update_exchange_last_day_prices
     from .finance_worker import run_in_finance_worker
+    from .offline_mode import is_offline_mode
+
+    def _emit(msg: str) -> None:
+        if on_progress is not None:
+            try:
+                on_progress(msg)
+            except Exception:
+                pass
 
     db_path = warehouse_db_path(settings)
     stock_seed_codes = list(dict.fromkeys([*full_data_codes, *stock_price_codes]))
     if stock_seed_codes:
+        _emit(f"Référencement des actions ({', '.join(stock_seed_codes)})…")
         await run_in_finance_worker(seed_screener_from_exchange_catalogs, db_path, stock_seed_codes)
 
     daily_bulk_codes = list(dict.fromkeys([*full_data_codes, *stock_price_codes, *etf_exch_codes]))
     bulk_results: dict[str, dict[str, Any]] = {}
-    for code in daily_bulk_codes:
+    for pos, code in enumerate(daily_bulk_codes, start=1):
+        if is_offline_mode(settings):
+            break
+        _emit(f"Cours du jour {code} ({pos}/{len(daily_bulk_codes)})…")
         bulk_results[code] = await update_exchange_last_day_prices(settings, code)
 
     full_summary: dict[str, Any] = {}
@@ -355,13 +418,27 @@ async def run_daily_bulk_and_missing_bars_sync(
             }
 
     hydrated_bars: dict[str, dict[str, Any]] = {}
-    for code in stock_price_codes:
+    for pos, code in enumerate(stock_price_codes, start=1):
+        if is_offline_mode(settings):
+            break
+        _emit(f"Historiques manquants Actions {code} ({pos}/{len(stock_price_codes)})…")
         hydrated_bars[f"stock:{code}"] = await hydrate_exchange_missing_bars_with_safety(
-            settings, code, "stock", max_batch=DEFAULT_DAILY_HYDRATE_BATCH
+            settings,
+            code,
+            "stock",
+            max_batch=DEFAULT_DAILY_HYDRATE_BATCH,
+            on_progress=lambda d, t, sym, c=code: _emit(f"Historiques Actions {c} · {sym} ({d}/{t})…"),
         )
-    for code in etf_exch_codes:
+    for pos, code in enumerate(etf_exch_codes, start=1):
+        if is_offline_mode(settings):
+            break
+        _emit(f"Historiques manquants ETFs {code} ({pos}/{len(etf_exch_codes)})…")
         hydrated_bars[f"etf:{code}"] = await hydrate_exchange_missing_bars_with_safety(
-            settings, code, "etf", max_batch=DEFAULT_DAILY_HYDRATE_BATCH
+            settings,
+            code,
+            "etf",
+            max_batch=DEFAULT_DAILY_HYDRATE_BATCH,
+            on_progress=lambda d, t, sym, c=code: _emit(f"Historiques ETFs {c} · {sym} ({d}/{t})…"),
         )
 
     return {

@@ -815,12 +815,21 @@ async def run_daily_sync_now(
                     current_label=f"Cours quotidiens ({', '.join(bulk_targets)})…",
                     completed_steps=completed_steps,
                 )
+
+                def _on_bulk_progress(label: str) -> None:
+                    _update_sync_progress(
+                        phase="full_exchanges",
+                        current_label=label,
+                        completed_steps=completed_steps,
+                    )
+
                 try:
                     daily_bars = await run_daily_bulk_and_missing_bars_sync(
                         settings,
                         full_data_codes=full_data_codes,
                         stock_price_codes=stock_price_codes,
                         etf_exch_codes=etf_exch_codes,
+                        on_progress=_on_bulk_progress,
                     )
                     summary["full_exchanges"] = daily_bars.get("full_exchanges") or {}
                     summary["daily_bars"] = {
@@ -1165,25 +1174,34 @@ def is_sync_task_running() -> bool:
     return bool(_ACTIVE_SYNC_TASK is not None and not _ACTIVE_SYNC_TASK.done())
 
 
-async def stop_active_sync_task(timeout_seconds: float = 12.0) -> bool:
-    """Annule proprement la tâche financière en arrière-plan et attend la fin de sa transaction en cours."""
+async def stop_active_sync_task(timeout_seconds: float = 12.0, *, reason: str | None = None) -> bool:
+    """Annule proprement la tâche financière en arrière-plan (manuelle ou auto) et attend sa fin."""
     global _ACTIVE_SYNC_TASK, _DAILY_SYNC_RUNNING
     task = _ACTIVE_SYNC_TASK
     if task is None or task.done():
+        was_running = bool(_DAILY_SYNC_RUNNING or _DAILY_SYNC_PROGRESS.get("is_running"))
         _DAILY_SYNC_RUNNING = False
-        return False
+        if was_running:
+            _update_sync_progress(
+                is_running=False,
+                phase="idle",
+                current_label="",
+                last_message=reason or "Synchronisation arrêtée.",
+                last_completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            )
+        return was_running
+    _ACTIVE_SYNC_TASK = None
     task.cancel()
     try:
         await asyncio.wait_for(asyncio.shield(task), timeout=timeout_seconds)
     except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
         pass
-    _ACTIVE_SYNC_TASK = None
     _DAILY_SYNC_RUNNING = False
     _update_sync_progress(
         is_running=False,
         phase="idle",
         current_label="",
-        last_message="Synchronisation arrêtée proprement avant fermeture de l'application.",
+        last_message=reason or "Synchronisation arrêtée proprement avant fermeture de l'application.",
         last_completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
     )
     return True
@@ -1588,6 +1606,113 @@ async def start_single_sync_source_background(
     }
 
 
+async def _run_load_all_missing_locked(
+    settings: Settings,
+    *,
+    include_catalogs: bool = True,
+    include_bars: bool = True,
+    include_fundamentals: bool = True,
+) -> dict[str, Any]:
+    global _DAILY_SYNC_RUNNING
+    from .finance_sync_missing import run_load_all_missing
+
+    async with _get_daily_sync_lock():
+        _DAILY_SYNC_RUNNING = True
+        started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        _update_sync_progress(
+            is_running=True,
+            trigger="manual",
+            phase="load_missing",
+            current_label="Chargement complet des données manquantes…",
+            completed_steps=0,
+            total_steps=6,
+            fundamentals_done=0,
+            fundamentals_total=0,
+            started_at=started_iso,
+        )
+
+        def _on_progress(done_n: int, tot_n: int, label: str) -> None:
+            _update_sync_progress(
+                phase="load_missing",
+                current_label=label,
+                completed_steps=done_n,
+                total_steps=max(1, tot_n),
+            )
+
+        try:
+            res = await run_load_all_missing(
+                settings,
+                include_catalogs=include_catalogs,
+                include_bars=include_bars,
+                include_fundamentals=include_fundamentals,
+                on_progress=_on_progress,
+            )
+            _update_sync_progress(
+                last_message=res.get("message") or "Chargement complet terminé.",
+                last_completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            )
+            return res
+        finally:
+            _DAILY_SYNC_RUNNING = False
+            _update_sync_progress(
+                is_running=False,
+                phase="idle",
+                current_label="",
+                completed_steps=1,
+                total_steps=1,
+                percent=100,
+            )
+
+
+async def run_load_all_missing_now(
+    settings: Settings,
+    *,
+    include_catalogs: bool = True,
+    include_bars: bool = True,
+    include_fundamentals: bool = True,
+) -> dict[str, Any]:
+    """Exécute en premier plan le chargement complet de toutes les données manquantes."""
+    if _get_daily_sync_lock().locked():
+        state = await get_daily_sync_state(settings)
+        return {**state, "started": False, "already_running": True, "summary": {"skipped": True, "reason": "already_running"}}
+    res = await _run_load_all_missing_locked(
+        settings,
+        include_catalogs=include_catalogs,
+        include_bars=include_bars,
+        include_fundamentals=include_fundamentals,
+    )
+    state = await get_daily_sync_state(settings)
+    return {**state, "started": True, "already_running": False, "summary": {"skipped": False, **res}}
+
+
+async def start_load_all_missing_background(
+    settings: Settings,
+    *,
+    include_catalogs: bool = True,
+    include_bars: bool = True,
+    include_fundamentals: bool = True,
+) -> dict[str, Any]:
+    """Lance le chargement complet des données manquantes en tâche de fond détachée."""
+    started = _spawn_detached_sync_task(
+        _run_load_all_missing_locked(
+            settings,
+            include_catalogs=include_catalogs,
+            include_bars=include_bars,
+            include_fundamentals=include_fundamentals,
+        ),
+        phase="load_missing",
+        label="Chargement complet des données manquantes…",
+        trigger="manual",
+    )
+    state = await get_daily_sync_state(settings)
+    return {
+        **state,
+        "started": started,
+        "already_running": not started,
+        "summary": {"skipped": not started, "background": started},
+    }
+
+
 def _resolve_sync_timezone(tz_name: str) -> datetime.tzinfo:
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -1717,7 +1842,22 @@ async def run_daily_exchange_catalog_sync_loop(settings: Settings) -> None:
                             )
                         except Exception as bkp_exc:
                             _logger.warning("Échec sauvegarde pré-synchro finance_user_backup.json: %s", bkp_exc)
-                        res = await run_daily_sync_now(settings, refresh=False, respect_enabled=True, trigger="auto")
+                        global _ACTIVE_SYNC_TASK
+                        auto_task = asyncio.create_task(
+                            run_daily_sync_now(settings, refresh=False, respect_enabled=True, trigger="auto"),
+                            name="finance-auto-daily-sync",
+                        )
+                        _ACTIVE_SYNC_TASK = auto_task
+                        try:
+                            res = await auto_task
+                        except asyncio.CancelledError:
+                            if _ACTIVE_SYNC_TASK is None:
+                                res = {"summary": {"skipped": True, "reason": "stopped"}}
+                            else:
+                                raise
+                        finally:
+                            if _ACTIVE_SYNC_TASK is auto_task:
+                                _ACTIVE_SYNC_TASK = None
                         s_info = res.get("summary") or {}
                         if not s_info.get("skipped"):
                             sf = s_info.get("screener_fundamentals") or {}

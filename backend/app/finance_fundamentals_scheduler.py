@@ -278,9 +278,10 @@ async def load_fundamentals_light(settings: Settings, symbol: str) -> dict[str, 
 async def run_fundamentals_budget(
     settings: Settings,
     *,
+    ignore_daily_budget: bool = False,
     on_progress: Callable[[int, int, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Traite la file dans la limite du budget du jour et de la marge de sécurité du quota."""
+    """Traite la file dans la limite du budget du jour (ou sans limite quotidienne si `ignore_daily_budget=True`) et de la marge de sécurité du quota."""
     db_path = warehouse_db_path(settings)
     summary: dict[str, Any] = {"loaded": 0, "errors": 0, "calls": 0, "stopped_reason": None, "reported_marked": 0}
     if settings.demo_mode or not settings.enabled(settings.eod_historical_data_key):
@@ -297,7 +298,8 @@ async def run_fundamentals_budget(
 
     budget = await compute_budget(settings)
     remaining = int(budget["remaining_budget"])
-    target_total = min(remaining // LIGHT_LOAD_CALLS, queue_stats(db_path)["to_process"])
+    to_process_total = int(queue_stats(db_path)["to_process"])
+    target_total = to_process_total if ignore_daily_budget else min(remaining // LIGHT_LOAD_CALLS, to_process_total)
     done = 0
     sem = asyncio.Semaphore(_CONCURRENCY)
     processed: set[str] = set()
@@ -312,7 +314,7 @@ async def run_fundamentals_budget(
 
     from .offline_mode import is_offline_mode
 
-    while remaining >= LIGHT_LOAD_CALLS:
+    while ignore_daily_budget or remaining >= LIGHT_LOAD_CALLS:
         if is_offline_mode(settings):
             summary["stopped_reason"] = "Mode Hors-Ligne activé"
             break
@@ -321,7 +323,9 @@ async def run_fundamentals_budget(
         if acc_left is not None and acc_left < budget["safety_floor"]:
             summary["stopped_reason"] = "Quota du compte sous la marge de sécurité"
             break
-        batch_size = min(_BATCH_SIZE, remaining // LIGHT_LOAD_CALLS)
+        batch_size = _BATCH_SIZE if ignore_daily_budget else min(_BATCH_SIZE, remaining // LIGHT_LOAD_CALLS)
+        if batch_size <= 0:
+            break
         batch = [it for it in select_due_batch(db_path, limit=batch_size + len(processed)) if it.symbol not in processed][:batch_size]
         if not batch:
             break
@@ -346,7 +350,8 @@ async def run_fundamentals_budget(
         state["loaded"] = int(state.get("loaded") or 0) + sum(1 for r in results if r.get("ok"))
         _write_budget_state(db_path, state)
     else:
-        summary["stopped_reason"] = summary["stopped_reason"] or "Budget du jour atteint"
+        if not ignore_daily_budget:
+            summary["stopped_reason"] = summary["stopped_reason"] or "Budget du jour atteint"
 
     summary["stats"] = queue_stats(db_path)
     return summary

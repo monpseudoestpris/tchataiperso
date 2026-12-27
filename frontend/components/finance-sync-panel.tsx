@@ -5,12 +5,14 @@ import {
   Check,
   Database,
   Download,
+  DownloadCloud,
   LoaderCircle,
   Play,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Square,
   Trash2,
   TrendingUp,
   X,
@@ -20,16 +22,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ensureFinanceSyncCatalogCounts,
   fetchEodhdIndxCatalog,
+  fetchFinanceSyncMissingSummary,
   fetchFinanceSyncPreferences,
   fetchFinanceSyncStatus,
   rebuildFinanceScreener,
+  runFinanceLoadAllMissing,
   runFinanceSyncNow,
   runFinanceSyncSourceNow,
+  stopFinanceSyncNow,
   updateFinanceSyncPreferences,
   upgradeFinanceWarehouseToEodhd,
   type EodhdIndxCatalogItem,
   type FinanceExchangeSourceStatus,
   type FinanceSyncAvailableIndex,
+  type FinanceSyncMissingSummary,
   type FinanceSyncPreferences,
   type FinanceSyncProgress,
   type FinanceSyncSourceKind,
@@ -45,6 +51,7 @@ import { FinanceHelpBanner } from "./finance-help-banner";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { FinanceFundamentalsPlanCard } from "./finance-fundamentals-plan-card";
 import { FinanceSyncFooter } from "./finance-sync-footer";
+import { FinanceSyncMissingDrawer } from "./finance-sync-missing-drawer";
 import styles from "./finance-sync-panel.module.css";
 
 const CORE_EXCHANGES = ["PA", "US", "XETRA", "LSE"];
@@ -184,6 +191,12 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [missingDrawerOpen, setMissingDrawerOpen] = useState(false);
+  const [missingSummary, setMissingSummary] = useState<FinanceSyncMissingSummary | null>(null);
+  const [missingLoading, setMissingLoading] = useState(false);
+  const [missingError, setMissingError] = useState<string | null>(null);
+  const [launchingMissing, setLaunchingMissing] = useState(false);
   const [busySourceKey, setBusySourceKey] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -253,6 +266,34 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
       cancelled = true;
     };
   }, [applyStateResponse, isOffline]);
+
+  const loadMissingSummary = useCallback(async () => {
+    setMissingLoading(true);
+    setMissingError(null);
+    try {
+      const res = await fetchFinanceSyncMissingSummary();
+      setMissingSummary(res);
+    } catch (err) {
+      setMissingError(err instanceof Error ? err.message : "Impossible de calculer les données manquantes.");
+    } finally {
+      setMissingLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchFinanceSyncMissingSummary()
+      .then(res => {
+        if (!cancelled) {
+          setMissingSummary(res);
+          setMissingError(null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [usageRefreshKey]);
 
   // Suit l'avancement en direct pendant toute synchro (automatique ou ponctuelle)
   useEffect(() => {
@@ -569,6 +610,52 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
     }
   }
 
+  async function handleLaunchLoadAllMissing(opts: {
+    include_catalogs: boolean;
+    include_bars: boolean;
+    include_fundamentals: boolean;
+  }) {
+    if (isSyncActive || saving || launchingMissing) return;
+    setLaunchingMissing(true);
+    setError(null);
+    setSavedBanner(null);
+    try {
+      const res = await runFinanceLoadAllMissing({ ...opts, background: true });
+      applyStateResponse(res);
+      if (res.started) {
+        setMissingDrawerOpen(false);
+        window.dispatchEvent(new Event("finance-sync-started"));
+        setSavedBanner(
+          "Chargement complet des données manquantes lancé en arrière-plan — il continue même si vous changez d'onglet.",
+        );
+      } else if (res.already_running || res.summary?.skipped) {
+        setSavedBanner("Une synchronisation est déjà en cours en arrière-plan.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Échec du lancement du chargement complet.");
+    } finally {
+      setLaunchingMissing(false);
+    }
+  }
+
+  async function handleStopSync() {
+    if (stopping || !isSyncActive) return;
+    setStopping(true);
+    setError(null);
+    try {
+      const res = await stopFinanceSyncNow();
+      if (res.progress) setLiveProgress(res.progress);
+      setSavedBanner(
+        res.stopped ? "Synchronisation arrêtée proprement à votre demande." : "Aucune tâche active à arrêter.",
+      );
+      setUsageRefreshKey(k => k + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Impossible d'arrêter la synchronisation.");
+    } finally {
+      setStopping(false);
+    }
+  }
+
   const totalWatchlistStocks = useMemo(
     () => watchlists.reduce((acc, wl) => acc + (wl.items_count || 0), 0),
     [watchlists],
@@ -841,6 +928,27 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
             )}
             <button
               type="button"
+              className={styles.loadBtn}
+              disabled={loading || disabledAll || isOffline}
+              onClick={() => {
+                const nextOpen = !missingDrawerOpen;
+                setMissingDrawerOpen(nextOpen);
+                if (nextOpen) void loadMissingSummary();
+              }}
+              title={
+                isOffline
+                  ? OFFLINE_DISABLED_REASON
+                  : "Afficher tout ce qui manque (catalogues, cours EOD, fondamentaux) et tout charger en une seule fois"
+              }
+            >
+              <DownloadCloud size={13} />
+              <span>Tout charger ce qui manque</span>
+              {missingSummary && missingSummary.total_missing_items > 0 && (
+                <span className={styles.countPill}>{missingSummary.total_missing_items.toLocaleString("fr-FR")}</span>
+              )}
+            </button>
+            <button
+              type="button"
               className={styles.primaryBtn}
               disabled={loading || disabledAll || isOffline}
               onClick={() => void handleRunNow(false)}
@@ -878,8 +986,18 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
                 </strong>
                 <span>· {liveProgress?.current_label || "Traitement des données…"}</span>
               </span>
-              <span className="finance-sync-progress-pct">
+              <span className="finance-sync-progress-pct" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                 {liveProgress?.total_steps ? `${liveProgress.percent}%` : ""}
+                <button
+                  type="button"
+                  className={styles.stopBtn}
+                  disabled={stopping}
+                  onClick={() => void handleStopSync()}
+                  title="Arrêter proprement la synchronisation en cours sans perdre les données déjà enregistrées"
+                >
+                  {stopping ? <LoaderCircle size={11} className="spin" /> : <Square size={10} />}
+                  <span>{stopping ? "Arrêt…" : "Arrêter"}</span>
+                </button>
               </span>
             </div>
             <div className="finance-sync-progress-track">
@@ -889,6 +1007,18 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
               />
             </div>
           </div>
+        )}
+        {missingDrawerOpen && (
+          <FinanceSyncMissingDrawer
+            summary={missingSummary}
+            loading={missingLoading}
+            error={missingError}
+            disabled={disabledAll}
+            launching={launchingMissing}
+            onRefresh={() => void loadMissingSummary()}
+            onLaunch={opts => void handleLaunchLoadAllMissing(opts)}
+            onClose={() => setMissingDrawerOpen(false)}
+          />
         )}
         {savedBanner && (
           <div className="finance-index-import-banner">
