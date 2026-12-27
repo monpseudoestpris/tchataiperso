@@ -1238,7 +1238,7 @@ export default function StudioShell({
           rightExtra={
             inCourseStage ? (
               <>
-                <AiPremiumToggle scope="flashback" compact />
+                {windowControls && <AiPremiumToggle scope="flashback" compact />}
                 {windowControls && <OfflineModeToggle variant="compact" />}
                 <button
                   type="button"
@@ -1262,7 +1262,7 @@ export default function StudioShell({
               </>
             ) : (
               <>
-                <AiPremiumToggle scope="flashback" compact />
+                {windowControls && <AiPremiumToggle scope="flashback" compact />}
                 {windowControls && <OfflineModeToggle variant="compact" />}
                 {windowControls}
               </>

@@ -296,7 +296,7 @@ export function WritingStudioModal({
         </nav>
 
         <div className={styles.topbarActions}>
-          <AiPremiumToggle scope="writing" compact />
+          {!standalone && <AiPremiumToggle scope="writing" compact />}
           <select
             className={styles.select}
             style={{ width: "auto", padding: "4px 8px", fontSize: "0.78rem" }}

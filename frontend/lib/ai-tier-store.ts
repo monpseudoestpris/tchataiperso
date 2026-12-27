@@ -8,7 +8,7 @@
  *   sur tout appel same-origin `/api/*` correspondant à un scope en mode Premium.
  */
 
-export const STANDARD_GOOGLE_MODEL = "google/gemini-helium";
+export const STANDARD_GOOGLE_MODEL = "google/gemini-3.8-flash";
 export const PREMIUM_GOOGLE_MODEL = "google/gemini-4-neon";
 
 export type AiTierScope =
@@ -37,12 +37,12 @@ export interface GoogleTierModelOption {
 }
 
 export const GOOGLE_TIER_MODEL_OPTIONS: ReadonlyArray<GoogleTierModelOption> = [
-  { id: "google/gemini-helium", shortLabel: "Helium", name: "Gemini Helium", badge: "Éco · Défaut" },
+  { id: "google/gemini-3.8-flash", shortLabel: "3.8 Flash", name: "Gemini 3.8 Flash", badge: "Éco · Défaut" },
+  { id: "google/gemini-helium", shortLabel: "Helium", name: "Gemini Helium", badge: "Équilibré" },
   { id: "google/gemini-4-neon", shortLabel: "Neon", name: "Gemini 4 Neon", badge: "IA+ Premium" },
   { id: "google/gemini-4-argon", shortLabel: "Argon", name: "Gemini 4 Argon", badge: "Raisonnement" },
   { id: "google/gemini-4-carbon", shortLabel: "Carbon", name: "Gemini 4 Carbon", badge: "Expert" },
   { id: "google/gemini-2.5-pro", shortLabel: "2.5 Pro", name: "Gemini 2.5 Pro", badge: "Analytique" },
-  { id: "google/gemini-3.8-flash", shortLabel: "3.8 Flash", name: "Gemini 3.8 Flash", badge: "Rapide" },
   { id: "google/gemini-3.5-flash-lite", shortLabel: "Flash Lite", name: "Gemini 3.5 Flash Lite", badge: "Ultra-éco" },
 ];
 

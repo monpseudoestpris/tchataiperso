@@ -2322,7 +2322,7 @@ export function FinanceModal({
                   </div>
                 )}
               </div>
-              <AiPremiumToggle scope="finance" compact />
+              {!standalone && <AiPremiumToggle scope="finance" compact />}
               <FinanceHeaderToolsMenu
                 themeControl={<FinanceThemeSwitcher />}
                 offlineControl={<OfflineModeToggle variant="compact" />}

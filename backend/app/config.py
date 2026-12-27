@@ -482,7 +482,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_base_url: str = "https://openrouter.ai/api/v1"
     llm_models: str = '[{"id":"google/gemini-helium","name":"Google: Gemini Helium (Google Cloud)","vision":true},{"id":"google/gemini-4-neon","name":"Google: Gemini 4 Neon (Google Cloud)","vision":true},{"id":"google/gemini-3.8-flash","name":"Google: Gemini 3.8 Flash (Google Cloud)","vision":true},{"id":"google/gemini-3.5-flash-lite","name":"Google: Gemini 3.5 Flash Lite (Google Cloud)","vision":true},{"id":"openai/gpt-4o-mini","name":"GPT-4o mini","vision":true}]'
-    default_model: str = "google/gemini-helium"
+    default_model: str = "google/gemini-3.8-flash"
     searxng_url: str = ""
     brave_api_key: SecretStr = SecretStr("")
     duckduckgo_enabled: bool = False
@@ -536,11 +536,11 @@ class Settings(BaseSettings):
     deep_search_audit_model: str = "google/gemini-helium"
     deep_search_engine: str = "pipeline"
     deep_search_model: str = "perplexity/sonar-deep-research"
-    blog_model: str = "google/gemini-3.5-flash-lite"
-    page_model: str = "google/gemini-2.5-flash"
+    blog_model: str = "google/gemini-3.8-flash"
+    page_model: str = "google/gemini-3.8-flash"
     presentation_model: str = "google/gemini-helium"
-    image_prompt_model: str = "google/gemini-helium"
-    skill_prompt_model: str = "google/gemini-helium"
+    image_prompt_model: str = "google/gemini-3.8-flash"
+    skill_prompt_model: str = "google/gemini-3.8-flash"
     image_models: str = ""
     default_image_model: str = "ideogram-4-5"
     auto_web_search: bool = True

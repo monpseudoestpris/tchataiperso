@@ -81,6 +81,7 @@ import styles from "./studio-standalone-shell.module.css";
 function studioAiScopeForSlug(slug: StandaloneStudioSlug): AiTierScope {
   switch (slug) {
     case "study":
+    case "learn":
       return "flashback";
     case "finance":
       return "finance";
@@ -107,7 +108,6 @@ function studioAiScopeForSlug(slug: StandaloneStudioSlug): AiTierScope {
     case "arena":
       return "arena";
     case "deepsearch":
-    case "learn":
       return "chat";
     default:
       return "global";
@@ -634,6 +634,7 @@ export function StudioStandaloneShell({
 
       {ribbonHidden && (
         <div className={styles.floatingFsControls} role="toolbar" aria-label="Contrôles plein écran">
+          <AiPremiumToggle scope={studioAiScopeForSlug(spec.slug)} compact />
           <OfflineModeToggle variant="icon" />
           {user.is_admin && <QuitAppButton variant="icon" />}
           <button

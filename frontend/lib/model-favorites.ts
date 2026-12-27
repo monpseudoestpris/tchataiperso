@@ -176,7 +176,7 @@ export function useModelFavorites(category: ModelCategory = "llm") {
 
 export const DEFAULT_LLM_MODEL_STORAGE_NAME = "clair_default_llm_model";
 export const DEFAULT_LLM_MODEL_EVENT = "clair-default-llm-model-changed";
-export const PREFERRED_DEFAULT_GOOGLE_MODEL = "google/gemini-helium";
+export const PREFERRED_DEFAULT_GOOGLE_MODEL = "google/gemini-3.8-flash";
 
 export function readDefaultModelPreference(): string | null {
   if (typeof window === "undefined") return null;
@@ -236,7 +236,7 @@ export function useDefaultModelPreference() {
 /**
  * Détermine le modèle actif au démarrage ou lors d'un nouveau tchat :
  * 1. Préférence mémorisée par l'utilisateur (si présente dans le catalogue)
- * 2. `google/gemini-helium` si présent et que le défaut serveur est vide ou un `flash-lite`
+ * 2. `google/gemini-3.8-flash` si présent et que le défaut serveur est vide ou un `flash-lite`
  * 3. Défaut renvoyé par le serveur (ou 1er modèle disponible)
  */
 export function resolveStartupDefaultModel<T extends { id: string }>(

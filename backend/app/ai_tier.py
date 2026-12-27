@@ -19,7 +19,7 @@ from typing import Iterator
 
 from .ai_models_config import get_tier_model
 
-STANDARD_GOOGLE_MODEL = "google/gemini-helium"
+STANDARD_GOOGLE_MODEL = "google/gemini-3.8-flash"
 PREMIUM_GOOGLE_MODEL = "google/gemini-4-neon"
 
 ALLOWED_GOOGLE_TIER_MODELS: frozenset[str] = frozenset(

@@ -456,7 +456,7 @@ export function BookSheetsModal({
           </div>
         </div>
         <div className={styles.headerActions}>
-          <AiPremiumToggle scope="books" compact />
+          {!standalone && <AiPremiumToggle scope="books" compact />}
           <input
             ref={importInputRef}
             type="file"

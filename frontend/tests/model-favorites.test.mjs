@@ -117,11 +117,11 @@ test("persists default model preference and prefers Helium over Flash Lite by de
     { id: "google/gemini-4-carbon", name: "Carbon" },
   ];
 
-  // Sans préférence mémorisée, Helium prime sur Flash Lite
+  // Sans préférence mémorisée, Flash 3.8 prime sur Flash Lite
   mod.saveDefaultModelPreference(null);
   assert.equal(
     mod.resolveStartupDefaultModel(catalog, "google/gemini-3.5-flash-lite"),
-    "google/gemini-helium",
+    "google/gemini-3.8-flash",
   );
 
   // Avec préférence mémorisée, celle-ci est reprise automatiquement

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Sparkles } from "lucide-react";
 import {
   GOOGLE_TIER_MODEL_OPTIONS,
@@ -30,6 +31,14 @@ interface AiPremiumToggleProps {
   onModelChange?: (modelId: string, premium: boolean) => void;
 }
 
+interface MenuCoords {
+  top: number;
+  left: number;
+}
+
+const MENU_WIDTH = 264;
+const MENU_EDGE_MARGIN = 12;
+
 export function AiPremiumToggle({
   scope,
   compact = false,
@@ -38,7 +47,9 @@ export function AiPremiumToggle({
 }: AiPremiumToggleProps) {
   const [state, setState] = useState<AiTierState>(() => readAiTier(scope));
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuCoords, setMenuCoords] = useState<MenuCoords | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     installAiTierFetchBridge();
@@ -47,25 +58,48 @@ export function AiPremiumToggle({
     return subscribeAiTier(sync);
   }, [scope]);
 
+  const computeMenuPosition = useCallback((): MenuCoords | null => {
+    if (!rootRef.current || typeof window === "undefined") return null;
+    const rect = rootRef.current.getBoundingClientRect();
+    const desiredLeft = rect.right - MENU_WIDTH;
+    const maxLeft = Math.max(MENU_EDGE_MARGIN, window.innerWidth - MENU_WIDTH - MENU_EDGE_MARGIN);
+    const clampedLeft = Math.min(Math.max(MENU_EDGE_MARGIN, desiredLeft), maxLeft);
+    const top = Math.min(rect.bottom + 6, Math.max(MENU_EDGE_MARGIN, window.innerHeight - 280));
+    return { top, left: clampedLeft };
+  }, []);
+
+  const updateMenuPosition = useCallback(() => {
+    const coords = computeMenuPosition();
+    if (coords) setMenuCoords(coords);
+  }, [computeMenuPosition]);
+
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (ev: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(ev.target as Node)) {
-        setMenuOpen(false);
+      const target = ev.target as Node;
+      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) {
+        return;
       }
+      setMenuOpen(false);
     };
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
         setMenuOpen(false);
       }
     };
+    const onViewportChange = () => updateMenuPosition();
+
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
     };
-  }, [menuOpen]);
+  }, [menuOpen, updateMenuPosition]);
 
   const handleToggle = () => {
     const next = toggleAiPremium(scope);
@@ -82,13 +116,52 @@ export function AiPremiumToggle({
 
   const activeLabel = state.premium
     ? `IA+ · ${shortGoogleModelLabel(state.model)}`
-    : compact
-      ? "IA+"
-      : "IA+";
+    : "IA+";
 
   const tooltip = state.premium
-    ? `Mode Premium actif (${shortGoogleModelLabel(state.model)}). Cliquer pour revenir sur Gemini Helium (éco).`
-    : "Mode économique actif (Gemini Helium). Cliquer pour activer IA+ (Gemini 4 Neon) ou choisir un modèle Google via ▾.";
+    ? `Mode Premium actif (${shortGoogleModelLabel(state.model)}). Cliquer pour revenir sur Gemini 3.8 Flash (éco).`
+    : "Mode économique actif (Gemini 3.8 Flash). Cliquer pour activer IA+ (Gemini 4 Neon) ou choisir un modèle Google via ▾.";
+
+  const menuPortal =
+    menuOpen && menuCoords && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={menuRef}
+            className={styles.menu}
+            style={{ top: `${menuCoords.top}px`, left: `${menuCoords.left}px` }}
+            role="menu"
+            aria-label="Modèles Google"
+          >
+            <div className={styles.menuHeader}>
+              <span>Modèle Google du module</span>
+              <span className={styles.menuHint}>Session locale</span>
+            </div>
+            {GOOGLE_TIER_MODEL_OPTIONS.map((opt) => {
+              const isSelected = state.model === opt.id;
+              const isEco = opt.id === STANDARD_GOOGLE_MODEL;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isSelected}
+                  className={`${styles.menuItem} ${isSelected ? styles.menuItemSelected : ""}`}
+                  onClick={() => handleSelectModel(opt.id)}
+                >
+                  <span className={styles.menuItemCheck} aria-hidden="true">
+                    {isSelected ? <Check size={13} /> : null}
+                  </span>
+                  <span className={styles.menuItemName}>{opt.name}</span>
+                  <span className={`${styles.menuItemBadge} ${isEco ? styles.badgeEco : ""}`}>
+                    {opt.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>,
+          document.body,
+        )
+      : null;
 
   return (
     <div
@@ -108,7 +181,14 @@ export function AiPremiumToggle({
       <button
         type="button"
         className={styles.chevronBtn}
-        onClick={() => setMenuOpen((prev) => !prev)}
+        onClick={() => {
+          if (menuOpen) {
+            setMenuOpen(false);
+          } else {
+            setMenuCoords(computeMenuPosition());
+            setMenuOpen(true);
+          }
+        }}
         aria-expanded={menuOpen}
         aria-haspopup="menu"
         aria-label="Choisir le modèle Google pour ce module"
@@ -116,37 +196,7 @@ export function AiPremiumToggle({
       >
         <ChevronDown size={12} aria-hidden="true" />
       </button>
-
-      {menuOpen && (
-        <div className={styles.menu} role="menu" aria-label="Modèles Google">
-          <div className={styles.menuHeader}>
-            <span>Modèle Google du module</span>
-            <span className={styles.menuHint}>Session locale</span>
-          </div>
-          {GOOGLE_TIER_MODEL_OPTIONS.map((opt) => {
-            const isSelected = state.model === opt.id;
-            const isEco = opt.id === STANDARD_GOOGLE_MODEL;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={isSelected}
-                className={`${styles.menuItem} ${isSelected ? styles.menuItemSelected : ""}`}
-                onClick={() => handleSelectModel(opt.id)}
-              >
-                <span className={styles.menuItemCheck} aria-hidden="true">
-                  {isSelected ? <Check size={13} /> : null}
-                </span>
-                <span className={styles.menuItemName}>{opt.name}</span>
-                <span className={`${styles.menuItemBadge} ${isEco ? styles.badgeEco : ""}`}>
-                  {opt.badge}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {menuPortal}
     </div>
   );
 }

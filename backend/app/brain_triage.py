@@ -26,7 +26,7 @@ from .google_cloud import ProviderError, check_response, has_llm_access, json_bo
 from .web import fetch_and_parse_web_url
 
 _logger = logging.getLogger("clair.brain_triage")
-BRAIN_PRIMARY_MODEL = "google/gemini-helium"
+BRAIN_PRIMARY_MODEL = "google/gemini-3.8-flash"
 _URL_ONLY_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 _ANY_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 _AMOUNT_RE = re.compile(r"(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros|\$|usd)", re.IGNORECASE)

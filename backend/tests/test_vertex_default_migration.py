@@ -178,7 +178,7 @@ def test_config_defaults_target_google_vertex_and_keep_ideogram_first() -> None:
     from app.config import Settings
 
     fields = Settings.model_fields
-    assert fields["default_model"].default == "google/gemini-helium"
+    assert fields["default_model"].default == "google/gemini-3.8-flash"
     assert fields["summary_model"].default == "google/gemini-3.5-flash-lite"
     assert fields["deep_search_engine"].default == "pipeline"
     assert fields["deep_search_plan_model"].default == "google/gemini-helium"

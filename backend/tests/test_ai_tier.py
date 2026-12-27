@@ -20,17 +20,18 @@ from app.flashback.config_adapter import FlashbackSettingsAdapter
 
 def test_default_settings_use_38_flash_chat_and_helium_reasoning() -> None:
     s = Settings(_env_file=None, demo_mode=True)
-    assert s.default_model == STANDARD_GOOGLE_MODEL
-    assert s.deep_search_plan_model == STANDARD_GOOGLE_MODEL
-    assert s.deep_search_audit_model == STANDARD_GOOGLE_MODEL
-    assert s.presentation_model == STANDARD_GOOGLE_MODEL
-    assert s.hermes_default_model == STANDARD_GOOGLE_MODEL
+    assert s.default_model == "google/gemini-3.8-flash"
+    assert s.blog_model == "google/gemini-3.8-flash"
+    assert s.deep_search_plan_model == "google/gemini-helium"
+    assert s.deep_search_audit_model == "google/gemini-helium"
+    assert s.presentation_model == "google/gemini-helium"
+    assert s.hermes_default_model == "google/gemini-helium"
 
     fb = FlashbackSettingsAdapter(s)
-    assert fb.fast_lite_model == STANDARD_GOOGLE_MODEL
-    assert fb.standard_flash_model == STANDARD_GOOGLE_MODEL
-    assert fb.reasoning_pro_model == STANDARD_GOOGLE_MODEL
-    assert fb.chat_fast_model == STANDARD_GOOGLE_MODEL
+    assert fb.fast_lite_model == "google/gemini-3.8-flash"
+    assert fb.standard_flash_model == "google/gemini-helium"
+    assert fb.reasoning_pro_model == "google/gemini-helium"
+    assert fb.chat_fast_model == "google/gemini-3.8-flash"
     assert fb.ocr_google_model == "google/gemini-3.8-flash"
     assert "neon" not in fb.stt_google_model.lower()
 
@@ -73,7 +74,11 @@ def test_flashback_fallback_chain_never_escalates_to_neon_or_carbon() -> None:
             assert "neon" not in fb.lower(), f"Repli interdit vers Neon pour {model}: {chain}"
             assert "carbon" not in fb.lower(), f"Repli interdit vers Carbon pour {model}: {chain}"
             assert "argon" not in fb.lower(), f"Repli interdit vers Argon pour {model}: {chain}"
-    assert _vertex_fallback_models("google/gemini-3.8-flash")[0] == STANDARD_GOOGLE_MODEL
+    assert _vertex_fallback_models("google/gemini-3.8-flash") == [
+        "google/gemini-3.8-flash",
+        "google/gemini-helium",
+        "google/gemini-3.5-flash-lite",
+    ]
 
 
 def test_ai_tier_standard_leaves_helium_untouched() -> None:
