@@ -2,10 +2,14 @@
 
 import {
   Blend,
+  BookOpen,
   Box,
   Check,
   Copy,
   Droplets,
+  ExternalLink,
+  Layers,
+  Lightbulb,
   Palette,
   Sparkles,
   SunMedium,
@@ -18,11 +22,15 @@ import {
   type HueShiftAmbianceId,
 } from "@/lib/miniature-paint-catalog";
 import { normalizeHex } from "@/lib/miniature-paint-color";
+import { MINIATURE_PAINT_GUIDES } from "@/lib/miniature-paint-guides";
 import { safeGetStorageItem, safeSetStorageItem } from "@/lib/safe-storage";
 import { MiniaturePaintEffectsTab } from "./miniature-paint-effects-tab";
 import { MiniaturePaintGradientsTab } from "./miniature-paint-gradients-tab";
+import { MiniaturePaintHelpModal } from "./miniature-paint-help-modal";
 import { MiniaturePaintHueShiftTab } from "./miniature-paint-hueshift-tab";
 import { MiniaturePaintMixerTab } from "./miniature-paint-mixer-tab";
+import { MiniaturePaintShadesTab } from "./miniature-paint-shades-tab";
+import { MiniaturePaintTipsTab } from "./miniature-paint-tips-tab";
 import { MiniaturePaintVolumesTab } from "./miniature-paint-volumes-tab";
 import { MiniaturePaintWheelTab } from "./miniature-paint-wheel-tab";
 import {
@@ -37,8 +45,10 @@ export type MiniaturePaintTabId =
   | "volumes"
   | "effects"
   | "gradients"
+  | "shades"
   | "mixer"
-  | "hueshift";
+  | "hueshift"
+  | "tips";
 
 export interface MiniaturePaintModalProps {
   isOpen: boolean;
@@ -59,8 +69,10 @@ const TABS: ReadonlyArray<{
   { id: "volumes", label: "Volumes 3D", icon: Box },
   { id: "effects", label: "NMM · Métaux", icon: Sparkles },
   { id: "gradients", label: "Dégradés A → B", icon: Blend },
+  { id: "shades", label: "Teintes & Mélanges", icon: Layers },
   { id: "mixer", label: "Mélanges & Couvrance", icon: Droplets },
   { id: "hueshift", label: "Décalage de teinte", icon: SunMedium },
+  { id: "tips", label: "Astuces de Pro", icon: Lightbulb },
 ];
 
 function loadInitialOwnedIds(): string[] {
@@ -99,11 +111,12 @@ export function MiniaturePaintModal({
   const [volumesThemeId, setVolumesThemeId] = useState<string>("scheme_603010");
   const [ownedPaintIds, setOwnedPaintIds] = useState<string[]>(loadInitialOwnedIds);
   const [copiedHex, setCopiedHex] = useState<boolean>(false);
+  const [helpGuideTab, setHelpGuideTab] = useState<MiniaturePaintTabId | null>(null);
 
   const { isFullscreen, toggleFullscreen, backdropFsAttr, modalFsAttr } =
     useStudioFullscreen(standalone);
 
-  useModalEscape(isOpen && !standalone, onClose);
+  useModalEscape(isOpen && !standalone && helpGuideTab === null, onClose);
 
   useEffect(() => {
     safeSetStorageItem(ACTIVE_HEX_STORAGE_KEY, activeHex);
@@ -137,6 +150,8 @@ export function MiniaturePaintModal({
   }, [activeHex]);
 
   if (!isOpen) return null;
+
+  const activeGuide = MINIATURE_PAINT_GUIDES[activeTab];
 
   const content = (
     <div
@@ -244,6 +259,36 @@ export function MiniaturePaintModal({
         ))}
       </div>
 
+      {/* Bandeau d'aide & théorie HTML contextuel au sous-onglet actif */}
+      <div className={styles.subtabHelpBar}>
+        <div className={styles.subtabHelpText}>
+          <BookOpen size={14} style={{ color: "var(--accent-primary)", flexShrink: 0 }} />
+          <span>
+            <strong>{activeGuide.shortLabel} :</strong> {activeGuide.shortDesc}
+          </span>
+        </div>
+        <div className={styles.subtabHelpActions}>
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}
+            onClick={() => setHelpGuideTab(activeTab)}
+          >
+            <BookOpen size={13} />
+            Aide &amp; Théorie (HTML)
+          </button>
+          <a
+            href={activeGuide.src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.iconBtn}
+            title={`Ouvrir le guide HTML « ${activeGuide.shortLabel} » dans un nouvel onglet`}
+            aria-label={`Ouvrir le guide HTML ${activeGuide.shortLabel} dans un nouvel onglet`}
+          >
+            <ExternalLink size={14} />
+          </a>
+        </div>
+      </div>
+
       {/* Corps actif */}
       <main className={styles.body}>
         {activeTab === "wheel" && (
@@ -286,6 +331,18 @@ export function MiniaturePaintModal({
           />
         )}
 
+        {activeTab === "shades" && (
+          <MiniaturePaintShadesTab
+            activeHex={activeHex}
+            ownedPaintIds={ownedPaintIds}
+            onUseColor={handleChangeHex}
+            onSendToMixer={(hex) => {
+              handleChangeHex(hex);
+              setActiveTab("mixer");
+            }}
+          />
+        )}
+
         {activeTab === "mixer" && (
           <MiniaturePaintMixerTab
             activeHex={activeHex}
@@ -308,7 +365,20 @@ export function MiniaturePaintModal({
             }}
           />
         )}
+
+        {activeTab === "tips" && (
+          <MiniaturePaintTipsTab
+            onOpenTab={(tabId) => setActiveTab(tabId)}
+          />
+        )}
       </main>
+
+      {helpGuideTab && (
+        <MiniaturePaintHelpModal
+          initialTab={helpGuideTab}
+          onClose={() => setHelpGuideTab(null)}
+        />
+      )}
     </div>
   );
 

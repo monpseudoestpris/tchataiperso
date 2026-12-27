@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aide &amp; Théorie — Décalage de Teinte (Hue Shifting)</title>
+<style>
+:root{color-scheme:light;--bg:#f6f5f2;--paper:#ffffff;--surface2:#f8f7f4;--text:#1d1c1a;--muted:#5c5852;--line:#e4e1da;--brand:#d97706;--brand2:#4f46e5;--soft:#fffbeb;--soft2:#eef2ff;--warn:#fff8eb;--warnedge:#d97706;--shadow:0 12px 32px rgba(24,20,16,.06);--sidebar:#181614;--sidebartext:#e8e3dc;--code:#f1eee8}
+html[data-theme="dark"]{color-scheme:dark;--bg:#121110;--paper:#1b1917;--surface2:#23201d;--text:#f1eee8;--muted:#aba49a;--line:#312d28;--brand:#fbbf24;--brand2:#818cf8;--soft:#2e2513;--soft2:#1e1f3a;--warn:#302514;--warnedge:#f59e0b;--shadow:0 14px 36px rgba(0,0,0,.35);--sidebar:#0e0d0c;--sidebartext:#dfd9d0;--code:#282521}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}
+.page{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh;max-width:1440px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:22px 16px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{padding:0 10px 16px;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,.12)}
+.brand-badge{display:inline-flex;padding:4px 10px;border-radius:999px;background:linear-gradient(135deg,#1e3a8a,#78350f);color:#fff;font-size:11px;font-weight:750;letter-spacing:.6px;text-transform:uppercase}
+.brand h2{margin:10px 0 4px;font-size:16px;color:#fff;line-height:1.3}
+.brand p{margin:0;font-size:12px;color:#b2aaa0;line-height:1.45}
+.nav-label{font-size:11.5px;text-transform:uppercase;letter-spacing:1.1px;color:#b2aaa0;font-weight:700;padding:6px 10px}
+nav ul{list-style:none;margin:0;padding:0}
+nav a{display:block;padding:7px 10px;border-radius:8px;color:#d6cfc6;text-decoration:none;font-size:13px;line-height:1.35}
+nav a:hover{background:rgba(255,255,255,.09);color:#fff}
+.content{min-width:0;padding:28px clamp(16px,3.5vw,48px) 56px}
+.hero{border-radius:18px;padding:clamp(20px,3vw,34px);background:linear-gradient(125deg,#1e1b4b 0%,#1e3a8a 48%,#78350f 100%);color:#fff;margin-bottom:24px;box-shadow:var(--shadow)}
+.eyebrow{font-size:11.5px;font-weight:750;letter-spacing:1.5px;text-transform:uppercase;color:#fef3c7}
+.hero h1{margin:8px 0 10px;font-size:clamp(22px,3vw,34px);line-height:1.16;letter-spacing:-.5px}
+.hero p{margin:0 0 14px;max-width:72ch;color:#f8fafc;font-size:14.5px}
+.theme-btn{border:1px solid rgba(255,255,255,.42);background:rgba(15,14,12,.36);color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:650;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:clamp(20px,3.5vw,42px);box-shadow:var(--shadow)}
+.article h2{font-size:21px;margin:34px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line);letter-spacing:-.3px}
+.article h2:first-of-type{margin-top:4px}
+.article p,.article li{max-width:78ch}
+.box,.warn,.pro{padding:14px 16px;border-radius:12px;margin:16px 0;border:1px solid var(--line);background:var(--soft2)}
+.warn{background:var(--warn);border-color:color-mix(in srgb,var(--warnedge) 45%,var(--line))}
+.pro{background:var(--soft);border-color:color-mix(in srgb,var(--brand) 40%,var(--line))}
+.diagram{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:16px;margin:18px 0}
+.diagram-title{font-size:13.5px;font-weight:750;margin:0 0 10px}
+.diagram svg{width:100%;height:auto;display:block}
+code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em}
+@media(max-width:900px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-badge">Onglet 7 / 7</span>
+      <h2>Décalage de teinte</h2>
+      <p>Donner une ambiance cinéma et de la richesse aux couleurs grâce au Hue Shifting.</p>
+    </div>
+    <div class="nav-label">Sommaire</div>
+    <nav>
+      <ul>
+        <li><a href="#quoi">1. À quoi ça sert ?</a></li>
+        <li><a href="#theorie">2. Théorie du Hue Shifting</a></li>
+        <li><a href="#comparaison">3. Avant / Après (Schéma)</a></li>
+        <li><a href="#ambiances">4. Les 5 ambiances lumineuses</a></li>
+        <li><a href="#etabli">5. Mode d'emploi à l'établi</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Atelier Peinture Figurines · Guide Théorique</div>
+      <h1>Décalage de Teinte (Hue Shifting) &amp; Ambiances</h1>
+      <p>C'est la technique favorite des peintres de concours : au lieu d'éclaircir au blanc pur et d'ombrer au noir pur, on fait glisser la teinte vers la couleur de la lumière et celle des ombres.</p>
+      <button type="button" class="theme-btn" id="toggle-theme">Basculer Clair / Sombre</button>
+    </header>
+
+    <article class="article">
+      <h2 id="quoi">1. À quoi ça sert ?</h2>
+      <p>L'onglet <strong>Décalage de teinte</strong> génère automatiquement une rampe complète de 5 paliers (Ombre profonde → Ombre → Base → Éclaircissement → Lumière max) imprégnée d'une <strong>ambiance lumineuse</strong> (Soleil chaud, Clair de lune, Forêt magique, Feu/OSL), et la compare en direct à une rampe naïve Noir/Blanc.</p>
+
+      <h2 id="theorie">2. Théorie : Lumière chaude = Ombres froides (et inversement)</h2>
+      <p>Dans le monde réel, la lumière n'est jamais purement blanche et les ombres ne sont jamais purement noires :</p>
+      <ul>
+        <li>Sous un <strong>soleil chaud</strong> (jaune/ivoire), les zones éclairées tirent vers le jaune pâle, tandis que les ombres ne reçoivent que la lumière diffuse du ciel bleu/violet : elles sont <strong>froides</strong> !</li>
+        <li>Sous un <strong>clair de lune froid</strong> (bleu glacé/cyan), les lumières sont bleutées et les ombres plongent vers l'indigo/prune profond.</li>
+      </ul>
+      <div class="box">
+        <p><strong>Le bénéfice immédiat :</strong> le contraste de température (chaud ↔ froid) s'additionne au contraste clair ↔ sombre. Votre figurine paraît aussitôt plus vivante, plus riche et plongée dans un vrai décor.</p>
+      </div>
+
+      <h2 id="comparaison">3. Schéma comparatif — Vert Émeraude avec vs sans Hue Shifting</h2>
+      <div class="diagram">
+        <div class="diagram-title">Même base (#23784C) : Rampe Zénithale Chaude vs Rampe Naïve (Noir / Blanc pur)</div>
+        <svg viewBox="0 0 680 170" role="img" aria-label="Comparaison d'une rampe vert émeraude avec hue shifting vers bleu-violet en ombre et jaune-ivoire en lumière contre une rampe terne noir et blanc">
+          <text x="16" y="22" fill="currentColor" font-size="13" font-weight="700">Avec Hue Shifting (Ombres → Bleu-Violet · Lumières → Jaune/Ivoire) : vivant et riche</text>
+          <rect x="16" y="30" width="128" height="44" rx="6" fill="#182C4A" />
+          <rect x="148" y="30" width="128" height="44" rx="6" fill="#1A5452" />
+          <rect x="280" y="30" width="128" height="44" rx="6" fill="#23784C" />
+          <rect x="412" y="30" width="128" height="44" rx="6" fill="#6BB35A" />
+          <rect x="544" y="30" width="120" height="44" rx="6" fill="#DCE8A8" />
+
+          <text x="16" y="106" fill="currentColor" font-size="13" font-weight="700">Sans Hue Shifting (Noir pur / Blanc pur) : plus plat et crayeux dans les lumières</text>
+          <rect x="16" y="114" width="128" height="44" rx="6" fill="#13291E" />
+          <rect x="148" y="114" width="128" height="44" rx="6" fill="#1B4D34" />
+          <rect x="280" y="114" width="128" height="44" rx="6" fill="#23784C" />
+          <rect x="412" y="114" width="128" height="44" rx="6" fill="#67AB88" />
+          <rect x="544" y="114" width="120" height="44" rx="6" fill="#C4DFD1" />
+        </svg>
+      </div>
+
+      <h2 id="ambiances">4. Choisir son ambiance</h2>
+      <ul>
+        <li><strong>Lumière zénithale chaude :</strong> le réglage polyvalent par défaut (soleil, extérieur, fantasy classique).</li>
+        <li><strong>Scène nocturne · Clair de lune :</strong> ambiance froide, spectres, ninjas, batailles de nuit.</li>
+        <li><strong>Sous-bois &amp; Magie verte :</strong> elfes, druides, créatures des forêts et marais.</li>
+        <li><strong>Feu · Forge &amp; Torche (OSL) :</strong> démons, forgerons, donjons éclairés aux flammes.</li>
+      </ul>
+
+      <h2 id="etabli">5. Mode d'emploi à l'établi</h2>
+      <ol>
+        <li>Sélectionnez l'ambiance de votre armée et ajustez le curseur <strong>Intensité</strong> (50–70 % est idéal pour un rendu naturel ; 80–100 % pour un effet très artistique/OSL).</li>
+        <li>Lisez la recette sous chaque pastille (ex. <code>Base 2:1 Ivoire / Jaune pâle</code>).</li>
+        <li>Cliquez sur <strong>Appliquer cette ambiance en 3D</strong> pour voir l'effet global sur une figurine entière !</li>
+      </ol>
+      <div class="pro">
+        <p><strong>Secret d'unification d'armée :</strong> même si une figurine porte 4 couleurs différentes (armure, cape, cuir, peau), ajoutez la <em>même</em> couleur d'ombre (ex. un peu de Violet) dans toutes ses ombres et la <em>même</em> couleur de lumière (ex. Ivoire) dans tous ses éclaircissements : tout semblera baigner dans la même lumière !</p>
+      </div>
+    </article>
+  </main>
+</div>
+<script>
+document.getElementById("toggle-theme").addEventListener("click", function () {
+  var root = document.documentElement;
+  root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+});
+</script>
+</body>
+</html>

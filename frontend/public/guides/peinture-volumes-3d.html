@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aide &amp; Théorie — Volumes 3D, Lumière Zénithale &amp; Valeurs</title>
+<style>
+:root{color-scheme:light;--bg:#f6f5f2;--paper:#ffffff;--surface2:#f8f7f4;--text:#1d1c1a;--muted:#5c5852;--line:#e4e1da;--brand:#2855a8;--brand2:#0e8a8b;--soft:#eef4ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d97706;--shadow:0 12px 32px rgba(24,20,16,.06);--sidebar:#181614;--sidebartext:#e8e3dc;--code:#f1eee8}
+html[data-theme="dark"]{color-scheme:dark;--bg:#121110;--paper:#1b1917;--surface2:#23201d;--text:#f1eee8;--muted:#aba49a;--line:#312d28;--brand:#7aa7ff;--brand2:#4fd1c5;--soft:#182438;--soft2:#132c27;--warn:#302514;--warnedge:#f59e0b;--shadow:0 14px 36px rgba(0,0,0,.35);--sidebar:#0e0d0c;--sidebartext:#dfd9d0;--code:#282521}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}
+.page{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh;max-width:1440px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:22px 16px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{padding:0 10px 16px;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,.12)}
+.brand-badge{display:inline-flex;padding:4px 10px;border-radius:999px;background:linear-gradient(135deg,#1e3a8a,#115e59);color:#fff;font-size:11px;font-weight:750;letter-spacing:.6px;text-transform:uppercase}
+.brand h2{margin:10px 0 4px;font-size:16px;color:#fff;line-height:1.3}
+.brand p{margin:0;font-size:12px;color:#b2aaa0;line-height:1.45}
+.nav-label{font-size:11.5px;text-transform:uppercase;letter-spacing:1.1px;color:#b2aaa0;font-weight:700;padding:6px 10px}
+nav ul{list-style:none;margin:0;padding:0}
+nav a{display:block;padding:7px 10px;border-radius:8px;color:#d6cfc6;text-decoration:none;font-size:13px;line-height:1.35}
+nav a:hover{background:rgba(255,255,255,.09);color:#fff}
+.content{min-width:0;padding:28px clamp(16px,3.5vw,48px) 56px}
+.hero{border-radius:18px;padding:clamp(20px,3vw,34px);background:linear-gradient(125deg,#111827 0%,#1e3a8a 56%,#115e59 100%);color:#fff;margin-bottom:24px;box-shadow:var(--shadow)}
+.eyebrow{font-size:11.5px;font-weight:750;letter-spacing:1.5px;text-transform:uppercase;color:#cffafe}
+.hero h1{margin:8px 0 10px;font-size:clamp(22px,3vw,34px);line-height:1.16;letter-spacing:-.5px}
+.hero p{margin:0 0 14px;max-width:72ch;color:#f8fafc;font-size:14.5px}
+.theme-btn{border:1px solid rgba(255,255,255,.42);background:rgba(15,14,12,.36);color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:650;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:clamp(20px,3.5vw,42px);box-shadow:var(--shadow)}
+.article h2{font-size:21px;margin:34px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line);letter-spacing:-.3px}
+.article h2:first-of-type{margin-top:4px}
+.article p,.article li{max-width:78ch}
+.box,.warn,.pro{padding:14px 16px;border-radius:12px;margin:16px 0;border:1px solid var(--line);background:var(--soft)}
+.warn{background:var(--warn);border-color:color-mix(in srgb,var(--warnedge) 45%,var(--line))}
+.pro{background:var(--soft2);border-color:color-mix(in srgb,var(--brand2) 40%,var(--line))}
+.diagram{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:16px;margin:18px 0}
+.diagram-title{font-size:13.5px;font-weight:750;margin:0 0 10px}
+.diagram svg{width:100%;height:auto;display:block}
+code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em}
+@media(max-width:900px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-badge">Onglet 2 / 7</span>
+      <h2>Volumes 3D</h2>
+      <p>Comprendre où placer la lumière, les ombres et les valeurs avant de peindre.</p>
+    </div>
+    <div class="nav-label">Sommaire</div>
+    <nav>
+      <ul>
+        <li><a href="#quoi">1. À quoi ça sert ?</a></li>
+        <li><a href="#zenithal">2. La lumière zénithale</a></li>
+        <li><a href="#valeurs">3. Pourquoi les valeurs N&amp;B priment</a></li>
+        <li><a href="#bandes">4. Les 5 bandes de luminosité</a></li>
+        <li><a href="#etabli">5. Mode d'emploi à l'établi</a></li>
+        <li><a href="#pieges">6. Pièges classiques</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Atelier Peinture Figurines · Guide Théorique</div>
+      <h1>Volumes 3D, Lumière Zénithale &amp; Contraste de Valeurs</h1>
+      <p>Une figurine mesure 3 cm : la lumière réelle de votre salon ne suffit pas à sculpter ses reliefs. Il faut peindre la lumière vous-même en comprenant comment elle frappe chaque forme.</p>
+      <button type="button" class="theme-btn" id="toggle-theme">Basculer Clair / Sombre</button>
+    </header>
+
+    <article class="article">
+      <h2 id="quoi">1. À quoi ça sert ?</h2>
+      <p>L'onglet <strong>Volumes 3D</strong> est votre maquette d'éclairage interactive. Avant de poser le premier coup de pinceau, il vous montre exactement :</p>
+      <ul>
+        <li><strong>Où placer les éclaircissements</strong> et où laisser les ombres profondes selon l'angle de votre source lumineuse.</li>
+        <li><strong>Comment se comportent les 4 formes fondamentales</strong> que l'on retrouve sur toutes les figurines : sphère (têtes, épaulières), cylindre (bras, jambes), plan incliné (bouclier) et drapé (capes).</li>
+        <li><strong>Si votre schéma de couleurs reste lisible</strong> sur un vrai modèle 3D (Chevalier, Soldat, Monstre ou modèles Quaternius).</li>
+      </ul>
+
+      <h2 id="zenithal">2. Théorie : La lumière zénithale</h2>
+      <p>La lumière <strong>zénithale</strong> simule un éclairage venant du dessus (soleil ou lampe à 45°–75°). Plus une facette de la figurine « regarde » vers la lumière, plus elle est claire ; plus elle pointe vers le sol, plus elle est sombre.</p>
+      <div class="diagram">
+        <div class="diagram-title">Schéma visuel — Les 5 zones de lumière sur un volume (sphère / épaulière)</div>
+        <svg viewBox="0 0 680 220" role="img" aria-label="Anatomie de la lumière sur une sphère : reflet spéculaire, lumière, demi-teinte, ombre propre et lumière réfléchie">
+          <defs>
+            <radialGradient id="sphereGrad" cx="38%" cy="32%" r="64%">
+              <stop offset="0%" stop-color="#f8fafc" />
+              <stop offset="22%" stop-color="#60a5fa" />
+              <stop offset="56%" stop-color="#2855a8" />
+              <stop offset="84%" stop-color="#14234a" />
+              <stop offset="100%" stop-color="#2b3a63" />
+            </radialGradient>
+          </defs>
+          <line x1="80" y1="24" x2="150" y2="62" stroke="#f59e0b" stroke-width="3" />
+          <polygon points="154,64 142,63 147,53" fill="#f59e0b" />
+          <text x="18" y="26" fill="#d97706" font-size="13" font-weight="700">Soleil / Zénith</text>
+
+          <ellipse cx="235" cy="192" rx="90" ry="12" fill="rgba(0,0,0,0.22)" />
+          <circle cx="220" cy="112" r="76" fill="url(#sphereGrad)" stroke="rgba(0,0,0,0.18)" />
+
+          <line x1="205" y1="78" x2="360" y2="42" stroke="currentColor" stroke-dasharray="3 3" opacity="0.55" />
+          <text x="368" y="46" fill="currentColor" font-size="13" font-weight="700">1. Lumière max / Point spéculaire</text>
+
+          <line x1="238" y1="92" x2="360" y2="80" stroke="currentColor" stroke-dasharray="3 3" opacity="0.55" />
+          <text x="368" y="84" fill="currentColor" font-size="13" font-weight="700">2. Éclaircissement (Face vers le haut)</text>
+
+          <line x1="258" y1="118" x2="360" y2="118" stroke="currentColor" stroke-dasharray="3 3" opacity="0.55" />
+          <text x="368" y="122" fill="currentColor" font-size="13" font-weight="700">3. Couleur de base (Demi-teinte)</text>
+
+          <line x1="248" y1="154" x2="360" y2="156" stroke="currentColor" stroke-dasharray="3 3" opacity="0.55" />
+          <text x="368" y="160" fill="currentColor" font-size="13" font-weight="700">4. Ombre propre (Terminator + creux)</text>
+
+          <line x1="226" y1="180" x2="360" y2="194" stroke="currentColor" stroke-dasharray="3 3" opacity="0.55" />
+          <text x="368" y="198" fill="currentColor" font-size="13" font-weight="700">5. Rebond du socle (léger, jamais trop clair)</text>
+        </svg>
+      </div>
+
+      <h2 id="valeurs">3. Pourquoi les valeurs (Noir &amp; Blanc) priment sur la couleur</h2>
+      <div class="box">
+        <p><strong>Loi fondamentale :</strong> « Les valeurs font tout le travail, la couleur récolte les compliments. » Si vous passez votre figurine en <strong>Noir &amp; Blanc (mode Zénithal N&amp;B)</strong> et que tout se fond dans un même gris moyen, elle paraîtra plate même avec de belles couleurs.</p>
+      </div>
+      <p>À petite échelle (28–32 mm), il faut <strong>exagérer le contraste</strong> entre le sommet (très clair) et les creux (très sombres) pour que l'œil lise instantanément la silhouette.</p>
+
+      <h2 id="bandes">4. Les 3 ou 5 bandes de luminosité (Layering)</h2>
+      <p>En peinture de figurines, on ne peint pas un dégradé continu d'un seul coup : on empile <strong>3 bandes</strong> (Ombre → Base → Lumière, niveau tabletop efficace) ou <strong>5 bandes</strong> (Ombre profonde → Ombre → Base → Éclaircissement → Lumière max, niveau vitrine). Le mode <em>Bandes</em> de l'onglet 3D découpe exactement la surface en cartes de peinture prêtes à recopier.</p>
+
+      <h2 id="etabli">5. Mode d'emploi à l'établi</h2>
+      <ol>
+        <li>Choisissez la forme la plus proche de la zone à peindre (Sphère, Bouclier, Drapé, ou figurine complète).</li>
+        <li>Faites tourner la figurine et réglez l'angle de la lampe pour décider d'où vient la lumière.</li>
+        <li>Activez le mode <strong>3 ou 5 bandes</strong> pour voir les frontières exactes de chaque couche de peinture.</li>
+        <li>Activez brièvement <strong>Zénithal N&amp;B</strong> pour vérifier que vos contrastes sont assez forts.</li>
+      </ol>
+
+      <h2 id="pieges">6. Pièges classiques</h2>
+      <div class="warn">
+        <p><strong>Piège — Éclaircir seulement les arêtes :</strong> un brossage ou un trait sur les arêtes ne suffit pas si le haut d'une épaulière ou d'un casque reste aussi sombre que le dessous. Pensez toujours <em>« face orientée vers le ciel = plus claire »</em>.</p>
+      </div>
+      <div class="pro">
+        <p><strong>Astuce pratique :</strong> la sous-couche zénithale réelle (bombe noire partout, puis voile de bombe grise/blanche uniquement par le dessus) reproduit physiquement ce que vous voyez dans cet onglet et vous sert de carte au trésor.</p>
+      </div>
+    </article>
+  </main>
+</div>
+<script>
+document.getElementById("toggle-theme").addEventListener("click", function () {
+  var root = document.documentElement;
+  root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+});
+</script>
+</body>
+</html>

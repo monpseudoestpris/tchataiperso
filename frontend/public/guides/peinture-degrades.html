@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aide &amp; Théorie — Dégradés A → B &amp; Couleur Pivot</title>
+<style>
+:root{color-scheme:light;--bg:#f6f5f2;--paper:#ffffff;--surface2:#f8f7f4;--text:#1d1c1a;--muted:#5c5852;--line:#e4e1da;--brand:#7c3aed;--brand2:#0e8a8b;--soft:#f5f3ff;--soft2:#ecfdf5;--warn:#fff8eb;--warnedge:#d97706;--shadow:0 12px 32px rgba(24,20,16,.06);--sidebar:#181614;--sidebartext:#e8e3dc;--code:#f1eee8}
+html[data-theme="dark"]{color-scheme:dark;--bg:#121110;--paper:#1b1917;--surface2:#23201d;--text:#f1eee8;--muted:#aba49a;--line:#312d28;--brand:#a78bfa;--brand2:#4fd1c5;--soft:#251d36;--soft2:#132c27;--warn:#302514;--warnedge:#f59e0b;--shadow:0 14px 36px rgba(0,0,0,.35);--sidebar:#0e0d0c;--sidebartext:#dfd9d0;--code:#282521}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}
+.page{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh;max-width:1440px;margin:0 auto}
+.sidebar{background:var(--sidebar);color:var(--sidebartext);padding:22px 16px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{padding:0 10px 16px;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,.12)}
+.brand-badge{display:inline-flex;padding:4px 10px;border-radius:999px;background:linear-gradient(135deg,#991b1b,#14532d);color:#fff;font-size:11px;font-weight:750;letter-spacing:.6px;text-transform:uppercase}
+.brand h2{margin:10px 0 4px;font-size:16px;color:#fff;line-height:1.3}
+.brand p{margin:0;font-size:12px;color:#b2aaa0;line-height:1.45}
+.nav-label{font-size:11.5px;text-transform:uppercase;letter-spacing:1.1px;color:#b2aaa0;font-weight:700;padding:6px 10px}
+nav ul{list-style:none;margin:0;padding:0}
+nav a{display:block;padding:7px 10px;border-radius:8px;color:#d6cfc6;text-decoration:none;font-size:13px;line-height:1.35}
+nav a:hover{background:rgba(255,255,255,.09);color:#fff}
+.content{min-width:0;padding:28px clamp(16px,3.5vw,48px) 56px}
+.hero{border-radius:18px;padding:clamp(20px,3vw,34px);background:linear-gradient(125deg,#7f1d1d 0%,#78350f 52%,#065f46 100%);color:#fff;margin-bottom:24px;box-shadow:var(--shadow)}
+.eyebrow{font-size:11.5px;font-weight:750;letter-spacing:1.5px;text-transform:uppercase;color:#fef3c7}
+.hero h1{margin:8px 0 10px;font-size:clamp(22px,3vw,34px);line-height:1.16;letter-spacing:-.5px}
+.hero p{margin:0 0 14px;max-width:72ch;color:#f8fafc;font-size:14.5px}
+.theme-btn{border:1px solid rgba(255,255,255,.42);background:rgba(15,14,12,.36);color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:650;cursor:pointer;font-family:inherit}
+.article{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:clamp(20px,3.5vw,42px);box-shadow:var(--shadow)}
+.article h2{font-size:21px;margin:34px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line);letter-spacing:-.3px}
+.article h2:first-of-type{margin-top:4px}
+.article p,.article li{max-width:78ch}
+.box,.warn,.pro{padding:14px 16px;border-radius:12px;margin:16px 0;border:1px solid var(--line);background:var(--soft)}
+.warn{background:var(--warn);border-color:color-mix(in srgb,var(--warnedge) 45%,var(--line))}
+.pro{background:var(--soft2);border-color:color-mix(in srgb,var(--brand2) 40%,var(--line))}
+.diagram{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:16px;margin:18px 0}
+.diagram-title{font-size:13.5px;font-weight:750;margin:0 0 10px}
+.diagram svg{width:100%;height:auto;display:block}
+code{background:var(--code);padding:2px 6px;border-radius:5px;font-size:.9em}
+@media(max-width:900px){.page{grid-template-columns:1fr}.sidebar{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-badge">Onglet 4 / 7</span>
+      <h2>Dégradés A → B</h2>
+      <p>Réussir une transition vibrante entre deux couleurs sans créer de zone boueuse.</p>
+    </div>
+    <div class="nav-label">Sommaire</div>
+    <nav>
+      <ul>
+        <li><a href="#quoi">1. À quoi ça sert ?</a></li>
+        <li><a href="#boue">2. Théorie : la « zone boueuse »</a></li>
+        <li><a href="#pivot">3. La solution : la couleur pivot</a></li>
+        <li><a href="#etabli">4. Pas à pas à l'établi</a></li>
+        <li><a href="#pieges">5. Pièges classiques</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <div class="eyebrow">Atelier Peinture Figurines · Guide Théorique</div>
+      <h1>Dégradés A → B &amp; Anti-Zone Boueuse</h1>
+      <p>Pourquoi mélanger du Rouge et du Vert (ou du Bleu et de l'Orange) sur une cape crée-t-il une bande marron-gris sale au milieu ? Voici la règle géométrique qui évite cet écueil à coup sûr.</p>
+      <button type="button" class="theme-btn" id="toggle-theme">Basculer Clair / Sombre</button>
+    </header>
+
+    <article class="article">
+      <h2 id="quoi">1. À quoi ça sert ?</h2>
+      <p>L'onglet <strong>Dégradés A → B</strong> calcule les paliers intermédiaires entre deux couleurs (ex. une flamme, une lame énergétique, des ailes de démon ou une cape bicolore) et vous avertit automatiquement si le mélange direct risque de devenir <strong>terne / boueux</strong>.</p>
+
+      <h2 id="boue">2. Théorie : Pourquoi une zone boueuse apparaît</h2>
+      <p>Sur la roue chromatique, le <strong>centre</strong> correspond au gris/brun neutre (saturation nulle), et le <strong>bord</strong> correspond aux couleurs pures et vibrantes.</p>
+      <ul>
+        <li>Si A et B sont <strong>voisines</strong> (ex. Bleu → Turquoise), la ligne droite reste proche du bord : le dégradé est naturellement propre.</li>
+        <li>Si A et B sont <strong>opposées / complémentaires</strong> (ex. Rouge → Vert, Bleu → Orange, Jaune → Violet), la ligne droite traverse le <strong>centre gris-brun</strong> : le mélange <code>1:1</code> au milieu perd toute sa saturation !</li>
+      </ul>
+
+      <h2 id="pivot">3. La solution : Contourner le centre par une couleur pivot</h2>
+      <p>Au lieu de couper tout droit à travers le centre terne, on passe par le bord de la roue via une <strong>couleur pivot</strong> (soit par l'arc chaud, ex. Rouge → <strong>Jaune/Ocre</strong> → Vert ; soit par l'arc froid, ex. Rouge → <strong>Violet/Bleu</strong> → Vert).</p>
+      <div class="diagram">
+        <div class="diagram-title">Schéma visuel — Dégradé direct Rouge → Vert (boueux) vs passage par Pivot Jaune (vibrant)</div>
+        <svg viewBox="0 0 680 175" role="img" aria-label="Comparaison entre dégradé direct rouge vers vert passant par un brun terne et dégradé avec pivot jaune vibrant">
+          <text x="16" y="22" fill="currentColor" font-size="13" font-weight="700">Mélange direct Rouge → Vert : le centre 1:1 tombe dans un brun-gris terne</text>
+          <rect x="16" y="30" width="128" height="44" rx="6" fill="#C8242C" />
+          <rect x="148" y="30" width="128" height="44" rx="6" fill="#8D4533" />
+          <rect x="280" y="30" width="128" height="44" rx="6" fill="#5D593A" />
+          <rect x="412" y="30" width="128" height="44" rx="6" fill="#3B643E" />
+          <rect x="544" y="30" width="120" height="44" rx="6" fill="#1B6F42" />
+          <text x="344" y="57" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="700">Zone boueuse</text>
+
+          <text x="16" y="106" fill="currentColor" font-size="13" font-weight="700">Avec Couleur Pivot (Jaune / Ocre au centre) : la saturation reste éclatante</text>
+          <rect x="16" y="114" width="128" height="44" rx="6" fill="#C8242C" />
+          <rect x="148" y="114" width="128" height="44" rx="6" fill="#E36E1E" />
+          <rect x="280" y="114" width="128" height="44" rx="6" fill="#EAB308" />
+          <rect x="412" y="114" width="128" height="44" rx="6" fill="#65A30D" />
+          <rect x="544" y="114" width="120" height="44" rx="6" fill="#1B6F42" />
+          <text x="344" y="141" text-anchor="middle" fill="#141311" font-size="12" font-weight="800">100 % Pivot</text>
+        </svg>
+      </div>
+
+      <h2 id="etabli">4. Pas à pas à l'établi</h2>
+      <ol>
+        <li>Choisissez votre couleur <strong>A</strong> et votre couleur <strong>B</strong>, puis <code>5 paliers</code> (idéal pour la majorité des surfaces).</li>
+        <li>Si l'atelier détecte une zone boueuse, choisissez le trajet <strong>Pivot chaud</strong> (plus lumineux/feu) ou <strong>Pivot froid</strong> (plus sombre/mystérieux).</li>
+        <li>Sur la figurine, posez <strong>A</strong> à un bout, le <strong>Pivot pur</strong> au milieu, et <strong>B</strong> à l'autre bout — <em>ne mélangez jamais A et B ensemble</em>.</li>
+        <li>Fondez la jonction A↔Pivot puis Pivot↔B avec 2 passages de glacis fins (<code>1:5</code>).</li>
+      </ol>
+
+      <h2 id="pieges">5. Pièges classiques</h2>
+      <div class="warn">
+        <p><strong>Piège — Faire du « wet blending » direct entre deux complémentaires :</strong> mélanger dans le frais du bleu et de l'orange sur la figurine donnera inévitablement une bande gris-marron. Passez toujours par votre pivot !</p>
+      </div>
+      <div class="pro">
+        <p><strong>Exception utile :</strong> si vous voulez justement un effet <em>rouille, boue, sang séché ou tissu très sale</em>, la zone boueuse devient votre alliée !</p>
+      </div>
+    </article>
+  </main>
+</div>
+<script>
+document.getElementById("toggle-theme").addEventListener("click", function () {
+  var root = document.documentElement;
+  root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+});
+</script>
+</body>
+</html>

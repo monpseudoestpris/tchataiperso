@@ -25,11 +25,24 @@ export interface MiniaturePaintMixerTabProps {
 }
 
 const COVERAGE_LABELS: Record<CoverageLevel, string> = {
-  opaque: "Opaque (couvrant)",
-  "semi-opaque": "Semi-opaque",
-  "semi-transparent": "Semi-transparent",
+  opaque: "Opaque (très couvrant)",
+  "semi-opaque": "Semi-opaque (bonne couvrance)",
+  "semi-transparent": "Semi-transparent (laisse voir la sous-couche)",
   transparent: "Transparent (faible couvrance)",
 };
+
+function describeFidelity(deltaE: number, accuracyPct: number): string {
+  if (deltaE <= 3) return `Quasi identique · ${accuracyPct} %`;
+  if (deltaE <= 7) return `Très proche · ${accuracyPct} %`;
+  if (deltaE <= 12) return `Proche · ${accuracyPct} %`;
+  return `Approximatif · ${accuracyPct} % (teinte très vive)`;
+}
+
+function coverageAdvice(coverage: CoverageLevel): string {
+  if (coverage === "opaque") return "Couvre bien sur toutes les sous-couches.";
+  if (coverage === "semi-opaque") return "2 à 3 couches fines suffisent.";
+  return "Privilégiez une sous-couche Grise ou Blanche pour moins de couches.";
+}
 
 const PRIMARY_KIT_IDS = [
   "titanium_white",
@@ -42,21 +55,31 @@ const PRIMARY_KIT_IDS = [
 
 function PrimerSimulationGrid({ recipe }: { recipe: MixRecipe }) {
   return (
-    <div className={styles.primerGrid}>
-      {recipe.primerPreviews.map((p) => (
-        <div key={p.primerId} className={styles.primerCard}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", fontWeight: 600 }}>
-            <span>{p.primerLabel}</span>
-            <span style={{ color: "var(--ink-muted)" }}>0 → 3 couches</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: "0.73rem", color: "var(--ink-muted)", fontWeight: 600 }}>
+        Rendu estimé selon la couleur de votre sous-couche (de la figurine nue à 3 couches fines) :
+      </span>
+      <div className={styles.primerGrid}>
+        {recipe.primerPreviews.map((p) => (
+          <div key={p.primerId} className={styles.primerCard}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.73rem", fontWeight: 600 }}>
+              <span>{p.primerLabel}</span>
+            </div>
+            <div className={styles.primerCoatsRow}>
+              <div style={{ background: p.primerHex }} title="Sous-couche nue (0 couche)" />
+              <div style={{ background: p.coat1Hex }} title="Après 1 couche fine" />
+              <div style={{ background: p.coat2Hex }} title="Après 2 couches fines" />
+              <div style={{ background: p.coat3Hex }} title="Après 3 couches fines" />
+            </div>
+            <div className={styles.primerCoatsLabels}>
+              <span>Nue</span>
+              <span>1 c.</span>
+              <span>2 c.</span>
+              <span>3 c.</span>
+            </div>
           </div>
-          <div className={styles.primerCoatsRow}>
-            <div style={{ background: p.primerHex }} title="Sous-couche nue" />
-            <div style={{ background: p.coat1Hex }} title="1 couche fine" />
-            <div style={{ background: p.coat2Hex }} title="2 couches fines" />
-            <div style={{ background: p.coat3Hex }} title="3 couches fines" />
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -174,6 +197,12 @@ export function MiniaturePaintMixerTab({
               </span>
             </div>
 
+            <p className={styles.cardHint}>
+              Voici les <strong>3 meilleures recettes en gouttes</strong> pour reproduire la couleur
+              voulue à partir des pots cochés à droite. Si votre cible est très fluo (écran lumineux),
+              les peintures acryliques classiques s&apos;en rapprochent sans pouvoir être fluo.
+            </p>
+
             {ownedPaints.length < 2 ? (
               <div className={styles.warnBanner}>
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -188,25 +217,43 @@ export function MiniaturePaintMixerTab({
                   <div key={`${rec.ratioLabel}-${idx}`} className={styles.recipeCard}>
                     <div className={styles.recipeHeader}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span className={styles.ratioBadge}>Ratio {rec.ratioLabel}</span>
-                        <strong style={{ fontSize: "0.86rem" }}>
-                          {rec.ingredients
-                            .map((i) => `${i.parts}× ${i.paint.name}`)
-                            .join(" + ")}
-                        </strong>
+                        <span className={styles.ratioBadge}>
+                          {idx === 0 ? "Recette n°1 · Meilleure" : `Alternative n°${idx + 1}`} · Ratio {rec.ratioLabel}
+                        </span>
                       </div>
-                      <span className={styles.deltaBadge}>
-                        Fidélité {rec.accuracyPct} % · ΔE {rec.deltaE}
+                      <span
+                        className={styles.deltaBadge}
+                        title={`Écart colorimétrique ΔE = ${rec.deltaE} (sous 3 : quasi identique à l'œil nu ; au-delà de 12 : teinte cible très vive/hors-gamut)`}
+                      >
+                        {describeFidelity(rec.deltaE, rec.accuracyPct)}
                       </span>
                     </div>
 
-                    {/* Comparateur Cible / Kubelka-Munk / RGB naïf */}
-                    <div className={styles.compareSplit}>
+                    {/* Ingrédients visuels en gouttes */}
+                    <div className={styles.shadeIngredientsRow}>
+                      {rec.ingredients.map((ing, iIdx) => (
+                        <span key={`${rec.ratioLabel}-${ing.paint.id}`} className={styles.shadeIngredientChip}>
+                          {iIdx > 0 && (
+                            <span style={{ color: "var(--ink-muted)", fontWeight: 700 }}>+</span>
+                          )}
+                          <span className={styles.presetDot} style={{ background: ing.paint.hex }} />
+                          <span>
+                            <strong>
+                              {ing.parts} goutte{ing.parts > 1 ? "s" : ""}
+                            </strong>{" "}
+                            {ing.paint.name}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Comparateur clair 2 cases : Couleur voulue vs Résultat réel */}
+                    <div className={styles.compareSplit} style={{ gridTemplateColumns: "1fr 1fr" }}>
                       <div
                         className={styles.compareCell}
                         style={{ background: activeHex, color: contrastInkForHex(activeHex) }}
                       >
-                        <span>Teinte cible</span>
+                        <span>1. Couleur voulue</span>
                         <span style={{ fontFamily: "var(--font-mono)" }}>{activeHex}</span>
                       </div>
                       <div
@@ -216,25 +263,15 @@ export function MiniaturePaintMixerTab({
                           color: contrastInkForHex(rec.predictedHex),
                         }}
                       >
-                        <span>Mélange physique (K/S)</span>
+                        <span>2. Résultat de votre mélange</span>
                         <span style={{ fontFamily: "var(--font-mono)" }}>{rec.predictedHex}</span>
-                      </div>
-                      <div
-                        className={styles.compareCell}
-                        style={{
-                          background: rec.naiveRgbHex,
-                          color: contrastInkForHex(rec.naiveRgbHex),
-                        }}
-                      >
-                        <span>RGB naïf (pour comparer)</span>
-                        <span style={{ fontFamily: "var(--font-mono)" }}>{rec.naiveRgbHex}</span>
                       </div>
                     </div>
 
                     {/* Infos couvrance & sous-couches */}
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "0.76rem", color: "var(--ink-secondary)", flexWrap: "wrap", gap: 6 }}>
                       <span>
-                        <strong>Couvrance :</strong> {COVERAGE_LABELS[rec.coverage]} ({Math.round(rec.effectiveOpacity * 100)} %)
+                        <strong>Couvrance :</strong> {COVERAGE_LABELS[rec.coverage]} ({Math.round(rec.effectiveOpacity * 100)} %) — {coverageAdvice(rec.coverage)}
                       </span>
                       <span>
                         <strong>Couches fines estimées :</strong> ~{rec.recommendedCoats} couches

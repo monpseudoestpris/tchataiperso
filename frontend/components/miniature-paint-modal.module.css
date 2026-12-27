@@ -882,6 +882,15 @@
   border: 1px solid rgba(0, 0, 0, 0.14);
 }
 
+.primerCoatsLabels {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .paintInventoryGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
@@ -936,6 +945,550 @@
   line-height: 1.48;
 }
 
+/* ==========================================================================
+   Onglet « Teintes & Mélanges » (Nuancier par couleur)
+   ========================================================================== */
+
+.shadeFamilyGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.shadeFamilyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
+}
+
+.shadeFamilyBtn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.shadeFamilyBtn[data-active="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--ink-primary);
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}
+
+.shadeFamilyDot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.shadeStrip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-radius: var(--radius-md, 12px);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.shadeStripCell {
+  border: none;
+  padding: 12px 10px;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+  transition: filter var(--dur-fast);
+}
+
+.shadeStripCell:hover {
+  filter: brightness(1.06);
+}
+
+.shadeStripCell[data-base="true"] {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.72);
+}
+
+.shadeStripLabel {
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.shadeStripHex {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.shadeCardsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.shadeRecipeCard {
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.shadeRecipeCard[data-base="true"] {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border);
+}
+
+.shadeRecipeSwatch {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 66px;
+  justify-content: space-between;
+}
+
+.shadeRecipeSwatchTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shadeRecipeName {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.shadeRecipeHex {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.92;
+}
+
+.shadeRecipeUsage {
+  font-size: 0.74rem;
+  opacity: 0.88;
+}
+
+.shadeRecipeBody {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex: 1;
+}
+
+.shadeRecipeMixHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shadeMixTitle {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.shadeIngredientsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shadeIngredientChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.75rem;
+  color: var(--ink-primary);
+}
+
+.shadeTipText {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  line-height: 1.42;
+}
+
+.shadeMiniWarn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm, 8px);
+  background: color-mix(in srgb, var(--chroma-amber, #d97706) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--chroma-amber, #d97706) 34%, transparent);
+  color: var(--ink-primary);
+  font-size: 0.73rem;
+  line-height: 1.38;
+}
+
+.shadeFallbackBox {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-strong);
+  font-size: 0.73rem;
+  color: var(--ink-secondary);
+}
+
+.shadeCardActions {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.shadeRulesGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.shadeRuleBox {
+  padding: 12px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shadeRuleBoxWarn {
+  background: color-mix(in srgb, var(--chroma-amber, #d97706) 9%, var(--bg-canvas));
+  border-color: color-mix(in srgb, var(--chroma-amber, #d97706) 34%, transparent);
+}
+
+.shadeRuleHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.shadeRuleText {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.44;
+}
+
+/* ==========================================================================
+   Bandeau d'aide contextuel par sous-onglet & Modale Guide HTML
+   ========================================================================== */
+
+.subtabHelpBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.subtabHelpText {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  min-width: 0;
+  flex: 1;
+}
+
+.subtabHelpText strong {
+  color: var(--ink-primary);
+}
+
+.subtabHelpActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.helpBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-backdrop, 80) + 20);
+  background: rgba(15, 14, 12, 0.58);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.helpModal {
+  width: min(1240px, 100%);
+  height: min(860px, calc(100dvh - 36px));
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl, 18px);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.helpHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.helpTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.helpTitle {
+  font-size: 0.92rem;
+  color: var(--ink-primary);
+}
+
+.helpActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.helpTabStrip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 18px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.helpIframe {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border: none;
+  background: var(--bg-canvas);
+}
+
+/* ==========================================================================
+   Onglet « Astuces de Pro »
+   ========================================================================== */
+
+.tipsToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tipsSearchWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: 220px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.tipsSearchWrap:focus-within {
+  border-color: var(--accent-primary);
+}
+
+.tipsSearchIcon {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.tipsSearchInput {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 0.82rem;
+  font-family: inherit;
+  width: 100%;
+}
+
+.tipsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.tipCard {
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tipCard[data-favorite="true"] {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border);
+}
+
+.tipCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tipLevelBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill, 999px);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.tipBadgeEssential {
+  background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent-border);
+}
+
+.tipBadgeSmart {
+  background: color-mix(in srgb, var(--chroma-emerald, #059669) 14%, transparent);
+  color: var(--ink-primary);
+  border: 1px solid color-mix(in srgb, var(--chroma-emerald, #059669) 34%, transparent);
+}
+
+.tipBadgeAdvanced {
+  background: color-mix(in srgb, var(--chroma-blue, #2563eb) 14%, transparent);
+  color: var(--ink-primary);
+  border: 1px solid color-mix(in srgb, var(--chroma-blue, #2563eb) 34%, transparent);
+}
+
+.tipFavBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.tipFavBtn:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+.tipFavBtn[data-active="true"] {
+  color: var(--chroma-amber, #d97706);
+  border-color: color-mix(in srgb, var(--chroma-amber, #d97706) 45%, transparent);
+  background: color-mix(in srgb, var(--chroma-amber, #d97706) 12%, transparent);
+}
+
+.tipCardTitle {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.3;
+}
+
+.tipSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tipSectionLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.tipSectionText {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.46;
+}
+
+.tipBenchBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  line-height: 1.42;
+}
+
+.tipCardFoot {
+  margin-top: auto;
+  padding-top: 2px;
+  display: flex;
+  justify-content: flex-end;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tabBtn,
   .presetChip,
@@ -944,12 +1497,15 @@
   .segBtn,
   .pillBtn,
   .actionBtn,
-  .paintCheckBtn {
+  .paintCheckBtn,
+  .shadeFamilyBtn,
+  .shadeStripCell {
     transition: none;
   }
   .presetChip:hover,
   .swatchCard:hover,
-  .rampCard:hover {
+  .rampCard:hover,
+  .shadeFamilyBtn:hover {
     transform: none;
   }
 }
@@ -966,6 +1522,9 @@
     grid-template-columns: 1fr;
     justify-items: center;
   }
+  .shadeRulesGrid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 640px) {
@@ -980,6 +1539,9 @@
     padding: 14px;
   }
   .primerGrid {
+    grid-template-columns: 1fr;
+  }
+  .shadeStrip {
     grid-template-columns: 1fr;
   }
 }

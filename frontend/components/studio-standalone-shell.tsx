@@ -30,7 +30,9 @@ import { BookSheetsModal } from "@/components/book-sheets-modal";
 import { DocReaderModal } from "@/components/doc-reader-modal";
 import { WritingStudioModal } from "@/components/writing-studio-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
+import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import type { AiTierScope } from "@/lib/ai-tier-store";
 import { QuitAppButton } from "@/components/quit-app-modal";
 import { CourseStudioModal } from "@/components/course-studio-modal";
 import { BrainStudio } from "@/components/brain-studio";
@@ -75,6 +77,42 @@ import {
   toggleDisabledModule,
 } from "@/lib/user-modules";
 import styles from "./studio-standalone-shell.module.css";
+
+function studioAiScopeForSlug(slug: StandaloneStudioSlug): AiTierScope {
+  switch (slug) {
+    case "study":
+      return "flashback";
+    case "finance":
+      return "finance";
+    case "writing":
+      return "writing";
+    case "presentations":
+      return "presentations";
+    case "notes":
+      return "brain";
+    case "books":
+      return "books";
+    case "doc-reader":
+      return "doc-reader";
+    case "visual-docs":
+      return "visual-docs";
+    case "pages":
+      return "pages";
+    case "blogs":
+      return "blogs";
+    case "code":
+      return "code";
+    case "language":
+      return "languages";
+    case "arena":
+      return "arena";
+    case "deepsearch":
+    case "learn":
+      return "chat";
+    default:
+      return "global";
+  }
+}
 
 export interface StudioStandaloneShellProps {
   rawToolSlug: string;
@@ -556,6 +594,7 @@ export function StudioStandaloneShell({
             <ExternalLink size={12} />
           </Link>
           <LanHttpsSwitchButton httpsPort={config.jarvis?.https_port} variant="topbar" />
+          <AiPremiumToggle scope={studioAiScopeForSlug(spec.slug)} compact />
           <OfflineModeToggle variant="topbar" />
           {user.is_admin && <QuitAppButton variant="topbar" />}
           <QuickThemeToggle />
@@ -811,8 +850,10 @@ export function StudioStandaloneShell({
               initialTab === "volumes" ||
               initialTab === "effects" ||
               initialTab === "gradients" ||
+              initialTab === "shades" ||
               initialTab === "mixer" ||
-              initialTab === "hueshift"
+              initialTab === "hueshift" ||
+              initialTab === "tips"
                 ? (initialTab as MiniaturePaintTabId)
                 : null
             }
