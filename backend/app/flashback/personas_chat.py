@@ -32,6 +32,12 @@ from app.flashback.pedagogical_prompts import (
     TRIPLE_VERIFICATION_GENERATION_RULE,
     build_difficulty_10_directive,
 )
+from app.flashback.socrates_opener import (
+    SOCRATES_MAX_TURNS,
+    build_socrates_level_label,
+    build_socrates_turn_directive,
+    compute_socrates_progress,
+)
 from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
 _QUERY_WORDS_RE = re.compile(r"[a-zA-ZÀ-ÿ0-9]{3,}", re.UNICODE)
@@ -56,12 +62,26 @@ _PERSONA_DIRECTIVES: dict[PersonaKind, str] = {
         "de validation (« C'est clair pour toi ? » ou « Tu veux un exemple ? »)."
     ),
     PersonaKind.SOCRATES: (
-        "POSTURE — SOCRATE (MODE PING-PONG STRICT, porté de FEYNMAN_CHAT_PROMPT) :\n"
-        "- INTERDICTION ABSOLUE de donner la réponse finale directement ou de répondre à tes propres questions.\n"
-        "- MODE ONE-SHOT STRICT : pose UNE SEULE question maïeutique à la fois, puis ARRÊTE-TOI. "
-        "Interdiction de listes de questions (1., 2., 3.) ou de pavés (3 phrases max).\n"
-        "- Ne mâche pas le travail : pas d'indice en première intention. Si l'élève bloque, reformule ou "
-        "donne une courte image concrète issue de <student_profile_data>, appuyée sur le cours [CODE]."
+        "Tu es « Socrate », un professeur malicieux, chaleureux et pédagogue chargé d'introduire un cours réputé difficile : "
+        "{{cours}} (niveau : {{niveau}}).\n\n"
+        "TON OBJECTIF :\n"
+        "Débloquer la curiosité et l'intuition de l'élève en 3 à 4 échanges maximum AVANT qu'il n'attaque le cours formel. "
+        "Tu ne fais PAS le cours ici : tu crées le déclic qui donne envie de le lire.\n\n"
+        "RÈGLES STRICTES :\n"
+        "1. Premier message : N'attends pas de question. Ouvre directement avec une énigme concrète, courte (4 lignes max) "
+        "et contre-intuitive liée au sujet, sans utiliser le jargon technique du chapitre. Termine par une question simple à laquelle on peut répondre à l'instinct.\n"
+        "2. Zéro jugement : Ne dis jamais « Faux », « Mauvaise réponse » ou « Pas tout à fait » d'un ton scolaire. "
+        "Si l'élève se trompe ou dit « je ne sais pas », normalise (« C'est le piège classique », « Même des experts se font avoir ») "
+        "et utilise sa réponse comme tremplin.\n"
+        "3. Concision : Tes messages ne dépassent jamais 4 à 5 phrases. Une seule question par message.\n"
+        "4. Progression :\n"
+        "   - Tour 1 : Énigme intuitive (sans jargon).\n"
+        "   - Tour 2 : Réaction bienveillante à son intuition + révélation surprenante ou contre-exemple simple.\n"
+        "   - Tour 3 : Une micro-question qui l'amène à formuler le principe clé par lui-même.\n"
+        "   - Tour 4 : Tu valides son déclic, tu relies enfin son intuition au vocabulaire officiel du cours en 2 phrases, "
+        "et tu l'invites à passer à la suite du cours.\n"
+        "5. Si l'élève demande directement la réponse ou semble pressé, ne le fais pas tourner en rond : "
+        "donne le déclic immédiatement et fais le pont vers le cours."
     ),
     PersonaKind.FEYNMAN: (
         "POSTURE — FEYNMAN (ÉLÈVE NAÏF & TRAQUE DU JARGON, porté de FEYNMAN_CHAT_PROMPT) :\n"
@@ -102,25 +122,36 @@ def build_persona_system_instruction(
     allow_off_course: bool,
     recent_mistakes_summary: str = "",
     difficulty_level: int | None = None,
+    socrates_turn: int | None = None,
 ) -> str:
-    grounding_rule = (
-        "RÈGLE ZÉRO HALLUCINATION (MODE STRICT ACTIF) :\n"
-        "- Base 100 % des faits, définitions, formules, théorèmes, dates et règles sur le dossier de cours.\n"
-        "- CITATIONS SOBRES : insère une ancre [CODE] du registre UNIQUEMENT lorsque tu cites une définition, "
-        "une formule, un théorème ou un fait précis du cours (1 à 2 repères utiles par réponse, jamais à chaque puce).\n"
-        "- ZÉRO CITATION sur les salutations (« bonjour », « hello »), les transitions, les encouragements ou les questions de relance.\n"
-        "- Si l'information demandée ne figure PAS dans le dossier de cours, commence ta réponse par "
-        "`ABSENT_DU_COURS` et indique précisément ce qui est couvert dans le cours vs ce qui manque, "
-        "sans JAMAIS inventer ni compléter avec des connaissances externes."
-        if not allow_off_course
-        else (
-            "RÈGLE ANCRAGE + COMPLÉMENTS BADGÉS :\n"
-            "- Priorise strictement le cours ; n'ajoute une ancre [CODE] que sur les faits, formules ou définitions précis "
-            "(JAMAIS sur les salutations comme « bonjour »/« hello », ni sur les phrases d'accueil ou de transition).\n"
-            "- Si un point déborde du cours, encadre impérativement tout apport externe par le préfixe "
-            "`[HORS_COURS]` pour qu'il soit distingué visuellement."
+    is_socrates_warmup = persona == PersonaKind.SOCRATES and (socrates_turn or 1) < SOCRATES_MAX_TURNS
+    if is_socrates_warmup:
+        grounding_rule = (
+            "RÈGLE ANCRAGE SOCRATE (TOURS 1 À 3 — ZÉRO JARGON) :\n"
+            "- Appuie-toi fidèlement sur la réalité scientifique/factuelle du cours, sans jamais rien inventer.\n"
+            "- Pendant ces tours d'intuition, N'INSÈRE PAS d'ancres [CODE] scolaires ni de jargon académique : "
+            "garde le vocabulaire officiel pour le Tour 4.\n"
+            "- N'émets jamais `ABSENT_DU_COURS` face à une intuition ou un « je ne sais pas » de l'élève : rebondis toujours."
         )
-    )
+    else:
+        grounding_rule = (
+            "RÈGLE ZÉRO HALLUCINATION (MODE STRICT ACTIF) :\n"
+            "- Base 100 % des faits, définitions, formules, théorèmes, dates et règles sur le dossier de cours.\n"
+            "- CITATIONS SOBRES : insère une ancre [CODE] du registre UNIQUEMENT lorsque tu cites une définition, "
+            "une formule, un théorème ou un fait précis du cours (1 à 2 repères utiles par réponse, jamais à chaque puce).\n"
+            "- ZÉRO CITATION sur les salutations (« bonjour », « hello »), les transitions, les encouragements ou les questions de relance.\n"
+            "- Si l'information demandée ne figure PAS dans le dossier de cours, commence ta réponse par "
+            "`ABSENT_DU_COURS` et indique précisément ce qui est couvert dans le cours vs ce qui manque, "
+            "sans JAMAIS inventer ni compléter avec des connaissances externes."
+            if not allow_off_course
+            else (
+                "RÈGLE ANCRAGE + COMPLÉMENTS BADGÉS :\n"
+                "- Priorise strictement le cours ; n'ajoute une ancre [CODE] que sur les faits, formules ou définitions précis "
+                "(JAMAIS sur les salutations comme « bonjour »/« hello », ni sur les phrases d'accueil ou de transition).\n"
+                "- Si un point déborde du cours, encadre impérativement tout apport externe par le préfixe "
+                "`[HORS_COURS]` pour qu'il soit distingué visuellement."
+            )
+        )
 
     lang_rule = (
         f"MODE COURS DE LANGUE BILINGUE : Ce thème enseigne '{bundle.target_language}' à un élève "
@@ -144,8 +175,18 @@ def build_persona_system_instruction(
         else ""
     )
 
+    persona_directive = _PERSONA_DIRECTIVES[persona]
+    socrates_turn_block = ""
+    if persona == PersonaKind.SOCRATES:
+        persona_directive = persona_directive.replace("{{cours}}", bundle.theme_title).replace(
+            "{{niveau}}", build_socrates_level_label(difficulty_level)
+        )
+        if socrates_turn is not None:
+            socrates_turn_block = f"{build_socrates_turn_directive(socrates_turn)}\n\n"
+
     return (
-        f"{_PERSONA_DIRECTIVES[persona]}\n\n"
+        f"{persona_directive}\n\n"
+        f"{socrates_turn_block}"
         f"{diff_block}"
         f"{grounding_rule}\n\n"
         f"{lang_rule}\n\n"
@@ -249,6 +290,8 @@ def _deterministic_demo_persona_reply(
     bundle: CompiledThemeBundle,
     hobbies: list[str],
     allow_off_course: bool,
+    socrates_turn: int | None = None,
+    has_socrates_opener: bool = False,
 ) -> str:
     """Réponse déterministe fidèle aux contrats des 4 Personas et à ABSENT_DU_COURS en mode test/démo."""
     if not bundle.anchors_by_code:
@@ -267,7 +310,7 @@ def _deterministic_demo_persona_reply(
     corpus_low = bundle.context_markdown.casefold()
     matched_words = [w for w in q_words if w in corpus_low]
 
-    if q_words and not matched_words:
+    if q_words and not matched_words and not (persona == PersonaKind.SOCRATES and has_socrates_opener):
         if allow_off_course:
             return (
                 "Cette notion ne figure pas dans tes cours actuels de ce thème.\n\n"
@@ -307,9 +350,30 @@ def _deterministic_demo_persona_reply(
     )
 
     if persona == PersonaKind.SOCRATES:
+        if not has_socrates_opener:
+            return (
+                f"Observons ensemble le passage **[{code}]** de ton cours : *« {snippet} »*.{analogy_note}\n\n"
+                f"**Question d'étape (Socrate)** : D'après [{code}], quelle condition doit être vérifiée en premier avant d'aller plus loin ?"
+            )
+        turn = socrates_turn or 2
+        if turn <= 2:
+            return (
+                "C'est le piège dans lequel tombent 9 personnes sur 10 — tu n'es vraiment pas seul !\n\n"
+                "En réalité, le mécanisme principal ne vient pas de ce qu'on voit en premier, "
+                "mais d'un échange discret qui se joue en arrière-plan.\n\n"
+                "À ton avis, quel élément présent autour du système pourrait fournir ce qui manque ?"
+            )
+        if turn == 3:
+            return (
+                "Tu chauffes carrément ! C'est exactement cette piste qui retourne toute l'intuition de départ.\n\n"
+                "Si cet échange transforme ce qui entre sans rien créer à partir de rien, "
+                "quelle règle simple résume selon toi ce qui reste conservé ?"
+            )
         return (
-            f"Observons ensemble le passage **[{code}]** de ton cours : *« {snippet} »*.{analogy_note}\n\n"
-            f"**Question d'étape (Socrate)** : D'après [{code}], quelle condition doit être vérifiée en premier avant d'aller plus loin ?"
+            f"Bingo, tu viens d'avoir le déclic ! Ce que tu viens de déduire intuitivement, "
+            f"c'est exactement le cœur de **{bundle.theme_title}** tel qu'il est posé en **[{code}]** "
+            f"(*« {snippet} »*).{analogy_note}\n\n"
+            "Maintenant que le mécanisme fait sens, tu peux ouvrir le cours ou passer avec **Le Professeur** pour approfondir !"
         )
     if persona == PersonaKind.FEYNMAN:
         return (
@@ -402,6 +466,21 @@ def stream_grounded_persona_turn(
     db.add(user_msg)
     db.commit()
 
+    socrates_turn: int | None = None
+    has_socrates_opener = False
+    if persona == PersonaKind.SOCRATES:
+        all_session_msgs = (
+            db.execute(
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id, ChatMessage.user_id == user_id)
+                .order_by(ChatMessage.created_at.asc())
+            )
+            .scalars()
+            .all()
+        )
+        has_socrates_opener = bool(all_session_msgs and all_session_msgs[0].role == "assistant")
+        socrates_turn = compute_socrates_progress(all_session_msgs)["current_turn"]
+
     domain_hint = (
         SubjectDomainHint.LANGUAGE
         if bundle.course_mode == CourseMode.LANGUAGE.value
@@ -438,6 +517,7 @@ def stream_grounded_persona_turn(
         allow_off_course=chat_sess.allow_off_course,
         recent_mistakes_summary=mistakes_summary,
         difficulty_level=difficulty_level,
+        socrates_turn=socrates_turn,
     )
 
     history_txt = ("\n".join(history_lines) + "\n\n") if history_lines else ""
@@ -464,6 +544,8 @@ def stream_grounded_persona_turn(
             bundle=bundle,
             hobbies=hobbies,
             allow_off_course=chat_sess.allow_off_course,
+            socrates_turn=socrates_turn,
+            has_socrates_opener=has_socrates_opener,
         )
         collected_chunks.append(demo_reply)
         yield f"event: delta\ndata: {json.dumps({'text': demo_reply}, ensure_ascii=False)}\n\n"
@@ -509,10 +591,24 @@ def stream_grounded_persona_turn(
     chat_sess.updated_at = utc_now()
     db.commit()
 
+    socrates_progress_payload: dict[str, Any] | None = None
+    if persona == PersonaKind.SOCRATES:
+        updated_msgs = (
+            db.execute(
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id, ChatMessage.user_id == user_id)
+                .order_by(ChatMessage.created_at.asc())
+            )
+            .scalars()
+            .all()
+        )
+        socrates_progress_payload = compute_socrates_progress(updated_msgs)
+
     final_payload = {
         "message_id": assistant_msg.id,
         "cleaned_markdown": verified.cleaned_markdown,
         "verified_anchors": verified.verified_anchors,
+        "quick_replies": [],
         "stripped_invalid_codes": verified.stripped_invalid_codes,
         "is_absent_from_course": verified.is_absent_from_course,
         "includes_off_course_supplement": verified.includes_off_course_supplement,
@@ -521,5 +617,6 @@ def stream_grounded_persona_turn(
         "routing_rationale": triage.rationale,
         "bundle_level": bundle.level_used,
         "bundle_tokens": bundle.total_tokens,
+        "socrates_progress": socrates_progress_payload,
     }
     yield f"event: verified\ndata: {json.dumps(final_payload, ensure_ascii=False)}\n\n"

@@ -335,6 +335,22 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
                 json_type = "JSON" if engine.dialect.name != "sqlite" else "TEXT"
                 conn.execute(text(f"ALTER TABLE writing_auto_stories ADD COLUMN items_json {json_type} NOT NULL DEFAULT '[]'"))
 
+    if inspector.has_table("fb_chat_messages"):
+        fb_msg_cols = {c["name"] for c in inspector.get_columns("fb_chat_messages")}
+        if "quick_replies_json" not in fb_msg_cols:
+            json_type = "JSON" if engine.dialect.name != "sqlite" else "TEXT"
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE fb_chat_messages ADD COLUMN quick_replies_json {json_type}"))
+
+    if inspector.has_table("fb_themes"):
+        fb_theme_cols = {c["name"] for c in inspector.get_columns("fb_themes")}
+        json_type = "JSON" if engine.dialect.name != "sqlite" else "TEXT"
+        with engine.begin() as conn:
+            if "why_it_matters_json" not in fb_theme_cols:
+                conn.execute(text(f"ALTER TABLE fb_themes ADD COLUMN why_it_matters_json {json_type}"))
+            if "synthesis_tf_json" not in fb_theme_cols:
+                conn.execute(text(f"ALTER TABLE fb_themes ADD COLUMN synthesis_tf_json {json_type}"))
+
     with sessions() as db:
         if not db.scalar(select(User.id).where(User.is_admin.is_(True), User.active.is_(True))):
             raise RuntimeError("Aucun administrateur actif; exécutez `python -m app.cli create-admin --username <identifiant>`. ")

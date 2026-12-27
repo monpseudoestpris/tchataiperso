@@ -6,11 +6,13 @@ import {
   Brain,
   Check,
   Columns2,
+  Compass,
   FileAudio,
   FileText,
   FolderSync,
   Image as ImageIcon,
   LifeBuoy,
+  ListChecks,
   Loader2,
   MessageSquarePlus,
   Pencil,
@@ -31,6 +33,8 @@ import type { CourseRecord } from "@/lib/flashback/localFirstStore";
 import type { ThemeId } from "@/lib/flashback/themes";
 import { CourseDigestDebugModal } from "./CourseDigestDebugModal";
 import { CourseInsertMenu } from "./CourseInsertMenu";
+import { CourseSynthesisTfPanel } from "./CourseSynthesisTfPanel";
+import { CourseWhyItMattersCard } from "./CourseWhyItMattersCard";
 import { HybridCourseEditor } from "./HybridCourseEditor";
 import { inferDocViewerKind, OriginalSourceViewer } from "./OriginalSourceViewer";
 import { PrestigeCourseHtmlView } from "./PrestigeCourseHtmlView";
@@ -137,6 +141,8 @@ export function CourseTripleViewer({
   const [titleDraft, setTitleDraft] = useState("");
   const [savingTitle, setSavingTitle] = useState(false);
   const [digestDebugOpen, setDigestDebugOpen] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const [synthesisTfOpen, setSynthesisTfOpen] = useState(false);
   const styledScrollRef = useRef<HTMLDivElement | null>(null);
   const inputBaseId = useId();
   const quickDocInputId = `${inputBaseId}-quick-doc`;
@@ -493,6 +499,40 @@ export function CourseTripleViewer({
               )}
             </div>
             <div className={styles.topbarActions}>
+              <button
+                type="button"
+                className={whyOpen ? styles.btnSecondary : styles.btnGhost}
+                style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
+                aria-expanded={whyOpen}
+                onClick={() => {
+                  setWhyOpen((v) => {
+                    const next = !v;
+                    if (next) setSynthesisTfOpen(false);
+                    return next;
+                  });
+                }}
+                title="Le problème sans ce cours, usages concrets, contrôle et grosse analogie"
+              >
+                <Compass size={13} strokeWidth={1.85} aria-hidden="true" />
+                <span>À quoi ça sert ?</span>
+              </button>
+              <button
+                type="button"
+                className={synthesisTfOpen ? styles.btnSecondary : styles.btnGhost}
+                style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
+                aria-expanded={synthesisTfOpen}
+                onClick={() => {
+                  setSynthesisTfOpen((v) => {
+                    const next = !v;
+                    if (next) setWhyOpen(false);
+                    return next;
+                  });
+                }}
+                title="20 questions Vrai/Faux exigeantes (Neon High) : valide tout et trouve tes erreurs en relisant le cours"
+              >
+                <ListChecks size={13} strokeWidth={1.85} aria-hidden="true" />
+                <span>Synthèse V/F</span>
+              </button>
               {onOpenOscours && (
                 <button
                   type="button"
@@ -621,6 +661,19 @@ export function CourseTripleViewer({
               </button>
             </div>
           </div>
+
+          <CourseWhyItMattersCard
+            themeId={activeCourse.theme_id}
+            open={whyOpen}
+            onClose={() => setWhyOpen(false)}
+            onError={onError}
+          />
+          <CourseSynthesisTfPanel
+            themeId={activeCourse.theme_id}
+            open={synthesisTfOpen}
+            onClose={() => setSynthesisTfOpen(false)}
+            onError={onError}
+          />
 
           {courseDocs.length > 0 && (activeTab === "original" || activeTab === "split_view") && (
             <div

@@ -128,6 +128,9 @@ class FbChatMessage(Base):
     verified_anchors_json: Mapped[list[dict[str, Any]]] = mapped_column(
         JsonDocument, nullable=False, default=list
     )
+    quick_replies_json: Mapped[list[str] | None] = mapped_column(
+        JsonDocument, nullable=True, default=None
+    )
     is_absent_from_course: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     includes_off_course_supplement: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False

@@ -23,6 +23,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import {
+  OSCOURS_UNIVERSE_OPTIONS,
   askOscoursStepQuestion,
   buildOscoursSpeechText,
   createOscoursSession,
@@ -32,18 +33,23 @@ import {
   listThemeOscoursSessions,
   requestSimplerOscoursStep,
   updateOscoursProgress,
+  type OscoursAnalogyUniverse,
   type OscoursContextualTrigger,
   type OscoursEntryMode,
   type OscoursSessionDto,
   type OscoursSourceOrigin,
   type OscoursStep,
 } from "@/lib/flashback/oscoursApi";
+import { safeGetStorageItem, safeSetStorageItem } from "@/lib/safe-storage";
 import { synthesizeSpeech } from "@/lib/voice-api";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import { SmartMathContent } from "./RichMarkdownMath";
+import { OscoursAnalogyMappingCard } from "./OscoursAnalogyMappingCard";
 import { OscoursDiagnosticCard } from "./OscoursDiagnosticCard";
 import oStyles from "./OscoursPanel.module.css";
 import styles from "./StudioShell.module.css";
+
+const OSCOURS_AUTOSPEAK_KEY = "clair_oscours_autospeak_v1";
 
 export interface OscoursPanelProps {
   themeId: string;
@@ -81,17 +87,22 @@ function OscoursPanelScoped({
   const [exportBusy, setExportBusy] = useState(false);
 
   const [customTopic, setCustomTopic] = useState("");
+  const [selectedUniverse, setSelectedUniverse] = useState<OscoursAnalogyUniverse>("auto");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [askDraft, setAskDraft] = useState("");
   const [selectedMicroChoice, setSelectedMicroChoice] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   const [ttsState, setTtsState] = useState<"idle" | "loading" | "playing">("idle");
-  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [autoSpeak, setAutoSpeak] = useState<boolean>(
+    () => safeGetStorageItem(OSCOURS_AUTOSPEAK_KEY) === "1",
+  );
   const { isOffline } = useOfflineMode();
   const [imgLoadingKey, setImgLoadingKey] = useState<string | null>(null);
   const [imgFailedKeys, setImgFailedKeys] = useState<Record<string, boolean>>({});
   const inFlightImgKeysRef = useRef<Set<string>>(new Set());
+  const genAbortRef = useRef<AbortController | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
@@ -113,7 +124,12 @@ function OscoursPanelScoped({
     setTtsState("idle");
   }, []);
 
-  useEffect(() => () => stopSpeech(), [stopSpeech]);
+  useEffect(() => {
+    return () => {
+      genAbortRef.current?.abort();
+      stopSpeech();
+    };
+  }, [stopSpeech]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -215,21 +231,33 @@ function OscoursPanelScoped({
         sourceOrigin?: OscoursSourceOrigin;
         targetTopic?: string;
         sourceContext?: Record<string, unknown>;
+        analogyUniverse?: OscoursAnalogyUniverse;
       },
     ) => {
       if (generating) {
         return;
       }
       stopSpeech();
+      genAbortRef.current?.abort();
+      const controller = new AbortController();
+      genAbortRef.current = controller;
       setGenerating(true);
       setNotice(null);
       try {
-        const created = await createOscoursSession(themeId, {
-          entry_mode: entryMode,
-          source_origin: opts?.sourceOrigin ?? "tab",
-          target_topic: opts?.targetTopic ?? "",
-          source_context: opts?.sourceContext ?? null,
-        });
+        const created = await createOscoursSession(
+          themeId,
+          {
+            entry_mode: entryMode,
+            source_origin: opts?.sourceOrigin ?? "tab",
+            target_topic: opts?.targetTopic ?? "",
+            source_context: opts?.sourceContext ?? null,
+            analogy_universe: opts?.analogyUniverse ?? selectedUniverse,
+          },
+          controller.signal,
+        );
+        if (controller.signal.aborted) {
+          return;
+        }
         setSessions((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
         setActiveSession(created);
         setStepIdx(0);
@@ -244,12 +272,17 @@ function OscoursPanelScoped({
           void speakStep(firstStep, true);
         }
       } catch (err) {
-        onError(err instanceof Error ? err.message : "Impossible de générer le parcours Oscours.");
+        if ((err as Error).name !== "AbortError") {
+          onError(err instanceof Error ? err.message : "Impossible de générer le parcours Oscours.");
+        }
       } finally {
+        if (genAbortRef.current === controller) {
+          genAbortRef.current = null;
+        }
         setGenerating(false);
       }
     },
-    [autoSpeak, ensureStepIllustration, generating, onError, speakStep, stopSpeech, themeId],
+    [autoSpeak, ensureStepIllustration, generating, onError, selectedUniverse, speakStep, stopSpeech, themeId],
   );
 
   useEffect(() => {
@@ -310,6 +343,38 @@ function OscoursPanelScoped({
   const isCurrentImgLoading = Boolean(currentImgKey && imgLoadingKey === currentImgKey);
   const isCurrentImgFailed = Boolean(currentImgKey && imgFailedKeys[currentImgKey]);
 
+  // Précharge silencieusement l'illustration de l'étape suivante pour supprimer l'attente au clic
+  useEffect(() => {
+    if (!activeSession || showSummary || isOffline || !currentStep?.image_url) {
+      return;
+    }
+    const nextIdx = stepIdx + 1;
+    const nextStep = activeSession.steps[nextIdx];
+    if (nextStep && !nextStep.image_url) {
+      ensureStepIllustration(activeSession.id, nextIdx, false);
+    }
+  }, [activeSession, currentStep?.image_url, ensureStepIllustration, isOffline, showSummary, stepIdx]);
+
+  const jumpToStep = useCallback(
+    (targetIdx: number) => {
+      if (!activeSession || targetIdx < 0 || targetIdx >= activeSession.steps.length) {
+        return;
+      }
+      stopSpeech();
+      setStepIdx(targetIdx);
+      setShowSummary(false);
+      setAskOpen(false);
+      const targetStep = activeSession.steps[targetIdx] ?? null;
+      if (targetStep && !targetStep.image_url) {
+        ensureStepIllustration(activeSession.id, targetIdx, false);
+      }
+      if (autoSpeak && targetStep) {
+        void speakStep(targetStep, true);
+      }
+    },
+    [activeSession, autoSpeak, ensureStepIllustration, speakStep, stopSpeech],
+  );
+
   const handleToggleSpeech = useCallback(async () => {
     if (!currentStep) {
       return;
@@ -359,22 +424,25 @@ function OscoursPanelScoped({
     }
   }, [activeSession, autoSpeak, ensureStepIllustration, onError, speakStep, stepIdx, stopSpeech]);
 
-  const handleRequestSimpler = useCallback(async () => {
-    if (!activeSession || simplerBusy) {
-      return;
-    }
-    setSimplerBusy(true);
-    setNotice(null);
-    try {
-      const updated = await requestSimplerOscoursStep(activeSession.id, stepIdx);
-      setActiveSession(updated);
-      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Impossible de générer une autre analogie.");
-    } finally {
-      setSimplerBusy(false);
-    }
-  }, [activeSession, onError, simplerBusy, stepIdx]);
+  const handleRequestSimpler = useCallback(
+    async (preferredUniverse: OscoursAnalogyUniverse | "" = "") => {
+      if (!activeSession || simplerBusy) {
+        return;
+      }
+      setSimplerBusy(true);
+      setNotice(null);
+      try {
+        const updated = await requestSimplerOscoursStep(activeSession.id, stepIdx, preferredUniverse);
+        setActiveSession(updated);
+        setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      } catch (err) {
+        onError(err instanceof Error ? err.message : "Impossible de générer une autre analogie.");
+      } finally {
+        setSimplerBusy(false);
+      }
+    },
+    [activeSession, onError, simplerBusy, stepIdx],
+  );
 
   const handleAskDumbQuestion = useCallback(
     async (ev: React.FormEvent) => {
@@ -482,15 +550,39 @@ function OscoursPanelScoped({
                       {s.status === "completed" ? "✓ " : ""}
                       {s.title}
                     </button>
-                    <button
-                      type="button"
-                      className={styles.btnGhost}
-                      style={{ padding: "0.12rem 0.24rem" }}
-                      aria-label={`Supprimer ${s.title}`}
-                      onClick={() => void handleDeleteSession(s.id)}
-                    >
-                      <Trash2 size={12} aria-hidden="true" />
-                    </button>
+                    {confirmDeleteId === s.id ? (
+                      <span className={oStyles.inlineConfirmDelete} role="alert">
+                        <button
+                          type="button"
+                          className={styles.btnDanger}
+                          style={{ padding: "0.12rem 0.42rem", fontSize: "0.72rem" }}
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            void handleDeleteSession(s.id);
+                          }}
+                        >
+                          Supprimer
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.btnGhost}
+                          style={{ padding: "0.12rem 0.36rem", fontSize: "0.72rem" }}
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Garder
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.btnGhost}
+                        style={{ padding: "0.12rem 0.24rem" }}
+                        aria-label={`Supprimer ${s.title}`}
+                        onClick={() => setConfirmDeleteId(s.id)}
+                      >
+                        <Trash2 size={12} aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -498,27 +590,32 @@ function OscoursPanelScoped({
           </div>
         )}
 
-        {/* Écran 0 : Mini-quiz diagnostic d'entrée + Accès directs quand aucune session active */}
+        {/* Écran 0 : Accueil apaisé (choix d'univers + départ 1 clic) + Diagnostic repliable en option */}
         {!activeSession && !generating && (
           <>
-            <OscoursDiagnosticCard
-              themeId={themeId}
-              themeTitle={themeTitle}
-              targetTopic={customTopic}
-              isOffline={isOffline}
-              onStartTailoredPath={(entryMode, opts) =>
-                void handleStartSession(entryMode, {
-                  sourceOrigin: "tab",
-                  targetTopic: opts.targetTopic,
-                  sourceContext: opts.sourceContext,
-                })
-              }
-              onLaunchDiscoveryQuiz={onLaunchDiscoveryQuiz}
-              onReturnToOrigin={onReturnToOrigin}
-              onError={onError}
-            />
-
-            <span className={oStyles.sectionLabel}>Ou accède directement à un parcours</span>
+            <div className={oStyles.universePickerBox}>
+              <span className={oStyles.sectionLabel}>
+                <Sparkles size={13} aria-hidden="true" />
+                Choisis l&apos;univers de ton histoire fil rouge (facultatif)
+              </span>
+              <div className={oStyles.universeChipRow} role="radiogroup" aria-label="Univers d'analogie">
+                {OSCOURS_UNIVERSE_OPTIONS.map((u) => {
+                  const active = selectedUniverse === u.id;
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`${oStyles.topicChip} ${active ? oStyles.topicChipActive : ""}`}
+                      onClick={() => setSelectedUniverse(u.id)}
+                    >
+                      <span aria-hidden="true">{u.emoji}</span> {u.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className={oStyles.entryGrid}>
               <button
@@ -531,7 +628,7 @@ function OscoursPanelScoped({
                 <Compass size={18} aria-hidden="true" />
                 <span className={oStyles.entryCardTitle}>Je suis largué dès le début</span>
                 <span className={oStyles.entryCardDesc}>
-                  On repart des prérequis oubliés et de l&apos;idée de fond en français tout simple.
+                  Une seule histoire concrète en 4 petites briques pour avoir le déclic sans jargon.
                 </span>
               </button>
 
@@ -602,6 +699,31 @@ function OscoursPanelScoped({
                 </button>
               </form>
             </div>
+
+            <details className={oStyles.softDetails}>
+              <summary className={oStyles.softDetailsSummary}>
+                <HelpCircle size={14} aria-hidden="true" />
+                Tu ne sais pas où tu bloques ? Faire le mini-quiz diagnostic (4 questions · ~1 min, sans note)
+              </summary>
+              <div className={oStyles.softDetailsBody}>
+                <OscoursDiagnosticCard
+                  themeId={themeId}
+                  themeTitle={themeTitle}
+                  targetTopic={customTopic}
+                  isOffline={isOffline}
+                  onStartTailoredPath={(entryMode, opts) =>
+                    void handleStartSession(entryMode, {
+                      sourceOrigin: "tab",
+                      targetTopic: opts.targetTopic,
+                      sourceContext: opts.sourceContext,
+                    })
+                  }
+                  onLaunchDiscoveryQuiz={onLaunchDiscoveryQuiz}
+                  onReturnToOrigin={onReturnToOrigin}
+                  onError={onError}
+                />
+              </div>
+            </details>
           </>
         )}
       </div>
@@ -616,10 +738,20 @@ function OscoursPanelScoped({
       {generating && (
         <div className={oStyles.loadingHero}>
           <Loader2 size={24} className="animate-spin" aria-hidden="true" />
-          <strong>On prépare ton parcours « Déclic » sur mesure…</strong>
+          <strong>On construit ton histoire fil rouge sur mesure…</strong>
           <span style={{ fontSize: "0.84rem", color: "var(--ink-secondary)" }}>
-            Découpage en briques ultra-simples, analogies concrètes et traducteur de jargon.
+            Découpage en 4 briques simples, correspondances Image ↔ Cours et mémos mentaux.
           </span>
+          <button
+            type="button"
+            className={styles.btnGhost}
+            onClick={() => {
+              genAbortRef.current?.abort();
+              setGenerating(false);
+            }}
+          >
+            Annuler
+          </button>
         </div>
       )}
 
@@ -630,9 +762,17 @@ function OscoursPanelScoped({
         <div className={oStyles.stepCard}>
           <div className={oStyles.stepTopBar}>
             <div>
-              <span className={`${oStyles.stepCounter} tabular-nums`}>
-                Brique {stepIdx + 1} / {activeSession.steps.length}
-              </span>
+              <div className={oStyles.stepMetaRow}>
+                <span className={`${oStyles.stepCounter} tabular-nums`}>
+                  Brique {stepIdx + 1} / {activeSession.steps.length}
+                </span>
+                {activeSession.analogy_universe_label && (
+                  <span className={oStyles.universeBadge}>
+                    <Sparkles size={11} aria-hidden="true" />
+                    Fil rouge : {activeSession.analogy_universe_label}
+                  </span>
+                )}
+              </div>
               <h3 className={oStyles.stepHeading}>{currentStep.title}</h3>
             </div>
             <div className={oStyles.actionGroup}>
@@ -661,6 +801,7 @@ function OscoursPanelScoped({
                 onClick={() => {
                   const next = !autoSpeak;
                   setAutoSpeak(next);
+                  safeSetStorageItem(OSCOURS_AUTOSPEAK_KEY, next ? "1" : "0");
                   if (!next) {
                     stopSpeech();
                   } else if (currentStep) {
@@ -671,6 +812,29 @@ function OscoursPanelScoped({
                 {autoSpeak ? "Voix auto : ON" : "Voix auto : OFF"}
               </button>
             </div>
+          </div>
+
+          <div className={oStyles.stepperRow} role="tablist" aria-label="Navigation directe entre les briques">
+            {activeSession.steps.map((st, idx) => {
+              const isCurrent = idx === stepIdx;
+              const isDone = activeSession.completed_steps.includes(idx);
+              return (
+                <button
+                  key={`step-tab-${idx}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isCurrent}
+                  className={`${oStyles.stepperBtn} ${
+                    isCurrent ? oStyles.stepperBtnCurrent : isDone ? oStyles.stepperBtnDone : ""
+                  }`}
+                  onClick={() => jumpToStep(idx)}
+                  title={st.title}
+                >
+                  <span className="tabular-nums">{isDone && !isCurrent ? "✓" : idx + 1}</span>
+                  <span className={oStyles.stepperBtnTitle}>{st.title}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className={oStyles.progressTrack} aria-hidden="true">
@@ -733,7 +897,7 @@ function OscoursPanelScoped({
             <SmartMathContent text={currentStep.core_idea} />
           </div>
 
-          {/* 2. Analogie concrète + Schéma vectoriel */}
+          {/* 2. Analogie fil rouge + Tableau Image ↔ Cours + Mémo mental + Changer d'univers */}
           <div className={oStyles.sectionBlock}>
             <span className={oStyles.sectionLabel}>
               <Lightbulb size={14} aria-hidden="true" />
@@ -742,6 +906,15 @@ function OscoursPanelScoped({
             <div className={oStyles.analogyText}>
               <SmartMathContent text={currentStep.analogy_markdown} />
             </div>
+            <OscoursAnalogyMappingCard
+              analogyMap={currentStep.analogy_map ?? []}
+              analogyLimit={currentStep.analogy_limit}
+              memoryHook={currentStep.memory_hook}
+              simplerBusy={simplerBusy}
+              simplerCount={currentStep.simpler_versions.length}
+              isOffline={isOffline}
+              onRequestUniverse={(u) => void handleRequestSimpler(u)}
+            />
             {currentStep.diagram_markdown && (
               <SmartMathContent text={currentStep.diagram_markdown} />
             )}
@@ -753,9 +926,24 @@ function OscoursPanelScoped({
               {currentStep.simpler_versions.map((alt, idx) => (
                 <div key={`${alt.angle_label}-${idx}`} className={oStyles.simplerBox}>
                   <strong style={{ fontSize: "0.84rem" }}>
-                    Encore plus simple · {alt.angle_label}
+                    Autre univers · {alt.angle_label}
                   </strong>
                   <SmartMathContent text={alt.explanation_markdown} />
+                  {alt.analogy_map && alt.analogy_map.length > 0 && (
+                    <div className={oStyles.analogyMapRows}>
+                      {alt.analogy_map.map((pair, pIdx) => (
+                        <div key={`${pair.image_part}-${pIdx}`} className={oStyles.analogyMapRow}>
+                          <span className={oStyles.analogyMapImage}>
+                            <SmartMathContent text={pair.image_part} />
+                          </span>
+                          <span aria-hidden="true">→</span>
+                          <span className={oStyles.analogyMapCourse}>
+                            <SmartMathContent text={pair.course_concept} />
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {alt.tiny_example && (
                     <div style={{ fontSize: "0.86rem" }}>
                       <strong>Mini-exemple : </strong>
@@ -767,7 +955,7 @@ function OscoursPanelScoped({
             </div>
           )}
 
-          {/* 3. Traducteur de jargon */}
+          {/* 3. Traducteur de jargon (affiché uniquement s'il complète le tableau Image ↔ Cours) */}
           {currentStep.jargon_items.length > 0 && (
             <div className={oStyles.sectionBlock}>
               <span className={oStyles.sectionLabel}>Traducteur de jargon</span>
@@ -786,24 +974,24 @@ function OscoursPanelScoped({
             </div>
           )}
 
-          {/* 4. Pont vers le vrai cours */}
+          {/* 4. Pont vers le vrai cours (repliable pour alléger le scroll) */}
           {currentStep.course_link_markdown && (
-            <div className={oStyles.sectionBlock}>
-              <span className={oStyles.sectionLabel}>
+            <details className={oStyles.softDetails}>
+              <summary className={oStyles.softDetailsSummary}>
                 <BookOpen size={13} aria-hidden="true" />
-                Le lien avec ton cours
-              </span>
+                Voir le lien exact avec ton cours
+              </summary>
               <div className={oStyles.courseBridgeBox}>
                 <SmartMathContent text={currentStep.course_link_markdown} />
               </div>
-            </div>
+            </details>
           )}
 
-          {/* 5. Micro-check doux et facultatif */}
+          {/* 5. Micro-check doux et facultatif avec rebond analogique si erreur */}
           {currentStep.micro_check && (
             <div className={oStyles.microCheckBox}>
               <span className={oStyles.sectionLabel}>
-                Mini-check express (facultatif, sans note)
+                Mini-check express dans l&apos;image (facultatif, sans note)
               </span>
               <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>
                 <SmartMathContent text={currentStep.micro_check.question} />
@@ -839,6 +1027,22 @@ function OscoursPanelScoped({
               {selectedMicroChoice[`${activeSession.id}:${stepIdx}`] !== undefined && (
                 <div className={oStyles.feedbackPill}>
                   <SmartMathContent text={currentStep.micro_check.gentle_feedback} />
+                  {selectedMicroChoice[`${activeSession.id}:${stepIdx}`] !==
+                    currentStep.micro_check.correct_index &&
+                    currentStep.simpler_versions.length < 4 &&
+                    !isOffline && (
+                      <div style={{ marginTop: "0.45rem" }}>
+                        <button
+                          type="button"
+                          className={styles.btnGhost}
+                          disabled={simplerBusy}
+                          onClick={() => void handleRequestSimpler("")}
+                        >
+                          <RefreshCw size={13} aria-hidden="true" />
+                          Voir avec une autre image
+                        </button>
+                      </div>
+                    )}
                 </div>
               )}
             </div>
@@ -889,20 +1093,6 @@ function OscoursPanelScoped({
             <div className={oStyles.actionGroup}>
               <button
                 type="button"
-                className={styles.btnSecondary}
-                disabled={simplerBusy || currentStep.simpler_versions.length >= 4 || isOffline}
-                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
-                onClick={() => void handleRequestSimpler()}
-              >
-                {simplerBusy ? (
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <RefreshCw size={14} aria-hidden="true" />
-                )}
-                Encore plus simple / Autre analogie
-              </button>
-              <button
-                type="button"
                 className={styles.btnGhost}
                 onClick={() => setAskOpen((v) => !v)}
               >
@@ -916,19 +1106,7 @@ function OscoursPanelScoped({
                 type="button"
                 className={styles.btnGhost}
                 disabled={stepIdx === 0}
-                onClick={() => {
-                  stopSpeech();
-                  const prevIdx = Math.max(0, stepIdx - 1);
-                  setStepIdx(prevIdx);
-                  setAskOpen(false);
-                  const prevStep = activeSession.steps[prevIdx] ?? null;
-                  if (prevStep && !prevStep.image_url) {
-                    ensureStepIllustration(activeSession.id, prevIdx, false);
-                  }
-                  if (autoSpeak && prevStep) {
-                    void speakStep(prevStep, true);
-                  }
-                }}
+                onClick={() => jumpToStep(Math.max(0, stepIdx - 1))}
               >
                 <ChevronLeft size={15} aria-hidden="true" />
                 Précédente
@@ -939,8 +1117,8 @@ function OscoursPanelScoped({
                 onClick={() => void handleAdvanceStep()}
               >
                 {stepIdx >= activeSession.steps.length - 1
-                  ? "Terminer & voir mon déclic"
-                  : "J'ai le déclic, suite"}
+                  ? "Voir mes images mentales"
+                  : "Étape suivante"}
                 <ChevronRight size={15} aria-hidden="true" />
               </button>
             </div>
@@ -958,6 +1136,31 @@ function OscoursPanelScoped({
 
           {activeSession.summary_markdown && (
             <SmartMathContent text={activeSession.summary_markdown} />
+          )}
+
+          {activeSession.steps.some((st) => Boolean(st.memory_hook)) && (
+            <div className={oStyles.sectionBlock}>
+              <span className={oStyles.sectionLabel}>
+                Tes images mentales à retenir
+                {activeSession.analogy_universe_label
+                  ? ` · ${activeSession.analogy_universe_label}`
+                  : ""}
+              </span>
+              <div className={oStyles.memoryHooksGrid}>
+                {activeSession.steps
+                  .filter((st) => Boolean(st.memory_hook))
+                  .map((st, idx) => (
+                    <div key={`hook-${idx}`} className={oStyles.memoryHookCard}>
+                      <strong>
+                        {idx + 1}. {st.title}
+                      </strong>
+                      <span>
+                        <SmartMathContent text={st.memory_hook ?? ""} />
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
           )}
 
           {activeSession.glossary.length > 0 && (

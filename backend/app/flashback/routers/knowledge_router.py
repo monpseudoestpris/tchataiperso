@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,6 +34,16 @@ from app.flashback.mindmap_engine import (
 )
 from app.flashback.models import FbCitationAnchor, FbTheme
 from app.flashback.models_learning import FbMemoSheet, FbThemeTransversalLink
+from app.flashback.synthesis_tf_engine import (
+    SynthesisDifficulty,
+    generate_theme_synthesis_tf,
+    get_theme_synthesis_tf,
+)
+from app.flashback.why_it_matters_engine import (
+    generate_theme_why_it_matters,
+    get_theme_why_it_matters,
+)
+from app.offline_mode import OfflineModeError
 
 router = APIRouter(prefix="/api/flashback", tags=["flashback-knowledge"])
 
@@ -49,6 +59,21 @@ class MindmapGenerateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     density_level: int = Field(default=3, ge=1, le=5)
+
+
+class WhyItMattersGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    force: bool = False
+    section: Literal["all", "problem", "real", "next", "analogy"] = "all"
+
+
+class SynthesisTfGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    difficulty: SynthesisDifficulty = "approfondi"
+    batch_index: int = Field(default=1, ge=1, le=4)
+    force: bool = False
 
 
 @router.post("/themes/{theme_id}/warm-cache")
@@ -323,3 +348,98 @@ def search_across_all_themes_hybrid(
             for a in ranked
         ],
     }
+
+
+@router.get("/themes/{theme_id}/why-it-matters")
+def get_theme_why_it_matters_endpoint(
+    theme_id: str,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    """Retourne la carte « À quoi ça sert ? » + « Grosse analogie » en cache (actif hors-ligne)."""
+    try:
+        return get_theme_why_it_matters(db, user_id=current_user.id, theme_id=theme_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/themes/{theme_id}/why-it-matters")
+def generate_theme_why_it_matters_endpoint(
+    theme_id: str,
+    payload: WhyItMattersGenerateRequest | None = None,
+    current_user: CurrentUser = Depends(require_current_user),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    db: Session = Depends(get_fb_db_session),
+    vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
+) -> dict[str, Any]:
+    """Génère et persiste la carte « À quoi ça sert ? » + « Grosse analogie » pour ce thème."""
+    try:
+        return generate_theme_why_it_matters(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            settings=settings,
+            vertex=vertex,
+            force=bool(payload.force) if payload else False,
+            section=payload.section if payload else "all",
+        )
+    except OfflineModeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "OFFLINE_MODE", "message": str(exc)},
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except AiProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Carte « À quoi ça sert ? » indisponible : {exc}",
+        ) from exc
+
+
+@router.get("/themes/{theme_id}/synthesis-tf")
+def get_theme_synthesis_tf_endpoint(
+    theme_id: str,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    """Retourne les séries de 20 questions Vrai/Faux persistées pour ce thème (hors-ligne inclus)."""
+    try:
+        return get_theme_synthesis_tf(db, user_id=current_user.id, theme_id=theme_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/themes/{theme_id}/synthesis-tf")
+def generate_theme_synthesis_tf_endpoint(
+    theme_id: str,
+    payload: SynthesisTfGenerateRequest | None = None,
+    current_user: CurrentUser = Depends(require_current_user),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    db: Session = Depends(get_fb_db_session),
+    vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
+) -> dict[str, Any]:
+    """Génère progressivement un lot de 5 questions Vrai/Faux (sur 20) via Gemini 4 Neon High."""
+    try:
+        return generate_theme_synthesis_tf(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            settings=settings,
+            vertex=vertex,
+            difficulty=payload.difficulty if payload else "approfondi",
+            batch_index=payload.batch_index if payload else 1,
+            force=bool(payload.force) if payload else False,
+        )
+    except OfflineModeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "OFFLINE_MODE", "message": str(exc)},
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except AiProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Synthèse Vrai/Faux indisponible : {exc}",
+        ) from exc

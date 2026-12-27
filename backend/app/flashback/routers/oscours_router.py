@@ -48,6 +48,13 @@ class CreateOscoursRequest(BaseModel):
     source_origin: Literal["tab", "course", "quiz", "exercise"] = "tab"
     target_topic: str = Field(default="", max_length=500)
     source_context: dict[str, Any] | None = None
+    analogy_universe: str = Field(default="auto", max_length=40)
+
+
+class OscoursSimplerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preferred_universe: str = Field(default="", max_length=40)
 
 
 class OscoursProgressRequest(BaseModel):
@@ -136,6 +143,7 @@ def create_oscours_session_endpoint(
             source_origin=payload.source_origin,
             target_topic=payload.target_topic,
             source_context=payload.source_context,
+            analogy_universe=payload.analogy_universe,
             settings=settings,
             vertex=vertex,
         )
@@ -180,6 +188,7 @@ def update_oscours_progress_endpoint(
 def simpler_oscours_step_endpoint(
     session_id: str,
     step_index: int,
+    payload: OscoursSimplerRequest | None = None,
     current_user: CurrentUser = Depends(require_current_user),
     db: Session = Depends(get_fb_db_session),
     settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
@@ -196,6 +205,7 @@ def simpler_oscours_step_endpoint(
             step_index=step_index,
             settings=settings,
             vertex=vertex,
+            preferred_universe=payload.preferred_universe if payload else "",
         )
     except IndexError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

@@ -30,10 +30,12 @@ from app.flashback.context_bundle import compile_theme_context_bundle
 from app.flashback.models import CourseMode, Subject, Theme, utc_now
 from app.flashback.models_learning import Flashcard, FlashcardSet, OscoursSession
 from app.flashback.oscours_prompts import (
+    OSCOURS_ANALOGY_UNIVERSES,
     build_oscours_banana3_image_prompt,
     build_oscours_dumb_question_prompt,
     build_oscours_path_prompt,
     build_oscours_simpler_step_prompt,
+    normalize_analogy_universe,
 )
 from app.flashback.personas_chat import _load_profile_xml
 from app.flashback.vault import resolve_derived_user_file, write_derived_user_file
@@ -74,6 +76,18 @@ def _clean_text(raw: Any) -> str:
     return strip_llm_reasoning_leaks(strip_thinking_tags(str(raw or "").strip()))
 
 
+def _normalize_analogy_map(raw_map: Any) -> list[dict[str, str]]:
+    pairs: list[dict[str, str]] = []
+    if isinstance(raw_map, list):
+        for entry in raw_map[:5]:
+            if isinstance(entry, dict):
+                image_part = _clean_text(entry.get("image_part") or entry.get("image"))
+                course_concept = _clean_text(entry.get("course_concept") or entry.get("concept") or entry.get("course"))
+                if image_part and course_concept:
+                    pairs.append({"image_part": image_part[:140], "course_concept": course_concept[:180]})
+    return pairs
+
+
 def _normalize_step(raw: dict[str, Any], idx: int) -> dict[str, Any]:
     jargon_raw = raw.get("jargon_items")
     jargon: list[dict[str, str]] = []
@@ -84,6 +98,8 @@ def _normalize_step(raw: dict[str, Any], idx: int) -> dict[str, Any]:
                 simple = _clean_text(entry.get("simple"))
                 if term and simple:
                     jargon.append({"term": term[:120], "simple": simple[:320]})
+
+    analogy_map = _normalize_analogy_map(raw.get("analogy_map"))
 
     mc_raw = raw.get("micro_check")
     micro_check: dict[str, Any] | None = None
@@ -114,6 +130,9 @@ def _normalize_step(raw: dict[str, Any], idx: int) -> dict[str, Any]:
         "title": _clean_text(raw.get("title"))[:120] or f"Étape {idx + 1}",
         "core_idea": _clean_text(raw.get("core_idea")),
         "analogy_markdown": _clean_text(raw.get("analogy_markdown")),
+        "analogy_map": analogy_map,
+        "analogy_limit": _clean_text(raw.get("analogy_limit"))[:260],
+        "memory_hook": _clean_text(raw.get("memory_hook"))[:180],
         "image_prompt": _clean_text(raw.get("image_prompt"))[:500],
         "image_storage_path": str(raw.get("image_storage_path") or "").strip(),
         "image_mime": str(raw.get("image_mime") or "").strip(),
@@ -132,14 +151,22 @@ def _build_demo_oscours_payload(
     theme_title: str,
     target_topic: str,
     entry_mode: str,
+    analogy_universe: str = "auto",
 ) -> dict[str, Any]:
     focus = target_topic.strip() or theme_title
+    u_key = normalize_analogy_universe(analogy_universe)
+    u_label = (
+        OSCOURS_ANALOGY_UNIVERSES[u_key][0]
+        if u_key != "auto"
+        else "L'atelier du chef malin (Cuisine)"
+    )
     return {
         "title": f"Déclic pas-à-pas : {focus[:90]}",
+        "analogy_universe_label": u_label,
         "summary_markdown": (
-            f"- Tu sais maintenant à quoi sert **{focus}** en français simple.\n"
-            "- Tu connais la traduction des mots techniques du chapitre.\n"
-            "- Tu peux aborder un premier exemple guidé sans stress."
+            f"- Tu as ancré **{focus}** dans une seule histoire mentale ({u_label}).\n"
+            "- Chaque pièce de l'image est reliée au vrai mot du cours.\n"
+            "- Tu peux aborder le cours ou un premier exemple guidé sans stress."
         ),
         "glossary": [
             {
@@ -156,56 +183,76 @@ def _build_demo_oscours_payload(
         "steps": [
             {
                 "title": "À quoi ça sert en vrai ?",
-                "core_idea": f"Avant toute formule, « {focus} » sert simplement à décrire une situation concrète étape par étape.",
+                "core_idea": f"Avant toute formule, « {focus} » sert à transformer une situation de départ en résultat prévisible.",
                 "analogy_markdown": (
-                    "Imagine une recette de cuisine : tu pars d'ingrédients connus (les données de l'énoncé), "
-                    "tu appliques une règle claire, et tu obtiens un résultat prévisible."
+                    f"Dans notre univers **{u_label}**, tu pars d'ingrédients connus posés sur le plan de travail, "
+                    "tu appliques une règle claire, et tu obtiens toujours le bon résultat."
                 ),
+                "analogy_map": [
+                    {"image_part": "Les ingrédients sur la table", "course_concept": "Les données de départ"},
+                    {"image_part": "La recette précise", "course_concept": f"Le mécanisme de {focus[:45]}"},
+                    {"image_part": "Le plat obtenu", "course_concept": "Le résultat final"},
+                ],
+                "analogy_limit": "Dans le cours, la règle suit une logique exacte — pas au feeling comme en cuisine.",
+                "memory_hook": "Ingrédients + règle claire = résultat prévisible.",
                 "diagram_markdown": "",
                 "jargon_items": [
                     {"term": "Données / Hypothèses", "simple": "Ce que l'énoncé te donne déjà au départ."}
                 ],
                 "course_link_markdown": f"Dans le cours « {theme_title} », repère toujours d'abord ce qu'on connaît avant de chercher la formule.",
                 "micro_check": {
-                    "question": "Par quoi vaut-il mieux commencer quand un chapitre semble compliqué ?",
+                    "question": "Dans notre histoire, par quoi commence le chef avant d'allumer le four ?",
                     "choices": [
-                        "Comprendre l'idée simple avec un exemple concret",
-                        "Apprendre 10 formules par cœur sans les comprendre",
+                        "Vérifier les ingrédients disponibles sur la table",
+                        "Réciter 10 recettes au hasard sans regarder la table",
                     ],
                     "correct_index": 0,
-                    "gentle_feedback": "Exactement ! Une fois l'image mentale en place, la formule devient logique.",
+                    "gentle_feedback": "Exactement ! Identifier les données de départ débloque déjà la moitié du problème.",
                 },
             },
             {
-                "title": "Traduire les mots impressionnants",
-                "core_idea": "Derrière chaque mot savant du cours se cache une action toute simple du quotidien.",
+                "title": "Chaque pièce a son vrai nom",
+                "core_idea": "Derrière chaque mot savant du cours se cache un rôle tout simple de notre histoire.",
                 "analogy_markdown": (
-                    "C'est comme les panneaux routiers : le symbole a l'air technique la première fois, "
-                    "mais une fois traduit en une phrase, tu le reconnais instantanément."
+                    f"Toujours dans **{u_label}**, on colle une étiquette claire sur chaque outil : "
+                    "une fois que tu vois son rôle concret, le mot savant ne fait plus peur."
                 ),
+                "analogy_map": [
+                    {"image_part": "L'étiquette sur le bocal", "course_concept": "Le vocabulaire officiel"},
+                    {"image_part": "Le minuteur de cuisson", "course_concept": "La condition à respecter"},
+                ],
+                "analogy_limit": "Les mots du cours sont plus précis que nos étiquettes, pour que tout le monde se comprenne.",
+                "memory_hook": "Un mot savant = juste une étiquette sur un rôle concret.",
                 "diagram_markdown": "",
                 "jargon_items": [
                     {"term": focus[:60], "simple": "Le mécanisme principal étudié dans cette leçon."}
                 ],
                 "course_link_markdown": (
-                    f"Relis la définition clé de « {theme_title} » en remplaçant les mots techniques par leur traduction."
+                    f"Relis la définition clé de « {theme_title} » en remplaçant les mots techniques par leur rôle dans l'image."
                 ),
                 "micro_check": {
-                    "question": "Si un mot du cours te bloque, quel est le bon réflexe ?",
+                    "question": "Si un mot du cours te bloque en plein milieu d'une phrase, quel est le bon réflexe ?",
                     "choices": [
-                        "Le traduire en une phrase simple avant de continuer",
+                        "Le relier à son rôle concret dans l'image mentale",
                         "Sauter la phrase et espérer que ça passe",
                     ],
                     "correct_index": 0,
-                    "gentle_feedback": "Parfait ! Traduire un seul mot débloque souvent toute la page.",
+                    "gentle_feedback": "Parfait ! Relier le mot à son rôle dans l'image débloque souvent toute la page.",
                 },
             },
             {
-                "title": "Ton premier mini-exemple guidé",
-                "core_idea": "On applique l'idée sur un cas minuscule, étape par étape, pour prendre confiance.",
+                "title": "Tester la mécanique sur un mini-cas",
+                "core_idea": "On lance une toute petite tournée d'essai pour vérifier que l'image colle au cours.",
                 "analogy_markdown": (
-                    "On apprend à faire du vélo sur du plat avant de grimper un col : ici on teste la règle sur un cas ultra-simple."
+                    f"Dans **{u_label}**, avant un grand banquet, on goûte une petite cuillère : "
+                    "ici on teste la règle sur un cas minuscule pour vérifier qu'elle marche à tous les coups."
                 ),
+                "analogy_map": [
+                    {"image_part": "La petite cuillère d'essai", "course_concept": "Le mini-exemple chiffré"},
+                    {"image_part": "Goûter avant de servir", "course_concept": "La vérification de cohérence"},
+                ],
+                "analogy_limit": "Un seul exemple aide à comprendre, mais c'est la règle du cours qui vaut pour tous les cas.",
+                "memory_hook": "Toujours goûter sur un mini-cas avant le grand exercice.",
                 "diagram_markdown": "",
                 "jargon_items": [
                     {"term": "Vérification", "simple": "Vérifier que le résultat final est cohérent avec le départ."}
@@ -214,10 +261,13 @@ def _build_demo_oscours_payload(
                     "1. Identifie la donnée de départ.\n2. Applique la règle de base.\n3. Vérifie la cohérence du résultat."
                 ),
                 "micro_check": {
-                    "question": "Prêt à tester un tout petit quiz découverte pour confirmer ton déclic ?",
-                    "choices": ["Oui, j'ai compris le principe !", "Je vais relire une étape si besoin"],
+                    "question": "Pourquoi le chef goûte-t-il avant de servir le plat ?",
+                    "choices": [
+                        "Pour vérifier tout de suite que le résultat est cohérent",
+                        "Pour perdre du temps",
+                    ],
                     "correct_index": 0,
-                    "gentle_feedback": "Bravo ! Tu as débloqué les bases pour avancer sereinement.",
+                    "gentle_feedback": "Bravo ! Tu as maintenant tes images mentales pour attaquer la suite sereinement.",
                 },
             },
         ],
@@ -231,6 +281,9 @@ def serialize_oscours_session(session: OscoursSession) -> dict[str, Any]:
         if not isinstance(st, dict):
             continue
         item = dict(st)
+        item.setdefault("analogy_map", [])
+        item.setdefault("analogy_limit", "")
+        item.setdefault("memory_hook", "")
         rel_path = str(item.get("image_storage_path") or "").strip()
         ver = int(item.get("image_version") or 1)
         item["image_url"] = (
@@ -246,6 +299,7 @@ def serialize_oscours_session(session: OscoursSession) -> dict[str, Any]:
             if isinstance(i, int) and 0 <= i < len(steps)
         }
     )
+    src_ctx = session.source_context_json if isinstance(session.source_context_json, dict) else {}
     return {
         "id": session.id,
         "theme_id": session.theme_id,
@@ -253,6 +307,8 @@ def serialize_oscours_session(session: OscoursSession) -> dict[str, Any]:
         "source_origin": session.source_origin,
         "target_topic": session.target_topic,
         "source_context": session.source_context_json,
+        "analogy_universe": str(src_ctx.get("analogy_universe") or "auto"),
+        "analogy_universe_label": str(src_ctx.get("analogy_universe_label") or ""),
         "title": session.title,
         "summary_markdown": session.summary_markdown,
         "glossary": list(session.glossary_json or []),
@@ -324,6 +380,7 @@ def generate_oscours_session(
     source_context: dict[str, Any] | None,
     settings: AppSettings,
     vertex: VertexGenAiAdapter,
+    analogy_universe: str = "auto",
 ) -> dict[str, Any]:
     theme = _ensure_user_theme(db, user_id=user_id, theme_id=theme_id)
     subject_name = _resolve_subject_name(db, theme)
@@ -358,11 +415,13 @@ def generate_oscours_session(
             }
         return {}
 
+    norm_universe = normalize_analogy_universe(analogy_universe)
     if is_offline_demo:
         parsed = _build_demo_oscours_payload(
             theme_title=bundle.theme_title,
             target_topic=target_topic,
             entry_mode=entry_mode,
+            analogy_universe=norm_universe,
         )
     else:
         router = ModelRouter(settings)
@@ -383,6 +442,7 @@ def generate_oscours_session(
             course_context=bundle.context_markdown,
             profile_xml=profile_xml,
             include_scientific_diagrams=(domain == SubjectDomainHint.STEM),
+            analogy_universe=norm_universe,
         )
         # 2 tentatives max : 1re sur la route standard, 2e avec max_output_tokens élargi et sans thinking
         retry_route = type(base_route)(
@@ -439,13 +499,21 @@ def generate_oscours_session(
                 if term and plain:
                     glossary.append({"term": term[:120], "plain_meaning": plain[:320], "course_note": note[:260]})
 
+    merged_context: dict[str, Any] = dict(source_context) if isinstance(source_context, dict) else {}
+    merged_context["analogy_universe"] = norm_universe
+    universe_label = _clean_text(parsed.get("analogy_universe_label"))[:120]
+    if not universe_label and norm_universe != "auto":
+        universe_label = OSCOURS_ANALOGY_UNIVERSES[norm_universe][0]
+    if universe_label:
+        merged_context["analogy_universe_label"] = universe_label
+
     session = OscoursSession(
         user_id=user_id,
         theme_id=theme_id,
         entry_mode=entry_mode,
         source_origin=source_origin,
         target_topic=target_topic.strip()[:500],
-        source_context_json=source_context,
+        source_context_json=merged_context or None,
         title=_clean_text(parsed.get("title"))[:240] or f"Oscours : {bundle.theme_title[:120]}",
         summary_markdown=_clean_text(parsed.get("summary_markdown")),
         glossary_json=glossary,
@@ -492,6 +560,7 @@ def generate_simpler_step_explanation(
     step_index: int,
     settings: AppSettings,
     vertex: VertexGenAiAdapter,
+    preferred_universe: str = "",
 ) -> dict[str, Any]:
     steps = [dict(s) for s in (session.steps_json or [])]
     if step_index < 0 or step_index >= len(steps):
@@ -522,6 +591,7 @@ def generate_simpler_step_explanation(
             step=step,
             previous_angles=prev_angles,
             profile_xml=profile_xml,
+            preferred_universe=preferred_universe,
         )
         gen = vertex.generate_text(
             GenerationRequest(
@@ -533,16 +603,22 @@ def generate_simpler_step_explanation(
         )
         parsed = parse_llm_json_object(gen.text)
 
+    pref_key = normalize_analogy_universe(preferred_universe) if preferred_universe else "auto"
+    default_label = (
+        f"Univers {OSCOURS_ANALOGY_UNIVERSES[pref_key][0]}"
+        if preferred_universe and pref_key != "auto"
+        else f"Autre angle #{len(existing_versions) + 1}"
+    )
     alt = {
-        "angle_label": _clean_text(parsed.get("angle_label"))[:100]
-        or f"Autre angle #{len(existing_versions) + 1}",
+        "angle_label": _clean_text(parsed.get("angle_label"))[:100] or default_label,
         "explanation_markdown": _clean_text(parsed.get("explanation_markdown"))
         or (
-            "Prenons encore plus simple : oublie les notations un instant et vois-le comme une règle de tri "
-            "très concrète que tu appliques en 2 secondes."
+            f"Prenons encore plus simple ({default_label}) : oublie les notations un instant et vois-le "
+            "comme un geste concret du quotidien que tu maîtrises déjà en 2 secondes."
         ),
         "tiny_example": _clean_text(parsed.get("tiny_example"))
         or "Exemple minuscule : teste avec 0 ou 1 pour voir tout de suite comment la règle réagit.",
+        "analogy_map": _normalize_analogy_map(parsed.get("analogy_map")),
     }
     existing_versions.append(alt)
     step["simpler_versions"] = existing_versions
@@ -647,6 +723,8 @@ def export_oscours_to_fsrs(
         if isinstance(st, dict) and st.get("title") and st.get("core_idea"):
             front = f"[Oscours · Déclic] {st['title']} — quelle est l'idée clé ?"
             back = str(st["core_idea"])
+            if st.get("memory_hook"):
+                back += f"\n\n**Image mentale :** {st['memory_hook']}"
             if st.get("course_link_markdown"):
                 back += f"\n\n**Dans le cours :** {st['course_link_markdown']}"
             candidates.append((front, back))
@@ -735,7 +813,12 @@ def generate_oscours_step_illustration(
         img_bytes = _DEMO_PNG_BYTES
         mime = "image/png"
     else:
-        prompt = build_oscours_banana3_image_prompt(step=step, theme_title=theme.title)
+        src_ctx = session.source_context_json if isinstance(session.source_context_json, dict) else {}
+        prompt = build_oscours_banana3_image_prompt(
+            step=step,
+            theme_title=theme.title,
+            analogy_universe_label=str(src_ctx.get("analogy_universe_label") or ""),
+        )
         gen_fn = getattr(vertex, "generate_slide_image", None)
         if not callable(gen_fn):
             raise AiProviderError(

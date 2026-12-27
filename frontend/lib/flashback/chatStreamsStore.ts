@@ -14,11 +14,19 @@ export interface VerifiedAnchorBadge {
 
 export type ChatRoutingTier = "fast" | "standard" | "deep";
 
+export interface SocratesProgressDto {
+  current_turn: number;
+  max_turns: number;
+  stage_label: string;
+  bridge_ready: boolean;
+}
+
 export interface ChatMessageDto {
   id: string;
   role: "user" | "assistant";
   content_markdown: string;
   verified_anchors: VerifiedAnchorBadge[];
+  quick_replies?: string[];
   is_absent_from_course: boolean;
   includes_off_course_supplement: boolean;
   model_id?: string | null;
@@ -42,10 +50,12 @@ export interface ChatChannelState {
   streamingTier: ChatRoutingTier | null;
   streamingRationale: string | null;
   sending: boolean;
+  opening: boolean;
   hydrating: boolean;
   hydrated: boolean;
   draft: string;
   error: string | null;
+  socratesProgress: SocratesProgressDto | null;
 }
 
 const EMPTY_CHANNEL: ChatChannelState = Object.freeze({
@@ -56,10 +66,12 @@ const EMPTY_CHANNEL: ChatChannelState = Object.freeze({
   streamingTier: null,
   streamingRationale: null,
   sending: false,
+  opening: false,
   hydrating: false,
   hydrated: false,
   draft: "",
   error: null,
+  socratesProgress: null,
 });
 
 const EMPTY_RUNNING_CHANNELS: ReadonlySet<string> = new Set();
@@ -92,7 +104,7 @@ export class ChatStreamsStore {
   private emit(): void {
     const nextRunning = new Set<string>();
     for (const [key, ch] of this.channels.entries()) {
-      if (ch.sending) {
+      if (ch.sending || ch.opening) {
         nextRunning.add(key);
       }
     }
@@ -181,11 +193,12 @@ export class ChatStreamsStore {
       const msgData = (await msgResp.json()) as {
         session?: ChatSessionDto;
         messages?: ChatMessageDto[];
+        socrates_progress?: SocratesProgressDto | null;
       };
 
       // Ne jamais écraser un flux lancé entre-temps pendant l'hydratation
       this.updateChannel(key, (curr) => {
-        if (curr.sending || curr.messages.length > 0) {
+        if (curr.sending || curr.opening || curr.messages.length > 0) {
           return {
             ...curr,
             session: curr.session ?? msgData.session ?? matching,
@@ -197,6 +210,7 @@ export class ChatStreamsStore {
           ...curr,
           session: msgData.session ?? matching,
           messages: msgData.messages ?? [],
+          socratesProgress: msgData.socrates_progress ?? null,
           hydrating: false,
           hydrated: true,
         };
@@ -237,6 +251,82 @@ export class ChatStreamsStore {
       this.updateChannel(key, (curr) => ({ ...curr, session: created, hydrated: true }));
     }
     return created;
+  }
+
+  async ensurePersonaOpener(
+    themeId: string,
+    persona: ChatPersonaType,
+    difficultyLevel?: number,
+    onError?: (msg: string) => void,
+  ): Promise<void> {
+    const key = makeChatChannelKey(themeId, persona);
+    const existing = this.channels.get(key) ?? EMPTY_CHANNEL;
+    if (existing.opening || existing.sending || existing.messages.length > 0) {
+      return;
+    }
+
+    const epoch = this.generationEpoch;
+    const chEpoch = this.channelEpochs.get(key) ?? 0;
+    this.updateChannel(key, (curr) => ({ ...curr, opening: true, error: null }));
+
+    try {
+      const activeSess = await this.ensureSession(themeId, persona, epoch);
+      if (epoch !== this.generationEpoch || chEpoch !== (this.channelEpochs.get(key) ?? 0)) {
+        return;
+      }
+      const body: { difficulty_level?: number } = {};
+      if (difficultyLevel !== undefined) {
+        body.difficulty_level = difficultyLevel;
+      }
+      const resp = await this.fetcher(`/api/flashback/chats/${activeSess.id}/opener`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (epoch !== this.generationEpoch || chEpoch !== (this.channelEpochs.get(key) ?? 0)) {
+        return;
+      }
+      if (!resp.ok) {
+        let detail = `Impossible d'ouvrir la discussion (HTTP ${resp.status}).`;
+        try {
+          const errBody = (await resp.json()) as { detail?: string | { message?: string } };
+          if (typeof errBody.detail === "string" && errBody.detail.trim()) {
+            detail = errBody.detail.trim();
+          } else if (errBody.detail && typeof errBody.detail === "object" && errBody.detail.message) {
+            detail = errBody.detail.message;
+          }
+        } catch {
+          // conserver le message HTTP par défaut
+        }
+        throw new Error(detail);
+      }
+      const data = (await resp.json()) as {
+        message?: ChatMessageDto;
+        socrates_progress?: SocratesProgressDto | null;
+      };
+      this.updateChannel(key, (curr) => ({
+        ...curr,
+        opening: false,
+        hydrated: true,
+        messages:
+          curr.messages.length === 0 && data.message ? [data.message] : curr.messages,
+        socratesProgress: data.socrates_progress ?? curr.socratesProgress,
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Erreur lors de l'ouverture du chat.";
+      if (epoch === this.generationEpoch && chEpoch === (this.channelEpochs.get(key) ?? 0)) {
+        this.updateChannel(key, (curr) => ({ ...curr, opening: false, error: msg }));
+      }
+      onError?.(msg);
+    }
+  }
+
+  async ensureSocratesOpener(
+    themeId: string,
+    difficultyLevel?: number,
+    onError?: (msg: string) => void,
+  ): Promise<void> {
+    return this.ensurePersonaOpener(themeId, "socrates", difficultyLevel, onError);
   }
 
   async toggleOffCourse(
@@ -393,6 +483,9 @@ export class ChatStreamsStore {
               role: "assistant",
               content_markdown: String(parsed.cleaned_markdown ?? ""),
               verified_anchors: (parsed.verified_anchors as VerifiedAnchorBadge[]) ?? [],
+              quick_replies: Array.isArray(parsed.quick_replies)
+                ? parsed.quick_replies.map((item) => String(item))
+                : [],
               is_absent_from_course: Boolean(parsed.is_absent_from_course),
               includes_off_course_supplement: Boolean(parsed.includes_off_course_supplement),
               model_id: typeof parsed.model_id === "string" ? parsed.model_id : null,
@@ -400,12 +493,17 @@ export class ChatStreamsStore {
               routing_rationale:
                 typeof parsed.routing_rationale === "string" ? parsed.routing_rationale : null,
             };
+            const nextSocratesProgress =
+              parsed.socrates_progress && typeof parsed.socrates_progress === "object"
+                ? (parsed.socrates_progress as SocratesProgressDto)
+                : null;
             this.updateChannel(key, (curr) => ({
               ...curr,
               streamingText: "",
               streamingModelId: null,
               streamingTier: null,
               streamingRationale: null,
+              socratesProgress: nextSocratesProgress ?? curr.socratesProgress,
               messages: [...curr.messages, finalMsg],
             }));
           }

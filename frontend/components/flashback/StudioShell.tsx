@@ -1650,6 +1650,7 @@ export default function StudioShell({
                       );
                       setActiveModule("courses");
                     }}
+                    onOpenCourse={() => setActiveModule("courses")}
                     onError={setUiBannerError}
                   />
                 )}

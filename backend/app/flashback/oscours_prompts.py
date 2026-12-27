@@ -53,6 +53,49 @@ _ENTRY_MODE_DIRECTIVES: dict[str, str] = {
 }
 
 
+OSCOURS_ANALOGY_UNIVERSES: dict[str, tuple[str, str]] = {
+    "auto": (
+        "Univers sur mesure",
+        "Choisis UN SEUL univers concret du quotidien (ou inspiré du profil de l'élève) parfaitement adapté au sujet "
+        "et garde CE MÊME UNIVERS comme fil rouge sur les 4 étapes.",
+    ),
+    "cuisine": (
+        "Cuisine & Pâtisserie",
+        "Construis tout le parcours autour d'une même cuisine (ingrédients, recette, four, chef, dosage) comme fil rouge des 4 étapes.",
+    ),
+    "jeu_video": (
+        "Jeu vidéo & Quête",
+        "Construis tout le parcours autour d'une même partie de jeu vidéo (personnage, barre d'énergie, inventaire, niveau, boss, règles) comme fil rouge des 4 étapes.",
+    ),
+    "sport": (
+        "Sport & Match d'équipe",
+        "Construis tout le parcours autour d'un même match ou entraînement sportif (joueurs, passes, terrain, score, tactique) comme fil rouge des 4 étapes.",
+    ),
+    "cinema": (
+        "Cinéma & Tournage",
+        "Construis tout le parcours autour d'un même plateau de cinéma (réalisateur, acteurs, scénario, caméra, montage) comme fil rouge des 4 étapes.",
+    ),
+    "route": (
+        "Route, GPS & Circulation",
+        "Construis tout le parcours autour d'un même trajet sur la route (voiture, carburant, panneaux, péage, GPS, vitesse) comme fil rouge des 4 étapes.",
+    ),
+    "musique": (
+        "Musique & Orchestre",
+        "Construis tout le parcours autour d'un même concert ou studio de musique (instruments, tempo, partition, volume, harmonie) comme fil rouge des 4 étapes.",
+    ),
+    "bricolage": (
+        "Atelier & Bricolage",
+        "Construis tout le parcours autour d'un même atelier de bricolage (outils, engrenages, plan, matériaux, assemblage) comme fil rouge des 4 étapes.",
+    ),
+}
+
+
+def normalize_analogy_universe(raw: str | None) -> str:
+    """Normalise un identifiant d'univers d'analogie vers une clé valide de OSCOURS_ANALOGY_UNIVERSES."""
+    key = (raw or "auto").strip().lower().replace("-", "_").replace(" ", "_")
+    return key if key in OSCOURS_ANALOGY_UNIVERSES else "auto"
+
+
 def build_oscours_path_prompt(
     *,
     subject_name: str,
@@ -64,6 +107,7 @@ def build_oscours_path_prompt(
     course_context: str,
     profile_xml: str,
     include_scientific_diagrams: bool,
+    analogy_universe: str = "auto",
 ) -> str:
     mode_directive = _ENTRY_MODE_DIRECTIVES.get(entry_mode, _ENTRY_MODE_DIRECTIVES["from_scratch"])
     topic_block = (
@@ -116,36 +160,51 @@ def build_oscours_path_prompt(
         else "- Laisse `diagram_markdown` à `\"\"` sauf si un court bloc `mermaid` ultra-simple éclaire un enchaînement.\n\n"
     )
 
+    universe_key = normalize_analogy_universe(analogy_universe)
+    universe_name, universe_directive = OSCOURS_ANALOGY_UNIVERSES[universe_key]
+
     return (
-        "Tu es le meilleur pédagogue du monde, spécialiste du « Déclic » pour les élèves qui disent "
+        "Tu es le meilleur pédagogue du monde, spécialiste du « Déclic » par analogie pour les élèves qui disent "
         "« Au secours, j'ai rien compris ! ».\n"
         f"Matière : {subject_name or 'Générale'} · Thème : {theme_title} · Langue : {native_language}.\n\n"
         f"{mode_directive}\n"
         f"{topic_block}"
         f"{ctx_block}"
-        "PROFIL DE L'ÉLÈVE (uniquement pour choisir des analogies parlantes tirées de ses goûts quand c'est naturel) :\n"
+        f"UNIVERS D'ANALOGIE FIL ROUGE ({universe_name}) :\n"
+        f"- {universe_directive}\n"
+        "- IMPORTANT : Ne change PAS d'univers d'une brique à l'autre ! Les 4 briques doivent faire évoluer "
+        "la MÊME histoire concrète pour que le cerveau relie tout en une seule image mentale durable.\n\n"
+        "PROFIL DE L'ÉLÈVE (uniquement pour personnaliser les analogies quand c'est naturel) :\n"
         f"{profile_xml}\n\n"
-        "CONSIGNES PÉDAGOGIQUES STRICTES (FORMAT ULTRA-VISUEL, PEU DE TEXTE, ORAL) :\n"
+        "CONSIGNES PÉDAGOGIQUES STRICTES (ZÉRO FRUSTRATION, ANALOGIE FIL ROUGE, PEU DE TEXTE) :\n"
         "1. Génère **4 étapes atomiques** (`steps`), chacune consacrée à **UNE SEULE idée simple**.\n"
         "2. Pour CHAQUE étape :\n"
         "   - `title` : titre court et parlant (max 48 car.).\n"
         "   - `core_idea` : l'idée clé en **1 seule phrase choc de 15 mots maximum**, zéro jargon, parfaite à lire à voix haute.\n"
-        "   - `analogy_markdown` : **2 phrases courtes max (25 à 40 mots)** décrivant une analogie du quotidien hyper visuelle (ex. robot mixeur, ascenseur, recette, GPS, jeu vidéo).\n"
-        "   - `image_prompt` : description visuelle concrète en 1–2 phrases d'une **illustration pédagogique BD / carnet coloré** qui montre l'analogie en action d'un seul coup d'œil (objets simples, flèches visuelles, max 2–3 mots courts ou symboles dans l'image, zéro mur de texte).\n"
-        "   - `diagram_markdown` : schéma vectoriel `clair-*` ultra-simple uniquement s'il complète l'illustration (sinon `\"\"`).\n"
-        "   - `jargon_items` : **1 à 2 mots clés max**, traduction ultra-courte de 8–12 mots (`[{\"term\": \"...\", \"simple\": \"...\"}]`).\n"
+        "   - `analogy_markdown` : **2 à 3 phrases courtes max (30 à 55 mots)** faisant avancer l'histoire fil rouge dans l'univers choisi de façon très visuelle.\n"
+        "   - `analogy_map` : **3 à 4 correspondances exactes pièce par pièce** entre l'image et le vrai cours "
+        "(`[{\"image_part\": \"...\", \"course_concept\": \"...\"}]`, ex. `{\"image_part\": \"Le robot pâtissier\", \"course_concept\": \"Le chloroplaste\"}`).\n"
+        "   - `analogy_limit` : **1 phrase courte (max 20 mots)** précisant où l'analogie s'arrête pour éviter toute fausse idée.\n"
+        "   - `memory_hook` : **1 phrase-image mnémotechnique ultra-courte (max 15 mots)** qui ancre l'idée pour longtemps.\n"
+        "   - `image_prompt` : description visuelle concrète en 1–2 phrases d'une **illustration pédagogique BD / carnet coloré** "
+        "dans le MÊME univers fil rouge (objets simples, flèches visuelles, max 2–3 mots courts en français, zéro mur de texte).\n"
+        "   - `diagram_markdown` : schéma vectoriel `clair-*` ultra-simple uniquement s'il ajoute une info géométrique/mathématique que l'illustration ne montre pas (sinon `\"\"`).\n"
+        "   - `jargon_items` : **1 à 2 mots clés max** non déjà couverts par `analogy_map` (`[{\"term\": \"...\", \"simple\": \"...\"}]`, ou `[]`).\n"
         "   - `course_link_markdown` : **2 lignes courtes max** (la règle ou un mini-exemple chiffré tout simple, jamais de pavé).\n"
-        "   - `micro_check` : 1 mini-question intuitive et rapide à 2 ou 3 choix très courts "
+        "   - `micro_check` : 1 mini-question intuitive et bienveillante **ancrée dans la situation de l'analogie** à 2 ou 3 choix courts "
         "(`{\"question\": \"...\", \"choices\": [\"...\", \"...\"], \"correct_index\": 0, \"gentle_feedback\": \"...\"}`).\n"
-        "3. Fournis aussi un `title` global court, un `summary_markdown` (3 micro-puces de 10 mots max) "
+        "3. Fournis aussi un `title` global court, un `analogy_universe_label` court et vivant (ex. *« Le restaurant du chef cellulaire »*), "
+        "un `summary_markdown` (3 micro-puces de 10 mots max) "
         "et un `glossary` de 3 termes clés (`[{\"term\": \"...\", \"plain_meaning\": \"...\", \"course_note\": \"...\"}]`).\n\n"
         f"{diagrams_block}"
         f"{LATEX_RULES_JSON}\n\n"
         f"{_OSCOURS_ANTI_LEAK_RULE}\n\n"
         "Réponds UNIQUEMENT en JSON strict respectant exactement cette structure :\n"
-        '{"title": "...", "summary_markdown": "...", '
+        '{"title": "...", "analogy_universe_label": "...", "summary_markdown": "...", '
         '"glossary": [{"term": "...", "plain_meaning": "...", "course_note": "..."}], '
         '"steps": [{"title": "...", "core_idea": "...", "analogy_markdown": "...", '
+        '"analogy_map": [{"image_part": "...", "course_concept": "..."}], '
+        '"analogy_limit": "...", "memory_hook": "...", '
         '"image_prompt": "...", "diagram_markdown": "", "jargon_items": [{"term": "...", "simple": "..."}], '
         '"course_link_markdown": "...", '
         '"micro_check": {"question": "...", "choices": ["...", "..."], "correct_index": 0, "gentle_feedback": "..."}}]}\n\n'
@@ -153,7 +212,12 @@ def build_oscours_path_prompt(
     )
 
 
-def build_oscours_banana3_image_prompt(*, step: dict[str, Any], theme_title: str) -> str:
+def build_oscours_banana3_image_prompt(
+    *,
+    step: dict[str, Any],
+    theme_title: str,
+    analogy_universe_label: str = "",
+) -> str:
     """Construit un prompt Nano Banana 3 lumineux, style BD / sketchnote pédagogique sans mur de texte."""
     scene = str(step.get("image_prompt") or "").strip()
     if not scene:
@@ -162,10 +226,16 @@ def build_oscours_banana3_image_prompt(*, step: dict[str, Any], theme_title: str
             f"{step.get('core_idea') or step.get('title') or theme_title}. "
             f"Analogie visuelle : {str(step.get('analogy_markdown') or '')[:220]}"
         )
+    universe_line = (
+        f"Univers visuel fil rouge (cohérent avec les autres étapes) : {analogy_universe_label[:100]}.\n"
+        if analogy_universe_label.strip()
+        else ""
+    )
     return (
         "Style : illustration pédagogique moderne style BD / sketchnote coloré à la main, "
         "trait net, couleurs chaudes et lumineuses, fond papier crème très clair et aéré, "
         "composition horizontale 16:9 avec marges confortables de 8%.\n"
+        f"{universe_line}"
         f"Sujet (thème « {theme_title[:80]} ») : {scene[:480]}\n"
         "RÈGLES STRICTES : image immédiatement compréhensible par un collégien/lycéen en 2 secondes, "
         "très peu ou pas de texte (au maximum 2 à 3 étiquettes courtes très lisibles en français, "
@@ -180,24 +250,34 @@ def build_oscours_simpler_step_prompt(
     step: dict[str, Any],
     previous_angles: list[str],
     profile_xml: str,
+    preferred_universe: str = "",
 ) -> str:
-    prev_txt = "\n".join(f"- {a[:200]}" for a in previous_angles[:4]) or "(aucune)"
+    prev_txt = "\n".join(f"- {a[:200]}" for a in previous_angles[:5]) or "(aucune)"
     attempt_num = len(previous_angles) + 1
+    pref_key = normalize_analogy_universe(preferred_universe) if preferred_universe else "auto"
+    pref_directive = (
+        f"- UNIVERS DEMANDÉ PAR L'ÉLÈVE : **{OSCOURS_ANALOGY_UNIVERSES[pref_key][0]}** — "
+        f"{OSCOURS_ANALOGY_UNIVERSES[pref_key][1]}\n"
+        if preferred_universe and pref_key != "auto"
+        else "- Trouve un univers radicalement différent des analogies déjà proposées.\n"
+    )
     return (
-        "L'élève a cliqué sur « Encore plus simple / Autre analogie » sur cette étape d'un parcours Oscours.\n"
+        "L'élève a demandé une explication encore plus simple ou dans un autre univers d'analogie sur cette étape.\n"
         f"Thème : {theme_title} · Langue : {native_language} · Tentative d'explication n°{attempt_num + 1}.\n"
         f"Étape bloquante : {step.get('title', '')}\n"
         f"Idée visée : {step.get('core_idea', '')}\n"
         f"Lien avec le cours : {step.get('course_link_markdown', '')}\n\n"
-        f"Analogies déjà proposées (NE PAS répéter, trouve un angle radicalement différent) :\n{prev_txt}\n\n"
+        f"Analogies déjà proposées (NE PAS répéter) :\n{prev_txt}\n\n"
         f"Profil élève :\n{profile_xml}\n\n"
         "Mission :\n"
+        f"{pref_directive}"
         "- Descends encore d'un cran dans la simplicité (niveau 10–12 ans, phrases très courtes, zéro mot savant).\n"
-        "- Si un prérequis de base manque probablement, rappelle-le en 2 lignes avant l'analogie.\n"
-        "- Donne un tout autre exemple concret (ultra-quotidien, chiffré avec des petits nombres entiers si maths).\n\n"
+        "- Donne 2 à 3 correspondances claires (`analogy_map`) reliant cette nouvelle image au vrai cours.\n"
+        "- Donne un mini-exemple concret (chiffré avec des petits nombres entiers si maths).\n\n"
         f"{LATEX_RULES_JSON}\n\n"
         f"{_OSCOURS_ANTI_LEAK_RULE}\n\n"
-        'Réponds UNIQUEMENT en JSON strict : {"angle_label": "...", "explanation_markdown": "...", "tiny_example": "..."}'
+        'Réponds UNIQUEMENT en JSON strict : {"angle_label": "...", "explanation_markdown": "...", '
+        '"tiny_example": "...", "analogy_map": [{"image_part": "...", "course_concept": "..."}]}'
     )
 
 

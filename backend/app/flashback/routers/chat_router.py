@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.flashback.ai import VertexGenAiAdapter
+from app.flashback.ai import AiProviderError, VertexGenAiAdapter
 from app.flashback.deps import (
     CurrentUser,
     FlashbackDbAdapter,
@@ -23,6 +23,12 @@ from app.flashback.deps import (
 from app.flashback.models import FbTheme, utc_now
 from app.flashback.models_learning import FbChatMessage, FbChatSession
 from app.flashback.personas_chat import PersonaKind, stream_grounded_persona_turn
+from app.flashback.socrates_opener import (
+    compute_socrates_progress,
+    generate_socrates_opener,
+    serialize_chat_message,
+)
+from app.offline_mode import OfflineModeError
 
 router = APIRouter(prefix="/api/flashback/chats", tags=["flashback-chats"])
 
@@ -40,6 +46,12 @@ class ToggleOffCourseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     allow_off_course: bool
+
+
+class GenerateOpenerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    difficulty_level: int | None = Field(default=None, ge=1, le=10)
 
 
 class SendChatTurnRequest(BaseModel):
@@ -171,20 +183,46 @@ def list_chat_messages(
     )
     return {
         "session": _serialize_session(sess),
-        "messages": [
-            {
-                "id": m.id,
-                "role": m.role,
-                "content_markdown": m.content_markdown,
-                "verified_anchors": m.verified_anchors_json,
-                "is_absent_from_course": m.is_absent_from_course,
-                "includes_off_course_supplement": m.includes_off_course_supplement,
-                "model_id": m.model_id,
-                "created_at": m.created_at.isoformat(),
-            }
-            for m in msgs
-        ],
+        "messages": [serialize_chat_message(m) for m in msgs],
+        "socrates_progress": (
+            compute_socrates_progress(msgs) if sess.persona == PersonaKind.SOCRATES.value else None
+        ),
     }
+
+
+@router.post("/{session_id}/opener")
+def create_socrates_opener(
+    session_id: str,
+    payload: GenerateOpenerRequest | None = None,
+    current_user: CurrentUser = Depends(require_current_user),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    db: Session = Depends(get_fb_db_session),
+    vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
+) -> dict[str, Any]:
+    """Génère et persiste de façon idempotente l'énigme d'ouverture + quick replies de Socrate."""
+    try:
+        return generate_socrates_opener(
+            db,
+            session_id=session_id,
+            user_id=current_user.id,
+            settings=settings,
+            vertex=vertex,
+            difficulty_level=payload.difficulty_level if payload else None,
+        )
+    except OfflineModeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "OFFLINE_MODE", "message": str(exc)},
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except AiProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Amorce Socrate indisponible : {exc}",
+        ) from exc
 
 
 @router.post("/{session_id}/messages")

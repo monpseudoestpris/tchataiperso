@@ -6,6 +6,36 @@ export type OscoursEntryMode =
 
 export type OscoursSourceOrigin = "tab" | "course" | "quiz" | "exercise";
 
+export type OscoursAnalogyUniverse =
+  | "auto"
+  | "cuisine"
+  | "jeu_video"
+  | "sport"
+  | "cinema"
+  | "route"
+  | "musique"
+  | "bricolage";
+
+export const OSCOURS_UNIVERSE_OPTIONS: ReadonlyArray<{
+  id: OscoursAnalogyUniverse;
+  emoji: string;
+  label: string;
+}> = [
+  { id: "auto", emoji: "🎲", label: "Surprise" },
+  { id: "cuisine", emoji: "🍳", label: "Cuisine" },
+  { id: "jeu_video", emoji: "🎮", label: "Jeu vidéo" },
+  { id: "sport", emoji: "⚽", label: "Sport" },
+  { id: "cinema", emoji: "🎬", label: "Cinéma" },
+  { id: "route", emoji: "🚗", label: "Route" },
+  { id: "musique", emoji: "🎵", label: "Musique" },
+  { id: "bricolage", emoji: "🧰", label: "Bricolage" },
+];
+
+export interface OscoursAnalogyPair {
+  image_part: string;
+  course_concept: string;
+}
+
 export interface OscoursJargonItem {
   term: string;
   simple: string;
@@ -22,6 +52,7 @@ export interface OscoursSimplerVersion {
   angle_label: string;
   explanation_markdown: string;
   tiny_example: string;
+  analogy_map?: OscoursAnalogyPair[];
 }
 
 export interface OscoursDumbQa {
@@ -35,6 +66,9 @@ export interface OscoursStep {
   title: string;
   core_idea: string;
   analogy_markdown: string;
+  analogy_map?: OscoursAnalogyPair[];
+  analogy_limit?: string;
+  memory_hook?: string;
   image_prompt?: string;
   image_url?: string | null;
   diagram_markdown: string;
@@ -58,6 +92,8 @@ export interface OscoursSessionDto {
   source_origin: OscoursSourceOrigin;
   target_topic: string;
   source_context: Record<string, unknown> | null;
+  analogy_universe?: OscoursAnalogyUniverse;
+  analogy_universe_label?: string;
   title: string;
   summary_markdown: string;
   glossary: OscoursGlossaryEntry[];
@@ -115,18 +151,22 @@ export async function createOscoursSession(
     source_origin?: OscoursSourceOrigin;
     target_topic?: string;
     source_context?: Record<string, unknown> | null;
+    analogy_universe?: OscoursAnalogyUniverse;
   },
+  signal?: AbortSignal,
 ): Promise<OscoursSessionDto> {
   const resp = await fetch(
     `/api/flashback/oscours/themes/${encodeURIComponent(themeId)}/sessions`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal,
       body: JSON.stringify({
         entry_mode: payload.entry_mode,
         source_origin: payload.source_origin ?? "tab",
         target_topic: payload.target_topic ?? "",
         source_context: payload.source_context ?? null,
+        analogy_universe: payload.analogy_universe ?? "auto",
       }),
     },
   );
@@ -165,10 +205,15 @@ export async function updateOscoursProgress(
 export async function requestSimplerOscoursStep(
   sessionId: string,
   stepIndex: number,
+  preferredUniverse: OscoursAnalogyUniverse | "" = "",
 ): Promise<OscoursSessionDto> {
   const resp = await fetch(
     `/api/flashback/oscours/sessions/${encodeURIComponent(sessionId)}/steps/${stepIndex}/simpler`,
-    { method: "POST" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preferred_universe: preferredUniverse }),
+    },
   );
   if (!resp.ok) {
     throw new Error(await readOscoursError(resp, "Impossible de simplifier davantage cette étape"));
@@ -298,6 +343,7 @@ export function buildOscoursSpeechText(step: OscoursStep): string {
     `Étape ${step.step_index + 1} : ${cleanTextForFrenchSpeech(step.title)}.`,
     cleanTextForFrenchSpeech(step.core_idea),
     step.analogy_markdown ? `Pour bien te le représenter : ${cleanTextForFrenchSpeech(step.analogy_markdown)}` : "",
+    step.memory_hook ? `À retenir en une image : ${cleanTextForFrenchSpeech(step.memory_hook)}` : "",
     step.course_link_markdown ? `Et dans ton cours : ${cleanTextForFrenchSpeech(step.course_link_markdown)}` : "",
   ].filter(Boolean);
   return parts.join(" ").slice(0, 2400);

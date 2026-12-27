@@ -224,3 +224,44 @@ test("OscoursPanel mounts OscoursDiagnosticCard at the top of the entry screen",
   );
   assert.match(panelSrc, /<OscoursDiagnosticCard/);
 });
+
+test("OscoursPanel applique les garanties anti-frustration et le moteur d'analogies fil rouge", () => {
+  const panelSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/flashback/OscoursPanel.tsx"),
+    "utf8",
+  );
+  const mappingSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/flashback/OscoursAnalogyMappingCard.tsx"),
+    "utf8",
+  );
+
+  // Voix auto OFF par défaut (mémorisée via safe-storage)
+  assert.match(panelSrc, /safeGetStorageItem\(OSCOURS_AUTOSPEAK_KEY\)\s*===\s*"1"/);
+  assert.doesNotMatch(panelSrc, /setAutoSpeak\]\s*=\s*useState\(true\)/);
+  // Stepper cliquable, confirmation 2 temps suppression, annulation AbortController, préchargement
+  assert.match(panelSrc, /jumpToStep/);
+  assert.match(panelSrc, /confirmDeleteId/);
+  assert.match(panelSrc, /genAbortRef/);
+  assert.match(panelSrc, /<OscoursAnalogyMappingCard/);
+  assert.match(panelSrc, /OSCOURS_UNIVERSE_OPTIONS/);
+  assert.match(mappingSrc, /Dans l&apos;image/);
+  assert.match(mappingSrc, /Dans ton cours/);
+  assert.match(mappingSrc, /Mémo mental/);
+
+  // buildOscoursSpeechText inclut le memory_hook
+  const speech = buildOscoursSpeechText({
+    step_index: 0,
+    title: "La cuisine solaire",
+    core_idea: "La feuille fabrique du sucre.",
+    analogy_markdown: "Imagine un robot pâtissier.",
+    memory_hook: "Lumière + eau + air = sucre.",
+    diagram_markdown: "",
+    jargon_items: [],
+    course_link_markdown: "",
+    micro_check: null,
+    simpler_versions: [],
+    dumb_qa: [],
+  });
+  assert.match(speech, /À retenir en une image/);
+  assert.match(speech, /Lumière \+ eau \+ air = sucre/);
+});

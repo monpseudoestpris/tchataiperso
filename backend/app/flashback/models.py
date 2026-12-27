@@ -195,6 +195,8 @@ class FbTheme(Base):
     )
     stem_suggestions_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
     methodo_cards_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
+    why_it_matters_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
+    synthesis_tf_json: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument, nullable=True)
     is_locked_by_user: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

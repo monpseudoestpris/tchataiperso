@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -35,10 +36,10 @@ import chatStyles from "./ChatPersonasPanel.module.css";
 import styles from "./StudioShell.module.css";
 
 const PERSONAS: ReadonlyArray<{ id: ChatPersonaType; label: string; desc: string }> = [
-  { id: "professor", label: "Le Professeur", desc: "Explique clairement avec analogies sur mesure" },
-  { id: "socrates", label: "Socrate", desc: "Guide par questions sans jamais donner la réponse" },
-  { id: "feynman", label: "Feynman", desc: "Joue l'élève naïf et traque le jargon" },
-  { id: "coach", label: "Le Coach", desc: "Cible tes lacunes avec exercices progressifs" },
+  { id: "socrates", label: "Socrate", desc: "Avant le cours · Crée le déclic en 4 échanges par énigme" },
+  { id: "professor", label: "Le Professeur", desc: "Pendant le cours · Explique clairement avec analogies sur mesure" },
+  { id: "feynman", label: "Feynman", desc: "Après le cours · Joue l'élève naïf et traque le jargon" },
+  { id: "coach", label: "Le Coach", desc: "Entraînement · Cible tes lacunes avec exercices progressifs" },
 ];
 
 export interface CourseJumpTarget {
@@ -50,6 +51,7 @@ export interface ChatPersonasPanelProps {
   themeId: string;
   courseTitlesById?: ReadonlyMap<string, string>;
   onJumpToCourse: (courseId: string, target?: CourseJumpTarget) => void;
+  onOpenCourse?: () => void;
   onError: (msg: string) => void;
 }
 
@@ -106,9 +108,10 @@ export function ChatPersonasPanel({
   themeId,
   courseTitlesById,
   onJumpToCourse,
+  onOpenCourse,
   onError,
 }: ChatPersonasPanelProps) {
-  const [persona, setPersona] = useState<ChatPersonaType>("professor");
+  const [persona, setPersona] = useState<ChatPersonaType>("socrates");
   const [difficultyLevel, setDifficultyLevel] = useState<number>(5);
   const [confirmResetSlot, setConfirmResetSlot] = useState<string | null>(null);
   const currentChannelSlot = makeChatChannelKey(themeId, persona);
@@ -128,6 +131,32 @@ export function ChatPersonasPanel({
   useEffect(() => {
     void chatStreamsStore.hydrateChannel(themeId, persona);
   }, [themeId, persona]);
+
+  useEffect(() => {
+    if (
+      !isOffline &&
+      channel.hydrated &&
+      !channel.hydrating &&
+      !channel.opening &&
+      !channel.sending &&
+      channel.messages.length === 0 &&
+      !channel.error
+    ) {
+      void chatStreamsStore.ensurePersonaOpener(themeId, persona, difficultyLevel, onError);
+    }
+  }, [
+    persona,
+    isOffline,
+    channel.hydrated,
+    channel.hydrating,
+    channel.opening,
+    channel.sending,
+    channel.messages.length,
+    channel.error,
+    themeId,
+    difficultyLevel,
+    onError,
+  ]);
 
   async function handleConfirmReset() {
     if (resetting) {
@@ -166,6 +195,14 @@ export function ChatPersonasPanel({
     }
     pinnedBottomRef.current = true;
     void chatStreamsStore.sendQuestion(themeId, persona, trimmed, onError, difficultyLevel);
+  }
+
+  function handleQuickReply(replyText: string) {
+    if (channel.sending || channel.opening || isOffline) {
+      return;
+    }
+    pinnedBottomRef.current = true;
+    void chatStreamsStore.sendQuestion(themeId, persona, replyText, onError, difficultyLevel);
   }
 
   function toggleAnchorPreview(messageId: string, anchorCode: string) {
@@ -274,12 +311,40 @@ export function ChatPersonasPanel({
         </div>
       </div>
 
-      <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--ink-secondary)" }}>
-        <ShieldCheck size={15} strokeWidth={1.75} style={{ verticalAlign: "middle" }} />{" "}
-        <strong>{activePersonaLabel}</strong> —{" "}
-        {PERSONAS.find((p) => p.id === persona)?.desc} · 100 % du cours en mémoire, citations
-        vérifiées.
-      </p>
+      <div className={chatStyles.personaMetaBar}>
+        <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--ink-secondary)" }}>
+          <ShieldCheck size={15} strokeWidth={1.75} style={{ verticalAlign: "middle" }} />{" "}
+          <strong>{activePersonaLabel}</strong> —{" "}
+          {PERSONAS.find((p) => p.id === persona)?.desc} · 100 % du cours en mémoire, citations
+          vérifiées.
+        </p>
+
+        {persona === "socrates" && channel.socratesProgress && (
+          <div
+            className={chatStyles.socratesProgressPill}
+            role="status"
+            aria-label={`Étape ${channel.socratesProgress.current_turn} sur ${channel.socratesProgress.max_turns} : ${channel.socratesProgress.stage_label}`}
+          >
+            <Sparkles size={13} strokeWidth={2} aria-hidden="true" />
+            <span>
+              Étape {channel.socratesProgress.current_turn}/{channel.socratesProgress.max_turns} ·{" "}
+              {channel.socratesProgress.stage_label}
+            </span>
+            <span className={chatStyles.socratesDots} aria-hidden="true">
+              {Array.from({ length: channel.socratesProgress.max_turns }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`${chatStyles.socratesDot} ${
+                    idx < (channel.socratesProgress?.current_turn ?? 1)
+                      ? chatStyles.socratesDotActive
+                      : ""
+                  }`}
+                />
+              ))}
+            </span>
+          </div>
+        )}
+      </div>
 
       {channel.error && (
         <div className={styles.bannerError} role="alert">
@@ -310,19 +375,44 @@ export function ChatPersonasPanel({
           border: "1px solid var(--border-subtle)",
         }}
       >
-        {channel.hydrating && channel.messages.length === 0 && !channel.sending && (
+        {channel.hydrating && channel.messages.length === 0 && !channel.sending && !channel.opening && (
           <p style={{ margin: "auto", color: "var(--ink-secondary)", textAlign: "center" }}>
             Chargement de la discussion avec <strong>{activePersonaLabel}</strong>...
           </p>
         )}
 
+        {channel.opening && channel.messages.length === 0 && (
+          <div className={chatStyles.socratesOpeningNotice} role="status" aria-live="polite">
+            <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+            <span>
+              {persona === "socrates"
+                ? "Socrate prépare une énigme sur mesure pour créer le déclic..."
+                : persona === "feynman"
+                  ? "Feynman ouvre ton cours et prépare sa première question naïve..."
+                  : persona === "coach"
+                    ? "Le Coach prépare ton premier mini-défi ciblé..."
+                    : "Le Professeur prépare ses pistes d'ouverture sur ton cours..."}
+            </span>
+          </div>
+        )}
+
         {!channel.hydrating &&
+          !channel.opening &&
           channel.messages.length === 0 &&
           !channel.streamingText &&
           !channel.sending && (
             <p style={{ margin: "auto", color: "var(--ink-secondary)", textAlign: "center" }}>
-              Pose une question à <strong>{activePersonaLabel}</strong> : il connaît
-              l&apos;intégralité des cours de ce thème et cite chaque page ou minutage exact.
+              {persona === "socrates" && isOffline ? (
+                <>
+                  <strong>Socrate · Le Déclic</strong> prépare son énigme d&apos;ouverture avec
+                  l&apos;IA. {OFFLINE_DISABLED_REASON}
+                </>
+              ) : (
+                <>
+                  Pose une question à <strong>{activePersonaLabel}</strong> : il connaît
+                  l&apos;intégralité des cours de ce thème et cite chaque page ou minutage exact.
+                </>
+              )}
             </p>
           )}
 
@@ -422,6 +512,37 @@ export function ChatPersonasPanel({
                     : undefined
                 }
               />
+
+              {m.role === "assistant" &&
+                channel.messages.length === 1 &&
+                !channel.sending &&
+                !channel.opening &&
+                Array.isArray(m.quick_replies) &&
+                m.quick_replies.length > 0 && (
+                  <div
+                    className={chatStyles.quickRepliesRow}
+                    role="group"
+                    aria-label="Réponses rapides pour lancer le déclic"
+                  >
+                    {m.quick_replies.map((reply) => {
+                      const isNoIdea = /aucune id[eé]e|je ne sais pas/i.test(reply);
+                      return (
+                        <button
+                          key={reply}
+                          type="button"
+                          disabled={isOffline}
+                          title={isOffline ? OFFLINE_DISABLED_REASON : "Cliquer pour répondre"}
+                          className={`${chatStyles.quickReplyBtn} ${
+                            isNoIdea ? chatStyles.quickReplyMuted : ""
+                          }`}
+                          onClick={() => handleQuickReply(reply)}
+                        >
+                          {reply}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
               {enrichedAnchors.length > 0 && (
                 <div className={chatStyles.sourcesFooter}>
@@ -588,6 +709,47 @@ export function ChatPersonasPanel({
             <RichMarkdownMath markdown={channel.streamingText} compact />
           </div>
         )}
+
+        {persona === "socrates" &&
+          channel.socratesProgress?.bridge_ready &&
+          !channel.sending &&
+          !channel.opening && (
+            <div className={chatStyles.socratesBridgeCard} role="region" aria-label="Pont vers le cours">
+              <div className={chatStyles.socratesBridgeHeader}>
+                <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
+                <strong>Le déclic est là ! Prêt à passer à la suite ?</strong>
+              </div>
+              <div className={chatStyles.socratesBridgeActions}>
+                {onOpenCourse && (
+                  <button
+                    type="button"
+                    className={styles.btnPrimary}
+                    onClick={onOpenCourse}
+                  >
+                    <BookOpen size={14} strokeWidth={1.9} aria-hidden="true" />
+                    Ouvrir le cours
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={styles.btnGhost}
+                  onClick={() => setPersona("professor")}
+                >
+                  <MessageSquare size={14} strokeWidth={1.85} aria-hidden="true" />
+                  Continuer avec Le Professeur
+                </button>
+                <button
+                  type="button"
+                  className={styles.btnGhost}
+                  disabled={resetting || isOffline}
+                  onClick={() => void handleConfirmReset()}
+                >
+                  <RotateCcw size={13} strokeWidth={1.85} aria-hidden="true" />
+                  Nouvelle énigme
+                </button>
+              </div>
+            </div>
+          )}
       </div>
 
       <form
@@ -605,15 +767,21 @@ export function ChatPersonasPanel({
           className={styles.textInput}
           style={{ minHeight: "42px" }}
           value={channel.draft}
-          disabled={isOffline}
+          disabled={isOffline || channel.opening}
           onChange={(e) => chatStreamsStore.setDraft(themeId, persona, e.target.value)}
-          placeholder={isOffline ? OFFLINE_DISABLED_REASON : `Pose ta question à ${activePersonaLabel}...`}
+          placeholder={
+            isOffline
+              ? OFFLINE_DISABLED_REASON
+              : persona === "socrates"
+                ? "Réponds à l'instinct avec tes mots, ou clique une piste ci-dessus..."
+                : `Pose ta question à ${activePersonaLabel}...`
+          }
         />
         <button
           type="submit"
           className={styles.btnPrimary}
           style={{ minHeight: "42px", flexShrink: 0, whiteSpace: "nowrap", padding: "0 1rem" }}
-          disabled={channel.sending || !channel.draft.trim() || isOffline}
+          disabled={channel.sending || channel.opening || !channel.draft.trim() || isOffline}
           title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
         >
           <Send size={15} strokeWidth={1.75} />
