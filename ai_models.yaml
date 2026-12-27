@@ -1,0 +1,55 @@
+# =============================================================================
+# Configuration centralisée des modèles IA par type de tâche — clAIr
+# =============================================================================
+# Modifiez simplement un modèle ci-dessous et enregistrez : le backend recharge
+# ce fichier automatiquement à chaud (aucun redémarrage Docker nécessaire).
+#
+# Stratégie de coût recommandée :
+#   1. Tâches simples / gros volume (extraction, JSON, tri, OCR, résumés) :
+#        google/gemini-3.8-flash (ou google/gemini-3.5-flash-lite)
+#   2. Usage général par défaut (chat, aide aux cours, rédaction, studios) :
+#        google/gemini-helium
+#   3. Escalade manuelle via bouton IA+ (architecture, problème complexe) :
+#        google/gemini-4-neon (~2x en sortie) ou google/gemini-4-carbon (~2,7x)
+# =============================================================================
+
+tiers:
+  fast_lite: google/gemini-3.8-flash      # Tâches très simples / gros volume (extraction, tri, résumés)
+  standard: google/gemini-helium          # Usage général par défaut (chat, aide aux cours, rédaction)
+  reasoning: google/gemini-helium         # Sciences, logique, Finance, Écriture, Présentations
+  premium: google/gemini-4-neon           # Escalade manuelle en 1 clic par le bouton IA+ (ou Carbon via ▾)
+
+tasks:
+  # --- Tchat principal & Recherche ---
+  chat_default: google/gemini-helium             # Modèle par défaut du tchat
+  summary: google/gemini-3.8-flash               # Résumés rapides & compression de contexte
+  search_query: google/gemini-3.8-flash          # Reformulation de requêtes web
+  web_search_decision: google/gemini-3.8-flash   # Décision recherche web auto
+  deep_search_plan: google/gemini-helium         # DeepSearch : planification
+  deep_search_synthesis: google/gemini-3.8-flash # DeepSearch : synthèse & extraction gros volume
+  deep_search_audit: google/gemini-helium        # DeepSearch : audit factuel final
+  hermes: google/gemini-helium                   # Agent autonome Hermes
+
+  # --- Studio Cours (Flashback) ---
+  courses_fast: google/gemini-helium             # Teaser, drill, mémo, tchat hors-STEM
+  courses_reasoning: google/gemini-helium        # STEM, exercices, méthode, synthèse V/F, preuves
+  courses_chat: google/gemini-helium             # Tuteurs IA du Studio Cours
+  courses_ocr: google/gemini-3.8-flash           # OCR / Vision des documents de cours
+  courses_stt: gemini-2.5-flash                  # Dictée vocale Google
+
+  # --- Finance ---
+  finance_strategist: google/gemini-helium       # Grand Stratège portefeuille
+  finance_slides: google/gemini-helium           # Fiches Slides Finance
+  finance_portfolio_import: google/gemini-helium # Import relevés & captures d'écran
+
+  # --- Studios Créatifs & Savoir ---
+  presentations: google/gemini-helium            # Storyboard Présentations IA
+  writing: google/gemini-helium                  # Studio Création Littéraire (Prof, Relecture, Auto)
+  brain: google/gemini-helium                    # Deuxième Cerveau (triage, synthèse, SRS)
+  books: google/gemini-helium                    # Fiches de Lecture
+  blogs: google/gemini-3.5-flash-lite            # Studio Blogs
+  pages: google/gemini-2.5-flash                 # Studio Pages HTML
+  image_prompt: google/gemini-helium             # Amélioration de prompts image
+  skill_prompt: google/gemini-helium             # Amélioration de skills
+  multi_agent: google/gemini-helium              # Équipes Multi-Agents par défaut
+  vision_ocr: google/gemini-3.8-flash            # OCR Vertex AI (hors Documents Illustrés)

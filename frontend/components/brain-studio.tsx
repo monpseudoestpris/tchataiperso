@@ -86,6 +86,7 @@ import { BrainSidebar, type BrainMainMode } from "./brain-sidebar";
 import { BrainSynthesisModal } from "./brain-synthesis-modal";
 import { BrainTimelineView } from "./brain-timeline-view";
 import { BrainZoomBar, BrainZoomReaderPane, type BrainZoomLevel } from "./brain-zoom-reader";
+import { AiPremiumToggle } from "./ai-premium-toggle";
 import { OfflineModeToggle } from "./offline-mode-toggle";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import {
@@ -823,6 +824,7 @@ export function BrainStudio({ initialTab, initialNoteId, initialQuery }: BrainSt
               </button>
             )}
 
+            <AiPremiumToggle scope="brain" compact />
             <OfflineModeToggle variant="compact" />
             <button
               type="button"

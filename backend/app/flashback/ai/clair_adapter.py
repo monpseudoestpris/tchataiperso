@@ -240,24 +240,14 @@ def _vertex_fallback_models(primary_model: str) -> list[str]:
     norm = _ensure_google_prefix(primary_model)
     low = norm.lower()
     if "3.8-flash" in low:
-        # gemini-3.8-flash subit des blocages de lecture sur Vertex AI OpenAPI ; bascule immédiate sur Neon
-        norm = "google/gemini-4-neon"
+        # gemini-3.8-flash subit des blocages de lecture sur Vertex AI OpenAPI ; bascule immédiate sur Helium
+        norm = "google/gemini-helium"
         low = norm.lower()
     chain = [norm]
     if "helium" in low or "hydrogen" in low:
-        candidates = ["google/gemini-4-neon", "google/gemini-3.5-flash-lite"]
-    elif "argon" in low:
-        candidates = [
-            "google/gemini-4-neon",
-            "google/gemini-4-carbon",
-            "google/gemini-3.5-flash-lite",
-        ]
-    elif "neon" in low:
-        candidates = ["google/gemini-4-carbon", "google/gemini-3.5-flash-lite"]
-    elif "carbon" in low:
-        candidates = ["google/gemini-4-neon", "google/gemini-3.5-flash-lite"]
+        candidates = ["google/gemini-3.5-flash-lite"]
     else:
-        candidates = ["google/gemini-4-neon", "google/gemini-3.5-flash-lite"]
+        candidates = ["google/gemini-helium", "google/gemini-3.5-flash-lite"]
     for cand in candidates:
         if cand not in chain:
             chain.append(cand)

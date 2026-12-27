@@ -159,7 +159,7 @@ def _normalize_store(raw: Any, *, theme_title: str) -> dict[str, Any]:
                 "difficulty": diff,
                 "label": _DIFFICULTY_RUBRICS[diff]["label"],
                 "theme_title": _clean(entry.get("theme_title"), 200) or theme_title,
-                "model_id": _clean(entry.get("model_id"), 80) or "google/gemini-4-neon",
+                "model_id": _clean(entry.get("model_id"), 80) or "google/gemini-helium",
                 "reasoning_effort": _clean(entry.get("reasoning_effort"), 24) or "high",
                 "target_count": TOTAL_QUESTIONS,
                 "questions": qs,
@@ -241,7 +241,7 @@ def build_neon_high_route(settings: AppSettings) -> ModelRouteDecision:
         temperature=0.35,
         max_output_tokens=12_288,
         use_explicit_context_cache=False,
-        rationale="Synthèse Vrai/Faux exigeante (20 questions) via Gemini 4 Neon High.",
+        rationale="Synthèse Vrai/Faux exigeante (20 questions) via Gemini Helium (High ; IA+ sur demande).",
     )
 
 
@@ -305,7 +305,7 @@ def generate_theme_synthesis_tf(
             difficulty=difficulty,
             batch_index=batch_idx,
         )
-        route_model = "google/gemini-4-neon"
+        route_model = "google/gemini-helium"
     else:
         assert_online_provider(settings.clair_settings, feature="la synthèse Vrai/Faux")
         subject = db.execute(

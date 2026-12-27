@@ -24,8 +24,8 @@ test("Unified Portfolio exposes 2 sub-tabs, Neon Strategist default, ModelModal 
   assert.ok(panelSrc.includes('tableLens === "dividends"'));
   assert.ok(panelSrc.includes('tableLens === "valuation"'));
 
-  // L'Architecte utilise Gemini 4 Neon par défaut et ouvre ModelModal
-  assert.ok(archSrc.includes('"google/gemini-4-neon"'));
+  // L'Architecte utilise Gemini Helium par défaut (IA+ sur demande) et ouvre ModelModal
+  assert.ok(archSrc.includes('"google/gemini-helium"'));
   assert.ok(archSrc.includes("<ModelModal"));
   assert.ok(archSrc.includes('tableId="architect-proposal"'));
 

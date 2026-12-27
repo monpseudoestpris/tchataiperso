@@ -1,5 +1,6 @@
 "use client";
 
+import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -1024,6 +1025,7 @@ export function DocumentReaderPanel({
             </div>
 
             <div className={styles.toolbarActions}>
+              <AiPremiumToggle scope="doc-reader" compact />
               {pdfMeta && pdfMeta.outline.length > 0 && (
                 <button
                   type="button"

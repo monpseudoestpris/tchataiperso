@@ -181,9 +181,9 @@ def test_config_defaults_target_google_vertex_and_keep_ideogram_first() -> None:
     assert fields["default_model"].default == "google/gemini-helium"
     assert fields["summary_model"].default == "google/gemini-3.5-flash-lite"
     assert fields["deep_search_engine"].default == "pipeline"
-    assert fields["deep_search_plan_model"].default == "google/gemini-4-argon"
+    assert fields["deep_search_plan_model"].default == "google/gemini-helium"
     assert fields["deep_search_synthesis_model"].default == "google/gemini-3.8-flash"
-    assert fields["deep_search_audit_model"].default == "google/gemini-4-neon"
+    assert fields["deep_search_audit_model"].default == "google/gemini-helium"
     assert fields["hermes_default_model"].default == "google/gemini-helium"
     assert fields["default_image_model"].default == "ideogram-4-5"
     assert "mistralai/" not in str(fields["llm_models"].default)

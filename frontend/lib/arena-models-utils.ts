@@ -92,11 +92,11 @@ function findPreferredModel(
 
 export function pickDefaultModels(models: Model[], fallback: string, count: number): string[] {
   const ids = models.map((m) => m.id).filter(Boolean);
-  if (ids.length === 0) return Array.from({ length: count }, () => fallback || "google/gemini-4-neon");
+  if (ids.length === 0) return Array.from({ length: count }, () => fallback || "google/gemini-helium");
 
   const seat1 = findPreferredModel(models, [
-    (h) => h.includes("neon") && (h.includes("google") || h.includes("gemini")),
-    (h) => h.includes("neon"),
+    (h) => h.includes("helium") && (h.includes("google") || h.includes("gemini")),
+    (h) => h.includes("helium"),
   ]);
   const seat2 = findPreferredModel(models, [
     (h) => h.includes("claude") && h.includes("sonnet") && h.includes("4.5"),

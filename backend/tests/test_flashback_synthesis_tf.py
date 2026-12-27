@@ -104,7 +104,7 @@ def test_synthesis_tf_progressive_20_questions_and_bola(tmp_path: Path) -> None:
             qs = body["by_difficulty"]["exigeant"]["questions"]
             assert len(qs) == batch * 5
             assert body["by_difficulty"]["exigeant"]["reasoning_effort"] == "high"
-            assert body["by_difficulty"]["exigeant"]["model_id"] == "google/gemini-4-neon"
+            assert body["by_difficulty"]["exigeant"]["model_id"] == "google/gemini-helium"
 
         full = client.get(f"/api/flashback/themes/{theme_id}/synthesis-tf")
         assert full.status_code == 200
@@ -144,7 +144,7 @@ def test_synthesis_tf_neon_high_routing_and_offline_guard(tmp_path: Path) -> Non
     app, theme_id, alice_id = _seed(tmp_path, demo_mode=True)
     fb_settings = FlashbackSettingsAdapter(app.state.settings)
     route = build_neon_high_route(fb_settings)
-    assert "gemini-4-neon" in route.model_id
+    assert "gemini-helium" in route.model_id
     assert route.thinking_budget == NEON_HIGH_THINKING_BUDGET
     assert route.thinking_budget > 8192
 
@@ -203,7 +203,7 @@ def test_synthesis_tf_neon_high_routing_and_offline_guard(tmp_path: Path) -> Non
         assert len(res["by_difficulty"]["approfondi"]["questions"]) == 5
         assert len(captured_routes) == 1
         assert captured_routes[0].thinking_budget > 8192
-        assert "gemini-4-neon" in captured_routes[0].model_id
+        assert "gemini-helium" in captured_routes[0].model_id
 
     # Hors-ligne en mode non-démo -> 503 OFFLINE_MODE
     with _client(app) as client:

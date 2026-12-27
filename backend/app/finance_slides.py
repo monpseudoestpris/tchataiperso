@@ -41,9 +41,8 @@ from .serializers import MAX_GENERATED_IMAGES
 
 _logger = logging.getLogger("uvicorn.error")
 
-PREFERRED_TEXT_MODEL = "google/gemini-4-neon"
+PREFERRED_TEXT_MODEL = "google/gemini-helium"
 TEXT_FALLBACK_MODELS: tuple[str, ...] = (
-    "google/gemini-4-neon",
     "google/gemini-helium",
     "google/gemini-3.5-flash-lite",
 )
@@ -824,8 +823,16 @@ async def synthesize_slides_with_neon(
     system_prompt, user_prompt = _build_neon_prompts(context, slide_count, style_preset)
     last_error: str = "Aucun modèle texte disponible."
 
+    from .ai_models_config import get_task_model
+
+    configured_text_model = get_task_model("finance_slides", PREFERRED_TEXT_MODEL)
+    model_candidates: list[str] = [configured_text_model]
+    for m in TEXT_FALLBACK_MODELS:
+        if m not in model_candidates:
+            model_candidates.append(m)
+
     async with httpx.AsyncClient(timeout=httpx.Timeout(_SYNTHESIS_TIMEOUT_S, connect=10.0)) as client:
-        for model_id in TEXT_FALLBACK_MODELS:
+        for model_id in model_candidates:
             req_payload: dict[str, Any] = {
                 "model": model_id,
                 "messages": [

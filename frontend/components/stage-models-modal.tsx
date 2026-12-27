@@ -36,7 +36,7 @@ export const STAGES_DEFINITIONS: StageDefinition[] = [
     icon: Brain,
     color: "#6366f1",
     description: "Analyse panoramique à 360°, identification des angles contradictoires et découpage en modules stratégiques d'enquête.",
-    defaultModel: "google/gemini-4-argon",
+    defaultModel: "google/gemini-helium",
   },
   {
     id: "search_model",
@@ -87,13 +87,13 @@ export const PRESET_CONFIGS: {
     id: "balanced",
     name: "⚖️ Équilibré (Recommandé)",
     icon: "⚖️",
-    desc: "Planification par Gemini Argon (forte vision), exécution & rédaction par Gemini Flash, et relecture critique par GPT-6 Astra.",
+    desc: "Planification par Gemini Helium (rapide & éco), exécution & rédaction par Gemini Flash, et relecture critique par Gemini Helium.",
     config: {
-      plan_model: "google/gemini-4-argon",
+      plan_model: "google/gemini-helium",
       search_model: "google/gemini-3.8-flash",
       expert_model: "google/gemini-3.8-flash",
       synthesis_model: "google/gemini-3.8-flash",
-      audit_model: "openai/gpt-6-astra",
+      audit_model: "google/gemini-helium",
     },
   },
   {
@@ -113,9 +113,9 @@ export const PRESET_CONFIGS: {
     id: "max_reasoning",
     name: "🧠 Raisonnement & Rigueur Max",
     icon: "🧠",
-    desc: "Argon pour le plan, DeepSeek R1 pour les 3 experts aveugles, Claude 3.5 Sonnet pour la rédaction, et GPT-6 Astra pour l'audit critique.",
+    desc: "Helium pour le plan, DeepSeek R1 pour les 3 experts aveugles, Claude 3.5 Sonnet pour la rédaction, et GPT-6 Astra pour l'audit critique.",
     config: {
-      plan_model: "google/gemini-4-argon",
+      plan_model: "google/gemini-helium",
       search_model: "google/gemini-3.8-flash",
       expert_model: "deepseek/deepseek-r1",
       synthesis_model: "anthropic/claude-3.5-sonnet",

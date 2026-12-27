@@ -67,7 +67,7 @@ class ModelRouter:
                         temperature=0.2,
                         max_output_tokens=12_288,
                         use_explicit_context_cache=use_cache,
-                        rationale="Niveau Expert STEM via Gemini 4 Argon.",
+                        rationale="Niveau Expert STEM via Gemini Helium (raisonnement poussé ; IA+ sur demande).",
                     )
                 return ModelRouteDecision(
                     model_id=self._resolve_model_alias(self._settings.standard_flash_model),
@@ -75,7 +75,7 @@ class ModelRouter:
                     temperature=0.3,
                     max_output_tokens=8_192,
                     use_explicit_context_cache=use_cache,
-                    rationale="Lot STEM (maths/sciences/logique) via Gemini 4 Neon.",
+                    rationale="Lot STEM (maths/sciences/logique) via Gemini Helium.",
                 )
             if batch_index == 0 or difficulty == DifficultyTier.EASY:
                 return ModelRouteDecision(
@@ -93,7 +93,7 @@ class ModelRouter:
                     temperature=0.3,
                     max_output_tokens=6_144,
                     use_explicit_context_cache=use_cache,
-                    rationale="Lot Expert hors-sciences via Gemini 4 Neon.",
+                    rationale="Lot Expert hors-sciences via Gemini Helium.",
                 )
             return ModelRouteDecision(
                 model_id=self._resolve_model_alias(self._settings.fast_lite_model),
@@ -111,7 +111,7 @@ class ModelRouter:
                 temperature=0.15,
                 max_output_tokens=16_384,
                 use_explicit_context_cache=use_cache,
-                rationale="Correction et preuves via Gemini 4 Argon.",
+                rationale="Correction et preuves via Gemini Helium (raisonnement poussé ; IA+ sur demande).",
             )
 
         if task == AiTaskKind.VISION_DIAGRAM_ANALYSIS:
@@ -121,7 +121,7 @@ class ModelRouter:
                 temperature=0.1,
                 max_output_tokens=4_096,
                 use_explicit_context_cache=False,
-                rationale="Analyse multimodale de figure via Gemini 4 Neon.",
+                rationale="Analyse multimodale de figure via Gemini Helium.",
             )
 
         if task == AiTaskKind.MEMO_AND_STYLED_HTML:
@@ -141,7 +141,7 @@ class ModelRouter:
                 temperature=0.35,
                 max_output_tokens=4_096,
                 use_explicit_context_cache=False,
-                rationale="Architecture du plan de cours via Gemini 4 Neon.",
+                rationale="Architecture du plan de cours via Gemini Helium.",
             )
 
         if task == AiTaskKind.COURSE_SECTION_WRITING:
@@ -152,7 +152,7 @@ class ModelRouter:
                     temperature=0.25,
                     max_output_tokens=12_288,
                     use_explicit_context_cache=use_cache,
-                    rationale="Rédaction experte approfondie via Gemini 4 Argon.",
+                    rationale="Rédaction experte approfondie via Gemini Helium (raisonnement poussé ; IA+ sur demande).",
                 )
             return ModelRouteDecision(
                 model_id=self._resolve_model_alias(self._settings.standard_flash_model),
@@ -160,7 +160,7 @@ class ModelRouter:
                 temperature=0.3,
                 max_output_tokens=8_192,
                 use_explicit_context_cache=use_cache,
-                rationale="Rédaction pédagogique structurée via Gemini 4 Neon.",
+                rationale="Rédaction pédagogique structurée via Gemini Helium.",
             )
 
         if requires_deep_proof and effective_domain == SubjectDomainHint.STEM:
@@ -170,7 +170,7 @@ class ModelRouter:
                 temperature=0.2,
                 max_output_tokens=6_144,
                 use_explicit_context_cache=use_cache,
-                rationale="Démonstration formelle via Gemini 4 Argon.",
+                rationale="Démonstration formelle via Gemini Helium (raisonnement poussé ; IA+ sur demande).",
             )
 
         if effective_domain == SubjectDomainHint.STEM:
@@ -180,7 +180,7 @@ class ModelRouter:
                 temperature=0.25,
                 max_output_tokens=4_096,
                 use_explicit_context_cache=use_cache,
-                rationale="Dialogue STEM en streaming SSE via Gemini 4 Neon.",
+                rationale="Dialogue STEM en streaming SSE via Gemini Helium.",
             )
 
         return ModelRouteDecision(

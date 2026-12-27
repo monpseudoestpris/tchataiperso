@@ -1,0 +1,116 @@
+"""Tests du module central Mode Premium (`IA+`, `app.ai_tier`) et de la bascule Helium par défaut."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.ai_models_config import get_task_model, get_tier_model, reset_ai_models_config_cache
+from app.ai_tier import (
+    PREMIUM_GOOGLE_MODEL,
+    STANDARD_GOOGLE_MODEL,
+    apply_request_ai_tier,
+    get_request_ai_tier,
+    is_premium_ai_tier,
+    request_ai_tier_scope,
+)
+from app.config import Settings
+from app.flashback.ai.clair_adapter import _vertex_fallback_models
+from app.flashback.config_adapter import FlashbackSettingsAdapter
+
+
+def test_default_settings_use_38_flash_chat_and_helium_reasoning() -> None:
+    s = Settings(_env_file=None, demo_mode=True)
+    assert s.default_model == STANDARD_GOOGLE_MODEL
+    assert s.deep_search_plan_model == STANDARD_GOOGLE_MODEL
+    assert s.deep_search_audit_model == STANDARD_GOOGLE_MODEL
+    assert s.presentation_model == STANDARD_GOOGLE_MODEL
+    assert s.hermes_default_model == STANDARD_GOOGLE_MODEL
+
+    fb = FlashbackSettingsAdapter(s)
+    assert fb.fast_lite_model == STANDARD_GOOGLE_MODEL
+    assert fb.standard_flash_model == STANDARD_GOOGLE_MODEL
+    assert fb.reasoning_pro_model == STANDARD_GOOGLE_MODEL
+    assert fb.chat_fast_model == STANDARD_GOOGLE_MODEL
+    assert fb.ocr_google_model == "google/gemini-3.8-flash"
+    assert "neon" not in fb.stt_google_model.lower()
+
+
+def test_ai_models_yaml_loads_and_hot_reloads(tmp_path: Path, monkeypatch) -> None:
+    cfg = tmp_path / "ai_models.yaml"
+    cfg.write_text(
+        "tiers:\n  premium: google/gemini-4-argon\ntasks:\n  finance_slides: google/gemini-2.5-flash\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAIR_AI_MODELS_CONFIG", str(cfg))
+    reset_ai_models_config_cache()
+    try:
+        assert get_task_model("finance_slides") == "google/gemini-2.5-flash"
+        assert get_tier_model("premium") == "google/gemini-4-argon"
+        with request_ai_tier_scope("premium"):
+            assert apply_request_ai_tier("google/gemini-3.8-flash") == "google/gemini-4-argon"
+
+        # Modification à chaud sur disque
+        cfg.write_text(
+            "tiers:\n  premium: google/gemini-4-neon\ntasks:\n  finance_slides: google/gemini-helium\n",
+            encoding="utf-8",
+        )
+        # Force un mtime différent
+        st = cfg.stat()
+        import os
+
+        os.utime(cfg, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+        assert get_task_model("finance_slides") == "google/gemini-helium"
+        assert get_tier_model("premium") == "google/gemini-4-neon"
+    finally:
+        reset_ai_models_config_cache()
+
+
+def test_flashback_fallback_chain_never_escalates_to_neon_or_carbon() -> None:
+    for model in ("google/gemini-helium", "google/gemini-3.8-flash", "google/gemini-4-neon"):
+        chain = _vertex_fallback_models(model)
+        fallbacks = chain[1:]
+        for fb in fallbacks:
+            assert "neon" not in fb.lower(), f"Repli interdit vers Neon pour {model}: {chain}"
+            assert "carbon" not in fb.lower(), f"Repli interdit vers Carbon pour {model}: {chain}"
+            assert "argon" not in fb.lower(), f"Repli interdit vers Argon pour {model}: {chain}"
+    assert _vertex_fallback_models("google/gemini-3.8-flash")[0] == STANDARD_GOOGLE_MODEL
+
+
+def test_ai_tier_standard_leaves_helium_untouched() -> None:
+    assert get_request_ai_tier() == ("standard", "")
+    assert not is_premium_ai_tier()
+    assert apply_request_ai_tier("google/gemini-helium") == "google/gemini-helium"
+    assert apply_request_ai_tier("gemini-helium") == "gemini-helium"
+
+
+def test_ai_tier_premium_promotes_helium_to_neon_by_default() -> None:
+    with request_ai_tier_scope("premium"):
+        assert is_premium_ai_tier()
+        assert apply_request_ai_tier("google/gemini-helium") == PREMIUM_GOOGLE_MODEL
+        assert apply_request_ai_tier("gemini-helium") == "gemini-4-neon"
+        assert apply_request_ai_tier("google/gemini-4-hydrogen") == PREMIUM_GOOGLE_MODEL
+        # Micro-tâches flash-lite et modèles non-Google restent intacts
+        assert apply_request_ai_tier("google/gemini-3.5-flash-lite") == "google/gemini-3.5-flash-lite"
+        assert apply_request_ai_tier("openai/gpt-4o-mini") == "openai/gpt-4o-mini"
+
+    # Le contexte est proprement réinitialisé après sortie
+    assert not is_premium_ai_tier()
+    assert apply_request_ai_tier("google/gemini-helium") == "google/gemini-helium"
+
+
+def test_ai_tier_allows_explicit_google_model_and_rejects_unlisted_models() -> None:
+    with request_ai_tier_scope("premium", "google/gemini-4-argon"):
+        assert apply_request_ai_tier("google/gemini-helium") == "google/gemini-4-argon"
+
+    with request_ai_tier_scope(None, "gemini-2.5-pro"):
+        assert is_premium_ai_tier()
+        assert apply_request_ai_tier("google/gemini-helium") == "google/gemini-2.5-pro"
+
+    # Modèle hors allowlist : ignoré en mode standard, repli sur Neon si tier=premium
+    with request_ai_tier_scope(None, "openai/gpt-5-evil"):
+        assert not is_premium_ai_tier()
+        assert apply_request_ai_tier("google/gemini-helium") == "google/gemini-helium"
+
+    with request_ai_tier_scope("premium", "../secret-model"):
+        assert is_premium_ai_tier()
+        assert apply_request_ai_tier("google/gemini-helium") == PREMIUM_GOOGLE_MODEL

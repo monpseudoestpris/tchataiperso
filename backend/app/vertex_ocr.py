@@ -57,10 +57,12 @@ def has_vertex_ocr_access(settings: Any) -> bool:
 
 
 def resolve_vertex_ocr_model(settings: Any) -> str:
+    from .ai_models_config import get_task_model
+
     configured_vision = str(getattr(settings, "vision_model", "") or "").strip()
     if configured_vision and is_google_model(configured_vision):
         return configured_vision
-    return DEFAULT_VERTEX_OCR_MODEL
+    return get_task_model("vision_ocr", DEFAULT_VERTEX_OCR_MODEL)
 
 
 async def _ocr_single_image_bytes(

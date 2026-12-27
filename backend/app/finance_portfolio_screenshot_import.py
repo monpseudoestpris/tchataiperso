@@ -50,7 +50,7 @@ _logger = logging.getLogger("uvicorn.error")
 MAX_SCREENSHOT_FILES = MAX_IMPORT_FILES
 MAX_SCREENSHOT_BYTES = MAX_IMAGE_BYTES
 MAX_IMPORT_UPLOAD_BYTES = MAX_DOCUMENT_BYTES
-PORTFOLIO_IMPORT_MODEL = "google/gemini-4-neon"
+PORTFOLIO_IMPORT_MODEL = "google/gemini-helium"
 _VISION_TIMEOUT = httpx.Timeout(120.0, connect=10.0)
 _ISIN_RE = re.compile(r"\b([A-Z]{2}[A-Z0-9]{9}[0-9])\b")
 _CURRENCY_CLEAN_RE = re.compile(r"[^\d,.\-+]+")

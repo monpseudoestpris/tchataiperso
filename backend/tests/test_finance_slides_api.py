@@ -96,7 +96,7 @@ def test_finance_slides_full_lifecycle_bola_pdf_and_cleanup(tmp_path: Path, monk
         presets = client.get("/api/finance/slides/presets")
         assert presets.status_code == 200
         pdata = presets.json()
-        assert pdata["text_model"] == "google/gemini-4-neon"
+        assert pdata["text_model"] == "google/gemini-helium"
         assert pdata["image_model"] == "google/gemini-nano-banana-3"
         assert [s["id"] for s in pdata["styles"]] == ["sketchnote_fun", "comics_pop", "whiteboard_markers"]
 

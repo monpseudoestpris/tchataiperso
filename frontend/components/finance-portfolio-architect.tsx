@@ -55,7 +55,7 @@ import {
 import styles from "./finance-portfolio-architect.module.css";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 
-const DEFAULT_NEON_MODEL = "google/gemini-4-neon";
+const DEFAULT_STRATEGIST_MODEL = "google/gemini-helium";
 
 type ArchitectMode = "wizard" | "studio" | "quant";
 
@@ -322,7 +322,7 @@ export function FinancePortfolioArchitect({
 }: FinancePortfolioArchitectProps) {
   const [mode, setMode] = useState<ArchitectMode>("wizard");
   const { isOffline } = useOfflineMode();
-  const [strategistModel, setStrategistModel] = useState<string>(DEFAULT_NEON_MODEL);
+  const [strategistModel, setStrategistModel] = useState<string>(DEFAULT_STRATEGIST_MODEL);
   const [modelPickerOpen, setModelPickerOpen] = useState<boolean>(false);
 
   // Tchat Grand Stratège Neon
@@ -383,7 +383,7 @@ export function FinancePortfolioArchitect({
   const activeModelLabel = useMemo(() => {
     const found = models.find(m => m.id === strategistModel);
     if (found?.name) return found.name;
-    if (strategistModel === DEFAULT_NEON_MODEL) return "Gemini 4 Neon";
+    if (strategistModel === DEFAULT_STRATEGIST_MODEL) return "Gemini Helium";
     return strategistModel.split("/").pop() || strategistModel;
   }, [models, strategistModel]);
 
@@ -946,7 +946,7 @@ export function FinancePortfolioArchitect({
             type="button"
             className={styles.modelBtn}
             onClick={() => setModelPickerOpen(true)}
-            title="Choisir le modèle IA du Grand Stratège (Gemini 4 Neon par défaut)"
+            title="Choisir le modèle IA du Grand Stratège (Gemini Helium par défaut)"
           >
             <Bot size={14} />
             <span>Modèle : {activeModelLabel}</span>

@@ -15,6 +15,7 @@ from .deps import check_model, claim, current_user, get_conversation, require_ad
 from .finance_eodhd_usage import configure_usage_db
 from .finance_funds import configure_sync_state_db, stop_active_sync_task
 from .finance_warehouse import checkpoint_warehouse, warehouse_db_path
+from .ai_tier import request_ai_tier_scope
 from .offline_mode import OFFLINE_ERROR_CODE, OfflineModeError, is_offline_mode, request_offline_scope
 from .routers import (
     admin,
@@ -221,7 +222,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=settings.origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "X-Clair-Offline"],
+        allow_headers=["Content-Type", "X-Clair-Offline", "X-Clair-Ai-Tier", "X-Clair-Ai-Model"],
     )
 
     @app.middleware("http")
@@ -229,7 +230,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.refresh_from_env_file()
         server_offline = bool(getattr(app.state, "offline_mode", False)) or is_offline_mode(settings)
         effective_offline = "1" if server_offline else request.headers.get("x-clair-offline")
-        with request_offline_scope(effective_offline):
+        with request_offline_scope(effective_offline), request_ai_tier_scope(
+            request.headers.get("x-clair-ai-tier"),
+            request.headers.get("x-clair-ai-model"),
+        ):
             if request.url.path == "/api/hermes/mcp" or request.url.path.startswith("/api/hermes/mcp/"):
                 return await call_next(request)
             origin = request.headers.get("origin")

@@ -145,23 +145,23 @@ def test_clair_ai_adapter_demo_and_json_utils(tmp_path: Path) -> None:
         difficulty=DifficultyTier.HARD,
         batch_index=1,
     )
-    assert "gemini-4" in route.model_id
+    assert route.model_id == "google/gemini-helium"
 
-    # Sciences / logique : Neon dès le 1er lot (batch_index=0) et même en niveau EASY
+    # Sciences / logique : Gemini Helium par défaut (IA+ sur demande)
     route_stem_b0 = router.route(
         task=AiTaskKind.PROGRESSIVE_BATCH,
         domain=SubjectDomainHint.STEM,
         difficulty=DifficultyTier.MEDIUM,
         batch_index=0,
     )
-    assert route_stem_b0.model_id == "google/gemini-4-neon"
+    assert route_stem_b0.model_id == "google/gemini-helium"
     route_stem_easy = router.route(
         task=AiTaskKind.PROGRESSIVE_BATCH,
         domain=SubjectDomainHint.STEM,
         difficulty=DifficultyTier.EASY,
         batch_index=0,
     )
-    assert route_stem_easy.model_id == "google/gemini-4-neon"
+    assert route_stem_easy.model_id == "google/gemini-helium"
 
     res = adapter.generate_text(GenerationRequest(prompt="Théorème de Pythagore"), route)
     assert "[DEMO:" in res.text
@@ -574,7 +574,7 @@ def test_clair_ai_adapter_real_async_context_manager_stream_and_drill_thinking_g
         GenerationRequest(prompt="Drill", response_mime_type="application/json"),
         drill_route,
     )
-    assert seen_models == ["google/gemini-helium", "google/gemini-4-neon"]
+    assert seen_models == ["google/gemini-helium", "google/gemini-3.5-flash-lite"]
     assert "Q1 ?" in gen_res.text
 
     # 3. Vérifie le repli rapide sur httpx.ReadTimeout (plafond 18s au lieu de 480s) avant d'échouer
@@ -614,7 +614,7 @@ def test_clair_ai_adapter_real_async_context_manager_stream_and_drill_thinking_g
         GenerationRequest(prompt="Flashcards", response_mime_type="application/json"),
         drill_route,
     )
-    assert timeout_models == ["google/gemini-helium", "google/gemini-4-neon"]
+    assert timeout_models == ["google/gemini-helium", "google/gemini-3.5-flash-lite"]
     assert attempt_read_timeouts[0] <= 18.0
     assert "Q2 ?" in gen_after_timeout.text
 

@@ -174,7 +174,7 @@ export function StemExerciseLab({
   const { isOffline } = useOfflineMode();
   const loadingSuggestions = suggestionsTask.status === "running";
   const suggestions = suggestionsTask.data?.suggestions ?? [];
-  const suggestionsModelId = suggestionsTask.data?.model_id ?? "google/gemini-4-neon";
+  const suggestionsModelId = suggestionsTask.data?.model_id ?? "google/gemini-helium";
 
   const lastGenRevisionRef = useRef<number>(generateTask.revision);
   const lastSubmitRevisionRef = useRef<number>(submitTask.revision);

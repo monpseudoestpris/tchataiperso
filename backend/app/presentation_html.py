@@ -278,7 +278,7 @@ async def generate_ai_presentation_slides(
     clean_topic = (topic or "").strip() or clean_title
 
     configured_pres_model = getattr(settings, "presentation_model", "").strip() if settings else ""
-    default_model = getattr(settings, "default_model", "google/gemini-4-neon") if settings else "google/gemini-4-neon"
+    default_model = getattr(settings, "default_model", "google/gemini-helium") if settings else "google/gemini-helium"
     is_virtual_label = model in ("DeepSearch", "monClair Apprendre", "Sonar Deep Research", "")
 
     if configured_pres_model:

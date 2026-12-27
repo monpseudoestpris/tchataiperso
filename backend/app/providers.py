@@ -1659,7 +1659,7 @@ async def plan_deep_search_queries(
     model: str | None = None,
 ) -> list[str]:
     """Decompose a complex topic into structured explained investigation themes and broad panoramic angles without an arbitrary cap."""
-    plan_model = model or getattr(settings, "deep_search_plan_model", None) or "google/gemini-4-argon"
+    plan_model = model or getattr(settings, "deep_search_plan_model", None) or "google/gemini-helium"
     if not should_route_to_google_cloud(settings, plan_model):
         _key(settings, "llm_api_key", "du fournisseur IA")
     fallback_model = (
@@ -2173,7 +2173,7 @@ async def plan_learn_queries(
     model: str | None = None,
 ) -> list[str]:
     """Decompose a learning subject into structured pedagogical modules and broad panoramic angles without an arbitrary cap."""
-    plan_model = model or getattr(settings, "deep_search_plan_model", None) or "google/gemini-4-argon"
+    plan_model = model or getattr(settings, "deep_search_plan_model", None) or "google/gemini-helium"
     if not should_route_to_google_cloud(settings, plan_model):
         _key(settings, "llm_api_key", "du fournisseur IA")
     fallback_model = (
@@ -3189,7 +3189,7 @@ async def review_report_with_auditor(
     audit_model = (
         model
         or getattr(settings, "deep_search_audit_model", None)
-        or "google/gemini-4-neon"
+        or "google/gemini-helium"
     )
     fallback_model = (
         getattr(settings, "deep_search_synthesis_model", None)

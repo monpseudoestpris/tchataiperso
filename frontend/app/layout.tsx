@@ -11,6 +11,7 @@ import "./editorial-finance.css";
 import "./editorial-prism.css";
 import "./flashback-themes.css";
 import "./spatial-23c.css";
+import { AiTierFetchBridge } from "@/components/ai-premium-toggle";
 import { InterfaceThemeSync } from "@/components/interface-theme-sync";
 import { MotionProvider } from "@/components/motion-provider";
 import { OnlineFontsLoader } from "@/components/offline-mode-toggle";
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{ __html: interfaceThemeBootstrap }} />
       </head>
       <body>
+        <AiTierFetchBridge />
         <InterfaceThemeSync />
         <OnlineFontsLoader />
         <MotionProvider>{children}</MotionProvider>

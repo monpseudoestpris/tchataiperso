@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import Request
 
+from ..ai_models_config import get_task_model
 from ..config import Settings
 
 
@@ -113,24 +114,24 @@ class FlashbackSettingsAdapter:
 
     @property
     def stt_google_model(self) -> str:
-        return "google/gemini-4-neon"
+        return str(getattr(self._clair, "stt_google_model", "") or get_task_model("courses_stt", "gemini-2.5-flash"))
 
-    # Modèles canoniques Vertex AI alignés sur la migration Vertex par défaut de monClair
+    # Modèles canoniques Vertex AI pilotés à chaud par `ai_models.yaml` (Mode Premium IA+ sur demande)
     @property
     def fast_lite_model(self) -> str:
-        return "google/gemini-helium"
+        return get_task_model("courses_fast", "google/gemini-helium")
 
     @property
     def standard_flash_model(self) -> str:
-        return "google/gemini-4-neon"
+        return get_task_model("courses_reasoning", "google/gemini-helium")
 
     @property
     def reasoning_pro_model(self) -> str:
-        return "google/gemini-4-argon"
+        return get_task_model("courses_reasoning", "google/gemini-helium")
 
     @property
     def chat_fast_model(self) -> str:
-        return "google/gemini-4-neon"
+        return get_task_model("courses_chat", "google/gemini-helium")
 
     @property
     def chat_triage_model(self) -> str:
@@ -162,7 +163,7 @@ class FlashbackSettingsAdapter:
 
     @property
     def ocr_google_model(self) -> str:
-        return str(getattr(self._clair, "vision_model", "") or "google/gemini-4-neon")
+        return str(getattr(self._clair, "vision_model", "") or get_task_model("courses_ocr", "google/gemini-3.8-flash"))
 
     def resolved_model_map(self) -> dict[str, str]:
         raw = str(getattr(self._clair, "google_cloud_model_map", "") or "").strip()

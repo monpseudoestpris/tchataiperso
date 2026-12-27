@@ -26,7 +26,7 @@ from app.flashback.pedagogical_prompts import (
 )
 from app.scientific_diagrams_prompt import SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT
 
-NEON_METHODO_MODEL = "google/gemini-4-neon"
+NEON_METHODO_MODEL = "google/gemini-helium"
 
 
 def _get_owned_theme(db: Session, *, user_id: str, theme_id: str) -> Theme:

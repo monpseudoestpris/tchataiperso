@@ -36,8 +36,8 @@ from .finance_warehouse import get_warehouse_overview, warehouse_db_path
 
 _logger = logging.getLogger("uvicorn.error")
 
-DEFAULT_STRATEGIST_MODEL = "google/gemini-4-neon"
-FALLBACK_STRATEGIST_MODEL = "google/gemini-helium"
+DEFAULT_STRATEGIST_MODEL = "google/gemini-helium"
+FALLBACK_STRATEGIST_MODEL = "google/gemini-3.5-flash-lite"
 MAX_TOOL_ROUNDS = 4
 
 STRATEGIST_TOOLS: list[dict[str, Any]] = [

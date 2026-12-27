@@ -56,8 +56,8 @@ services:
       EOD_HISTORICAL_DATA_KEY: ${EOD_HISTORICAL_DATA_KEY:-}
       ELEVEN_LABS_KEY: ${ELEVEN_LABS_KEY:-}
       BLOG_MODEL: ${BLOG_MODEL:-google/gemini-3.5-flash-lite}
-      IMAGE_PROMPT_MODEL: ${IMAGE_PROMPT_MODEL:-google/gemini-4-argon}
-      SKILL_PROMPT_MODEL: ${SKILL_PROMPT_MODEL:-google/gemini-4-argon}
+      IMAGE_PROMPT_MODEL: ${IMAGE_PROMPT_MODEL:-google/gemini-helium}
+      SKILL_PROMPT_MODEL: ${SKILL_PROMPT_MODEL:-google/gemini-helium}
       VISION_MODEL: ${VISION_MODEL:-google/gemini-3.8-flash}
       SUMMARY_MODEL: ${SUMMARY_MODEL:-google/gemini-3.5-flash-lite}
       DEEP_SEARCH_MAX_TOKENS: ${DEEP_SEARCH_MAX_TOKENS:-131072}
@@ -66,9 +66,9 @@ services:
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
       SUMMARY_TEMPERATURE: ${SUMMARY_TEMPERATURE:-0.1}
       DEEP_SEARCH_ENGINE: ${DEEP_SEARCH_ENGINE:-pipeline}
-      DEEP_SEARCH_PLAN_MODEL: ${DEEP_SEARCH_PLAN_MODEL:-google/gemini-4-argon}
+      DEEP_SEARCH_PLAN_MODEL: ${DEEP_SEARCH_PLAN_MODEL:-google/gemini-helium}
       DEEP_SEARCH_SYNTHESIS_MODEL: ${DEEP_SEARCH_SYNTHESIS_MODEL:-google/gemini-3.8-flash}
-      DEEP_SEARCH_AUDIT_MODEL: ${DEEP_SEARCH_AUDIT_MODEL:-google/gemini-4-neon}
+      DEEP_SEARCH_AUDIT_MODEL: ${DEEP_SEARCH_AUDIT_MODEL:-google/gemini-helium}
       SEARCH_QUERY_MODEL: ${SEARCH_QUERY_MODEL:-google/gemini-3.5-flash-lite}
       WEB_SEARCH_DECISION_MODEL: ${WEB_SEARCH_DECISION_MODEL:-google/gemini-3.5-flash-lite}
       AUTO_WEB_SEARCH: ${AUTO_WEB_SEARCH:-true}
@@ -87,6 +87,7 @@ services:
       - ./data/writing_vault:/app/writing_vault
       - brain_data:/app/brain_data
       - ${LOCAL_BOURSE_DOCS_HOST_DIR:-/home/chabert/Documents/Bourse}:/app/local_docs/bourse:ro
+      - ./ai_models.yaml:/app/ai_models.yaml:ro
       - ~/.config/gcloud/application_default_credentials.json:/run/secrets/gcp-adc.json:ro
     ports:
       - "127.0.0.1:8001:8001"

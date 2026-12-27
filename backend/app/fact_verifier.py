@@ -576,7 +576,7 @@ def format_verification_markdown(
     lines = [title, ""]
 
     if audit_review:
-        auditor_raw = audit_review.get("auditor_model") or "google/gemini-4-neon"
+        auditor_raw = audit_review.get("auditor_model") or "google/gemini-helium"
         auditor_label = (
             auditor_raw.split("/")[-1].replace("-", " ").title()
             if "/" in auditor_raw

@@ -11,8 +11,8 @@ const ACADEMIC_LEVEL_OPTIONS: ReadonlyArray<{ value: ExpertiseLevel; label: stri
   { value: "debutant", label: "Débutant (bases progressives)" },
   { value: "lycee", label: "Lycée (méthode & bac)" },
   { value: "superieur", label: "Supérieur / Prépa / Licence" },
-  { value: "avance", label: "Avancé (Master / Ingénieur · Carbon)" },
-  { value: "expert", label: "Expert (preuves & nuances · Carbon)" },
+  { value: "avance", label: "Avancé (Master / Ingénieur · Helium)" },
+  { value: "expert", label: "Expert (preuves & nuances · Helium)" },
 ];
 
 const HOBBY_LEVEL_OPTIONS: ReadonlyArray<{ value: ExpertiseLevel; label: string }> = [

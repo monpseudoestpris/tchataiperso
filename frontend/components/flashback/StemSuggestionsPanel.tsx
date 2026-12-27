@@ -102,7 +102,7 @@ export function StemSuggestionsPanel({
         <div className={labStyles.suggestionsTitleGroup}>
           <span className={labStyles.neonBadge}>
             <Sparkles size={13} aria-hidden="true" />
-            Propositions sauvées · {modelId.includes("neon") ? "Gemini 4 Neon" : "Auto"}
+            Propositions sauvées · {modelId.includes("neon") ? "Gemini 4 Neon" : modelId.includes("helium") ? "Gemini Helium" : "Auto"}
           </span>
           <span className={labStyles.suggestionsSubtitle}>
             Liste enregistrée automatiquement pour ce cours — clique pour lancer en 1 clic ou ajoute tes propres idées.
@@ -123,7 +123,7 @@ export function StemSuggestionsPanel({
             className={styles.btnGhost}
             onClick={onRefresh}
             disabled={loadingSuggestions || disabled}
-            title="Régénérer les propositions auto avec Gemini 4 Neon (tes idées perso sont conservées)"
+            title="Régénérer les propositions auto avec l'IA (tes idées perso sont conservées)"
           >
             <RefreshCw
               size={13}
@@ -200,7 +200,7 @@ export function StemSuggestionsPanel({
       {loadingSuggestions && suggestions.length === 0 ? (
         <div className={labStyles.suggestionsLoading}>
           <Loader2 size={18} className={styles.spinIcon} aria-hidden="true" />
-          <span>Gemini 4 Neon analyse ton cours pour préparer 10 pistes d&apos;exercices…</span>
+          <span>L&apos;IA analyse ton cours pour préparer 10 pistes d&apos;exercices…</span>
         </div>
       ) : (
         <div className={labStyles.suggestionsGrid}>

@@ -69,7 +69,7 @@ HUMANITIES_THEMES: set[str] = {
 }
 
 VERTEX_ROUTER_MODEL = "google/gemini-3.5-flash-lite"
-VERTEX_REASONING_MODEL = "google/gemini-4-neon"
+VERTEX_REASONING_MODEL = "google/gemini-helium"
 VERTEX_HUMANITIES_MODEL = "google/gemini-helium"
 VERTEX_FAST_MODEL = "google/gemini-3.8-flash"
 VERTEX_VISION_MODEL = "google/gemini-3.8-flash"

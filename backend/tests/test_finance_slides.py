@@ -356,7 +356,7 @@ async def test_synthesize_slides_with_neon_prefers_neon_and_falls_back(monkeypat
 
     async def _fake_post(_settings, payload, client=None):
         called_models.append(payload["model"])
-        if payload["model"] == "google/gemini-4-neon":
+        if payload["model"] == "google/gemini-helium":
             return _FakeResp(429, {"error": "quota"})
         return _FakeResp(
             200,
@@ -389,8 +389,8 @@ async def test_synthesize_slides_with_neon_prefers_neon_and_falls_back(monkeypat
     slides, model_used = await finance_slides.synthesize_slides_with_neon(
         settings, ctx, slide_count=1, style_preset="sketchnote_fun"
     )
-    assert called_models == ["google/gemini-4-neon", "google/gemini-helium"]
-    assert model_used == "google/gemini-helium"
+    assert called_models == ["google/gemini-helium", "google/gemini-3.5-flash-lite"]
+    assert model_used == "google/gemini-3.5-flash-lite"
     assert len(slides) == 1
     assert slides[0]["title"] == "LVMH Express"
 

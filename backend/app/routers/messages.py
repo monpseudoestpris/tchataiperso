@@ -142,7 +142,7 @@ async def send_message(
             stage_plan_model = (
                 (st_cfg.plan_model if st_cfg and st_cfg.plan_model else None)
                 or getattr(settings, "deep_search_plan_model", None)
-                or "google/gemini-4-argon"
+                or "google/gemini-helium"
             )
             stage_search_model = (
                 (st_cfg.search_model if st_cfg and st_cfg.search_model else None)
@@ -164,7 +164,7 @@ async def send_message(
             stage_audit_model = (
                 (st_cfg.audit_model if st_cfg and st_cfg.audit_model else None)
                 or getattr(settings, "deep_search_audit_model", None)
-                or "google/gemini-4-neon"
+                or "google/gemini-helium"
             )
 
             if body.deep_search:

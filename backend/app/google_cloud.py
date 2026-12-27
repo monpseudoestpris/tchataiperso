@@ -1215,10 +1215,14 @@ async def post_chat_completion(
     provider_label: str = "Fournisseur IA",
 ) -> httpx.Response:
     """Route non-streaming chat completion calls to Google Cloud or OpenRouter."""
+    from .ai_tier import apply_request_ai_tier
     from .offline_mode import assert_online_provider
 
     assert_online_provider(settings, provider_label)
-    model = str(payload.get("model") or "")
+    raw_model = str(payload.get("model") or "")
+    model = apply_request_ai_tier(raw_model)
+    if model != raw_model:
+        payload = {**payload, "model": model}
     use_gc = should_route_to_google_cloud(settings, model)
     fallback_or = bool(getattr(settings, "google_cloud_fallback_openrouter", False))
     has_or_key = bool(clean_secret(getattr(settings, "llm_api_key", None)))
@@ -1340,10 +1344,14 @@ async def open_chat_stream(
     raise_on_error: bool = True,
 ) -> AsyncIterator[tuple[httpx.Response, AsyncIterator[str], str]]:
     """Open streaming chat completion against Google Cloud or OpenRouter, yielding normalized SSE data strings."""
+    from .ai_tier import apply_request_ai_tier
     from .offline_mode import assert_online_provider
 
     assert_online_provider(settings, provider_label)
-    model = str(payload.get("model") or "")
+    raw_model = str(payload.get("model") or "")
+    model = apply_request_ai_tier(raw_model)
+    if model != raw_model:
+        payload = {**payload, "model": model}
     use_gc = should_route_to_google_cloud(settings, model)
     fallback_or = bool(getattr(settings, "google_cloud_fallback_openrouter", False))
     has_or_key = bool(clean_secret(getattr(settings, "llm_api_key", None)))

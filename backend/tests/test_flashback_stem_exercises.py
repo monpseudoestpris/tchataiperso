@@ -550,7 +550,7 @@ def test_stem_modes_live_neon_and_multimodal_media_parts(tmp_path: Path) -> None
             )
         )
         assert sug_res["model_id"] == NEON_SUGGESTIONS_MODEL
-        assert adapter.calls[1][1].model_id == "google/gemini-4-neon"
+        assert adapter.calls[1][1].model_id == "google/gemini-helium"
         assert len(sug_res["suggestions"]) == 10
 
         # 3. Sauvegarde auto DB : 2e appel sans force_refresh -> 0 appel LLM
@@ -765,8 +765,8 @@ def test_commentary_prof_agrege_modes_and_neon_routing(tmp_path: Path) -> None:
             theme_id=theme.id,
             exercise_mode="introduction",
         )
-        assert topics_res["model_used"] == "google/gemini-4-neon"
-        assert adapter.calls[0][1].model_id == "google/gemini-4-neon"
+        assert topics_res["model_used"] == "google/gemini-helium"
+        assert adapter.calls[0][1].model_id == "google/gemini-helium"
         assert "INTRODUCTION" in adapter.calls[0][0].prompt.upper()
         assert topics_res["exercise_mode"] == "introduction"
 

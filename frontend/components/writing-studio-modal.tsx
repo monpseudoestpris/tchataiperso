@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 
+import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { useOfflineMode } from "@/lib/offline-mode";
 import {
   writingApi,
@@ -295,6 +296,7 @@ export function WritingStudioModal({
         </nav>
 
         <div className={styles.topbarActions}>
+          <AiPremiumToggle scope="writing" compact />
           <select
             className={styles.select}
             style={{ width: "auto", padding: "4px 8px", fontSize: "0.78rem" }}

@@ -46,7 +46,7 @@ from app.flashback.stem_exercises_engine import (
 
 MAX_STEM_IMAGE_COUNT = 3
 MAX_STEM_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MiB par image
-NEON_SUGGESTIONS_MODEL = "google/gemini-4-neon"
+NEON_SUGGESTIONS_MODEL = "google/gemini-helium"
 VALID_DIFFICULTY_BADGES = frozenset(
     {"echauffement", "classique", "approfondissement", "controle"}
 )

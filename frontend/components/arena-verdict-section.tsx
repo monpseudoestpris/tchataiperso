@@ -132,8 +132,8 @@ export function ArenaVerdictSection({
         ? models
         : [
             {
-              id: defaultModel || "google/gemini-4-neon",
-              name: defaultModel || "Google: Gemini 4 Neon",
+              id: defaultModel || "google/gemini-helium",
+              name: defaultModel || "Google: Gemini Helium",
               vision: false,
             },
           ];

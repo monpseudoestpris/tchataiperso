@@ -48,6 +48,7 @@ export async function responseError(response: Response): Promise<ApiError> {
   return new ApiError(detail, response.status);
 }
 
+import { getAiTierHeadersForUrl } from "./ai-tier-store";
 import { readOfflineMode } from "./offline-mode-store";
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -55,6 +56,13 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (readOfflineMode() && path !== "/system/offline-mode") {
     headers.set("X-Clair-Offline", "1");
+  }
+  const tierHeaders = getAiTierHeadersForUrl(`/api${path}`);
+  if (tierHeaders["X-Clair-Ai-Tier"] && !headers.has("X-Clair-Ai-Tier")) {
+    headers.set("X-Clair-Ai-Tier", tierHeaders["X-Clair-Ai-Tier"]);
+  }
+  if (tierHeaders["X-Clair-Ai-Model"] && !headers.has("X-Clair-Ai-Model")) {
+    headers.set("X-Clair-Ai-Model", tierHeaders["X-Clair-Ai-Model"]);
   }
   const response = await fetch(`/api${path}`, { ...init, headers, cache: "no-store" });
   if (!response.ok) throw await responseError(response);

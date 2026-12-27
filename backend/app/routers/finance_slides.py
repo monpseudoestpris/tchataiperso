@@ -222,7 +222,7 @@ async def generate_finance_slides_stream(
                 "progress",
                 {
                     "stage": "synthesizing",
-                    "message": f"Synthèse structurée des {slide_count} slide(s) par Gemini 4 Neon…",
+                    "message": f"Synthèse structurée des {slide_count} slide(s) par Gemini Helium…",
                     "step": 2,
                     "total_steps": slide_count + 2,
                     "sources_used": context.get("sources_used") or [],

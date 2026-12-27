@@ -53,7 +53,7 @@ const DEFAULT_AGENTS_INITIAL: AgentPersonaConfig[] = [
     id: "agent_math",
     name: "Professeur Gauss",
     role: "Mathématiques & Logique",
-    model: "google/gemini-4-neon",
+    model: "google/gemini-helium",
     prompt:
       "Tu es un professeur de mathématiques et chercheur en logique formelle. Ton approche repose sur la rigueur absolue, l'exactitude des calculs, la traque des failles logiques, la décomposition pas à pas et le raisonnement déductif. Tu démontres méthodiquement chaque assertion.",
     avatar: "📐",
@@ -63,7 +63,7 @@ const DEFAULT_AGENTS_INITIAL: AgentPersonaConfig[] = [
     id: "agent_critic",
     name: "Socrate",
     role: "Avocat du Diable & Critique",
-    model: "google/gemini-4-argon",
+    model: "google/gemini-helium",
     prompt:
       "Tu es un philosophe dialecticien et l'avocat du diable en chef. Ton rôle est de détruire les faux consensus, de questionner les postulats évidents acceptés sans preuve, de souligner les angles morts et de tester la robustesse des idées contre le pire cas.",
     avatar: "🧠",

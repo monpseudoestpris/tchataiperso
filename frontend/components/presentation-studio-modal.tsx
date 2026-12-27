@@ -50,6 +50,7 @@ import {
 } from "@/components/presentation-sources-panel";
 import { PresentationStageViewer } from "@/components/presentation-stage-viewer";
 import { StudioFullscreenButton, useStudioFullscreen } from "@/components/studio-modal-controls";
+import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
 import styles from "./presentation-studio-modal.module.css";
@@ -581,6 +582,7 @@ export function PresentationStudioModal({
           </div>
 
           <div className={styles.headerRight}>
+            <AiPremiumToggle scope="presentations" compact />
             <OfflineModeToggle variant="compact" />
             <button
               type="button"

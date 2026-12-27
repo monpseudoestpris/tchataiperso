@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 
+import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import {
   addBookWishlistItem,
   addManualBookSource,
@@ -455,6 +456,7 @@ export function BookSheetsModal({
           </div>
         </div>
         <div className={styles.headerActions}>
+          <AiPremiumToggle scope="books" compact />
           <input
             ref={importInputRef}
             type="file"

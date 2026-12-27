@@ -1423,11 +1423,11 @@ export function ChatApp() {
       if (stored) return JSON.parse(stored);
     } catch {}
     return {
-      plan_model: "google/gemini-4-argon",
+      plan_model: "google/gemini-helium",
       search_model: "google/gemini-3.8-flash",
       expert_model: "google/gemini-3.8-flash",
       synthesis_model: "google/gemini-3.8-flash",
-      audit_model: "openai/gpt-6-astra",
+      audit_model: "google/gemini-helium",
     };
   });
   const [learnModalOpen, setLearnModalOpen] = useState(false);

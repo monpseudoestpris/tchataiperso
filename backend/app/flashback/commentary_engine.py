@@ -498,7 +498,7 @@ def propose_commentary_topics(
         language=language,
         exercise_mode=resolved_mode,
     )
-    neon_model = getattr(settings, "standard_flash_model", "google/gemini-4-neon") or "google/gemini-4-neon"
+    neon_model = getattr(settings, "standard_flash_model", "google/gemini-helium") or "google/gemini-helium"
     route = ModelRouteDecision(
         model_id=neon_model,
         thinking_budget=1_024,

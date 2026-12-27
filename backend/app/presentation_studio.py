@@ -196,15 +196,18 @@ def resolve_preferred_image_model(settings: Settings, requested: str | None = No
     return settings.effective_default_image_model or PREFERRED_NANO_BANANA_PRO_ID
 
 
-PREFERRED_STORYBOARD_TEXT_MODEL = "google/gemini-4-neon"
+PREFERRED_STORYBOARD_TEXT_MODEL = "google/gemini-helium"
 DEFAULT_STORYBOARD_REASONING_EFFORT = "medium"
 
 
 def resolve_preferred_text_model(settings: Settings, requested: str | None = None) -> str:
+    from .ai_models_config import get_task_model
+
     if requested and requested.strip():
         return requested.strip()
-    if has_llm_access(settings, PREFERRED_STORYBOARD_TEXT_MODEL):
-        return PREFERRED_STORYBOARD_TEXT_MODEL
+    configured = get_task_model("presentations", PREFERRED_STORYBOARD_TEXT_MODEL)
+    if has_llm_access(settings, configured):
+        return configured
     pres_model = (getattr(settings, "presentation_model", "") or "").strip()
     if pres_model and has_llm_access(settings, pres_model):
         return pres_model

@@ -20,9 +20,9 @@ from .writing_models import WritingCustomWriter
 
 _logger = logging.getLogger("uvicorn.error")
 
-WRITING_NEON_MODEL = "google/gemini-4-neon"
+WRITING_NEON_MODEL = "google/gemini-helium"
 WRITING_HELIUM_MODEL = "google/gemini-helium"
-WRITING_FALLBACK_MODEL = "google/gemini-3.8-flash"
+WRITING_FALLBACK_MODEL = "google/gemini-3.5-flash-lite"
 
 
 class WritingLLMUnavailable(RuntimeError):
@@ -297,8 +297,12 @@ async def call_writing_llm(
     if not has_llm_access(settings):
         raise WritingLLMUnavailable("Aucun modèle de langage configuré (clé Google Cloud / OpenRouter requise).")
 
+    from .ai_models_config import get_task_model
+
+    configured_writing = get_task_model("writing", WRITING_HELIUM_MODEL)
+    primary = configured_writing if model in (WRITING_NEON_MODEL, WRITING_HELIUM_MODEL, "") else model
     candidates: list[str] = []
-    for cand in (model, WRITING_HELIUM_MODEL, "google/gemini-3.5-flash-lite", WRITING_FALLBACK_MODEL):
+    for cand in (primary, WRITING_HELIUM_MODEL, "google/gemini-3.5-flash-lite", WRITING_FALLBACK_MODEL):
         if cand and cand not in candidates:
             candidates.append(cand)
 
