@@ -1733,7 +1733,7 @@ def _ensure_mtf_backfilled_if_needed(db_path: Path) -> None:
 
 
 def _ensure_extended_metrics_backfilled_if_needed(db_path: Path) -> bool:
-    """Planifie en tâche de fond non-bloquante l'indexation locale de `metrics_json` et `finance_annual_computed`."""
+    """Planifie en tâche de fond non-bloquante l'indexation locale de `metrics_json`, `finance_annual_computed` et perfs long terme."""
     ensure_extended_metrics_backfill_async(db_path)
     try:
         from .finance_annual_store import ensure_annual_computed_backfill_async
@@ -1742,6 +1742,14 @@ def _ensure_extended_metrics_backfilled_if_needed(db_path: Path) -> bool:
     except (OSError, RuntimeError) as exc:
         logging.getLogger("uvicorn.error").warning(
             "finance_screener.annual_backfill_trigger_failed err=%s", exc
+        )
+    try:
+        from .finance_eufund_bulk import ensure_long_term_perf_backfill_async
+
+        ensure_long_term_perf_backfill_async(db_path)
+    except (OSError, RuntimeError) as exc:
+        logging.getLogger("uvicorn.error").warning(
+            "finance_screener.long_term_perf_backfill_trigger_failed err=%s", exc
         )
     return False
 

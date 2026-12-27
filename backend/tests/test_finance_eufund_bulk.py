@@ -195,3 +195,67 @@ def test_fetch_eodhd_account_usage_signature_matches_eufund_bulk_call() -> None:
     sig = inspect.signature(fetch_eodhd_account_usage)
     assert "force" in sig.parameters
     assert "force_refresh" not in sig.parameters
+
+
+def test_backfill_long_term_perf_fast_populates_existing_etf_snapshots(tmp_path: Path) -> None:
+    """Régression : les ETFs déjà présents dans `finance_screener_snapshots` avec des barres EOD locales
+    mais des colonnes 3A/5A/10A/Sharpe à NULL sont enrichis à 0 crédit par `backfill_long_term_perf_fast`."""
+    from app.finance_eufund_bulk import backfill_long_term_perf_fast
+    from app.finance_warehouse import _connect, init_warehouse, upsert_eod_bars
+
+    db_path = tmp_path / "wh_etf.db"
+    init_warehouse(db_path)
+
+    # Créer 11 ans de barres mensuelles pour un ETF CW8.PA (+10%/an composé)
+    bars = []
+    start = datetime.date(2015, 12, 1)
+    for m in range(133):  # ~11 ans
+        y = start.year + (start.month - 1 + m) // 12
+        mo = ((start.month - 1 + m) % 12) + 1
+        px = 100.0 * (1.10 ** (m / 12.0)) * (1.02 if m % 2 == 0 else 0.98)
+        bars.append(
+            {
+                "date": f"{y:04d}-{mo:02d}-15",
+                "open": px,
+                "high": px,
+                "low": px,
+                "close": px,
+                "adjusted_close": px,
+                "volume": 1000,
+            }
+        )
+    upsert_eod_bars(db_path, "CW8.PA", bars, source="eodhd")
+
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO finance_screener_snapshots (
+                symbol, eod_ticker, yahoo_symbol, asset_type, name, exchange, currency,
+                bars_count, change_1y_pct, computed_at
+            ) VALUES (?, ?, ?, 'etf', 'Amundi MSCI World', 'PA', 'EUR', ?, 10.0, '2026-12-27T00:00:00Z')
+            """,
+            ("CW8.PA", "CW8.PA", "CW8.PA", len(bars)),
+        )
+
+    n_updated = backfill_long_term_perf_fast(db_path)
+    assert n_updated == 1
+
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT change_3y_pct, change_5y_pct, change_10y_pct, cagr_5y_pct, cagr_10y_pct,
+                   volatility_5y_pct, max_drawdown_5y_pct, sharpe_5y
+            FROM finance_screener_snapshots WHERE symbol = 'CW8.PA'
+            """
+        ).fetchone()
+    assert row is not None
+    assert row["change_3y_pct"] is not None and row["change_3y_pct"] > 25.0
+    assert row["change_5y_pct"] is not None and row["change_5y_pct"] > 50.0
+    assert row["change_10y_pct"] is not None and row["change_10y_pct"] > 140.0
+    assert row["cagr_5y_pct"] is not None and 9.0 <= row["cagr_5y_pct"] <= 11.0
+    assert row["cagr_10y_pct"] is not None and 9.0 <= row["cagr_10y_pct"] <= 11.0
+    assert row["volatility_5y_pct"] is not None
+    assert row["sharpe_5y"] is not None
+
+    # Idempotence : un second appel ne retraite pas l'ETF déjà peuplé
+    assert backfill_long_term_perf_fast(db_path) == 0

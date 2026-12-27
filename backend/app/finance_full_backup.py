@@ -267,8 +267,10 @@ def _collect_user_pg_tables(sessions: Any, user_id: str) -> dict[str, list[dict[
                     "moat_rating": mt.moat_rating,
                     "moat_score": mt.moat_score,
                     "pillars": mt.pillars,
-                    "analysis_markdown": mt.analysis_markdown,
-                    "model": mt.model,
+                    "strengths": mt.strengths,
+                    "weaknesses": mt.weaknesses,
+                    "quantitative_signals": mt.quantitative_signals,
+                    "summary_markdown": mt.summary_markdown,
                     "created_at": mt.created_at.isoformat() if mt.created_at else None,
                 }
             )
@@ -278,9 +280,9 @@ def _collect_user_pg_tables(sessions: Any, user_id: str) -> dict[str, list[dict[
                     "id": nw.id,
                     "symbol": nw.symbol,
                     "company_name": nw.company_name,
-                    "query": nw.query,
+                    "search_query": nw.search_query,
                     "summary_markdown": nw.summary_markdown,
-                    "sources": nw.sources,
+                    "articles": nw.articles,
                     "created_at": nw.created_at.isoformat() if nw.created_at else None,
                 }
             )
@@ -308,9 +310,12 @@ def _collect_user_pg_tables(sessions: Any, user_id: str) -> dict[str, list[dict[
                     "id": sd.id,
                     "symbol": sd.symbol,
                     "company_name": sd.company_name,
-                    "title": sd.title,
-                    "style_id": sd.style_id,
                     "slide_count": sd.slide_count,
+                    "style_preset": sd.style_preset,
+                    "include_web_search": bool(sd.include_web_search),
+                    "status": sd.status,
+                    "text_model": sd.text_model,
+                    "image_model": sd.image_model,
                     "data_snapshot_json": sd.data_snapshot_json,
                     "slides_json": sd.slides_json,
                     "created_at": sd.created_at.isoformat() if sd.created_at else None,
@@ -889,10 +894,16 @@ def _restore_pg_user_tables(
                         symbol=str(r.get("symbol") or "")[:32],
                         company_name=str(r.get("company_name") or "")[:200],
                         moat_rating=str(r.get("moat_rating") or "none")[:32],
-                        moat_score=r.get("moat_score"),
-                        pillars=r.get("pillars"),
-                        analysis_markdown=str(r.get("analysis_markdown") or ""),
-                        model=str(r.get("model") or "")[:120],
+                        moat_score=int(r.get("moat_score") if r.get("moat_score") is not None else 50),
+                        pillars=r.get("pillars") if isinstance(r.get("pillars"), list) else [],
+                        strengths=r.get("strengths") if isinstance(r.get("strengths"), list) else [],
+                        weaknesses=r.get("weaknesses") if isinstance(r.get("weaknesses"), list) else [],
+                        quantitative_signals=(
+                            r.get("quantitative_signals")
+                            if isinstance(r.get("quantitative_signals"), list)
+                            else []
+                        ),
+                        summary_markdown=str(r.get("summary_markdown") or r.get("analysis_markdown") or ""),
                     )
                 )
                 moat_cnt += 1
@@ -902,19 +913,45 @@ def _restore_pg_user_tables(
             for r in pg_tables.get("finance_stock_news") or []:
                 if not isinstance(r, dict) or not r.get("id") or db.get(FinanceStockNews, str(r["id"])) is not None:
                     continue
+                raw_articles = r.get("articles") if r.get("articles") is not None else r.get("sources")
                 db.add(
                     FinanceStockNews(
                         id=str(r["id"]),
                         user_id=user_id,
                         symbol=str(r.get("symbol") or "")[:32],
                         company_name=str(r.get("company_name") or "")[:200],
-                        query=str(r.get("query") or "")[:300],
+                        search_query=str(r.get("search_query") or r.get("query") or "")[:250],
                         summary_markdown=str(r.get("summary_markdown") or ""),
-                        sources=r.get("sources"),
+                        articles=raw_articles if isinstance(raw_articles, list) else [],
                     )
                 )
                 news_cnt += 1
             restored["stock_news"] = news_cnt
+
+            deck_cnt = 0
+            for r in pg_tables.get("finance_stock_slide_decks") or []:
+                if not isinstance(r, dict) or not r.get("id") or db.get(FinanceStockSlideDeck, str(r["id"])) is not None:
+                    continue
+                db.add(
+                    FinanceStockSlideDeck(
+                        id=str(r["id"]),
+                        user_id=user_id,
+                        symbol=str(r.get("symbol") or "")[:32],
+                        company_name=str(r.get("company_name") or "")[:200],
+                        slide_count=int(r.get("slide_count") or 2),
+                        style_preset=str(r.get("style_preset") or r.get("style_id") or "sketchnote_fun")[:40],
+                        include_web_search=bool(r.get("include_web_search")),
+                        status=str(r.get("status") or "ready")[:24],
+                        text_model=str(r.get("text_model") or "")[:120],
+                        image_model=str(r.get("image_model") or "")[:120],
+                        data_snapshot_json=(
+                            r.get("data_snapshot_json") if isinstance(r.get("data_snapshot_json"), dict) else {}
+                        ),
+                        slides_json=r.get("slides_json") if isinstance(r.get("slides_json"), list) else [],
+                    )
+                )
+                deck_cnt += 1
+            restored["slide_decks"] = deck_cnt
 
             rep_cnt = 0
             allowed_storage = storage_name_remap or {}

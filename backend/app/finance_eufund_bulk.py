@@ -20,6 +20,8 @@ from __future__ import annotations
 import datetime
 import logging
 import math
+import threading
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
@@ -601,3 +603,166 @@ async def run_eufund_bulk_backfill(
     if progress_cb:
         progress_cb(total_steps, total_steps, "Backfill Bulk .EUFUND terminé.")
     return summary
+
+
+_LT_PERF_BACKFILL_LOCK = threading.Lock()
+_LT_PERF_BACKFILL_RUNNING_PATHS: set[str] = set()
+_LT_PERF_BACKFILL_DONE_PATHS: set[str] = set()
+
+
+def backfill_long_term_perf_fast(
+    db_path: Path,
+    *,
+    asset_types: tuple[str, ...] | None = None,
+    limit: int | None = None,
+) -> int:
+    """Calcule localement (0 crédit) les 10 colonnes de perf/risque long terme (3A/5A/10A/20A, CAGR, Sharpe)
+    pour les snapshots Screener (ETFs en priorité, puis Actions) qui ont des barres EOD locales
+    mais n'ont pas encore été peuplés.
+    """
+    if not db_path.exists():
+        return 0
+
+    where_parts = [
+        "bars_count >= 20",
+        "volatility_5y_pct IS NULL",
+        "change_3y_pct IS NULL",
+        "change_5y_pct IS NULL",
+    ]
+    params: list[Any] = []
+    if asset_types:
+        placeholders = ",".join("?" for _ in asset_types)
+        where_parts.append(f"asset_type IN ({placeholders})")
+        params.extend(asset_types)
+    else:
+        where_parts.append("asset_type != 'fund'")
+
+    limit_sql = f" LIMIT {int(limit)}" if (limit is not None and int(limit) > 0) else ""
+    sql = (
+        "SELECT symbol FROM finance_screener_snapshots "
+        f"WHERE {' AND '.join(where_parts)} "
+        "ORDER BY CASE WHEN asset_type = 'etf' THEN 0 ELSE 1 END, bars_count DESC"
+        f"{limit_sql}"
+    )
+
+    with _connect(db_path) as conn:
+        symbols = [str(r[0]) for r in conn.execute(sql, params).fetchall() if r and r[0]]
+
+    if not symbols:
+        return 0
+
+    updated = 0
+    batch: list[tuple[Any, ...]] = []
+
+    def _flush() -> None:
+        nonlocal updated
+        if not batch:
+            return
+        with _connect(db_path) as wconn:
+            wconn.executemany(
+                """
+                UPDATE finance_screener_snapshots
+                SET change_3y_pct = ?,
+                    change_5y_pct = ?,
+                    change_10y_pct = ?,
+                    change_20y_pct = ?,
+                    cagr_5y_pct = ?,
+                    cagr_10y_pct = ?,
+                    volatility_5y_pct = ?,
+                    max_drawdown_5y_pct = ?,
+                    sharpe_5y = ?,
+                    sortino_5y = ?
+                WHERE symbol = ?
+                """,
+                batch,
+            )
+        updated += len(batch)
+        batch.clear()
+        time.sleep(0.002)
+
+    with _connect(db_path) as rconn:
+        for sym in symbols:
+            rows = rconn.execute(
+                "SELECT bar_date, close, adjusted_close FROM finance_eod_bars "
+                "WHERE symbol = ? ORDER BY bar_date ASC",
+                (sym,),
+            ).fetchall()
+            if len(rows) < 20:
+                continue
+            bars = [
+                {"date": r[0], "close": r[1], "adjusted_close": r[2]}
+                for r in rows
+            ]
+            lt = compute_long_term_perf_and_risk(bars)
+            if all(v is None for v in lt.values()):
+                continue
+            batch.append(
+                (
+                    lt["change_3y_pct"],
+                    lt["change_5y_pct"],
+                    lt["change_10y_pct"],
+                    lt["change_20y_pct"],
+                    lt["cagr_5y_pct"],
+                    lt["cagr_10y_pct"],
+                    lt["volatility_5y_pct"],
+                    lt["max_drawdown_5y_pct"],
+                    lt["sharpe_5y"],
+                    lt["sortino_5y"],
+                    sym,
+                )
+            )
+            if len(batch) >= 100:
+                _flush()
+
+    _flush()
+    return updated
+
+
+def ensure_long_term_perf_backfill_async(db_path: Path) -> bool:
+    """Lance en arrière-plan non-bloquant le backfill local des perfs 3A–20A & Sharpe (ETFs puis Actions)."""
+    if not db_path.exists():
+        return False
+    key = str(db_path.resolve())
+    with _LT_PERF_BACKFILL_LOCK:
+        if key in _LT_PERF_BACKFILL_RUNNING_PATHS or key in _LT_PERF_BACKFILL_DONE_PATHS:
+            return False
+
+    try:
+        with _connect(db_path) as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM finance_screener_snapshots
+                WHERE bars_count >= 20
+                  AND asset_type != 'fund'
+                  AND volatility_5y_pct IS NULL
+                  AND change_3y_pct IS NULL
+                  AND change_5y_pct IS NULL
+                LIMIT 1
+                """
+            ).fetchone()
+            if not row:
+                with _LT_PERF_BACKFILL_LOCK:
+                    _LT_PERF_BACKFILL_DONE_PATHS.add(key)
+                return False
+    except Exception:
+        return False
+
+    with _LT_PERF_BACKFILL_LOCK:
+        if key in _LT_PERF_BACKFILL_RUNNING_PATHS or key in _LT_PERF_BACKFILL_DONE_PATHS:
+            return False
+        _LT_PERF_BACKFILL_RUNNING_PATHS.add(key)
+
+    def _worker() -> None:
+        try:
+            n = backfill_long_term_perf_fast(db_path)
+            _logger.info("Backfill perfs long terme (ETFs/Actions) terminé : %d titres mis à jour.", n)
+        except Exception as exc:
+            _logger.warning("Erreur backfill perfs long terme : %s", exc)
+        finally:
+            with _LT_PERF_BACKFILL_LOCK:
+                _LT_PERF_BACKFILL_RUNNING_PATHS.discard(key)
+                _LT_PERF_BACKFILL_DONE_PATHS.add(key)
+
+    t = threading.Thread(target=_worker, name="clair-screener-lt-perf-backfill", daemon=True)
+    t.start()
+    return True

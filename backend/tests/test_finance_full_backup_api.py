@@ -14,7 +14,15 @@ from app.deps import current_user, get_settings, require_admin
 from app.finance_portfolio import add_portfolio_holding, create_user_portfolio
 from app.finance_warehouse import init_warehouse, warehouse_db_path
 from app.main import create_app
-from app.models import Base, FinanceCustomIndicator, FinanceQuarterlyReport, User
+from app.models import (
+    Base,
+    FinanceCustomIndicator,
+    FinanceQuarterlyReport,
+    FinanceStockMoat,
+    FinanceStockNews,
+    FinanceStockSlideDeck,
+    User,
+)
 from app.offline_mode import set_offline_mode
 
 
@@ -71,6 +79,48 @@ def test_full_backup_zip_roundtrip_offline_bola_and_integrity(tmp_path: Path) ->
                 summary_markdown="Solide trimestre",
             )
         )
+        db.add(
+            FinanceStockMoat(
+                id="moat-1",
+                user_id="u1",
+                symbol="AI.PA",
+                company_name="Air Liquide",
+                moat_rating="wide",
+                moat_score=82,
+                pillars=[{"name": "Effet de réseau", "score": 85}],
+                strengths=["Contrats longs gaz industriels"],
+                weaknesses=["Intensité capitalistique"],
+                quantitative_signals=[{"metric": "ROIC", "value": 12.5}],
+                summary_markdown="Large avantage concurrentiel.",
+            )
+        )
+        db.add(
+            FinanceStockNews(
+                id="news-1",
+                user_id="u1",
+                symbol="AI.PA",
+                company_name="Air Liquide",
+                search_query="Air Liquide résultats 2026",
+                summary_markdown="Synthèse actualités.",
+                articles=[{"title": "Résultats solides", "url": "https://example.com"}],
+            )
+        )
+        db.add(
+            FinanceStockSlideDeck(
+                id="deck-1",
+                user_id="u1",
+                symbol="AI.PA",
+                company_name="Air Liquide",
+                slide_count=2,
+                style_preset="sketchnote_fun",
+                include_web_search=False,
+                status="ready",
+                text_model="google/gemini-helium",
+                image_model="ideogram-4-5",
+                data_snapshot_json={"price": 182.0},
+                slides_json=[{"title": "Slide 1"}],
+            )
+        )
         db.commit()
 
     p1 = create_user_portfolio(db_path, "u1", name="PEA Alice", account_type="pea", cash_balance=400.0)
@@ -107,6 +157,9 @@ def test_full_backup_zip_roundtrip_offline_bola_and_integrity(tmp_path: Path) ->
         assert body["counts"]["portfolios"] == 1
         assert body["counts"]["custom_indicators"] == 1
         assert body["counts"]["quarterly_reports"] == 1
+        assert body["counts"]["moats"] == 1
+        assert body["counts"]["stock_news"] == 1
+        assert body["counts"]["slide_decks"] == 1
 
         # 2. Export ZIP complet avec préférences navigateur
         exp = client.post(

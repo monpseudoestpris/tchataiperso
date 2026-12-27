@@ -1433,7 +1433,7 @@ export function FinanceScreenerPanel({
                   className={`${styles.tfBtn} ${assetType === typeVal ? styles.tfBtnActive : ""}`}
                   onClick={() => {
                     setAssetType(typeVal);
-                    if (typeVal === "fund" && columnGroup !== "custom") {
+                    if ((typeVal === "fund" || typeVal === "etf") && columnGroup !== "custom") {
                       setColumnGroup("long_term");
                       setSortBy("sharpe_5y");
                       setSortDir("desc");
