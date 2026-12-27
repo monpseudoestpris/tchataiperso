@@ -10,6 +10,7 @@ import {
   Maximize2,
   Minimize2,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   Upload,
@@ -39,8 +40,10 @@ import {
   lookupBookReviews,
   probeBookCoverage,
   recordBookQuizResult,
+  refreshBookSheetWeb,
   refreshBookSources,
   regenerateBookComicPage,
+  regenerateBookPurpose,
   regenerateBookRevision,
   regenerateBookSummary,
   removeBookWishlistItem,
@@ -72,6 +75,7 @@ import {
   BookCharactersPlacesTab,
   BookFrenchStudiesTab,
   BookPlotsCritiquesTab,
+  BookPurposeTab,
   BookSummaryTab,
 } from "./book-sheets-content-tabs";
 import { BookDiscoverTab } from "./book-sheets-discover-tab";
@@ -83,6 +87,7 @@ import styles from "./book-sheets-modal.module.css";
 
 export type BookSheetTabId =
   | "sources"
+  | "purpose"
   | "summary"
   | "comic"
   | "characters_places"
@@ -136,6 +141,8 @@ export function BookSheetsModal({
   const [probeResult, setProbeResult] = useState<BookProbeResult | null>(null);
   const [generating, setGenerating] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [refreshingWeb, setRefreshingWeb] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -877,6 +884,39 @@ export function BookSheetsModal({
                         </button>
                       ))}
                     </div>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      disabled={offline || refreshingWeb || regenerating}
+                      title={
+                        offline
+                          ? "Indisponible en mode hors-ligne"
+                          : "Relancer SearXNG pour intégrer les nouvelles infos (livre récent) sans perdre tes notes ni SM-2"
+                      }
+                      onClick={async () => {
+                        setRefreshingWeb(true);
+                        setErrorMsg(null);
+                        setRefreshNotice(null);
+                        try {
+                          const res = await refreshBookSheetWeb(activeSheet.id);
+                          syncSummaryInList(res.sheet);
+                          setRefreshNotice(
+                            res.added_sources_count > 0
+                              ? `Fiche mise à jour via SearXNG (+${res.added_sources_count} nouvelle(s) source(s)).`
+                              : "Fiche actualisée via SearXNG (sources déjà à jour).",
+                          );
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error ? err.message : "Erreur lors de la mise à jour SearXNG.",
+                          );
+                        } finally {
+                          setRefreshingWeb(false);
+                        }
+                      }}
+                    >
+                      <RefreshCw size={14} />
+                      {refreshingWeb ? "Mise à jour…" : "Mettre à jour (SearXNG)"}
+                    </button>
                     <button type="button" className={styles.iconBtn} onClick={handleExportMarkdown}>
                       <Download size={14} />
                       Export .md
@@ -901,6 +941,7 @@ export function BookSheetsModal({
                           ? "Sources (collecte…)"
                           : `Sources (${activeSheet.sources.length})`,
                       ],
+                      ["purpose", "Intention & Morale"],
                       ["summary", "Résumé"],
                       [
                         "comic",
@@ -930,6 +971,22 @@ export function BookSheetsModal({
               </div>
 
               <div className={styles.scrollArea}>
+                {refreshNotice && (
+                  <div
+                    role="status"
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: 10,
+                      background: "var(--status-ok-bg, rgba(16, 185, 129, 0.12))",
+                      color: "var(--status-ok-ink, #047857)",
+                      fontSize: "0.84rem",
+                      fontWeight: 600,
+                      marginBottom: 10,
+                    }}
+                  >
+                    {refreshNotice}
+                  </div>
+                )}
                 {activeTab === "sources" && (
                   <BookSourcesTab
                     key={`${activeSheet.id}:${activeSheet.sources_dossier?.updated_at ?? "0"}`}
@@ -979,6 +1036,25 @@ export function BookSheetsModal({
                   />
                 )}
 
+                {activeTab === "purpose" && (
+                  <BookPurposeTab
+                    sheet={activeSheet}
+                    offline={offline}
+                    regenerating={regenerating}
+                    onRegeneratePurpose={async (refreshWeb) => {
+                      setErrorMsg(null);
+                      try {
+                        const updated = await regenerateBookPurpose(activeSheet.id, refreshWeb);
+                        syncSummaryInList(updated);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error ? err.message : "Erreur lors de l'analyse intention/morale.",
+                        );
+                      }
+                    }}
+                  />
+                )}
+
                 {activeTab === "summary" && (
                   <BookSummaryTab
                     sheet={activeSheet}
@@ -998,6 +1074,17 @@ export function BookSheetsModal({
                         setErrorMsg(err instanceof Error ? err.message : "Erreur de régénération du résumé.");
                       } finally {
                         setRegenerating(false);
+                      }
+                    }}
+                    onRegeneratePurpose={async (refreshWeb) => {
+                      setErrorMsg(null);
+                      try {
+                        const updated = await regenerateBookPurpose(activeSheet.id, refreshWeb);
+                        syncSummaryInList(updated);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error ? err.message : "Erreur lors de l'analyse intention/morale.",
+                        );
                       }
                     }}
                   />

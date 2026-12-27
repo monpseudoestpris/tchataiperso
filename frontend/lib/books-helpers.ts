@@ -115,9 +115,58 @@ export function sortFlashcardsForReview(
   });
 }
 
+export function formatEpistemicTag(basis: string, sourceRef?: string): string {
+  const ref = (sourceRef || "").trim();
+  if (basis === "sourced") {
+    return ref ? `[Sourcé : ${ref}]` : "[Sourcé]";
+  }
+  if (basis === "mixed") {
+    return ref ? `[Sourcé + Interprété : ${ref}]` : "[Sourcé + Interprété]";
+  }
+  return "[Interprété]";
+}
+
 export function buildBookSheetMarkdownExport(sheet: BookSheetDetail): string {
   const lines: string[] = [];
   lines.push(`# ${sheet.title}`);
+  const purpose = sheet.purpose_and_takeaways;
+  if (
+    purpose &&
+    (purpose.why_author_wrote?.text ||
+      purpose.moral_and_message?.text ||
+      purpose.what_it_brings?.text ||
+      (purpose.key_takeaways && purpose.key_takeaways.length > 0))
+  ) {
+    lines.push("");
+    lines.push("## Pourquoi ce livre ? Intention, morale & essentiel à retenir");
+    if (purpose.why_author_wrote?.text) {
+      lines.push(
+        `- **Intention de l'auteur** ${formatEpistemicTag(purpose.why_author_wrote.basis, purpose.why_author_wrote.source_ref)} : ${purpose.why_author_wrote.text}`,
+      );
+    }
+    if (purpose.moral_and_message?.text) {
+      lines.push(
+        `- **Morale & message** ${formatEpistemicTag(purpose.moral_and_message.basis, purpose.moral_and_message.source_ref)} : ${purpose.moral_and_message.text}`,
+      );
+    }
+    if (purpose.what_it_brings?.text) {
+      lines.push(
+        `- **Ce qu'apporte ce livre** ${formatEpistemicTag(purpose.what_it_brings.basis, purpose.what_it_brings.source_ref)} : ${purpose.what_it_brings.text}`,
+      );
+    }
+    if (purpose.key_takeaways?.length) {
+      lines.push("");
+      lines.push("### Essentiel à retenir");
+      for (const item of purpose.key_takeaways) {
+        const heading = item.title ? `**${item.title}** — ` : "";
+        lines.push(`- ${heading}${item.point} ${formatEpistemicTag(item.basis, item.source_ref)}`);
+      }
+    }
+    if (purpose.sources_honesty_note) {
+      lines.push("");
+      lines.push(`> *Note sources : ${purpose.sources_honesty_note}*`);
+    }
+  }
   const meta = [
     sheet.author && `**Auteur** : ${sheet.author}`,
     sheet.publication_year && `**Parution** : ${sheet.publication_year}`,

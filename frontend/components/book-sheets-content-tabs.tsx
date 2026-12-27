@@ -3,16 +3,238 @@
 import { useState } from "react";
 import { BookOpen, ExternalLink, GraduationCap, MapPin, RefreshCw, Sparkles, Users } from "lucide-react";
 
-import type { BookSheetDetail, BookSummaryMode } from "@/lib/books-api";
+import type {
+  BookEpistemicBasis,
+  BookSheetDetail,
+  BookSummaryMode,
+} from "@/lib/books-api";
 import { studyLevelLabel } from "@/lib/books-helpers";
 
 import styles from "./book-sheets-modal.module.css";
+
+function renderEpistemicBadge(basis: BookEpistemicBasis, sourceRef?: string) {
+  const label =
+    basis === "sourced"
+      ? "Sourcé"
+      : basis === "mixed"
+        ? "Sourcé + Interprété"
+        : "Interprété";
+  const badgeStyle =
+    basis === "sourced"
+      ? {
+          background: "var(--status-ok-bg, rgba(16, 185, 129, 0.14))",
+          color: "var(--status-ok-ink, #047857)",
+          borderColor: "var(--status-ok-border, rgba(16, 185, 129, 0.35))",
+        }
+      : basis === "mixed"
+        ? {
+            background: "var(--accent-soft-bg, rgba(124, 58, 237, 0.12))",
+            color: "var(--accent-primary, #6d28d9)",
+          }
+        : {
+            background: "var(--bg-subtle, rgba(148, 163, 184, 0.14))",
+            color: "var(--ink-secondary, #475569)",
+          };
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      <span className={styles.badge} style={badgeStyle}>
+        {label}
+      </span>
+      {sourceRef && basis !== "interpreted" && (
+        <span style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>
+          Source : {sourceRef}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function renderParagraphs(text: string) {
+  const parts = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) {
+    return <p className={styles.prose} style={{ margin: 0 }}>{text}</p>;
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {parts.map((para, idx) => (
+        <p key={idx} className={styles.prose} style={{ margin: 0 }}>
+          {para}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+export interface BookPurposeTabProps {
+  sheet: BookSheetDetail;
+  offline: boolean;
+  regenerating: boolean;
+  onRegeneratePurpose: (refreshWeb: boolean) => Promise<void>;
+}
+
+export function BookPurposeTab({
+  sheet,
+  offline,
+  regenerating,
+  onRegeneratePurpose,
+}: BookPurposeTabProps) {
+  const [refreshWeb, setRefreshWeb] = useState<boolean>(false);
+  const [purposeBusy, setPurposeBusy] = useState<boolean>(false);
+  const purpose = sheet.purpose_and_takeaways ?? sheet.critiques?.purpose_and_takeaways ?? null;
+  const hasPurpose = Boolean(
+    purpose &&
+      (purpose.why_author_wrote?.text ||
+        purpose.moral_and_message?.text ||
+        purpose.what_it_brings?.text ||
+        (purpose.key_takeaways && purpose.key_takeaways.length > 0)),
+  );
+
+  return (
+    <>
+      <div className={styles.card}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <h3 className={styles.cardTitle}>
+            <Sparkles size={17} />
+            Pourquoi ce livre ? Intention, morale &amp; essentiel à retenir
+            {purpose?.verified_by === "gemini-decision-2" && (
+              <span className={styles.badge} title="Statuts Sourcé / Interprété arbitrés par Google Gemini Decision 2">
+                Vérifié · Decision 2
+              </span>
+            )}
+          </h3>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.78rem", color: "var(--ink-secondary)" }}>
+              <input
+                type="checkbox"
+                checked={refreshWeb}
+                onChange={(e) => setRefreshWeb(e.target.checked)}
+              />
+              Relancer SearXNG
+            </label>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              disabled={offline || purposeBusy || regenerating}
+              title={
+                offline
+                  ? "Indisponible en mode hors-ligne"
+                  : "Générer ou approfondir l'intention, la morale et les points essentiels"
+              }
+              onClick={async () => {
+                setPurposeBusy(true);
+                try {
+                  await onRegeneratePurpose(refreshWeb);
+                } finally {
+                  setPurposeBusy(false);
+                }
+              }}
+            >
+              <RefreshCw size={14} />
+              {purposeBusy ? "Analyse approfondie…" : hasPurpose ? "Approfondir / Actualiser" : "Générer cette partie"}
+            </button>
+          </div>
+        </div>
+        {purpose?.sources_honesty_note && (
+          <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--ink-secondary)", fontStyle: "italic" }}>
+            Transparence sources : {purpose.sources_honesty_note}
+          </p>
+        )}
+      </div>
+
+      {hasPurpose && purpose ? (
+        <>
+          {purpose.why_author_wrote?.text && (
+            <article className={styles.card}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <h4 className={styles.cardTitle} style={{ margin: 0 }}>
+                  Pourquoi l&apos;auteur a écrit ce livre
+                </h4>
+                {renderEpistemicBadge(purpose.why_author_wrote.basis, purpose.why_author_wrote.source_ref)}
+              </div>
+              {renderParagraphs(purpose.why_author_wrote.text)}
+            </article>
+          )}
+
+          {purpose.moral_and_message?.text && (
+            <article className={styles.card}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <h4 className={styles.cardTitle} style={{ margin: 0 }}>
+                  Morale, thèse &amp; message du livre
+                </h4>
+                {renderEpistemicBadge(purpose.moral_and_message.basis, purpose.moral_and_message.source_ref)}
+              </div>
+              {renderParagraphs(purpose.moral_and_message.text)}
+            </article>
+          )}
+
+          {purpose.what_it_brings?.text && (
+            <article className={styles.card}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <h4 className={styles.cardTitle} style={{ margin: 0 }}>
+                  Ce qu&apos;apporte ce livre au lecteur
+                </h4>
+                {renderEpistemicBadge(purpose.what_it_brings.basis, purpose.what_it_brings.source_ref)}
+              </div>
+              {renderParagraphs(purpose.what_it_brings.text)}
+            </article>
+          )}
+
+          {purpose.key_takeaways && purpose.key_takeaways.length > 0 && (
+            <section className={styles.card} aria-label="Points essentiels à retenir">
+              <h4 className={styles.cardTitle} style={{ margin: 0 }}>
+                Ce qu&apos;il faut en retenir d&apos;important ({purpose.key_takeaways.length} points clés)
+              </h4>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {purpose.key_takeaways.map((item, idx) => (
+                  <div
+                    key={`kt-full-${idx}`}
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      border: "1px solid var(--border-subtle)",
+                      background: "var(--bg-subtle, rgba(148, 163, 184, 0.05))",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: "0.92rem" }}>
+                        {idx + 1}. {item.title || `Point essentiel ${idx + 1}`}
+                      </strong>
+                      {renderEpistemicBadge(item.basis, item.source_ref)}
+                    </div>
+                    <p className={styles.prose} style={{ margin: 0 }}>
+                      {item.point}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      ) : (
+        <div className={styles.card}>
+          <p className={styles.prose} style={{ margin: 0, color: "var(--ink-secondary)" }}>
+            Cette fiche n&apos;a pas encore d&apos;analyse approfondie « Intention, morale &amp; essentiel ». Clique sur{" "}
+            <strong>Générer cette partie</strong> ci-dessus pour l&apos;analyser en détail à partir des sources disponibles
+            (avec arbitrage <strong>Sourcé / Interprété</strong> par Gemini Decision 2).
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
 
 export interface BookSummaryTabProps {
   sheet: BookSheetDetail;
   offline: boolean;
   regenerating: boolean;
   onRegenerateSummary: (mode: BookSummaryMode, pages: number, refreshWeb: boolean) => Promise<void>;
+  onRegeneratePurpose?: (refreshWeb: boolean) => Promise<void>;
 }
 
 export function BookSummaryTab({
@@ -20,10 +242,20 @@ export function BookSummaryTab({
   offline,
   regenerating,
   onRegenerateSummary,
+  onRegeneratePurpose,
 }: BookSummaryTabProps) {
   const [targetMode, setTargetMode] = useState<BookSummaryMode>(sheet.summary_mode);
   const [targetPages, setTargetPages] = useState<number>(sheet.summary_pages || 3);
   const [refreshWeb, setRefreshWeb] = useState<boolean>(false);
+  const [purposeBusy, setPurposeBusy] = useState<boolean>(false);
+  const purpose = sheet.purpose_and_takeaways ?? sheet.critiques?.purpose_and_takeaways ?? null;
+  const hasPurpose = Boolean(
+    purpose &&
+      (purpose.why_author_wrote?.text ||
+        purpose.moral_and_message?.text ||
+        purpose.what_it_brings?.text ||
+        (purpose.key_takeaways && purpose.key_takeaways.length > 0)),
+  );
 
   return (
     <>
@@ -84,6 +316,107 @@ export function BookSummaryTab({
         </div>
         {sheet.summary.overview && <p className={styles.prose}>{sheet.summary.overview}</p>}
       </div>
+
+      <section className={styles.card} aria-label="Intention de l'auteur, morale et essentiel à retenir">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <h3 className={styles.cardTitle}>
+            <Sparkles size={16} />
+            Pourquoi ce livre ? Intention, morale &amp; essentiel à retenir
+            {purpose?.verified_by === "gemini-decision-2" && (
+              <span className={styles.badge} title="Statuts Sourcé / Interprété arbitrés par Google Gemini Decision 2">
+                Vérifié · Decision 2
+              </span>
+            )}
+          </h3>
+          {onRegeneratePurpose && (
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={offline || purposeBusy || regenerating}
+              title={
+                offline
+                  ? "Indisponible en mode hors-ligne"
+                  : "Générer ou actualiser l'intention, la morale et les points clés à partir des sources"
+              }
+              onClick={async () => {
+                setPurposeBusy(true);
+                try {
+                  await onRegeneratePurpose(refreshWeb);
+                } finally {
+                  setPurposeBusy(false);
+                }
+              }}
+            >
+              <RefreshCw size={13} />
+              {purposeBusy ? "Analyse…" : hasPurpose ? "Actualiser cette partie" : "Générer cette partie"}
+            </button>
+          )}
+        </div>
+
+        {hasPurpose && purpose ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {purpose.why_author_wrote?.text && (
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                  <strong style={{ fontSize: "0.88rem" }}>Pourquoi l&apos;auteur a écrit ce livre</strong>
+                  {renderEpistemicBadge(purpose.why_author_wrote.basis, purpose.why_author_wrote.source_ref)}
+                </div>
+                <p className={styles.prose} style={{ margin: 0 }}>{purpose.why_author_wrote.text}</p>
+              </div>
+            )}
+
+            {purpose.moral_and_message?.text && (
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                  <strong style={{ fontSize: "0.88rem" }}>Morale &amp; message du livre</strong>
+                  {renderEpistemicBadge(purpose.moral_and_message.basis, purpose.moral_and_message.source_ref)}
+                </div>
+                <p className={styles.prose} style={{ margin: 0 }}>{purpose.moral_and_message.text}</p>
+              </div>
+            )}
+
+            {purpose.what_it_brings?.text && (
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                  <strong style={{ fontSize: "0.88rem" }}>Ce qu&apos;apporte ce livre</strong>
+                  {renderEpistemicBadge(purpose.what_it_brings.basis, purpose.what_it_brings.source_ref)}
+                </div>
+                <p className={styles.prose} style={{ margin: 0 }}>{purpose.what_it_brings.text}</p>
+              </div>
+            )}
+
+            {purpose.key_takeaways && purpose.key_takeaways.length > 0 && (
+              <div>
+                <strong style={{ fontSize: "0.88rem", display: "block", marginBottom: 6 }}>
+                  Ce qu&apos;il faut en retenir d&apos;important
+                </strong>
+                <ul className={styles.list}>
+                  {purpose.key_takeaways.map((item, idx) => (
+                    <li key={`kt-${idx}`} style={{ marginBottom: 8 }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        {item.title && <strong style={{ fontSize: "0.88rem" }}>{item.title}</strong>}
+                        <span>{item.point}</span>
+                        {renderEpistemicBadge(item.basis, item.source_ref)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {purpose.sources_honesty_note && (
+              <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--ink-secondary)", fontStyle: "italic" }}>
+                Transparence sources : {purpose.sources_honesty_note}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className={styles.prose} style={{ margin: 0, color: "var(--ink-secondary)" }}>
+            Cette fiche a été créée avant l&apos;ajout de la section « Intention, morale &amp; essentiel ». Clique sur{" "}
+            <strong>Générer cette partie</strong> pour l&apos;analyser à partir des sources disponibles (avec distinction Sourcé / Interprété).
+          </p>
+        )}
+      </section>
 
       {sheet.summary.mode === "chapters" && sheet.summary.chapters.length > 0 ? (
         sheet.summary.chapters.map((chapter, idx) => {

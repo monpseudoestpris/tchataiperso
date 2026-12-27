@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .book_models import BookFlashcard, BookSheet, BookTasteProfile
+from .book_purpose_grounding import normalize_purpose_and_takeaways
 from .models import now
 from .srs import apply_sm2
 
@@ -95,6 +96,8 @@ def sheet_to_summary_dict(sheet: BookSheet, ref: datetime | None = None) -> dict
 def sheet_to_detail_dict(sheet: BookSheet, ref: datetime | None = None) -> dict[str, Any]:
     ref_ts = ref or now()
     base = sheet_to_summary_dict(sheet, ref=ref_ts)
+    critiques_raw = sheet.critiques_json if isinstance(sheet.critiques_json, dict) else {}
+    raw_purpose = critiques_raw.get("purpose_and_takeaways")
     base.update(
         {
             "summary": sheet.summary_json or {},
@@ -103,7 +106,12 @@ def sheet_to_detail_dict(sheet: BookSheet, ref: datetime | None = None) -> dict[
             "characters": sheet.characters_json or [],
             "places": sheet.places_json or [],
             "plots": sheet.plots_json or {},
-            "critiques": sheet.critiques_json or {},
+            "critiques": critiques_raw,
+            "purpose_and_takeaways": (
+                normalize_purpose_and_takeaways(raw_purpose)
+                if isinstance(raw_purpose, dict)
+                else None
+            ),
             "french_studies": sheet.french_studies_json or {},
             "quiz": sheet.quiz_json or [],
             "sources": sheet.sources_json or [],
@@ -112,6 +120,43 @@ def sheet_to_detail_dict(sheet: BookSheet, ref: datetime | None = None) -> dict[
         }
     )
     return base
+
+
+def update_book_sheet_purpose(
+    db: Session,
+    sheet: BookSheet,
+    purpose: dict[str, Any],
+    *,
+    merged_sources: list[dict[str, Any]] | None = None,
+) -> BookSheet:
+    critiques = dict(sheet.critiques_json) if isinstance(sheet.critiques_json, dict) else {}
+    critiques["purpose_and_takeaways"] = normalize_purpose_and_takeaways(purpose)
+    sheet.critiques_json = critiques
+    if merged_sources is not None:
+        sheet.sources_json = merged_sources
+    sheet.updated_at = now()
+    db.commit()
+    db.refresh(sheet)
+    return sheet
+
+
+def refresh_book_sheet_web_data(
+    db: Session,
+    sheet: BookSheet,
+    *,
+    merged_sources: list[dict[str, Any]],
+    critiques: dict[str, Any],
+    french_studies: dict[str, Any],
+) -> BookSheet:
+    """Met à jour sources, critiques (dont purpose_and_takeaways) et études sans toucher aux notes/résumé/SM-2."""
+    sheet.sources_json = merged_sources
+    sheet.critiques_json = critiques
+    if french_studies:
+        sheet.french_studies_json = french_studies
+    sheet.updated_at = now()
+    db.commit()
+    db.refresh(sheet)
+    return sheet
 
 
 def list_book_sheets(db: Session, user_id: str) -> list[BookSheet]:

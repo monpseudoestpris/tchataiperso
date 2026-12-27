@@ -40,9 +40,12 @@ from ..book_generator import (
     generate_book_recommendations,
     generate_book_reviews_digest,
     generate_book_sheet_content,
+    refresh_book_web_analysis,
+    regenerate_book_purpose,
     regenerate_book_revision,
     regenerate_book_summary,
 )
+from ..book_purpose_grounding import merge_unique_book_sources
 from ..book_probe import get_cached_probe, probe_book_coverage
 from ..book_research import (
     format_sources_context,
@@ -66,6 +69,7 @@ from ..book_store import (
     list_book_sheets,
     list_highly_rated_books,
     record_quiz_result,
+    refresh_book_sheet_web_data,
     remove_wishlist_item,
     review_book_flashcard,
     save_last_recommendations,
@@ -76,6 +80,7 @@ from ..book_store import (
     update_book_flashcard,
     update_book_revision,
     update_book_sheet_meta,
+    update_book_sheet_purpose,
     update_book_sources_dossier,
     update_book_summary,
     update_taste_profile,
@@ -119,6 +124,10 @@ class UpdateBookSheetRequest(BaseModel):
 class RegenerateSummaryRequest(BaseModel):
     summary_mode: Literal["pages", "chapters"] = "pages"
     summary_pages: int = Field(default=3, ge=1, le=15)
+    refresh_web: bool = False
+
+
+class RegeneratePurposeRequest(BaseModel):
     refresh_web: bool = False
 
 
@@ -1001,6 +1010,103 @@ def export_book_comic_pdf_route(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.post("/{sheet_id}/regenerate-purpose")
+async def regenerate_purpose_route(
+    sheet_id: str,
+    body: RegeneratePurposeRequest | None = None,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Génère ou met à jour la section « Intention, morale, apports & essentiel » arbitrée par Decision 2."""
+    assert_online_provider(settings, "la génération de l'intention et de la morale du livre")
+    sheet = get_book_sheet(db, user.id, sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "Fiche de lecture introuvable.")
+
+    merged_sources: list[dict[str, Any]] | None = None
+    refresh_web = bool(body.refresh_web) if body else False
+    try:
+        if refresh_web or not (sheet.sources_json or []):
+            new_sources, ctx = await research_book_on_searxng(
+                settings,
+                title=sheet.title,
+                author=sheet.author,
+                study_level=sheet.study_level,
+                summary_mode=sheet.summary_mode,
+            )
+            merged_sources, _ = merge_unique_book_sources(list(sheet.sources_json or []), new_sources)
+        else:
+            ctx = "\n\n".join(
+                f"{s.get('title', '')} ({s.get('domain', '')}) : {s.get('summary') or s.get('snippet') or ''}"
+                for s in (sheet.sources_json or [])[:15]
+                if isinstance(s, dict)
+            )
+        purpose = await regenerate_book_purpose(
+            settings,
+            title=sheet.title,
+            author=sheet.author,
+            study_level=sheet.study_level,
+            research_context=ctx,
+        )
+    except BookLLMUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+    except ProviderError as exc:
+        raise HTTPException(502, str(exc)) from None
+
+    update_book_sheet_purpose(db, sheet, purpose, merged_sources=merged_sources)
+    _safe_auto_backup(db, user.id, settings, reason="regenerate_purpose")
+    return sheet_to_detail_dict(sheet)
+
+
+@router.post("/{sheet_id}/refresh-web")
+async def refresh_book_sheet_web_route(
+    sheet_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Relance SearXNG pour un livre récent et actualise sources/critiques/intention sans perdre les notes ni SM-2."""
+    assert_online_provider(settings, "la mise à jour SearXNG de la fiche de lecture")
+    sheet = get_book_sheet(db, user.id, sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "Fiche de lecture introuvable.")
+
+    try:
+        new_sources, ctx = await research_book_on_searxng(
+            settings,
+            title=sheet.title,
+            author=sheet.author,
+            study_level=sheet.study_level,
+            summary_mode=sheet.summary_mode,
+        )
+        merged_sources, added_count = merge_unique_book_sources(list(sheet.sources_json or []), new_sources)
+        critiques, french_studies = await refresh_book_web_analysis(
+            settings,
+            title=sheet.title,
+            author=sheet.author,
+            study_level=sheet.study_level,
+            research_context=ctx,
+        )
+    except BookLLMUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+    except ProviderError as exc:
+        raise HTTPException(502, str(exc)) from None
+
+    refresh_book_sheet_web_data(
+        db,
+        sheet,
+        merged_sources=merged_sources,
+        critiques=critiques,
+        french_studies=french_studies,
+    )
+    _safe_auto_backup(db, user.id, settings, reason="refresh_web")
+    return {
+        "sheet": sheet_to_detail_dict(sheet),
+        "added_sources_count": added_count,
+    }
 
 
 @router.post("/{sheet_id}/regenerate-summary")

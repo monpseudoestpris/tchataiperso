@@ -185,12 +185,37 @@ export interface BookPlots {
   central_conflicts: string[];
 }
 
+export type BookEpistemicBasis = "sourced" | "mixed" | "interpreted";
+
+export interface BookEpistemicBlock {
+  text: string;
+  basis: BookEpistemicBasis;
+  source_ref: string;
+}
+
+export interface BookEpistemicTakeaway {
+  title?: string;
+  point: string;
+  basis: BookEpistemicBasis;
+  source_ref: string;
+}
+
+export interface BookPurposeAndTakeaways {
+  why_author_wrote: BookEpistemicBlock;
+  moral_and_message: BookEpistemicBlock;
+  what_it_brings: BookEpistemicBlock;
+  key_takeaways: BookEpistemicTakeaway[];
+  sources_honesty_note: string;
+  verified_by?: "gemini-decision-2" | "generator";
+}
+
 export interface BookCritiques {
   historical_reception: string;
   modern_analysis: string;
   strengths: string[];
   debates_and_limits: string[];
   legacy: string;
+  purpose_and_takeaways?: BookPurposeAndTakeaways | null;
 }
 
 export interface BookEssayTopic {
@@ -277,6 +302,7 @@ export interface BookSheetDetail extends BookSheetSummary {
   places: BookPlace[];
   plots: BookPlots;
   critiques: BookCritiques;
+  purpose_and_takeaways?: BookPurposeAndTakeaways | null;
   french_studies: BookFrenchStudies;
   quiz: BookQuizQuestion[];
   sources: BookSource[];
@@ -795,4 +821,24 @@ export async function downloadBookComicPdf(sheetId: string, bookTitle: string): 
   a.download = `${slug}-bd.pdf`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+
+export async function regenerateBookPurpose(
+  sheetId: string,
+  refreshWeb = false,
+): Promise<BookSheetDetail> {
+  return booksRequest<BookSheetDetail>(`/${encodeURIComponent(sheetId)}/regenerate-purpose`, {
+    method: "POST",
+    body: JSON.stringify({ refresh_web: refreshWeb }),
+  });
+}
+
+export async function refreshBookSheetWeb(
+  sheetId: string,
+): Promise<{ sheet: BookSheetDetail; added_sources_count: number }> {
+  return booksRequest<{ sheet: BookSheetDetail; added_sources_count: number }>(
+    `/${encodeURIComponent(sheetId)}/refresh-web`,
+    { method: "POST" },
+  );
 }

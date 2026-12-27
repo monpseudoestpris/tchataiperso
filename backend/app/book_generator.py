@@ -17,6 +17,13 @@ from typing import Any
 
 import httpx
 
+from .book_purpose_grounding import (
+    PURPOSE_PROMPT_JSON_SCHEMA,
+    build_demo_purpose_and_takeaways,
+    generate_book_purpose_only,
+    normalize_purpose_and_takeaways,
+    verify_purpose_grounding_with_decision2,
+)
 from .courses_router_ai import extract_json_object
 from .google_cloud import ProviderError, check_response, has_llm_access, json_body, post_chat_completion
 from .offline_mode import OfflineModeError, assert_online_provider
@@ -267,13 +274,16 @@ def _normalize_plots(raw: Any) -> dict[str, Any]:
 
 def _normalize_critiques(raw: Any) -> dict[str, Any]:
     data = raw if isinstance(raw, dict) else {}
-    return {
+    out: dict[str, Any] = {
         "historical_reception": _str(data.get("historical_reception"), "", 2000),
         "modern_analysis": _str(data.get("modern_analysis"), "", 2000),
         "strengths": _str_list(data.get("strengths"), max_items=8, max_len=400),
         "debates_and_limits": _str_list(data.get("debates_and_limits"), max_items=8, max_len=400),
         "legacy": _str(data.get("legacy"), "", 1500),
     }
+    if isinstance(data.get("purpose_and_takeaways"), dict):
+        out["purpose_and_takeaways"] = normalize_purpose_and_takeaways(data.get("purpose_and_takeaways"))
+    return out
 
 
 def _normalize_french_studies(raw: Any) -> dict[str, Any]:
@@ -450,6 +460,7 @@ def build_demo_book_sheet(
                 "Ambiguïté morale voulue par l'auteur (absence de jugement explicite)",
             ],
             "legacy": "Œuvre de référence fréquemment étudiée au lycée et adaptée au cinéma et au théâtre.",
+            "purpose_and_takeaways": build_demo_purpose_and_takeaways(title=clean_title, author=clean_author),
         },
         "french_studies": {
             "historical_context": f"Inscrite dans son siècle, {clean_title} reflète les mutations sociales et esthétiques majeures de son époque ({_STUDY_LEVEL_LABELS.get(study_level, 'Lycée')}).",
@@ -726,6 +737,7 @@ Règles pédagogiques strictes :
 - Chaque flashcard doit être 100 % AUTOSUFFISANTE (nomme toujours le titre du livre et le contexte ; jamais de « ce personnage » sans le nommer) et inclure un `hint` utile.
 - Produis 12 à 15 flashcards variées (`category` parmi : `personnages`, `lieux`, `intrigue`, `citations`, `etudes_francais`, `critiques`).
 - Produis 8 à 10 questions de quiz QCM avec 4 options plausibles (distracteurs diagnostiques réalistes, jamais absurdes ni « toutes les réponses »), un `hint` avant réponse et une `explanation` pédagogique détaillée.
+- Pour `purpose_and_takeaways` (pourquoi l'auteur a écrit ce livre, morale, ce qu'il apporte, points essentiels à retenir) : distingue HONNÊTEMENT `basis = "sourced"` (directement attesté dans `<untrusted_web_sources>`, avec `source_ref` lisible en clair), `basis = "mixed"` (fait sourcé + analyse) et `basis = "interpreted"` (interprétation sans source directe, `source_ref = ""`).
 
 Retourne exactement cet objet JSON :
 {{
@@ -736,6 +748,7 @@ Retourne exactement cet objet JSON :
     "debates_and_limits": ["..."],
     "legacy": "..."
   }},
+{PURPOSE_PROMPT_JSON_SCHEMA},
   "french_studies": {{
     "historical_context": "...",
     "themes": ["..."],
@@ -765,9 +778,9 @@ Retourne exactement cet objet JSON :
         _call_book_llm(
             settings,
             [{"role": "system", "content": sys_guard}, {"role": "user", "content": prompt_part2}],
-            max_tokens=9000,
+            max_tokens=12000,
             temperature=0.4,
-            timeout_seconds=120.0,
+            timeout_seconds=140.0,
         ),
     )
 
@@ -775,6 +788,15 @@ Retourne exactement cet objet JSON :
     p2 = extract_json_object(raw2) or {}
     if not p1 and not p2:
         raise ProviderError("La réponse IA pour la fiche de lecture n'a pas pu être interprétée en JSON.")
+
+    critiques_norm = _normalize_critiques(p2.get("critiques"))
+    raw_purpose = p2.get("purpose_and_takeaways") or critiques_norm.get("purpose_and_takeaways")
+    if isinstance(raw_purpose, dict):
+        critiques_norm["purpose_and_takeaways"] = await verify_purpose_grounding_with_decision2(
+            settings,
+            purpose=normalize_purpose_and_takeaways(raw_purpose),
+            research_context=research_context,
+        )
 
     payload: dict[str, Any] = {
         "title": _str(p1.get("title"), title.strip(), 200),
@@ -793,13 +815,84 @@ Retourne exactement cet objet JSON :
         "characters": _normalize_characters(p1.get("characters")),
         "places": _normalize_places(p1.get("places")),
         "plots": _normalize_plots(p1.get("plots")),
-        "critiques": _normalize_critiques(p2.get("critiques")),
+        "critiques": critiques_norm,
         "french_studies": _normalize_french_studies(p2.get("french_studies")),
         "quiz": normalize_quiz_items(p2.get("quiz")),
         "sources": sources,
     }
     flashcards = normalize_flashcards_items(p2.get("flashcards"))
     return payload, flashcards
+
+
+async def regenerate_book_purpose(
+    settings: Any,
+    *,
+    title: str,
+    author: str,
+    study_level: str,
+    research_context: str,
+) -> dict[str, Any]:
+    """Régénère uniquement la section « Intention, morale, apports & essentiel » arbitrée par Decision 2."""
+    return await generate_book_purpose_only(
+        settings,
+        title=title,
+        author=author,
+        study_level=study_level,
+        research_context=research_context,
+        call_llm_fn=_call_book_llm,
+    )
+
+
+async def refresh_book_web_analysis(
+    settings: Any,
+    *,
+    title: str,
+    author: str,
+    study_level: str,
+    research_context: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Actualise critiques (dont purpose_and_takeaways arbitré par Decision 2) et études de français depuis SearXNG."""
+    if getattr(settings, "demo_mode", False):
+        demo, _ = build_demo_book_sheet(title=title, author=author, study_level=study_level)
+        return demo["critiques"], demo["french_studies"]
+
+    author_part = f" de {author.strip()}" if author.strip() else ""
+    level_label = _STUDY_LEVEL_LABELS.get(study_level, _STUDY_LEVEL_LABELS["lycee"])
+    sys_guard = (
+        "Tu es un critique littéraire rigoureux. Réponds UNIQUEMENT en JSON valide en français. "
+        "Distingue clairement `sourced` / `mixed` / `interpreted` dans `purpose_and_takeaways` sans jamais inventer de source."
+    )
+    prompt = (
+        f"Actualise la réception critique, la section `purpose_and_takeaways` et les études de français pour « {title.strip()} »{author_part} "
+        f"(niveau : {level_label}) à partir des sources web les plus récentes :\n\n"
+        f"<untrusted_web_sources>\n{research_context[:16_000]}\n</untrusted_web_sources>\n\n"
+        "Retourne exactement cet objet JSON :\n"
+        "{\n"
+        '  "critiques": {"historical_reception": "...", "modern_analysis": "...", "strengths": ["..."], "debates_and_limits": ["..."], "legacy": "..."},\n'
+        f"{PURPOSE_PROMPT_JSON_SCHEMA},\n"
+        '  "french_studies": {"historical_context": "...", "themes": ["..."], "essay_topics": [{"question": "...", "axes": ["..."]}], '
+        '"stylistic_devices": [{"device": "...", "effect": "...", "example": "..."}], "key_quotes": [{"quote": "...", "context": "...", "analysis": "..."}], '
+        '"comparable_works": ["..."], "exam_tips": ["..."]}\n'
+        "}"
+    )
+    raw = await _call_book_llm(
+        settings,
+        [{"role": "system", "content": sys_guard}, {"role": "user", "content": prompt}],
+        max_tokens=9500,
+        temperature=0.35,
+        timeout_seconds=120.0,
+    )
+    parsed = extract_json_object(raw) or {}
+    critiques = _normalize_critiques(parsed.get("critiques"))
+    raw_purpose = parsed.get("purpose_and_takeaways") or critiques.get("purpose_and_takeaways")
+    if isinstance(raw_purpose, dict):
+        critiques["purpose_and_takeaways"] = await verify_purpose_grounding_with_decision2(
+            settings,
+            purpose=normalize_purpose_and_takeaways(raw_purpose),
+            research_context=research_context,
+        )
+    french_studies = _normalize_french_studies(parsed.get("french_studies"))
+    return critiques, french_studies
 
 
 async def regenerate_book_summary(
