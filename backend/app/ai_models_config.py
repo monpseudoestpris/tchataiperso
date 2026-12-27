@@ -58,11 +58,59 @@ _DEFAULT_TASKS: dict[str, str] = {
 
 _DEFAULT_USD_TO_EUR = 0.92
 
+VALID_REASONING_EFFORTS: tuple[str, ...] = ("auto", "minimal", "low", "medium", "high")
+
+REASONING_EFFORT_OPTIONS: tuple[dict[str, str], ...] = (
+    {"value": "auto", "label": "Auto (moteur)"},
+    {"value": "minimal", "label": "Minimal (ultra-éco)"},
+    {"value": "low", "label": "Faible (rapide)"},
+    {"value": "medium", "label": "Moyen (équilibré)"},
+    {"value": "high", "label": "Élevé (profond)"},
+)
+
+_DEFAULT_TIER_REASONING: dict[str, str] = {
+    "fast_lite": "minimal",
+    "standard": "low",
+    "reasoning": "medium",
+    "premium": "high",
+}
+
+_DEFAULT_TASK_REASONING: dict[str, str] = {
+    "chat_default": "low",
+    "summary": "minimal",
+    "search_query": "minimal",
+    "web_search_decision": "minimal",
+    "deep_search_plan": "medium",
+    "deep_search_synthesis": "low",
+    "deep_search_audit": "medium",
+    "hermes": "low",
+    "courses_fast": "low",
+    "courses_reasoning": "medium",
+    "courses_chat": "low",
+    "courses_ocr": "minimal",
+    "courses_stt": "auto",
+    "finance_strategist": "medium",
+    "finance_slides": "medium",
+    "finance_portfolio_import": "low",
+    "presentations": "medium",
+    "writing": "medium",
+    "books": "medium",
+    "brain": "low",
+    "blogs": "low",
+    "pages": "low",
+    "image_prompt": "low",
+    "skill_prompt": "low",
+    "multi_agent": "medium",
+    "vision_ocr": "minimal",
+}
+
 _LOCK = threading.Lock()
 _CACHED_PATH: Path | None = None
 _CACHED_MTIME_NS: int | None = None
 _CACHED_TIERS: dict[str, str] = dict(_DEFAULT_TIERS)
 _CACHED_TASKS: dict[str, str] = dict(_DEFAULT_TASKS)
+_CACHED_TIER_REASONING: dict[str, str] = dict(_DEFAULT_TIER_REASONING)
+_CACHED_TASK_REASONING: dict[str, str] = dict(_DEFAULT_TASK_REASONING)
 _CACHED_USD_TO_EUR: float = _DEFAULT_USD_TO_EUR
 _CACHED_PRICING: dict[str, dict[str, float]] = {}
 
@@ -147,8 +195,16 @@ def _clean_model_id(value: Any) -> str:
     return cleaned
 
 
+def _clean_reasoning_effort(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    norm = value.strip().lower()
+    return norm if norm in VALID_REASONING_EFFORTS else ""
+
+
 def _refresh_cache_locked() -> None:
-    global _CACHED_PATH, _CACHED_MTIME_NS, _CACHED_TIERS, _CACHED_TASKS, _CACHED_USD_TO_EUR, _CACHED_PRICING
+    global _CACHED_PATH, _CACHED_MTIME_NS, _CACHED_TIERS, _CACHED_TASKS
+    global _CACHED_TIER_REASONING, _CACHED_TASK_REASONING, _CACHED_USD_TO_EUR, _CACHED_PRICING
 
     path = resolve_ai_models_config_path()
     if path is None:
@@ -156,6 +212,8 @@ def _refresh_cache_locked() -> None:
         _CACHED_MTIME_NS = None
         _CACHED_TIERS = dict(_DEFAULT_TIERS)
         _CACHED_TASKS = dict(_DEFAULT_TASKS)
+        _CACHED_TIER_REASONING = dict(_DEFAULT_TIER_REASONING)
+        _CACHED_TASK_REASONING = dict(_DEFAULT_TASK_REASONING)
         _CACHED_USD_TO_EUR = _DEFAULT_USD_TO_EUR
         _CACHED_PRICING = {}
         return
@@ -218,10 +276,30 @@ def _refresh_cache_locked() -> None:
             if parsed_entry:
                 new_pricing[norm_key] = parsed_entry
 
+    new_tier_reasoning = dict(_DEFAULT_TIER_REASONING)
+    raw_tier_reasoning = parsed.get("tier_reasoning")
+    if isinstance(raw_tier_reasoning, dict):
+        for k, v in raw_tier_reasoning.items():
+            key = str(k or "").strip().lower()
+            val = _clean_reasoning_effort(v)
+            if key in _DEFAULT_TIER_REASONING and val:
+                new_tier_reasoning[key] = val
+
+    new_task_reasoning = dict(_DEFAULT_TASK_REASONING)
+    raw_task_reasoning = parsed.get("task_reasoning")
+    if isinstance(raw_task_reasoning, dict):
+        for k, v in raw_task_reasoning.items():
+            key = str(k or "").strip().lower()
+            val = _clean_reasoning_effort(v)
+            if key in _DEFAULT_TASK_REASONING and val:
+                new_task_reasoning[key] = val
+
     _CACHED_PATH = path
     _CACHED_MTIME_NS = mtime_ns
     _CACHED_TIERS = new_tiers
     _CACHED_TASKS = new_tasks
+    _CACHED_TIER_REASONING = new_tier_reasoning
+    _CACHED_TASK_REASONING = new_task_reasoning
     _CACHED_USD_TO_EUR = new_usd_to_eur
     _CACHED_PRICING = new_pricing
 
@@ -246,6 +324,28 @@ def get_task_model(task_key: str, default: str | None = None) -> str:
     if val:
         return val
     return default or _DEFAULT_TASKS.get(key, "google/gemini-helium")
+
+
+def get_tier_reasoning(tier_key: str, default: str | None = None) -> str:
+    """Retourne le niveau de réflexion configuré pour un palier (`auto|minimal|low|medium|high`)."""
+    key = (tier_key or "").strip().lower()
+    with _LOCK:
+        _refresh_cache_locked()
+        val = _CACHED_TIER_REASONING.get(key)
+    if val:
+        return val
+    return default or _DEFAULT_TIER_REASONING.get(key, "auto")
+
+
+def get_task_reasoning(task_key: str, default: str | None = None) -> str:
+    """Retourne le niveau de réflexion configuré pour un type de tâche dans `ai_models.yaml`."""
+    key = (task_key or "").strip().lower()
+    with _LOCK:
+        _refresh_cache_locked()
+        val = _CACHED_TASK_REASONING.get(key)
+    if val:
+        return val
+    return default or _DEFAULT_TASK_REASONING.get(key, "auto")
 
 
 def get_all_task_models() -> dict[str, str]:
@@ -283,6 +383,9 @@ def get_full_ai_models_config() -> dict[str, Any]:
         return {
             "tiers": dict(_CACHED_TIERS),
             "tasks": dict(_CACHED_TASKS),
+            "tier_reasoning": dict(_CACHED_TIER_REASONING),
+            "task_reasoning": dict(_CACHED_TASK_REASONING),
+            "reasoning_options": [dict(x) for x in REASONING_EFFORT_OPTIONS],
             "usd_to_eur": _CACHED_USD_TO_EUR,
             "pricing": {k: dict(v) for k, v in _CACHED_PRICING.items()},
             "tier_catalog": [dict(x) for x in TIER_CATALOG],
@@ -290,6 +393,8 @@ def get_full_ai_models_config() -> dict[str, Any]:
             "defaults": {
                 "tiers": dict(_DEFAULT_TIERS),
                 "tasks": dict(_DEFAULT_TASKS),
+                "tier_reasoning": dict(_DEFAULT_TIER_REASONING),
+                "task_reasoning": dict(_DEFAULT_TASK_REASONING),
                 "usd_to_eur": _DEFAULT_USD_TO_EUR,
             },
             "config_path": str(path) if path is not None else "",
@@ -301,11 +406,14 @@ def save_ai_models_config(
     *,
     tiers: dict[str, str] | None = None,
     tasks: dict[str, str] | None = None,
+    tier_reasoning: dict[str, str] | None = None,
+    task_reasoning: dict[str, str] | None = None,
     usd_to_eur: float | None = None,
     pricing: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     """Met à jour `ai_models.yaml` en place (compatible bind-mount Docker) et recharge à chaud."""
-    global _CACHED_PATH, _CACHED_MTIME_NS, _CACHED_TIERS, _CACHED_TASKS, _CACHED_USD_TO_EUR, _CACHED_PRICING
+    global _CACHED_PATH, _CACHED_MTIME_NS, _CACHED_TIERS, _CACHED_TASKS
+    global _CACHED_TIER_REASONING, _CACHED_TASK_REASONING, _CACHED_USD_TO_EUR, _CACHED_PRICING
 
     with _LOCK:
         _refresh_cache_locked()
@@ -330,6 +438,28 @@ def save_ai_models_config(
                 if not cleaned:
                     raise ValueError(f"Identifiant de modèle invalide pour la tâche '{key}'.")
                 new_tasks[key] = cleaned
+
+        new_tier_reasoning = dict(_CACHED_TIER_REASONING)
+        if isinstance(tier_reasoning, dict):
+            for k, v in tier_reasoning.items():
+                key = str(k or "").strip().lower()
+                if key not in _DEFAULT_TIER_REASONING:
+                    raise ValueError(f"Palier inconnu pour la réflexion : {key}")
+                cleaned_eff = _clean_reasoning_effort(v)
+                if not cleaned_eff:
+                    raise ValueError(f"Niveau de réflexion invalide pour le palier '{key}'.")
+                new_tier_reasoning[key] = cleaned_eff
+
+        new_task_reasoning = dict(_CACHED_TASK_REASONING)
+        if isinstance(task_reasoning, dict):
+            for k, v in task_reasoning.items():
+                key = str(k or "").strip().lower()
+                if key not in _DEFAULT_TASK_REASONING:
+                    raise ValueError(f"Tâche inconnue pour la réflexion : {key}")
+                cleaned_eff = _clean_reasoning_effort(v)
+                if not cleaned_eff:
+                    raise ValueError(f"Niveau de réflexion invalide pour la tâche '{key}'.")
+                new_task_reasoning[key] = cleaned_eff
 
         new_rate = _CACHED_USD_TO_EUR
         if usd_to_eur is not None:
@@ -360,7 +490,9 @@ def save_ai_models_config(
 
         doc: dict[str, Any] = {
             "tiers": new_tiers,
+            "tier_reasoning": new_tier_reasoning,
             "tasks": new_tasks,
+            "task_reasoning": new_task_reasoning,
             "currency": {"usd_to_eur": new_rate},
         }
         if new_pricing:
@@ -386,6 +518,8 @@ def save_ai_models_config(
             _CACHED_MTIME_NS = None
         _CACHED_TIERS = new_tiers
         _CACHED_TASKS = new_tasks
+        _CACHED_TIER_REASONING = new_tier_reasoning
+        _CACHED_TASK_REASONING = new_task_reasoning
         _CACHED_USD_TO_EUR = new_rate
         _CACHED_PRICING = new_pricing
 
@@ -394,11 +528,14 @@ def save_ai_models_config(
 
 def reset_ai_models_config_cache() -> None:
     """Réinitialise le cache (utile pour les tests)."""
-    global _CACHED_PATH, _CACHED_MTIME_NS, _CACHED_TIERS, _CACHED_TASKS, _CACHED_USD_TO_EUR, _CACHED_PRICING
+    global _CACHED_PATH, _CACHED_MTIME_NS, _CACHED_TIERS, _CACHED_TASKS
+    global _CACHED_TIER_REASONING, _CACHED_TASK_REASONING, _CACHED_USD_TO_EUR, _CACHED_PRICING
     with _LOCK:
         _CACHED_PATH = None
         _CACHED_MTIME_NS = None
         _CACHED_TIERS = dict(_DEFAULT_TIERS)
         _CACHED_TASKS = dict(_DEFAULT_TASKS)
+        _CACHED_TIER_REASONING = dict(_DEFAULT_TIER_REASONING)
+        _CACHED_TASK_REASONING = dict(_DEFAULT_TASK_REASONING)
         _CACHED_USD_TO_EUR = _DEFAULT_USD_TO_EUR
         _CACHED_PRICING = {}

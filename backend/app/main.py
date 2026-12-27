@@ -226,7 +226,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=settings.origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "X-Clair-Offline", "X-Clair-Ai-Tier", "X-Clair-Ai-Model"],
+        allow_headers=["Content-Type", "X-Clair-Offline", "X-Clair-Ai-Tier", "X-Clair-Ai-Model", "X-Clair-Ai-Effort"],
     )
 
     @app.middleware("http")
@@ -240,6 +240,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request_ai_tier_scope(
                 request.headers.get("x-clair-ai-tier"),
                 request.headers.get("x-clair-ai-model"),
+                request.headers.get("x-clair-ai-effort"),
             ),
             usage_context(component=usage_comp, operation=usage_op),
         ):

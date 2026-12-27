@@ -64,6 +64,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (tierHeaders["X-Clair-Ai-Model"] && !headers.has("X-Clair-Ai-Model")) {
     headers.set("X-Clair-Ai-Model", tierHeaders["X-Clair-Ai-Model"]);
   }
+  if (tierHeaders["X-Clair-Ai-Effort"] && !headers.has("X-Clair-Ai-Effort")) {
+    headers.set("X-Clair-Ai-Effort", tierHeaders["X-Clair-Ai-Effort"]);
+  }
   const response = await fetch(`/api${path}`, { ...init, headers, cache: "no-store" });
   if (!response.ok) throw await responseError(response);
   if (response.status === 204) return undefined as T;

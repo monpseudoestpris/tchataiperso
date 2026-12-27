@@ -257,9 +257,17 @@ export type AdminTaskMeta = {
   description: string;
 };
 
+export type AdminReasoningOption = {
+  value: string;
+  label: string;
+};
+
 export type AdminModelsConfig = {
   tiers: Record<string, string>;
   tasks: Record<string, string>;
+  tier_reasoning: Record<string, string>;
+  task_reasoning: Record<string, string>;
+  reasoning_options: AdminReasoningOption[];
   usd_to_eur: number;
   pricing: Record<string, Record<string, number>>;
   tier_catalog: AdminTierMeta[];
@@ -267,6 +275,8 @@ export type AdminModelsConfig = {
   defaults: {
     tiers: Record<string, string>;
     tasks: Record<string, string>;
+    tier_reasoning: Record<string, string>;
+    task_reasoning: Record<string, string>;
     usd_to_eur: number;
   };
   available_models: AdminModelOption[];
@@ -281,6 +291,8 @@ export function fetchAdminModelsConfig(): Promise<AdminModelsConfig> {
 export function saveAdminModelsConfig(payload: {
   tiers?: Record<string, string>;
   tasks?: Record<string, string>;
+  tier_reasoning?: Record<string, string>;
+  task_reasoning?: Record<string, string>;
   usd_to_eur?: number;
 }): Promise<AdminModelsConfig> {
   return api<AdminModelsConfig>("/admin/usage/models-config", {

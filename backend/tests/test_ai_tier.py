@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.ai_models_config import get_task_model, get_tier_model, reset_ai_models_config_cache
+from app.ai_models_config import (
+    get_task_model,
+    get_task_reasoning,
+    get_tier_model,
+    get_tier_reasoning,
+    reset_ai_models_config_cache,
+    save_ai_models_config,
+)
 from app.ai_tier import (
     PREMIUM_GOOGLE_MODEL,
     STANDARD_GOOGLE_MODEL,
+    apply_request_ai_effort,
     apply_request_ai_tier,
+    get_request_ai_effort,
     get_request_ai_tier,
     is_premium_ai_tier,
     request_ai_tier_scope,
@@ -119,3 +128,47 @@ def test_ai_tier_allows_explicit_google_model_and_rejects_unlisted_models() -> N
     with request_ai_tier_scope("premium", "../secret-model"):
         assert is_premium_ai_tier()
         assert apply_request_ai_tier("google/gemini-helium") == PREMIUM_GOOGLE_MODEL
+
+
+def test_ai_tier_and_admin_config_reasoning_effort(tmp_path: Path, monkeypatch) -> None:
+    cfg = tmp_path / "ai_models.yaml"
+    cfg.write_text("tiers:\n  premium: google/gemini-4-neon\n", encoding="utf-8")
+    monkeypatch.setenv("CLAIR_AI_MODELS_CONFIG", str(cfg))
+    reset_ai_models_config_cache()
+    try:
+        saved = save_ai_models_config(
+            tier_reasoning={"premium": "high", "standard": "low"},
+            task_reasoning={"chat_default": "minimal", "finance_strategist": "high"},
+        )
+        assert saved["tier_reasoning"]["premium"] == "high"
+        assert get_tier_reasoning("standard") == "low"
+        assert get_task_reasoning("chat_default") == "minimal"
+        assert get_task_reasoning("finance_strategist") == "high"
+
+        # En-tête X-Clair-Ai-Effort explicite sur un modèle Google
+        with request_ai_tier_scope("standard", None, "medium"):
+            assert get_request_ai_effort() == "medium"
+            out = apply_request_ai_effort({"model": "google/gemini-3.8-flash", "messages": []})
+            assert out["reasoning_effort"] == "medium"
+            # Ne touche pas aux modèles sans réflexion (flash-lite, non-Google)
+            flash_lite = apply_request_ai_effort({"model": "google/gemini-3.5-flash-lite", "messages": []})
+            assert "reasoning_effort" not in flash_lite
+            non_google = apply_request_ai_effort({"model": "openai/gpt-4o-mini", "messages": []})
+            assert "reasoning_effort" not in non_google
+
+        # Mode premium applique le niveau de réflexion du palier premium si non précisé
+        with request_ai_tier_scope("premium"):
+            out_prem = apply_request_ai_effort({"model": "google/gemini-4-neon", "messages": []})
+            assert out_prem["reasoning_effort"] == "high"
+
+        # En mode standard, `task_reasoning` de ai_models.yaml est appliqué automatiquement par tâche
+        from app.ai_usage import usage_context
+
+        with usage_context(component="chat", operation="conversations/messages"):
+            out_chat = apply_request_ai_effort({"model": "google/gemini-3.8-flash", "messages": []})
+            assert out_chat["reasoning_effort"] == "minimal"
+        with usage_context(component="finance", operation="finance/portfolio/strategist"):
+            out_fin = apply_request_ai_effort({"model": "google/gemini-helium", "messages": []})
+            assert out_fin["reasoning_effort"] == "high"
+    finally:
+        reset_ai_models_config_cache()

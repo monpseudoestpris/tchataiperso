@@ -48,14 +48,32 @@ export const GOOGLE_TIER_MODEL_OPTIONS: ReadonlyArray<GoogleTierModelOption> = [
 
 const ALLOWED_MODEL_IDS = new Set(GOOGLE_TIER_MODEL_OPTIONS.map((m) => m.id));
 
+export type AiReasoningEffort = "auto" | "minimal" | "low" | "medium" | "high";
+
+export const AI_REASONING_EFFORT_OPTIONS: ReadonlyArray<{
+  value: AiReasoningEffort;
+  shortLabel: string;
+  label: string;
+}> = [
+  { value: "auto", shortLabel: "Auto", label: "Auto (défaut du module)" },
+  { value: "minimal", shortLabel: "Min", label: "Minimal (ultra-éco)" },
+  { value: "low", shortLabel: "Faible", label: "Faible (rapide)" },
+  { value: "medium", shortLabel: "Moyen", label: "Moyen (équilibré)" },
+  { value: "high", shortLabel: "Élevé", label: "Élevé (profond)" },
+];
+
+const ALLOWED_EFFORTS = new Set<AiReasoningEffort>(["auto", "minimal", "low", "medium", "high"]);
+
 export interface AiTierState {
   premium: boolean;
   model: string;
+  effort: AiReasoningEffort;
 }
 
 const DEFAULT_STATE: AiTierState = Object.freeze({
   premium: false,
   model: STANDARD_GOOGLE_MODEL,
+  effort: "auto",
 });
 
 const STORAGE_KEY_PREFIX = "clair_ai_tier_v1:";
@@ -72,8 +90,12 @@ function _readSession(scope: AiTierScope): AiTierState | null {
       typeof parsed.model === "string" && ALLOWED_MODEL_IDS.has(parsed.model)
         ? parsed.model
         : STANDARD_GOOGLE_MODEL;
+    const effort: AiReasoningEffort =
+      typeof parsed.effort === "string" && ALLOWED_EFFORTS.has(parsed.effort as AiReasoningEffort)
+        ? (parsed.effort as AiReasoningEffort)
+        : "auto";
     const premium = Boolean(parsed.premium) && model !== STANDARD_GOOGLE_MODEL;
-    return { premium, model: premium ? model : STANDARD_GOOGLE_MODEL };
+    return { premium, model: premium ? model : STANDARD_GOOGLE_MODEL, effort };
   } catch {
     return null;
   }
@@ -82,7 +104,7 @@ function _readSession(scope: AiTierScope): AiTierState | null {
 function _writeSession(scope: AiTierScope, state: AiTierState): void {
   if (typeof window === "undefined") return;
   try {
-    if (!state.premium) {
+    if (!state.premium && state.effort === "auto") {
       window.sessionStorage.removeItem(`${STORAGE_KEY_PREFIX}${scope}`);
     } else {
       window.sessionStorage.setItem(`${STORAGE_KEY_PREFIX}${scope}`, JSON.stringify(state));
@@ -113,17 +135,38 @@ export function readAiTier(scope: AiTierScope): AiTierState {
   return DEFAULT_STATE;
 }
 
-export function setAiTier(scope: AiTierScope, next: { premium: boolean; model?: string }): AiTierState {
+export function setAiTier(
+  scope: AiTierScope,
+  next: { premium: boolean; model?: string; effort?: AiReasoningEffort },
+): AiTierState {
+  const prev = readAiTier(scope);
   const requestedModel =
     next.model && ALLOWED_MODEL_IDS.has(next.model) ? next.model : PREMIUM_GOOGLE_MODEL;
+  const requestedEffort: AiReasoningEffort =
+    next.effort && ALLOWED_EFFORTS.has(next.effort) ? next.effort : prev.effort;
   const isPremium = Boolean(next.premium) && requestedModel !== STANDARD_GOOGLE_MODEL;
   const normalized: AiTierState = isPremium
-    ? { premium: true, model: requestedModel }
-    : { premium: false, model: STANDARD_GOOGLE_MODEL };
+    ? { premium: true, model: requestedModel, effort: requestedEffort }
+    : { premium: false, model: STANDARD_GOOGLE_MODEL, effort: requestedEffort };
   _memoryState.set(scope, normalized);
   _writeSession(scope, normalized);
   _emit();
   return normalized;
+}
+
+export function selectAiReasoningEffort(scope: AiTierScope, effort: AiReasoningEffort): AiTierState {
+  const current = readAiTier(scope);
+  const validEffort: AiReasoningEffort = ALLOWED_EFFORTS.has(effort) ? effort : "auto";
+  return setAiTier(scope, {
+    premium: current.premium,
+    model: current.model,
+    effort: validEffort,
+  });
+}
+
+export function shortReasoningEffortLabel(effort: AiReasoningEffort): string {
+  const found = AI_REASONING_EFFORT_OPTIONS.find((item) => item.value === effort);
+  return found ? found.shortLabel : effort;
 }
 
 export function toggleAiPremium(scope: AiTierScope): AiTierState {
@@ -215,12 +258,17 @@ export function resolveScopeForApiUrl(urlOrPath: string): AiTierScope | null {
 export function getAiTierHeadersForUrl(urlOrPath: string): Record<string, string> {
   const scope = resolveScopeForApiUrl(urlOrPath);
   const state = scope ? readAiTier(scope) : readAiTier("global");
-  const effective = state.premium ? state : readAiTier("global");
-  if (!effective.premium) return {};
-  return {
-    "X-Clair-Ai-Tier": "premium",
-    "X-Clair-Ai-Model": effective.model,
-  };
+  const globalState = readAiTier("global");
+  const effective = state.premium || state.effort !== "auto" ? state : globalState;
+  const headers: Record<string, string> = {};
+  if (effective.premium) {
+    headers["X-Clair-Ai-Tier"] = "premium";
+    headers["X-Clair-Ai-Model"] = effective.model;
+  }
+  if (effective.effort !== "auto") {
+    headers["X-Clair-Ai-Effort"] = effective.effort;
+  }
+  return headers;
 }
 
 let _fetchBridgeInstalled = false;
@@ -239,17 +287,20 @@ export function installAiTierFetchBridge(): void {
           ? input.toString()
           : input.url;
     const tierHeaders = getAiTierHeadersForUrl(urlStr);
-    if (!tierHeaders["X-Clair-Ai-Tier"]) {
+    if (!tierHeaders["X-Clair-Ai-Tier"] && !tierHeaders["X-Clair-Ai-Effort"]) {
       return originalFetch(input, init);
     }
     const mergedHeaders = new Headers(
       init?.headers ?? (typeof input !== "string" && !(input instanceof URL) ? input.headers : undefined),
     );
-    if (!mergedHeaders.has("X-Clair-Ai-Tier")) {
+    if (tierHeaders["X-Clair-Ai-Tier"] && !mergedHeaders.has("X-Clair-Ai-Tier")) {
       mergedHeaders.set("X-Clair-Ai-Tier", tierHeaders["X-Clair-Ai-Tier"]);
     }
-    if (!mergedHeaders.has("X-Clair-Ai-Model") && tierHeaders["X-Clair-Ai-Model"]) {
+    if (tierHeaders["X-Clair-Ai-Model"] && !mergedHeaders.has("X-Clair-Ai-Model")) {
       mergedHeaders.set("X-Clair-Ai-Model", tierHeaders["X-Clair-Ai-Model"]);
+    }
+    if (tierHeaders["X-Clair-Ai-Effort"] && !mergedHeaders.has("X-Clair-Ai-Effort")) {
+      mergedHeaders.set("X-Clair-Ai-Effort", tierHeaders["X-Clair-Ai-Effort"]);
     }
     return originalFetch(input, { ...init, headers: mergedHeaders });
   };

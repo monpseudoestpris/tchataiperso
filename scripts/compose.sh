@@ -8,8 +8,14 @@ mkdir -p "$repo_dir/data/finance_backups"
 if command -v setfacl >/dev/null 2>&1; then
   chmod 0700 "$repo_dir/data/finance_backups" 2>/dev/null || true
   setfacl -m u:10001:rwx,d:u:10001:rwx "$repo_dir/data/finance_backups" 2>/dev/null || chmod 1777 "$repo_dir/data/finance_backups" 2>/dev/null || true
+  if [[ -f "$repo_dir/ai_models.yaml" ]]; then
+    setfacl -m u:10001:rw "$repo_dir/ai_models.yaml" 2>/dev/null || chmod 0666 "$repo_dir/ai_models.yaml" 2>/dev/null || true
+  fi
 else
   chmod 1777 "$repo_dir/data/finance_backups" 2>/dev/null || true
+  if [[ -f "$repo_dir/ai_models.yaml" ]]; then
+    chmod 0666 "$repo_dir/ai_models.yaml" 2>/dev/null || true
+  fi
 fi
 # shellcheck source=scripts/env_file.sh
 source "$repo_dir/scripts/env_file.sh"

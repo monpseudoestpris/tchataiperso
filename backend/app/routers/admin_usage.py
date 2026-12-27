@@ -8,7 +8,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
 from ..ai_models_config import (
+    _DEFAULT_TASK_REASONING,
     _DEFAULT_TASKS,
+    _DEFAULT_TIER_REASONING,
     _DEFAULT_TIERS,
     _DEFAULT_USD_TO_EUR,
     get_full_ai_models_config,
@@ -39,6 +41,8 @@ _RECOMMENDED_MODELS: tuple[tuple[str, str], ...] = (
 class AdminModelsConfigUpdate(BaseModel):
     tiers: dict[str, str] | None = None
     tasks: dict[str, str] | None = None
+    tier_reasoning: dict[str, str] | None = None
+    task_reasoning: dict[str, str] | None = None
     usd_to_eur: float | None = None
     pricing: dict[str, dict[str, float]] | None = None
 
@@ -209,6 +213,8 @@ def update_admin_models_config(
         cfg = save_ai_models_config(
             tiers=body.tiers,
             tasks=body.tasks,
+            tier_reasoning=body.tier_reasoning,
+            task_reasoning=body.task_reasoning,
             usd_to_eur=body.usd_to_eur,
             pricing=body.pricing,
         )
@@ -232,6 +238,8 @@ def reset_admin_models_config(
         cfg = save_ai_models_config(
             tiers=dict(_DEFAULT_TIERS),
             tasks=dict(_DEFAULT_TASKS),
+            tier_reasoning=dict(_DEFAULT_TIER_REASONING),
+            task_reasoning=dict(_DEFAULT_TASK_REASONING),
             usd_to_eur=_DEFAULT_USD_TO_EUR,
         )
     except OSError as exc:

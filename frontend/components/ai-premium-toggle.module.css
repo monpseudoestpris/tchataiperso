@@ -184,6 +184,60 @@
   color: var(--status-success-ink, #15803d);
 }
 
+.effortSection {
+  margin-top: 5px;
+  padding: 7px 6px 3px;
+  border-top: 1px solid var(--border-subtle, #e5e1d7);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.effortHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted, #78716c);
+}
+
+.effortCurrent {
+  color: var(--status-warning-ink, #92400e);
+  font-weight: 700;
+}
+
+.effortPills {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.effortPill {
+  padding: 5px 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle, #e5e1d7);
+  background: var(--bg-surface, transparent);
+  color: var(--ink-secondary, #44403c);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.effortPill:hover {
+  background: var(--bg-hover, rgba(120, 113, 108, 0.12));
+  color: var(--ink-primary, #1c1917);
+}
+
+.effortPillSelected {
+  border-color: #d97706;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #ffffff;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .root {
     transition: none;

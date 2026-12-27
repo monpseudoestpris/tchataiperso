@@ -19,6 +19,7 @@ const {
   resetAllAiTiers,
   resolveScopeForApiUrl,
   selectAiGoogleModel,
+  selectAiReasoningEffort,
   toggleAiPremium,
 } = mod;
 
@@ -73,4 +74,27 @@ test("resolveScopeForApiUrl mappe correctement les principaux préfixes API", ()
   assert.equal(resolveScopeForApiUrl("/api/brain/notes/analyze"), "brain");
   assert.equal(resolveScopeForApiUrl("/api/presentations/1/storyboard"), "presentations");
   assert.equal(resolveScopeForApiUrl("/api/doc-reader/summarize"), "doc-reader");
+});
+
+test("selectAiReasoningEffort envoie X-Clair-Ai-Effort même sans activer IA+ Premium", () => {
+  resetAllAiTiers();
+  const low = selectAiReasoningEffort("flashback", "low");
+  assert.equal(low.premium, false);
+  assert.equal(low.effort, "low");
+  assert.deepEqual(getAiTierHeadersForUrl("/api/flashback/stem/generate"), {
+    "X-Clair-Ai-Effort": "low",
+  });
+
+  const prem = toggleAiPremium("flashback");
+  assert.equal(prem.premium, true);
+  assert.equal(prem.effort, "low");
+  assert.deepEqual(getAiTierHeadersForUrl("/api/flashback/stem/generate"), {
+    "X-Clair-Ai-Tier": "premium",
+    "X-Clair-Ai-Model": PREMIUM_GOOGLE_MODEL,
+    "X-Clair-Ai-Effort": "low",
+  });
+
+  selectAiReasoningEffort("flashback", "auto");
+  toggleAiPremium("flashback");
+  assert.deepEqual(getAiTierHeadersForUrl("/api/flashback/stem/generate"), {});
 });

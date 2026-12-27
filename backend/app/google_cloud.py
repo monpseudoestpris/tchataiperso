@@ -527,7 +527,28 @@ def _strip_cache_control(messages: list[dict[str, Any]]) -> list[dict[str, Any]]
     return cleaned
 
 
+def google_model_supports_reasoning(bare_model: str) -> bool:
+    """Retourne True uniquement pour les modèles Google acceptant `reasoning_effort` / `thinkingConfig`."""
+    low = (bare_model or "").strip().lower()
+    if low.startswith("google/"):
+        low = low[len("google/") :]
+    if not low or any(
+        tok in low
+        for tok in ("flash-lite", "-tts", "-image", "embedding", "imagen", "lyria", "chirp", "gemini-1.5", "gemini-2.0")
+    ):
+        return False
+    return (
+        "gemini-2.5-pro" in low
+        or "gemini-2.5-flash" in low
+        or "gemini-3" in low
+        or "gemini-4" in low
+        or "gemini-helium" in low
+    )
+
+
 def _is_mandatory_reasoning_gemini(bare_model: str) -> bool:
+    if not google_model_supports_reasoning(bare_model):
+        return False
     low = bare_model.lower()
     return (
         "gemini-2.5-pro" in low
@@ -575,7 +596,9 @@ def adapt_openai_payload_for_google(
             adapted["reasoning_effort"] = raw_reasoning["effort"].strip().lower()
 
     effort = adapted.get("reasoning_effort")
-    if isinstance(effort, str):
+    if not google_model_supports_reasoning(bare_model):
+        adapted.pop("reasoning_effort", None)
+    elif isinstance(effort, str):
         eff_norm = effort.strip().lower()
         if eff_norm == "none" and _is_mandatory_reasoning_gemini(bare_model):
             adapted.pop("reasoning_effort", None)
@@ -818,7 +841,7 @@ def openai_to_gemini_native_request(payload: dict[str, Any], *, bare_model: str 
         elif isinstance(r.get("effort"), str):
             effort = r["effort"]
 
-    if isinstance(effort, str) and effort.strip():
+    if isinstance(effort, str) and effort.strip() and google_model_supports_reasoning(bare_model):
         eff = effort.strip().lower()
         model_low = bare_model.lower()
         if "gemini-2.5" in model_low:
@@ -1374,7 +1397,7 @@ async def post_chat_completion(
     provider_label: str = "Fournisseur IA",
 ) -> httpx.Response:
     """Route non-streaming chat completion calls to Google Cloud or OpenRouter."""
-    from .ai_tier import apply_request_ai_tier
+    from .ai_tier import apply_request_ai_effort, apply_request_ai_tier
     from .offline_mode import assert_online_provider
 
     assert_online_provider(settings, provider_label)
@@ -1382,6 +1405,7 @@ async def post_chat_completion(
     model = apply_request_ai_tier(raw_model)
     if model != raw_model:
         payload = {**payload, "model": model}
+    payload = apply_request_ai_effort(payload)
     use_gc = should_route_to_google_cloud(settings, model)
     fallback_or = bool(getattr(settings, "google_cloud_fallback_openrouter", False))
     has_or_key = bool(clean_secret(getattr(settings, "llm_api_key", None)))
@@ -1553,7 +1577,7 @@ async def open_chat_stream(
     raise_on_error: bool = True,
 ) -> AsyncIterator[tuple[httpx.Response, AsyncIterator[str], str]]:
     """Open streaming chat completion against Google Cloud or OpenRouter, yielding normalized SSE data strings."""
-    from .ai_tier import apply_request_ai_tier
+    from .ai_tier import apply_request_ai_effort, apply_request_ai_tier
     from .offline_mode import assert_online_provider
 
     assert_online_provider(settings, provider_label)
@@ -1561,6 +1585,7 @@ async def open_chat_stream(
     model = apply_request_ai_tier(raw_model)
     if model != raw_model:
         payload = {**payload, "model": model}
+    payload = apply_request_ai_effort(payload)
     use_gc = should_route_to_google_cloud(settings, model)
     fallback_or = bool(getattr(settings, "google_cloud_fallback_openrouter", False))
     has_or_key = bool(clean_secret(getattr(settings, "llm_api_key", None)))

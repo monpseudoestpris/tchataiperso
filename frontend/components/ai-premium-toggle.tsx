@@ -4,14 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Sparkles } from "lucide-react";
 import {
+  AI_REASONING_EFFORT_OPTIONS,
   GOOGLE_TIER_MODEL_OPTIONS,
   STANDARD_GOOGLE_MODEL,
   installAiTierFetchBridge,
   readAiTier,
   selectAiGoogleModel,
+  selectAiReasoningEffort,
   shortGoogleModelLabel,
+  shortReasoningEffortLabel,
   subscribeAiTier,
   toggleAiPremium,
+  type AiReasoningEffort,
   type AiTierScope,
   type AiTierState,
 } from "@/lib/ai-tier-store";
@@ -114,13 +118,21 @@ export function AiPremiumToggle({
     onModelChange?.(next.model, next.premium);
   };
 
+  const handleSelectEffort = (effort: AiReasoningEffort) => {
+    const next = selectAiReasoningEffort(scope, effort);
+    setState(next);
+  };
+
+  const effortSuffix = state.effort !== "auto" ? ` · ${shortReasoningEffortLabel(state.effort)}` : "";
   const activeLabel = state.premium
-    ? `IA+ · ${shortGoogleModelLabel(state.model)}`
-    : "IA+";
+    ? `IA+ · ${shortGoogleModelLabel(state.model)}${effortSuffix}`
+    : state.effort !== "auto"
+      ? `IA+ · ${shortReasoningEffortLabel(state.effort)}`
+      : "IA+";
 
   const tooltip = state.premium
-    ? `Mode Premium actif (${shortGoogleModelLabel(state.model)}). Cliquer pour revenir sur Gemini 3.8 Flash (éco).`
-    : "Mode économique actif (Gemini 3.8 Flash). Cliquer pour activer IA+ (Gemini 4 Neon) ou choisir un modèle Google via ▾.";
+    ? `Mode Premium actif (${shortGoogleModelLabel(state.model)}${effortSuffix}). Cliquer pour revenir sur Gemini 3.8 Flash (éco).`
+    : `Mode économique actif (Gemini 3.8 Flash${effortSuffix}). Cliquer pour activer IA+ (Gemini 4 Neon) ou régler modèle & réflexion via ▾.`;
 
   const menuPortal =
     menuOpen && menuCoords && typeof document !== "undefined"
@@ -158,6 +170,31 @@ export function AiPremiumToggle({
                 </button>
               );
             })}
+            <div className={styles.effortSection} role="group" aria-label="Niveau de réflexion">
+              <div className={styles.effortHeader}>
+                <span>Réflexion (Thinking)</span>
+                <span className={styles.effortCurrent}>
+                  {shortReasoningEffortLabel(state.effort)}
+                </span>
+              </div>
+              <div className={styles.effortPills}>
+                {AI_REASONING_EFFORT_OPTIONS.map((opt) => {
+                  const selected = state.effort === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`${styles.effortPill} ${selected ? styles.effortPillSelected : ""}`}
+                      aria-pressed={selected}
+                      title={opt.label}
+                      onClick={() => handleSelectEffort(opt.value)}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>,
           document.body,
         )

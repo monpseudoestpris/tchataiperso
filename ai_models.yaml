@@ -1,77 +1,69 @@
-# =============================================================================
 # Configuration centralisée des modèles IA par type de tâche — clAIr
-# =============================================================================
-# Modifiez simplement un modèle ci-dessous et enregistrez : le backend recharge
-# ce fichier automatiquement à chaud (aucun redémarrage Docker nécessaire).
-#
-# Stratégie validée en 4 paliers :
-#   1. Micro-tâches invisibles (résumés, requêtes web, décision recherche) :
-#        google/gemini-3.5-flash-lite
-#   2. Usage courant / extraction / peu de raisonnement (chat, blogs, brain,
-#      pages, prompts, OCR, cours rapides, import portefeuille, synthèse web) :
-#        google/gemini-3.8-flash
-#   3. Raisonnement / stratégie / rédaction exigeante (STEM & examens cours,
-#      Grand Stratège & Slides Finance, Plan/Audit DeepSearch, Écriture,
-#      Présentations, Fiches de Lecture, Hermes, Multi-Agents) :
-#        google/gemini-helium
-#   4. Escalade manuelle via bouton IA+ :
-#        google/gemini-4-neon (1 clic) ou Carbon / Argon / 2.5 Pro via ▾
-# =============================================================================
+# Rechargé automatiquement à chaud (modifiable ici ou depuis la Zone Admin).
 
 tiers:
-  fast_lite: google/gemini-3.5-flash-lite # Micro-tâches invisibles
-  standard: google/gemini-3.8-flash       # Tchat & tâches courantes rapides
-  reasoning: google/gemini-helium         # Raisonnement, analyse & rédaction exigeante
-  premium: google/gemini-4-neon           # Escalade manuelle en 1 clic par le bouton IA+
-
+  fast_lite: google/gemini-3.5-flash-lite
+  standard: google/gemini-3.8-flash
+  reasoning: google/gemini-helium
+  premium: google/gemini-4-neon
+tier_reasoning:
+  fast_lite: minimal
+  standard: low
+  reasoning: medium
+  premium: high
 tasks:
-  # --- Tchat principal & Recherche ---
-  chat_default: google/gemini-3.8-flash          # Modèle par défaut du tchat
-  summary: google/gemini-3.5-flash-lite          # Résumés rapides & compression de contexte
-  search_query: google/gemini-3.5-flash-lite     # Reformulation de requêtes web
-  web_search_decision: google/gemini-3.5-flash-lite # Décision recherche web auto
-  deep_search_plan: google/gemini-helium         # DeepSearch : planification
-  deep_search_synthesis: google/gemini-3.8-flash # DeepSearch : synthèse & extraction
-  deep_search_audit: google/gemini-helium        # DeepSearch : audit factuel final
-  hermes: google/gemini-helium                   # Agent autonome Hermes
-
-  # --- Studio Cours (Flashback) ---
-  courses_fast: google/gemini-3.8-flash          # Teaser, drill, mémo, tchat hors-STEM
-  courses_reasoning: google/gemini-helium        # STEM, exercices, méthode, synthèse V/F, preuves
-  courses_chat: google/gemini-3.8-flash          # Tuteurs rapides hors-STEM
-  courses_ocr: google/gemini-3.8-flash           # OCR / Vision des documents de cours
-  courses_stt: gemini-2.5-flash                  # Dictée vocale Google
-
-  # --- Finance ---
-  finance_strategist: google/gemini-helium       # Grand Stratège portefeuille
-  finance_slides: google/gemini-helium           # Fiches Slides Finance
-  finance_portfolio_import: google/gemini-3.8-flash # Import relevés & captures d'écran
-
-  # --- Studios Créatifs & Savoir ---
-  presentations: google/gemini-helium            # Storyboard Présentations IA
-  writing: google/gemini-helium                  # Studio Création Littéraire (Prof, Relecture, Auto)
-  books: google/gemini-helium                    # Fiches de Lecture
-  brain: google/gemini-3.8-flash                 # Deuxième Cerveau (triage, synthèse, SRS)
-  blogs: google/gemini-3.8-flash                 # Studio Blogs
-  pages: google/gemini-3.8-flash                 # Studio Pages HTML
-  image_prompt: google/gemini-3.8-flash          # Amélioration de prompts image
-  skill_prompt: google/gemini-3.8-flash          # Amélioration de skills
-  multi_agent: google/gemini-helium              # Équipes Multi-Agents par défaut
-  vision_ocr: google/gemini-3.8-flash            # OCR Vertex AI (hors Documents Illustrés)
-
-# --- Devise & Surcharges tarifaires (Zone Admin « Consommation & Coûts IA ») ---
-# Tous les coûts sont calculés en USD (barème fournisseurs) puis affichés en EUR.
+  chat_default: google/gemini-3.8-flash
+  summary: google/gemini-3.5-flash-lite
+  search_query: google/gemini-3.5-flash-lite
+  web_search_decision: google/gemini-3.5-flash-lite
+  deep_search_plan: google/gemini-helium
+  deep_search_synthesis: google/gemini-3.8-flash
+  deep_search_audit: google/gemini-helium
+  hermes: google/gemini-helium
+  courses_fast: google/gemini-3.8-flash
+  courses_reasoning: google/gemini-helium
+  courses_chat: google/gemini-3.8-flash
+  courses_ocr: google/gemini-3.8-flash
+  courses_stt: gemini-2.5-flash
+  finance_strategist: google/gemini-4-neon
+  finance_slides: google/gemini-helium
+  finance_portfolio_import: google/gemini-3.8-flash
+  presentations: google/gemini-helium
+  writing: google/gemini-helium
+  books: google/gemini-helium
+  brain: google/gemini-3.8-flash
+  blogs: google/gemini-3.8-flash
+  pages: google/gemini-3.8-flash
+  image_prompt: google/gemini-3.8-flash
+  skill_prompt: google/gemini-3.8-flash
+  multi_agent: google/gemini-helium
+  vision_ocr: google/gemini-3.8-flash
+task_reasoning:
+  chat_default: low
+  summary: minimal
+  search_query: minimal
+  web_search_decision: minimal
+  deep_search_plan: medium
+  deep_search_synthesis: low
+  deep_search_audit: medium
+  hermes: low
+  courses_fast: low
+  courses_reasoning: medium
+  courses_chat: low
+  courses_ocr: minimal
+  courses_stt: auto
+  finance_strategist: medium
+  finance_slides: medium
+  finance_portfolio_import: low
+  presentations: medium
+  writing: medium
+  books: medium
+  brain: low
+  blogs: low
+  pages: low
+  image_prompt: low
+  skill_prompt: low
+  multi_agent: medium
+  vision_ocr: minimal
 currency:
   usd_to_eur: 0.92
-
-# Optionnel : surchargez ici les tarifs USD (par 1M tokens ou par unité image/page)
-# d'un modèle si votre facture Google Cloud diffère des tarifs publics par défaut.
-# pricing:
-#   google/gemini-helium:
-#     input_per_1m: 0.50
-#     output_per_1m: 3.00
-#     cached_per_1m: 0.05
-#   google/gemini-4-neon:
-#     input_per_1m: 1.25
-#     output_per_1m: 10.00
-
