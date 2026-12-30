@@ -75,6 +75,11 @@ function formatLocalTaskLabel(taskName: string): string {
   if (taskName.startsWith("studio:rehearsal:")) return "Simulation Coach Oral";
   if (taskName.startsWith("courses:memo:")) return "Fiche Mémo de synthèse";
   if (taskName.startsWith("courses:custom_course:")) return "Rédaction de cours personnalisé";
+  if (taskName.startsWith("oscours:generate:")) return "Parcours Oscours !";
+  if (taskName.startsWith("oscours:diagnostic:")) return "Mini-quiz diagnostic Oscours !";
+  if (taskName.startsWith("oscours:illustration:")) return "Illustration Oscours !";
+  if (taskName.startsWith("oscours:simpler:")) return "Autre analogie Oscours !";
+  if (taskName.startsWith("oscours:ask:")) return "Réponse Oscours !";
   return taskName;
 }
 

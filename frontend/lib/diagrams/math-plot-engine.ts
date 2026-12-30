@@ -588,6 +588,39 @@ function strOpt(v: unknown, maxLen = 120): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim().slice(0, maxLen) : undefined;
 }
 
+function parseAxisDomain(axis: unknown): [number, number] | undefined {
+  if (!isObj(axis)) return undefined;
+  const min = asFiniteNum(axis.min ?? axis.from ?? axis.start);
+  const max = asFiniteNum(axis.max ?? axis.to ?? axis.end);
+  if (min === undefined || max === undefined || !(min < max)) return undefined;
+  return [min, max];
+}
+
+function extractAxisLabel(parsed: Record<string, unknown>, axis: "x" | "y"): string | undefined {
+  const direct =
+    axis === "x"
+      ? (parsed.xLabel ?? parsed.x_label ?? parsed.xlabel ?? parsed.xAxisLabel ?? parsed.x_axis_label)
+      : (parsed.yLabel ?? parsed.y_label ?? parsed.ylabel ?? parsed.yAxisLabel ?? parsed.y_axis_label);
+  const directStr = strOpt(direct, 64);
+  if (directStr) return directStr;
+
+  const axisObj = axis === "x" ? (parsed.xAxis ?? parsed.x_axis) : (parsed.yAxis ?? parsed.y_axis);
+  if (typeof axisObj === "string") {
+    const s = strOpt(axisObj, 64);
+    if (s) return s;
+  } else if (isObj(axisObj)) {
+    const s = strOpt(axisObj.label ?? axisObj.title ?? axisObj.name, 64);
+    if (s) return s;
+  }
+
+  if (isObj(parsed.axes)) {
+    const sub = parsed.axes[axis];
+    if (typeof sub === "string") return strOpt(sub, 64);
+    if (isObj(sub)) return strOpt(sub.label ?? sub.title ?? sub.name, 64);
+  }
+  return undefined;
+}
+
 export function parsePlotSpec(rawSource: string): PlotSpec {
   let parsed: unknown;
   try {
@@ -599,14 +632,15 @@ export function parsePlotSpec(rawSource: string): PlotSpec {
     throw new Error("Le bloc clair-plot doit être un objet JSON.");
   }
 
-  const rawDomain = parsePair(parsed.xDomain ?? parsed.domain ?? parsed.xlim) ?? [-6, 6];
-  const xMin = Math.max(-1e4, Math.min(1e4, rawDomain[0]));
-  const xMax = Math.max(-1e4, Math.min(1e4, rawDomain[1]));
-  if (!(xMin < xMax)) {
-    throw new Error("Domaine x invalide (borne gauche >= borne droite).");
-  }
+  const explicitXDomain =
+    parsePair(
+      parsed.xDomain ?? parsed.domain ?? parsed.xlim ?? parsed.xRange ?? parsed.x_domain ?? parsed.x_range,
+    ) ?? parseAxisDomain(parsed.xAxis ?? parsed.x_axis);
 
-  const rawRange = parsePair(parsed.yDomain ?? parsed.range ?? parsed.ylim);
+  const rawRange =
+    parsePair(
+      parsed.yDomain ?? parsed.range ?? parsed.ylim ?? parsed.yRange ?? parsed.y_domain ?? parsed.y_range,
+    ) ?? parseAxisDomain(parsed.yAxis ?? parsed.y_axis);
   const yDomain = rawRange && rawRange[0] < rawRange[1] ? rawRange : undefined;
 
   const rawFuncs = Array.isArray(parsed.functions)
@@ -747,13 +781,64 @@ export function parsePlotSpec(rawSource: string): PlotSpec {
     throw new Error("Aucune fonction, courbe paramétrique, point ou vecteur à tracer.");
   }
 
+  // Inférence automatique du domaine X si non fourni explicitement : évite le défaut [-6, 6]
+  // qui laissait une moitié négative vide et tronquait les courbes expérimentales (ex. t ∈ [0, 10]).
+  let rawDomain: [number, number];
+  if (explicitXDomain) {
+    rawDomain = explicitXDomain;
+  } else {
+    const inferredXs: number[] = [];
+    for (const f of functions) {
+      if (f.splinePoints) {
+        for (const [px] of f.splinePoints) inferredXs.push(px);
+      }
+      if (f.domain) {
+        inferredXs.push(f.domain[0], f.domain[1]);
+      }
+    }
+    for (const pt of points) inferredXs.push(pt.x);
+    for (const vec of vectors) inferredXs.push(vec.from[0], vec.to[0]);
+    for (const asym of asymptotes) {
+      if (asym.x !== undefined) inferredXs.push(asym.x);
+    }
+    for (const area of shadedAreas) {
+      inferredXs.push(area.from, area.to);
+    }
+    if (inferredXs.length >= 2) {
+      const lo = Math.min(...inferredXs);
+      const hi = Math.max(...inferredXs);
+      if (hi > lo) {
+        const hasSpline = functions.some((f) => f.splinePoints && f.splinePoints.length >= 2);
+        if (hasSpline) {
+          // Pour les courbes définies par points, couvre exactement [lo, hi] sans inventer de zone négative
+          rawDomain = [lo, hi];
+        } else {
+          const pad = (hi - lo) * 0.1;
+          rawDomain = [lo >= 0 && lo - pad < 0 ? 0 : lo - pad, hi + pad];
+        }
+      } else {
+        rawDomain = [lo - 3, hi + 3];
+      }
+    } else if (inferredXs.length === 1) {
+      rawDomain = [inferredXs[0]! - 3, inferredXs[0]! + 3];
+    } else {
+      rawDomain = [-6, 6];
+    }
+  }
+
+  const xMin = Math.max(-1e4, Math.min(1e4, rawDomain[0]));
+  const xMax = Math.max(-1e4, Math.min(1e4, rawDomain[1]));
+  if (!(xMin < xMax)) {
+    throw new Error("Domaine x invalide (borne gauche >= borne droite).");
+  }
+
   const hasTrig = functions.some((f) => /\b(?:sin|cos|tan)\b/i.test(f.expr));
   const autoPi = parsed.piTicks === true || (parsed.piTicks !== false && hasTrig && xMax - xMin >= 3);
 
   return {
     title: strOpt(parsed.title, 160),
-    xLabel: strOpt(parsed.xLabel, 40),
-    yLabel: strOpt(parsed.yLabel, 40),
+    xLabel: extractAxisLabel(parsed, "x"),
+    yLabel: extractAxisLabel(parsed, "y"),
     xDomain: [xMin, xMax],
     yDomain,
     piTicks: autoPi,
@@ -934,10 +1019,10 @@ export function buildPlotGeometry(
   width = 640,
   height = 380,
 ): PlotGeometry {
-  const padLeft = 52;
+  const padLeft = spec.yLabel ? 68 : 52;
   const padRight = 22;
   const padTop = 22;
-  const padBottom = 38;
+  const padBottom = spec.xLabel ? 52 : 38;
   const innerW = Math.max(120, width - padLeft - padRight);
   const innerH = Math.max(100, height - padTop - padBottom);
 

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  BookMarked,
   BookOpen,
   Check,
   Compass,
@@ -16,12 +17,16 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { type CourseAiDigestDto } from "@/lib/flashback/courseDocuments";
+import {
+  type CourseAiDigestDto,
+  type ReorderCourseDocumentItem,
+} from "@/lib/flashback/courseDocuments";
 import { formatCourseAddedDate } from "@/lib/flashback/courseCatalog";
 import { type UrlSourceKind } from "@/lib/flashback/ingestionApi";
 import type { CourseRecord } from "@/lib/flashback/localFirstStore";
 import type { ThemeId } from "@/lib/flashback/themes";
 import { CourseActionsMenu } from "./CourseActionsMenu";
+import { CourseDefinitionsPanel } from "./CourseDefinitionsPanel";
 import { CourseDigestDebugModal } from "./CourseDigestDebugModal";
 import { CourseSynthesisTfPanel } from "./CourseSynthesisTfPanel";
 import { CourseWhyItMattersCard } from "./CourseWhyItMattersCard";
@@ -62,6 +67,11 @@ export interface CourseTripleViewerProps {
   onOpenCourseBuilderAppend?: (course: CourseRecord) => void;
   onCourseRefreshRequested?: (courseId: string) => void;
   onDeleteDocument?: (courseId: string, docId: string) => Promise<void> | void;
+  onReorderDocuments?: (
+    courseId: string,
+    items: ReorderCourseDocumentItem[],
+    regenerate: boolean,
+  ) => Promise<void> | void;
   onChangeMarkdown: (markdown: string, reason?: string) => void;
   onRestoredFromServer: (markdown: string, htmlDoc: string) => void;
   onDigestUpdated?: (courseId: string, digest: CourseAiDigestDto) => void;
@@ -86,6 +96,7 @@ export function CourseTripleViewer({
   onOpenAppendDialog,
   onOpenCourseBuilderAppend,
   onDeleteDocument,
+  onReorderDocuments,
   onChangeMarkdown,
   onRestoredFromServer,
   onDigestUpdated,
@@ -130,6 +141,7 @@ export function CourseTripleViewer({
   const [savingTitle, setSavingTitle] = useState(false);
   const [digestDebugOpen, setDigestDebugOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
+  const [definitionsOpen, setDefinitionsOpen] = useState(false);
   const [synthesisTfOpen, setSynthesisTfOpen] = useState(false);
   const styledScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -374,7 +386,10 @@ export function CourseTripleViewer({
                 onClick={() => {
                   setWhyOpen((v) => {
                     const next = !v;
-                    if (next) setSynthesisTfOpen(false);
+                    if (next) {
+                      setDefinitionsOpen(false);
+                      setSynthesisTfOpen(false);
+                    }
                     return next;
                   });
                 }}
@@ -385,13 +400,36 @@ export function CourseTripleViewer({
               </button>
               <button
                 type="button"
+                className={definitionsOpen ? styles.btnSecondary : styles.btnGhost}
+                style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
+                aria-expanded={definitionsOpen}
+                onClick={() => {
+                  setDefinitionsOpen((v) => {
+                    const next = !v;
+                    if (next) {
+                      setWhyOpen(false);
+                      setSynthesisTfOpen(false);
+                    }
+                    return next;
+                  });
+                }}
+                title="Définitions à connaître : clique sur une définition floutée pour la révéler"
+              >
+                <BookMarked size={13} strokeWidth={1.85} aria-hidden="true" />
+                <span>Définitions</span>
+              </button>
+              <button
+                type="button"
                 className={synthesisTfOpen ? styles.btnSecondary : styles.btnGhost}
                 style={{ padding: "0.26rem 0.5rem", fontSize: "0.75rem" }}
                 aria-expanded={synthesisTfOpen}
                 onClick={() => {
                   setSynthesisTfOpen((v) => {
                     const next = !v;
-                    if (next) setWhyOpen(false);
+                    if (next) {
+                      setWhyOpen(false);
+                      setDefinitionsOpen(false);
+                    }
                     return next;
                   });
                 }}
@@ -450,6 +488,12 @@ export function CourseTripleViewer({
             themeId={activeCourse.theme_id}
             open={whyOpen}
             onClose={() => setWhyOpen(false)}
+            onError={onError}
+          />
+          <CourseDefinitionsPanel
+            themeId={activeCourse.theme_id}
+            open={definitionsOpen}
+            onClose={() => setDefinitionsOpen(false)}
             onError={onError}
           />
           <CourseSynthesisTfPanel
@@ -590,11 +634,18 @@ export function CourseTripleViewer({
                   sourceMimeType={activeCourse.source_mime_type}
                   sourceFilename={activeCourse.source_filename}
                   documents={activeCourse.documents}
+                  fallbackOcrMarkdown={activeCourse.ocr_markdown}
                   focusedIndex={focusedDocIndex}
                   onChangeFocusedIndex={setFocusedDocIndex}
                   onDeleteDocument={
                     onDeleteDocument
                       ? (docId) => void onDeleteDocument(activeCourse.id, docId)
+                      : undefined
+                  }
+                  onReorderDocuments={
+                    onReorderDocuments
+                      ? (items, regenerate) =>
+                          onReorderDocuments(activeCourse.id, items, regenerate)
                       : undefined
                   }
                   compact
@@ -632,11 +683,18 @@ export function CourseTripleViewer({
                 sourceMimeType={activeCourse.source_mime_type}
                 sourceFilename={activeCourse.source_filename}
                 documents={activeCourse.documents}
+                fallbackOcrMarkdown={activeCourse.ocr_markdown}
                 focusedIndex={focusedDocIndex}
                 onChangeFocusedIndex={setFocusedDocIndex}
                 onDeleteDocument={
                   onDeleteDocument
                     ? (docId) => void onDeleteDocument(activeCourse.id, docId)
+                    : undefined
+                }
+                onReorderDocuments={
+                  onReorderDocuments
+                    ? (items, regenerate) =>
+                        onReorderDocuments(activeCourse.id, items, regenerate)
                     : undefined
                 }
               />

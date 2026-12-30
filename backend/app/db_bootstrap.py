@@ -20,6 +20,7 @@ from . import code_models  # noqa: F401  (enregistre les tables Studio Code dans
 from . import arena_models  # noqa: F401  (enregistre les tables Arène de Réflexion dans Base.metadata)
 from . import book_models  # noqa: F401  (enregistre les tables Fiches de Lecture dans Base.metadata)
 from . import writing_models  # noqa: F401  (enregistre les tables Studio Création Littéraire dans Base.metadata)
+from . import interior_models  # noqa: F401  (enregistre les tables Studio Aménagement d'Intérieur dans Base.metadata)
 from . import ai_usage_models  # noqa: F401  (enregistre la table télémétrie coûts IA dans Base.metadata)
 from .flashback import models as flashback_models  # noqa: F401  (tables Studio Cours Flashback — ADR-0018)
 from .flashback import models_learning as flashback_models_learning  # noqa: F401
@@ -351,6 +352,16 @@ def bootstrap_database(engine: Engine, sessions: sessionmaker, settings: Setting
                 conn.execute(text(f"ALTER TABLE fb_themes ADD COLUMN why_it_matters_json {json_type}"))
             if "synthesis_tf_json" not in fb_theme_cols:
                 conn.execute(text(f"ALTER TABLE fb_themes ADD COLUMN synthesis_tf_json {json_type}"))
+            if "definitions_json" not in fb_theme_cols:
+                conn.execute(text(f"ALTER TABLE fb_themes ADD COLUMN definitions_json {json_type}"))
+
+    if "interior_rooms" in table_names:
+        ir_columns = {column["name"] for column in inspector.get_columns("interior_rooms")}
+        with engine.begin() as conn:
+            if "room_description" not in ir_columns:
+                conn.execute(text("ALTER TABLE interior_rooms ADD COLUMN room_description TEXT NOT NULL DEFAULT ''"))
+            if "floorplan_json" not in ir_columns:
+                conn.execute(text("ALTER TABLE interior_rooms ADD COLUMN floorplan_json TEXT NOT NULL DEFAULT '[]'"))
 
     with sessions() as db:
         if not db.scalar(select(User.id).where(User.is_admin.is_(True), User.active.is_(True))):

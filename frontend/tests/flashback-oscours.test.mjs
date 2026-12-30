@@ -238,10 +238,12 @@ test("OscoursPanel applique les garanties anti-frustration et le moteur d'analog
   // Voix auto OFF par défaut (mémorisée via safe-storage)
   assert.match(panelSrc, /safeGetStorageItem\(OSCOURS_AUTOSPEAK_KEY\)\s*===\s*"1"/);
   assert.doesNotMatch(panelSrc, /setAutoSpeak\]\s*=\s*useState\(true\)/);
-  // Stepper cliquable, confirmation 2 temps suppression, annulation AbortController, préchargement
+  // Stepper cliquable, confirmation 2 temps suppression, annulation via backgroundJobsStore, préchargement
   assert.match(panelSrc, /jumpToStep/);
   assert.match(panelSrc, /confirmDeleteId/);
-  assert.match(panelSrc, /genAbortRef/);
+  assert.match(panelSrc, /backgroundJobsStore\.runTask/);
+  assert.match(panelSrc, /backgroundJobsStore\.cancelTask/);
+  assert.doesNotMatch(panelSrc, /genAbortRef/);
   assert.match(panelSrc, /<OscoursAnalogyMappingCard/);
   assert.match(panelSrc, /OSCOURS_UNIVERSE_OPTIONS/);
   assert.match(mappingSrc, /Dans l&apos;image/);
@@ -265,3 +267,160 @@ test("OscoursPanel applique les garanties anti-frustration et le moteur d'analog
   assert.match(speech, /À retenir en une image/);
   assert.match(speech, /Lumière \+ eau \+ air = sucre/);
 });
+
+function loadOscoursPersistence() {
+  const fullPath = path.join(frontendRoot, "lib/flashback/oscoursPersistence.ts");
+  const src = fs.readFileSync(fullPath, "utf8");
+  const { outputText } = ts.transpileModule(src, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  });
+  const store = new Map();
+  const fakeRequire = (id) => {
+    if (id === "@/lib/safe-storage") {
+      return {
+        safeGetStorageItem: (k) => (store.has(k) ? store.get(k) : null),
+        safeSetStorageItem: (k, v) => {
+          store.set(k, v);
+          return true;
+        },
+        safeRemoveStorageItem: (k) => {
+          store.delete(k);
+          return true;
+        },
+      };
+    }
+    throw new Error(`Unexpected require in test: ${id}`);
+  };
+  const mod = { exports: {} };
+  const fn = new Function("exports", "module", "require", outputText);
+  fn(mod.exports, mod, fakeRequire);
+  return { ...mod.exports, store };
+}
+
+test("pickInitialOscoursSession et findMatchingOscoursSession reprennent les parcours déjà générés", () => {
+  const {
+    pickInitialOscoursSession,
+    findMatchingOscoursSession,
+    readLastOscoursSessionId,
+    writeLastOscoursSessionId,
+    readPersistedOscoursDiagnostic,
+    writePersistedOscoursDiagnostic,
+    readOscoursUiDraft,
+    writeOscoursUiDraft,
+  } = loadOscoursPersistence();
+
+  const s1 = {
+    id: "sess-latest",
+    theme_id: "t1",
+    entry_mode: "from_scratch",
+    source_origin: "tab",
+    target_topic: "",
+    source_context: null,
+    title: "Métabolisme cellulaire",
+  };
+  const s2 = {
+    id: "sess-course",
+    theme_id: "t1",
+    entry_mode: "contextual_sos",
+    source_origin: "course",
+    target_topic: "Autotrophes et hétérotrophes",
+    source_context: { course_id: "course-42", course_title: "Autotrophes et hétérotrophes" },
+    title: "Autotrophes vs Hétérotrophes",
+  };
+
+  assert.equal(pickInitialOscoursSession([], null), null);
+  assert.equal(pickInitialOscoursSession([s1, s2], null)?.id, "sess-latest");
+  assert.equal(pickInitialOscoursSession([s1, s2], "sess-course")?.id, "sess-course");
+  assert.equal(pickInitialOscoursSession([s1, s2], "deleted-id")?.id, "sess-latest");
+
+  // Correspondance SOS cours par course_id ou titre normalisé
+  assert.equal(
+    findMatchingOscoursSession([s1, s2], {
+      nonce: 1,
+      source_origin: "course",
+      target_topic: "Autre libellé",
+      source_context: { course_id: "course-42" },
+    })?.id,
+    "sess-course",
+  );
+  assert.equal(
+    findMatchingOscoursSession([s1, s2], {
+      nonce: 2,
+      source_origin: "course",
+      target_topic: "  autotrophes   et hétérotrophes ",
+    })?.id,
+    "sess-course",
+  );
+  assert.equal(
+    findMatchingOscoursSession([s1, s2], {
+      nonce: 3,
+      source_origin: "quiz",
+      target_topic: "Question nouvelle",
+    }),
+    null,
+  );
+
+  // Persistance safe-storage dernière session + diagnostic
+  writeLastOscoursSessionId("t1", "sess-course");
+  assert.equal(readLastOscoursSessionId("t1"), "sess-course");
+  writeLastOscoursSessionId("t1", null);
+  assert.equal(readLastOscoursSessionId("t1"), null);
+
+  writePersistedOscoursDiagnostic("t1", {
+    quiz: { theme_id: "t1", target_topic: "", questions: SAMPLE_DIAG_QUESTIONS, model_id: "demo" },
+    answers: { diag_1: 0 },
+    currentIdx: 1,
+    phase: "quiz",
+    savedAt: "2026-12-30T15:00:00Z",
+  });
+  const restored = readPersistedOscoursDiagnostic("t1");
+  assert.equal(restored?.phase, "quiz");
+  assert.equal(restored?.currentIdx, 1);
+  assert.equal(restored?.answers.diag_1, 0);
+  writePersistedOscoursDiagnostic("t1", null);
+  assert.equal(readPersistedOscoursDiagnostic("t1"), null);
+
+  // Persistance brouillon UI (sujet, univers, micro-check, question) entre changements d'onglets
+  writeOscoursUiDraft("t1", {
+    customTopic: "ATP et mitochondrie",
+    selectedUniverse: "cuisine",
+    selectedMicroChoice: { "sess-latest:0": 1 },
+    askDraft: "Pourquoi l'ATP ?",
+  });
+  const restoredDraft = readOscoursUiDraft("t1");
+  assert.equal(restoredDraft.customTopic, "ATP et mitochondrie");
+  assert.equal(restoredDraft.selectedUniverse, "cuisine");
+  assert.equal(restoredDraft.selectedMicroChoice["sess-latest:0"], 1);
+  assert.equal(restoredDraft.askDraft, "Pourquoi l'ATP ?");
+
+  // Vérifie le câblage dans OscoursPanel, OscoursDiagnosticCard, StudioShell et ProcessInboxDrawer
+  const panelSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/flashback/OscoursPanel.tsx"),
+    "utf8",
+  );
+  const diagSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/flashback/OscoursDiagnosticCard.tsx"),
+    "utf8",
+  );
+  const shellSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/flashback/StudioShell.tsx"),
+    "utf8",
+  );
+  const inboxSrc = fs.readFileSync(
+    path.join(frontendRoot, "components/flashback/ProcessInboxDrawer.tsx"),
+    "utf8",
+  );
+  assert.match(panelSrc, /pickInitialOscoursSession/);
+  assert.match(panelSrc, /findMatchingOscoursSession/);
+  assert.match(panelSrc, /readOscoursUiDraft/);
+  assert.match(diagSrc, /readPersistedOscoursDiagnostic/);
+  assert.match(diagSrc, /writePersistedOscoursDiagnostic/);
+  assert.match(diagSrc, /backgroundJobsStore\.runTask/);
+  assert.match(shellSrc, /oscoursBusy/);
+  assert.match(inboxSrc, /oscours:generate:/);
+});
+

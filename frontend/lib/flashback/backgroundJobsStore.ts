@@ -113,6 +113,7 @@ export class BackgroundJobsStore {
   private inboxSummarySnapshot: InboxSummary = EMPTY_INBOX_SUMMARY;
   private inboxPollTimer: ReturnType<typeof setInterval> | null = null;
   private inboxSyncInFlight = false;
+  private inboxSyncPending = false;
   private inboxFetcher: typeof fetch = fetch;
   private readonly knownJobStatuses = new Map<string, string>();
   private readonly completionListeners = new Set<ImportCompletedListener>();
@@ -493,9 +494,11 @@ export class BackgroundJobsStore {
 
   async syncIngestionJobs(limit = 30, fetcher: typeof fetch = this.inboxFetcher): Promise<void> {
     if (this.inboxSyncInFlight) {
+      this.inboxSyncPending = true;
       return;
     }
     this.inboxSyncInFlight = true;
+    this.inboxSyncPending = false;
     try {
       const data = await fetchIngestionJobs(limit, undefined, fetcher);
       const newlyCompleted: IngestionJobItemDto[] = [];
@@ -529,6 +532,10 @@ export class BackgroundJobsStore {
       // Silencieux en cas de micro-coupure réseau
     } finally {
       this.inboxSyncInFlight = false;
+      if (this.inboxSyncPending) {
+        this.inboxSyncPending = false;
+        void this.syncIngestionJobs(limit, fetcher);
+      }
     }
   }
 
@@ -639,5 +646,13 @@ export const taskKeys = {
   rehearsal: (themeId: string) => `studio:rehearsal:${themeId}`,
   memo: (themeId: string) => `courses:memo:${themeId}`,
   customCourse: (themeId: string) => `courses:custom_course:${themeId}`,
+  oscoursGenerate: (themeId: string) => `oscours:generate:${themeId}`,
+  oscoursDiagnostic: (themeId: string) => `oscours:diagnostic:${themeId}`,
+  oscoursIllustration: (sessionId: string, stepIndex: number, themeId: string) =>
+    `oscours:illustration:${sessionId}:${stepIndex}:${themeId}`,
+  oscoursSimpler: (sessionId: string, stepIndex: number, themeId: string) =>
+    `oscours:simpler:${sessionId}:${stepIndex}:${themeId}`,
+  oscoursAsk: (sessionId: string, stepIndex: number, themeId: string) =>
+    `oscours:ask:${sessionId}:${stepIndex}:${themeId}`,
   importScope: (themeId: string | null) => themeId ?? "__auto__",
 };

@@ -268,6 +268,7 @@ class SourceIngestionPipeline:
         source_id: str,
         user_id: str,
         on_progress: Callable[[int, str], None] | None = None,
+        defer_regeneration: bool = False,
     ) -> str:
         ctx = self._load_and_mark_processing(source_id=source_id, user_id=user_id)
         if on_progress is not None:
@@ -317,16 +318,18 @@ class SourceIngestionPipeline:
                 fixed_primary_theme=ctx.fixed_primary_theme_title,
             )
 
-        full_preview_md = "\n\n".join(sl.markdown for sl in slices if (sl.markdown or "").strip())
-        precomputed_digest = generate_course_ai_digest(
-            course_title=inferred_title,
-            content_markdown=full_preview_md,
-            native_language=ctx.native_language,
-            target_language=ctx.target_language,
-            course_mode=ctx.course_mode.value,
-            settings=self._settings,
-            ai_adapter=self._vertex,
-        )
+        precomputed_digest = ""
+        if ctx.target_course_id is None:
+            full_preview_md = "\n\n".join(sl.markdown for sl in slices if (sl.markdown or "").strip())
+            precomputed_digest = generate_course_ai_digest(
+                course_title=inferred_title,
+                content_markdown=full_preview_md,
+                native_language=ctx.native_language,
+                target_language=ctx.target_language,
+                course_mode=ctx.course_mode.value,
+                settings=self._settings,
+                ai_adapter=self._vertex,
+            )
 
         if on_progress is not None:
             on_progress(90, "Mise en forme HTML éditoriale et indexation...")
@@ -338,6 +341,7 @@ class SourceIngestionPipeline:
             auto_dual_taxonomy=auto_dual_taxonomy,
             section_meta=section_meta,
             precomputed_digest=precomputed_digest,
+            defer_regeneration=defer_regeneration,
         )
         if enqueued_regen:
             wake_flashback_worker()
@@ -357,6 +361,7 @@ class SourceIngestionPipeline:
 
         resolved_course_id = target_course_id
         total = len(source_ids)
+        appended_any = False
         for idx, sid in enumerate(source_ids):
             already_completed = False
             with self._db.session_scope() as s:
@@ -412,11 +417,15 @@ class SourceIngestionPipeline:
                     mapped = min(96, max(10, round(span_start + (sub_pct / 100.0) * span_size)))
                     on_progress(mapped, f"[Doc {doc_idx + 1}/{total}] {sub_msg}")
 
+                was_appending = resolved_course_id is not None
                 resolved_course_id = self.run_for_source(
                     source_id=sid,
                     user_id=user_id,
                     on_progress=_sub_progress if on_progress is not None else None,
+                    defer_regeneration=True,
                 )
+                if was_appending:
+                    appended_any = True
 
             if on_progress is not None:
                 pct = min(96, max(15, round(10 + ((idx + 1) / total) * 86)))
@@ -424,6 +433,18 @@ class SourceIngestionPipeline:
 
         if resolved_course_id is None:
             raise ValueError("Aucun cours résolu après traitement du lot.")
+
+        if appended_any:
+            with self._db.session_scope() as s:
+                _, already_queued = enqueue_course_full_regeneration(
+                    s,
+                    user_id=user_id,
+                    course_id=resolved_course_id,
+                    trigger_reason="auto_append_batch",
+                )
+            if not already_queued:
+                wake_flashback_worker()
+
         return resolved_course_id
 
     def _load_and_mark_processing(self, *, source_id: str, user_id: str) -> _SourceContextSnapshot:
@@ -874,6 +895,7 @@ class SourceIngestionPipeline:
         auto_dual_taxonomy: tuple[str, str, list[str]] | None = None,
         section_meta: dict[str, object] | None = None,
         precomputed_digest: str = "",
+        defer_regeneration: bool = False,
     ) -> tuple[str, bool]:
         short_src = ctx.source_id.split("-", 1)[0].upper()
 
@@ -921,17 +943,20 @@ class SourceIngestionPipeline:
                     section_meta=section_meta,
                     change_reason="document_appended",
                 )
-                _, already_queued = enqueue_course_full_regeneration(
-                    s,
-                    user_id=ctx.user_id,
-                    course_id=target_course.id,
-                    trigger_reason="auto_append_source",
-                )
+                enqueued_now = False
+                if not defer_regeneration:
+                    _, already_queued = enqueue_course_full_regeneration(
+                        s,
+                        user_id=ctx.user_id,
+                        course_id=target_course.id,
+                        trigger_reason="auto_append_source",
+                    )
+                    enqueued_now = not already_queued
                 if src_row is not None:
                     src_row.ingestion_status = IngestionStatus.COMPLETED.value
                     src_row.page_or_duration_count = len(slices)
                     src_row.updated_at = utc_now()
-                return target_course.id, not already_queued
+                return target_course.id, enqueued_now
 
             subj_name, color_tok, theme_titles = auto_dual_taxonomy or (
                 "Culture & Études Générales",

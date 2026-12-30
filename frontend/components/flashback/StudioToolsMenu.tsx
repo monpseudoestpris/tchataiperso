@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Check,
@@ -57,15 +58,37 @@ export function StudioToolsMenu({
 }: StudioToolsMenuProps) {
   const [open, setOpen] = useState(false);
   const [themesExpanded, setThemesExpanded] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{
+    top: number;
+    right: number;
+    host: Element;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const activeTheme = getThemeDefinition(themeId);
+
+  const updatePopoverPosition = useCallback(() => {
+    const btn = triggerRef.current;
+    if (!btn || typeof document === "undefined") return;
+    const rect = btn.getBoundingClientRect();
+    const top = Math.max(8, Math.round(rect.bottom + 6));
+    const right = Math.max(8, Math.round(window.innerWidth - rect.right));
+    const host = rootRef.current?.closest(".flashbackStudioRoot") ?? document.body;
+    setPopoverPos({ top, right, host });
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     function handleOutside(ev: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(ev.target as Node)) {
-        setOpen(false);
+      const target = ev.target as Node;
+      if (
+        rootRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
       }
+      setOpen(false);
     }
     function handleKey(ev: KeyboardEvent) {
       if (ev.code === "Escape") {
@@ -74,11 +97,15 @@ export function StudioToolsMenu({
     }
     document.addEventListener("mousedown", handleOutside);
     window.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", updatePopoverPosition);
+    window.addEventListener("scroll", updatePopoverPosition, true);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
       window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", updatePopoverPosition);
+      window.removeEventListener("scroll", updatePopoverPosition, true);
     };
-  }, [open]);
+  }, [open, updatePopoverPosition]);
 
   const hasAttention =
     inboxActiveCount > 0 ||
@@ -98,9 +125,18 @@ export function StudioToolsMenu({
   return (
     <div className={mStyles.menuRoot} ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={mStyles.triggerBtn}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              updatePopoverPosition();
+            }
+            return next;
+          });
+        }}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Outils et réglages du Studio Cours"
@@ -118,8 +154,21 @@ export function StudioToolsMenu({
         )}
       </button>
 
-      {open && (
-        <div className={mStyles.popover} role="menu" aria-label="Outils et réglages">
+      {open &&
+        popoverPos &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            className={mStyles.popover}
+            role="menu"
+            aria-label="Outils et réglages"
+            style={{
+              position: "fixed",
+              top: `${popoverPos.top}px`,
+              right: `${popoverPos.right}px`,
+              zIndex: 120,
+            }}
+          >
           {courseToolsAvailable && onToggleCourseTools && (
             <>
               <button
@@ -278,8 +327,9 @@ export function StudioToolsMenu({
             {sync.kind === "sync_error" && <AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />}
             <span>{syncLabel}</span>
           </div>
-        </div>
-      )}
+        </div>,
+          popoverPos.host,
+        )}
     </div>
   );
 }

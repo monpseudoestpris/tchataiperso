@@ -597,3 +597,52 @@ test("MermaidDiagramView force htmlLabels: false pour préserver les textes apr�
   assert.match(clean.svg, /Eau \+ CO2/);
   assert.match(clean.svg, /xml:space="preserve"/);
 });
+
+test("clair-plot infers positive xDomain from spline points without clipping and parses axis label aliases", () => {
+  const plotEngine = loadTsModule("lib/diagrams/math-plot-engine.ts");
+  // Cas typique SVT/Physique sans `domain` explicite : points de t = 0 à t = 10 min
+  const spec = plotEngine.parsePlotSpec(
+    JSON.stringify({
+      title: "Suivi de la concentration en dioxygène en fonction du temps",
+      x_label: "Temps t (min)",
+      yAxis: { label: "Concentration en O₂ (mg·L⁻¹)" },
+      functions: [
+        {
+          label: "Enceinte 1 (Feuilles)",
+          points: [
+            [0, 4],
+            [2, 5.2],
+            [5, 6.5],
+            [8, 5.3],
+            [10, 4.5],
+          ],
+        },
+        {
+          label: "Enceinte 2 (Levures)",
+          points: [
+            [0, 8],
+            [5, 5],
+            [10, 2],
+          ],
+        },
+      ],
+      asymptotes: [{ x: 5, label: "Extinction lumière" }],
+    }),
+  );
+
+  // Ne doit PAS retomber sur [-6, 6] qui laissait [-6, 0] vide et coupait t > 6
+  assert.deepEqual(spec.xDomain, [0, 10]);
+  assert.equal(spec.xLabel, "Temps t (min)");
+  assert.equal(spec.yLabel, "Concentration en O₂ (mg·L⁻¹)");
+
+  const geom = plotEngine.buildPlotGeometry(spec);
+  assert.deepEqual(geom.xDomain, [0, 10]);
+  assert.ok(geom.padLeft >= 68, "padLeft doit s'élargir pour accueillir yLabel sans chevauchement");
+  assert.ok(geom.padBottom >= 52, "padBottom doit s'élargir pour accueillir xLabel");
+  assert.equal(geom.asymptotes.length, 1);
+  assert.equal(geom.asymptotes[0].label, "Extinction lumière");
+  // Vérifie que t = 10 est bien évalué et non coupé à 6
+  const at10 = geom.evaluateAtX(10);
+  assert.ok(Math.abs(at10[0].y - 4.5) < 1e-6);
+  assert.ok(Math.abs(at10[1].y - 2) < 1e-6);
+});

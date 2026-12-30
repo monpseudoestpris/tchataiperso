@@ -1,0 +1,250 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.8rem 0.95rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.titleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.progressBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--ink-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.headerActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.24rem 0.52rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.iconBtn:hover:not(:disabled) {
+  border-color: var(--accent-primary);
+  color: var(--ink-primary);
+}
+
+.iconBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.addForm {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.9fr) minmax(200px, 2fr) auto;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  align-items: center;
+}
+
+@media (max-width: 680px) {
+  .addForm {
+    grid-template-columns: 1fr;
+  }
+}
+
+.input {
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-size: 0.82rem;
+  min-width: 0;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 44dvh;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(135px, auto) 1fr auto;
+  align-items: baseline;
+  gap: 0.55rem 0.75rem;
+  padding: 0.55rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+.termCell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  font-size: 0.86rem;
+  font-weight: 750;
+  color: var(--ink-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.colon {
+  color: var(--accent-primary);
+  font-weight: 800;
+}
+
+.defTrigger {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.32rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.defTrigger:hover,
+.defTrigger:focus-visible {
+  border-color: var(--accent-primary);
+  outline: none;
+}
+
+.defTriggerRevealed {
+  border-style: solid;
+  border-color: transparent;
+  background: transparent;
+  padding-left: 0.25rem;
+}
+
+.defText {
+  display: block;
+  transition: filter 180ms ease, opacity 180ms ease;
+}
+
+.defBlurred {
+  filter: blur(7px);
+  user-select: none;
+  opacity: 0.72;
+}
+
+.revealPill {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent-primary);
+  pointer-events: none;
+  text-shadow: 0 1px 6px var(--bg-canvas);
+}
+
+.deleteBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.26rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.deleteBtn:hover {
+  color: var(--status-err-ink, #dc2626);
+  background: var(--bg-elevated);
+}
+
+.emptyState {
+  margin: 0;
+  padding: 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.84rem;
+}
+
+.spin {
+  animation: defSpin 0.9s linear infinite;
+}
+
+@keyframes defSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .defText,
+  .defTrigger {
+    transition: none;
+  }
+  .spin {
+    animation: none;
+  }
+}

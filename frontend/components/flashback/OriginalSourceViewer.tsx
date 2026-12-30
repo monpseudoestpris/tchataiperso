@@ -2,18 +2,25 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import {
+  ArrowUpDown,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Columns2,
+  Copy,
   Download,
   ExternalLink,
   FileAudio,
+  FileCode2,
   FileText,
   Globe,
   Image as ImageIcon,
   Layers,
   MoveHorizontal,
   Play,
+  ScanText,
   Sparkles,
+  Star,
   Trash2,
   Video,
   ZoomIn,
@@ -21,18 +28,27 @@ import {
 } from "lucide-react";
 import {
   type CourseDocumentRecord,
+  type ReorderCourseDocumentItem,
+  countOcrWords,
+  getDocumentImportance,
   parseTranscriptTimestamps,
   pickEvenlySpaced,
   resolveSwipeDirection,
 } from "@/lib/flashback/courseDocuments";
 import { extractYoutubeVideoId } from "@/lib/flashback/ingestionApi";
 import { SyncedLectureAudioPlayer } from "./AudioRecorderPanel";
+import { CourseDocumentsOrderPanel } from "./CourseDocumentsOrderPanel";
 import { VideoChapterExportButton } from "./VideoChapterExportButton";
 import { RichMarkdownMath } from "./RichMarkdownMath";
 import carouselStyles from "./OriginalSourceViewer.module.css";
 import styles from "./StudioShell.module.css";
 
 export type ViewerMediaKind = "youtube" | "pdf" | "image" | "audio" | "markdown_doc" | "other";
+export type OcrDisplayMode = "doc" | "ocr" | "split";
+
+function supportsOcrToggle(kind: ViewerMediaKind): boolean {
+  return kind === "pdf" || kind === "image" || kind === "other";
+}
 
 export function inferDocViewerKind(doc: CourseDocumentRecord): ViewerMediaKind {
   if (doc.doc_kind === "generated_section" || doc.doc_kind === "manual_note") {
@@ -107,22 +123,26 @@ export function OriginalSourceViewer({
   sourceMimeType,
   sourceFilename,
   documents,
+  fallbackOcrMarkdown,
   compact = false,
   focusedIndex,
   onChangeFocusedIndex,
   insertMenuSlot,
   onDeleteDocument,
+  onReorderDocuments,
 }: {
   courseId: string;
   sourceId: string | null;
   sourceMimeType?: string | null;
   sourceFilename?: string | null;
   documents?: CourseDocumentRecord[];
+  fallbackOcrMarkdown?: string;
   compact?: boolean;
   focusedIndex?: number;
   onChangeFocusedIndex?: (idx: number) => void;
   insertMenuSlot?: React.ReactNode;
   onDeleteDocument?: (docId: string) => void;
+  onReorderDocuments?: (items: ReorderCourseDocumentItem[], regenerate: boolean) => Promise<void> | void;
 }) {
   const [internalNav, setInternalNav] = useState<{ courseScope: string; index: number }>({
     courseScope: courseId,
@@ -148,6 +168,11 @@ export function OriginalSourceViewer({
   const [dragOffsetX, setDragOffsetX] = useState<number>(0);
   const [playingYoutubeByDoc, setPlayingYoutubeByDoc] = useState<Record<string, boolean>>({});
   const [ytStartSecondsByDoc, setYtStartSecondsByDoc] = useState<Record<string, number>>({});
+  const [ocrModeByDoc, setOcrModeByDoc] = useState<Record<string, OcrDisplayMode>>({});
+  const [ocrRawByDoc, setOcrRawByDoc] = useState<Record<string, boolean>>({});
+  const [stackedOcrOpenByDoc, setStackedOcrOpenByDoc] = useState<Record<string, boolean>>({});
+  const [copiedOcrDocId, setCopiedOcrDocId] = useState<string | null>(null);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const setActiveIndex = (next: number | ((prev: number) => number)) => {
@@ -174,13 +199,13 @@ export function OriginalSourceViewer({
           raw_url: `/api/flashback/vault/sources/${sourceId}/raw`,
           mime_type: sourceMimeType ?? null,
           filename: sourceFilename ?? null,
-          markdown_content: "",
+          markdown_content: fallbackOcrMarkdown ?? "",
           created_at: "",
         },
       ];
     }
     return [];
-  }, [documents, sourceId, sourceMimeType, sourceFilename]);
+  }, [documents, sourceId, sourceMimeType, sourceFilename, fallbackOcrMarkdown]);
 
   const showAllStacked = activeIndex === -1 && slides.length > 1;
   const safeIndex =
@@ -210,10 +235,109 @@ export function OriginalSourceViewer({
     return null;
   }
   const currentKind = inferDocViewerKind(currentDoc);
+  const currentSupportsOcr = supportsOcrToggle(currentKind);
+  const currentOcrMode: OcrDisplayMode = currentSupportsOcr
+    ? (() => {
+        const stored = ocrModeByDoc[currentDoc.id] ?? "doc";
+        return compact && stored === "split" ? "ocr" : stored;
+      })()
+    : "doc";
+  const currentOcrWords = countOcrWords(currentDoc.markdown_content);
   const currentRawUrl = currentDoc.source_id
     ? `/api/flashback/vault/sources/${currentDoc.source_id}/raw`
     : null;
   const frameHeight = compact ? "64vh" : "70vh";
+
+  async function handleCopyOcr(doc: CourseDocumentRecord) {
+    const text = (doc.markdown_content ?? "").trim();
+    if (!text) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOcrDocId(doc.id);
+      window.setTimeout(() => {
+        setCopiedOcrDocId((prev) => (prev === doc.id ? null : prev));
+      }, 1800);
+    } catch {
+      // Silencieux si le navigateur refuse l'accès presse-papiers
+    }
+  }
+
+  function renderImportanceBadge(doc: CourseDocumentRecord) {
+    const imp = getDocumentImportance(doc);
+    if (imp === "primary") {
+      return (
+        <span className={carouselStyles.importanceBadgePrimary} title="Document principal (prioritaire)">
+          <Star size={10} aria-hidden="true" />
+          Principal
+        </span>
+      );
+    }
+    if (imp === "secondary") {
+      return (
+        <span className={carouselStyles.importanceBadgeSecondary} title="Document complémentaire">
+          Complément
+        </span>
+      );
+    }
+    return null;
+  }
+
+  function renderOcrPanel(doc: CourseDocumentRecord) {
+    const ocrText = (doc.markdown_content ?? "").trim();
+    const wordCount = countOcrWords(ocrText);
+    const showRaw = Boolean(ocrRawByDoc[doc.id]);
+    const isCopied = copiedOcrDocId === doc.id;
+
+    return (
+      <div className={carouselStyles.ocrPanel} aria-label={`OCR généré de ${doc.filename || doc.title}`}>
+        <div className={carouselStyles.ocrPanelHeader}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "0.84rem", fontWeight: 700 }}>
+            <ScanText size={14} aria-hidden="true" />
+            <span>OCR généré</span>
+            <span className="tabular-nums" style={{ fontSize: "0.75rem", fontWeight: 500, color: "var(--ink-muted)" }}>
+              {wordCount > 0 ? `${wordCount.toLocaleString("fr-FR")} mots` : "Vide"}
+            </span>
+          </span>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={styles.btnGhost}
+              style={{ fontSize: "0.75rem", padding: "0.2rem 0.5rem" }}
+              onClick={() =>
+                setOcrRawByDoc((prev) => ({ ...prev, [doc.id]: !prev[doc.id] }))
+              }
+            >
+              <FileCode2 size={12} aria-hidden="true" />
+              {showRaw ? "Rendu formaté" : "Texte brut"}
+            </button>
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              style={{ fontSize: "0.75rem", padding: "0.2rem 0.55rem" }}
+              disabled={!ocrText}
+              onClick={() => void handleCopyOcr(doc)}
+            >
+              {isCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+              {isCopied ? "Copié" : "Copier"}
+            </button>
+          </div>
+        </div>
+        <div className={carouselStyles.ocrPanelBody}>
+          {!ocrText ? (
+            <p className={carouselStyles.ocrEmptyState}>
+              Aucun texte OCR extrait pour ce document.
+            </p>
+          ) : showRaw ? (
+            <pre className={carouselStyles.ocrRawPre}>{ocrText}</pre>
+          ) : (
+            <RichMarkdownMath markdown={ocrText} compact />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   function goPrev() {
     setActiveIndex((idx) => (idx <= 0 ? slides.length - 1 : idx - 1));
@@ -580,7 +704,61 @@ export function OriginalSourceViewer({
             </>
           )}
 
-          {!showAllStacked && currentKind === "image" && (
+          {!showAllStacked && currentSupportsOcr && (
+            <div
+              className={carouselStyles.ocrSwitchGroup}
+              role="group"
+              aria-label="Mode d'affichage du document et de son OCR"
+            >
+              <button
+                type="button"
+                aria-pressed={currentOcrMode === "doc"}
+                className={`${carouselStyles.ocrSwitchBtn} ${
+                  currentOcrMode === "doc" ? carouselStyles.ocrSwitchBtnActive : ""
+                }`}
+                onClick={() =>
+                  setOcrModeByDoc((prev) => ({ ...prev, [currentDoc.id]: "doc" }))
+                }
+              >
+                <FileText size={12} aria-hidden="true" />
+                Document
+              </button>
+              <button
+                type="button"
+                aria-pressed={currentOcrMode === "ocr"}
+                className={`${carouselStyles.ocrSwitchBtn} ${
+                  currentOcrMode === "ocr" ? carouselStyles.ocrSwitchBtnActive : ""
+                }`}
+                onClick={() =>
+                  setOcrModeByDoc((prev) => ({ ...prev, [currentDoc.id]: "ocr" }))
+                }
+                title="Voir le texte OCR généré pour ce document"
+              >
+                <ScanText size={12} aria-hidden="true" />
+                <span>
+                  OCR{currentOcrWords > 0 ? ` (${currentOcrWords.toLocaleString("fr-FR")})` : ""}
+                </span>
+              </button>
+              {!compact && (
+                <button
+                  type="button"
+                  aria-pressed={currentOcrMode === "split"}
+                  className={`${carouselStyles.ocrSwitchBtn} ${
+                    currentOcrMode === "split" ? carouselStyles.ocrSwitchBtnActive : ""
+                  }`}
+                  onClick={() =>
+                    setOcrModeByDoc((prev) => ({ ...prev, [currentDoc.id]: "split" }))
+                  }
+                  title="Comparer le document original et son OCR côte à côte"
+                >
+                  <Columns2 size={12} aria-hidden="true" />
+                  Côte à côte
+                </button>
+              )}
+            </div>
+          )}
+
+          {!showAllStacked && currentKind === "image" && currentOcrMode !== "ocr" && (
             <>
               <button
                 type="button"
@@ -669,10 +847,23 @@ export function OriginalSourceViewer({
                   {renderMediaKindIcon(docMediaKind, doc.doc_kind)}
                   <span className="tabular-nums">{idx + 1}.</span>
                   <span>{doc.filename || doc.title}</span>
+                  {renderImportanceBadge(doc)}
                 </button>
               );
             })}
           </div>
+          {slides.length > 1 && onReorderDocuments && !slides.some((d) => d.id.startsWith("legacy-")) && (
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              style={{ fontSize: "0.78rem", padding: "0.28rem 0.65rem", flexShrink: 0 }}
+              onClick={() => setOrderModalOpen(true)}
+              title="Classer les documents par ordre et niveau d'importance"
+            >
+              <ArrowUpDown size={13} strokeWidth={1.85} aria-hidden="true" />
+              <span>Classer / Importance</span>
+            </button>
+          )}
           {insertMenuSlot}
         </div>
       )}
@@ -689,8 +880,23 @@ export function OriginalSourceViewer({
                     <span>
                       {idx + 1}. {doc.filename || doc.title}
                     </span>
+                    {renderImportanceBadge(doc)}
                   </span>
-                  <div style={{ display: "inline-flex", gap: "0.35rem" }}>
+                  <div style={{ display: "inline-flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    {supportsOcrToggle(docMediaKind) && (
+                      <button
+                        type="button"
+                        className={stackedOcrOpenByDoc[doc.id] ? styles.btnSecondary : styles.btnGhost}
+                        style={{ fontSize: "0.78rem", padding: "0.22rem 0.55rem" }}
+                        aria-expanded={Boolean(stackedOcrOpenByDoc[doc.id])}
+                        onClick={() =>
+                          setStackedOcrOpenByDoc((prev) => ({ ...prev, [doc.id]: !prev[doc.id] }))
+                        }
+                      >
+                        <ScanText size={12} aria-hidden="true" />
+                        {stackedOcrOpenByDoc[doc.id] ? "Masquer l'OCR" : "Voir l'OCR"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={styles.btnGhost}
@@ -714,6 +920,7 @@ export function OriginalSourceViewer({
                   </div>
                 </div>
                 {renderSingleDocumentBody(doc, idx)}
+                {supportsOcrToggle(docMediaKind) && stackedOcrOpenByDoc[doc.id] && renderOcrPanel(doc)}
               </section>
             );
           })}
@@ -733,8 +940,25 @@ export function OriginalSourceViewer({
               <div className={carouselStyles.swipeEdgeRight} aria-hidden="true" />
             </>
           )}
-          {renderSingleDocumentBody(currentDoc, safeIndex)}
+          {currentSupportsOcr && currentOcrMode === "ocr" ? (
+            renderOcrPanel(currentDoc)
+          ) : currentSupportsOcr && currentOcrMode === "split" ? (
+            <div className={carouselStyles.ocrSplitGrid}>
+              <div style={{ minWidth: 0 }}>{renderSingleDocumentBody(currentDoc, safeIndex)}</div>
+              {renderOcrPanel(currentDoc)}
+            </div>
+          ) : (
+            renderSingleDocumentBody(currentDoc, safeIndex)
+          )}
         </div>
+      )}
+
+      {orderModalOpen && onReorderDocuments && (
+        <CourseDocumentsOrderPanel
+          documents={slides}
+          onSave={onReorderDocuments}
+          onClose={() => setOrderModalOpen(false)}
+        />
       )}
 
       {slides.length > 1 && !showAllStacked && (

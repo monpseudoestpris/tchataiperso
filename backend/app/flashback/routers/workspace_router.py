@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import timedelta
 import html as html_lib
+import io
 import re
+from typing import Literal
 
 from fastapi import (
     APIRouter,
@@ -33,6 +35,7 @@ from app.flashback.course_documents_service import (
     is_course_preparing_placeholder,
     list_course_documents_with_source_meta,
     recompile_course_from_documents,
+    reorder_and_prioritize_course_documents,
 )
 from app.flashback.course_synthesizer import enqueue_course_full_regeneration
 from app.flashback.deps import (
@@ -65,6 +68,8 @@ from app.flashback.vault import (
     RawVault,
     VaultAccessDeniedError,
     build_safe_binary_headers,
+    resolve_derived_user_file,
+    write_derived_user_file,
 )
 from app.flashback.worker_loop import wake_flashback_worker
 from app.flashback.zero_loss import (
@@ -416,6 +421,72 @@ def list_course_documents_endpoint(
             course_id=course.id,
         ),
     }
+
+
+class _CourseDocumentOrderItem(BaseModel):
+    doc_id: str = Field(..., min_length=1, max_length=64)
+    importance: Literal["primary", "standard", "secondary"] | None = None
+
+
+class _ReorderCourseDocumentsRequest(BaseModel):
+    items: list[_CourseDocumentOrderItem] = Field(..., min_length=1, max_length=100)
+    regenerate: bool = True
+
+
+@router.patch("/courses/{course_id}/documents/order")
+def reorder_course_documents_endpoint(
+    course_id: str,
+    payload: _ReorderCourseDocumentsRequest,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, object]:
+    """Met à jour l'ordre et l'importance des documents d'un cours et relance la synthèse si demandé."""
+    try:
+        updated = reorder_and_prioritize_course_documents(
+            db,
+            user_id=current_user.id,
+            course_id=course_id,
+            items=[item.model_dump() for item in payload.items],
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code = (
+            status.HTTP_400_BAD_REQUEST
+            if "vide" in msg.lower()
+            else status.HTTP_404_NOT_FOUND
+        )
+        raise HTTPException(status_code=code, detail=msg) from exc
+
+    regen_job_id: str | None = None
+    already_queued = False
+    if payload.regenerate:
+        job, already_queued = enqueue_course_full_regeneration(
+            db,
+            user_id=current_user.id,
+            course_id=updated.id,
+            trigger_reason="documents_reordered",
+        )
+        regen_job_id = job.id
+
+    docs_payload = list_course_documents_with_source_meta(
+        db,
+        user_id=current_user.id,
+        course_id=updated.id,
+    )
+    response_body: dict[str, object] = {
+        "course_id": updated.id,
+        "version": updated.version,
+        "ocr_markdown": updated.ocr_markdown,
+        "styled_html": upgrade_prestige_course_html(updated.styled_html),
+        "documents": docs_payload,
+        "ai_digest": build_digest_debug_payload(updated),
+        "regeneration_job_id": regen_job_id,
+        "already_queued": already_queued,
+    }
+    db.commit()
+    if regen_job_id and not already_queued:
+        wake_flashback_worker()
+    return response_body
 
 
 @router.delete("/courses/{course_id}/documents/{doc_id}")
@@ -849,6 +920,126 @@ def stream_original_source_file(
         path=verified_path,
         media_type=media_type,
         headers=headers,
+    )
+
+
+def _render_pdf_first_page_png(pdf_path: object) -> bytes | None:
+    """Rend la 1re page d'un PDF en PNG léger via pypdfium2 pour l'aperçu instantané au survol."""
+    try:
+        import pypdfium2 as pdfium
+    except Exception:
+        return None
+    pdf = None
+    page = None
+    try:
+        pdf = pdfium.PdfDocument(str(pdf_path))
+        if len(pdf) == 0:
+            return None
+        page = pdf[0]
+        bitmap = page.render(scale=1.25)
+        pil_img = bitmap.to_pil()
+        buf = io.BytesIO()
+        pil_img.save(buf, format="PNG", optimize=True)
+        return buf.getvalue()
+    except Exception:
+        return None
+    finally:
+        if page is not None:
+            try:
+                page.close()
+            except Exception:
+                pass
+        if pdf is not None:
+            try:
+                pdf.close()
+            except Exception:
+                pass
+
+
+@router.get("/vault/sources/{source_id}/preview-image")
+def get_source_preview_image(
+    source_id: str,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    vault: RawVault = Depends(get_fb_raw_vault),
+) -> FileResponse:
+    """Retourne une miniature PNG mise en cache de la 1re page d'un PDF (ou l'image brute)."""
+    source_doc = db.execute(
+        select(SourceDocument).where(
+            SourceDocument.id == source_id,
+            SourceDocument.user_id == current_user.id,
+            SourceDocument.deleted_at.is_(None),
+        )
+    ).scalar_one_or_none()
+    if source_doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Document source introuvable."
+        )
+
+    try:
+        verified_path = vault.resolve_verified_path(
+            user_id=current_user.id,
+            relative_path=source_doc.raw_storage_path,
+            expected_sha256=source_doc.sha256,
+        )
+    except (VaultAccessDeniedError, ChecksumMismatchVaultError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    mime = (source_doc.mime_type or "").lower()
+    fname = (source_doc.original_filename or "").lower()
+    if mime.startswith("image/"):
+        media_type, headers = build_safe_binary_headers(
+            verified_path,
+            download_filename=source_doc.original_filename or verified_path.name,
+        )
+        headers["Cache-Control"] = "private, max-age=3600"
+        return FileResponse(path=verified_path, media_type=media_type, headers=headers)
+
+    if mime != "application/pdf" and not fname.endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Aucun aperçu image disponible pour ce format.",
+        )
+
+    cache_filename = f"{source_doc.sha256[:24]}_p1.png"
+    rel_cache_path = f"previews/{cache_filename}"
+    try:
+        cached_path = resolve_derived_user_file(
+            settings.derived_storage_dir,
+            user_id=current_user.id,
+            relative_path=rel_cache_path,
+        )
+    except VaultAccessDeniedError:
+        cached_path = None
+
+    if cached_path is None or not cached_path.is_file():
+        png_bytes = _render_pdf_first_page_png(verified_path)
+        if not png_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Aperçu PDF indisponible.",
+            )
+        written_rel = write_derived_user_file(
+            settings.derived_storage_dir,
+            user_id=current_user.id,
+            sub_dir="previews",
+            filename=cache_filename,
+            content=png_bytes,
+        )
+        cached_path = resolve_derived_user_file(
+            settings.derived_storage_dir,
+            user_id=current_user.id,
+            relative_path=written_rel,
+        )
+
+    return FileResponse(
+        path=cached_path,
+        media_type="image/png",
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=3600",
+        },
     )
 
 

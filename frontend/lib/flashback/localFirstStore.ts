@@ -442,6 +442,7 @@ export class LocalFirstWorkspaceEngine {
             prior?.document_count ??
             prior?.documents?.length,
           documents: course.documents ?? prior?.documents,
+          ai_digest: course.ai_digest ?? prior?.ai_digest,
           created_at: course.created_at ?? prior?.created_at ?? course.updated_at,
           deleted_at: null,
         });

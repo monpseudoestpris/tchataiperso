@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Copy, Cpu, RefreshCw, X } from "lucide-react";
 import {
   type CourseAiDigestDto,
@@ -37,6 +37,23 @@ function CourseDigestDebugModalBody({
   const digest = override && override.stamp === initialStamp ? override.value : (initialDigest ?? null);
   const activeStamp = `${courseId}:${digest?.updated_at ?? "none"}`;
   const copied = copiedStamp === activeStamp;
+
+  // Revalide le condensé depuis le serveur à l'ouverture pour ne jamais afficher un cache local obsolète
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`/api/flashback/courses/${encodeURIComponent(courseId)}`)
+      .then(async (resp) => {
+        if (!resp.ok || cancelled) return;
+        const payload = (await resp.json()) as { ai_digest?: CourseAiDigestDto };
+        if (cancelled || !payload.ai_digest) return;
+        setOverride({ stamp: initialStamp, value: payload.ai_digest });
+        onDigestUpdated(payload.ai_digest);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [courseId, initialStamp, onDigestUpdated]);
 
   async function handleRegenerate() {
     if (regenerating) {

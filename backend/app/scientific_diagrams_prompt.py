@@ -12,10 +12,11 @@ Dès qu'un schéma visuel éclaire une notion (chimie, physique, maths, biologie
 ```clair-molecule
 {"title":"Aspirine","formula":"C₉H₈O₄","smiles":"CC(=O)Oc1ccccc1C(=O)O"}
 ```
-4. Fonctions mathématiques, tangentes, asymptotes, aires d'intégrales, points & vecteurs 2D : écris un bloc ```clair-plot (jamais de code Python matplotlib brut à la place) :
+4. Fonctions mathématiques, courbes expérimentales (SVT, physique, chimie, SES), tangentes, asymptotes, aires d'intégrales, points & vecteurs 2D : écris un bloc ```clair-plot (jamais de code Python matplotlib brut à la place) :
 ```clair-plot
-{"title":"f(x) = ln(x) et tangente en 1","domain":[-0.5,5],"range":[-3,2.5],"functions":[{"expr":"ln(x)","label":"f(x)=ln(x)"},{"expr":"x-1","label":"T₁","dashed":true}],"asymptotes":[{"x":0,"label":"x=0"}],"shadedAreas":[{"expr":"ln(x)","from":1,"to":2.718,"label":"Aire"}],"points":[{"x":1,"y":0,"label":"A(1;0)"}]}
+{"title":"f(x) = ln(x) et tangente en 1","xLabel":"x","yLabel":"y = f(x)","domain":[-0.5,5],"range":[-3,2.5],"functions":[{"expr":"ln(x)","label":"f(x)=ln(x)"},{"expr":"x-1","label":"T₁","dashed":true}],"asymptotes":[{"x":0,"label":"x=0"}],"shadedAreas":[{"expr":"ln(x)","from":1,"to":2.718,"label":"Aire"}],"points":[{"x":1,"y":0,"label":"A(1;0)"}]}
 ```
+   Champs obligatoires : `xLabel` et `yLabel` (avec unités en sciences : ex. `"xLabel":"Temps t (min)"`, `"yLabel":"Concentration en O₂ (mg·L⁻¹)"`), `domain:[xMin,xMax]` couvrant TOUTE l'étendue utile (ex. `[0,10]` pour $t \\ge 0$, jamais de zone négative inutile), `range:[yMin,yMax]`. Pour des événements clés (ex. extinction lumière à $t=5$), ajoute un repère vertical dans `asymptotes` (`{"x":5,"label":"Extinction lumière"}`).
    Fonctions supportées : `+ - * / ^`, `sin cos tan asin acos atan sinh cosh tanh exp ln log log10 sqrt cbrt abs floor ceil min max`, constantes `pi`, `e`.
 5. Organigrammes, cycles, graphes d'états, séquences, arbres : écris un bloc ```mermaid.
 6. Circuits électriques & électroniques (RC, RL, RLC, loi des mailles/nœuds, diodes, AOP, portes logiques) : écris TOUJOURS un bloc ```clair-circuit (plutôt que du SVG manuel) :
@@ -66,8 +67,23 @@ SCIENTIFIC_DIAGRAMS_COMPACT_PROMPT = """Schémas scientifiques inline disponible
 - Chimie inline : `$\\ce{...}$` (`mhchem`).
 - Lewis / valence / doublets / lacunes / charges / Cram : ```clair-lewis avec JSON `{"title","formula","overallCharge","atoms":[{"id","el","lonePairs","vacancy","charge"}],"bonds":[{"from","to","order","stereo"}]}`.
 - Molécules organiques SMILES 2D : ```clair-molecule avec `{"title","formula","smiles"}`.
-- Courbes math / tangentes / intégrales / vecteurs : ```clair-plot avec `{"title","domain":[a,b],"functions":[{"expr","label","dashed"}],"asymptotes":[{"x"}],"points":[{"x","y","label"}]}` — IMPORTANT : pour un exercice de **lecture graphique** où la courbe est définie par des points remarquables sans formule algébrique, utilise `functions:[{"label":"Cf","points":[[x0,y0],[x1,y1],...]}]` (interpolation cubique monotone passant EXACTEMENT par chaque point, jamais un polynôme approximatif).
+- Courbes math / sciences / tangentes / intégrales / vecteurs : ```clair-plot avec `{"title","xLabel","yLabel","domain":[a,b],"range":[yMin,yMax],"functions":[{"expr","label","dashed"}],"asymptotes":[{"x","label"}],"points":[{"x","y","label"}]}` — IMPORTANT : renseigne TOUJOURS `xLabel` et `yLabel` (avec unités en physique/chimie/SVT/SES), ajuste `domain` exactement à l'étendue utile (ex. `[0,10]` pour un temps $t \\ge 0$ couvrant toutes les phases de l'énoncé), et pour une courbe de **lecture graphique** ou expérimentale par points remarquables, utilise `functions:[{"label":"Cf","points":[[x0,y0],[x1,y1],...]}]` (interpolation cubique monotone passant EXACTEMENT par chaque point, jamais un polynôme approximatif).
 - Circuits électriques : ```clair-circuit avec `{"title","nodes":{"A":[0,2],"B":[0,0],...},"components":[{"type":"resistor|capacitor|inductor|voltage_source|switch|wire|...","from","to","label","currentArrow","voltageArrow"}],"ground":"A"}`.
 - Géométrie plane 1:1 : ```clair-geometry avec `{"title","points":[{"id","x","y"}|{"id","construct":{"op":"project|midpoint|intersect_lines|rotate",...}}],"polygons","segments","circles","rightAngles","angles"}`.
 - Tableaux de variations/signes/avancement : ```clair-variation ; Intervalles ℝ (droite graduée, ∩/∪, {x ∈ ℝ | ...}) : ```clair-interval ; Graphes/arbres pondérés : ```clair-graph ; Géométrie 3D : ```clair-geo3d ; Mécanique/forces/niveaux E : ```clair-mechanics ; Optique : ```clair-optics ; Stats/lois : ```clair-stats ; Exercices interactifs : ```clair-exercise.
 - Diagrammes / cycles : ```mermaid ; autres schémas simples : ```clair-svg (`<svg viewBox="0 0 640 360">...</svg>` sans script)."""
+
+CLAIR_PLOT_STRICT_RULES = (
+    "- COHÉRENCE GRAPHIQUE STRICTE (`clair-plot`) :\n"
+    "  * Renseigne OBLIGATOIREMENT `\"xLabel\"` et `\"yLabel\"` avec grandeurs et unités "
+    "(ex. `\"xLabel\":\"Temps t (min)\"`, `\"yLabel\":\"Concentration en O₂ (mg·L⁻¹)\"`).\n"
+    "  * Fixe OBLIGATOIREMENT `\"domain\":[xMin, xMax]` (et `\"range\":[yMin, yMax]`) sur l'étendue COMPLÈTE "
+    "nécessaire à l'exercice (ex. `[0, 10]` pour un temps $t \\ge 0$ afin d'inclure toutes les phases avant ET après "
+    "un changement expérimental, sans demi-plan négatif vide inutile).\n"
+    "  * Pour une courbe expérimentale ou de lecture graphique définie par des points remarquables, utilise TOUJOURS "
+    "`\"functions\":[{\"label\":\"...\",\"points\":[[x0,y0],[x1,y1],...]}]` (spline monotone passant EXACTEMENT par "
+    "chaque point) au lieu d'inventer un polynôme `expr` approximatif ; si tu donnes une formule `expr`, vérifie que "
+    "chaque point `(x, y)` satisfait EXACTEMENT `y = f(x)`.\n"
+    "  * Matérialise les instants ou seuils clés (ex. extinction lumière, changement de phase) via `\"asymptotes\":[{\"x\":5,\"label\":\"Extinction lumière\"}]`.\n"
+    "  * N'écris JAMAIS le nom technique `` `clair-plot` `` (ni `` `clair-*` ``) dans le texte de l'énoncé destiné à l'élève : écris « Le graphique ci-dessous ».\n"
+)

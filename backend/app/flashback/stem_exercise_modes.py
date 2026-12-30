@@ -33,6 +33,7 @@ from app.flashback.pedagogical_prompts import (
     build_difficulty_10_directive,
     difficulty_tier_from_level_10,
 )
+from app.scientific_diagrams_prompt import CLAIR_PLOT_STRICT_RULES
 from app.flashback.stem_exercises_engine import (
     DISCIPLINE_META,
     VALID_DISCIPLINES,
@@ -208,6 +209,7 @@ async def generate_stem_exercise_from_images(
             "au niveau demandé.\n"
             f"4. Discipline : {disc_meta['label']} (`{clean_disc}`) | Niveau : {clean_level} | Format : {clean_fmt}.\n"
             f"{visual_step}"
+            f"{CLAIR_PLOT_STRICT_RULES}"
             "6. Produis 3 à 5 questions progressives (`numeric`, `mcq` ou `open`), total = 20 points, "
             "chacune avec 3 indices graduels `hints` [rappel, méthode, amorce] et un corrigé détaillé `solution_markdown`.\n"
             "7. Utilise du LaTeX pur (`$...$`, `$$...$$`, `\\infty`, `\\le`, `\\ge`) — JAMAIS d'entités HTML (`&infin;`).\n"
@@ -755,6 +757,7 @@ async def generate_stem_exercise_variant(
             "Ne réutilise JAMAIS les valeurs numériques exactes de l'exercice d'origine.\n"
             "3. Vérifie que tes nouvelles valeurs produisent des calculs propres, cohérents et exacts.\n"
             f"{visual_instruction}"
+            f"{CLAIR_PLOT_STRICT_RULES}"
             "- Chaque question DOIT avoir 3 indices graduels `hints` et un corrigé détaillé `solution_markdown`, total = 20 points.\n"
             "- Utilise du LaTeX pur (`$...$`, `$$...$$`, `\\infty`, `\\le`, `\\ge`) — JAMAIS d'entités HTML.\n"
             f"{TRIPLE_VERIFICATION_GENERATION_RULE}\n"

@@ -51,6 +51,22 @@ class RewriteChunk:
     chunk_index: int
     chunk_total: int
     text: str
+    importance: str = "standard"
+
+
+_IMPORTANCE_DIRECTIVES: dict[str, str] = {
+    "primary": (
+        "PRIORITÉ PRINCIPALE (document pilier) : ce document est au cœur du cours. "
+        "Conserve son fil directeur et développe chaque notion, définition, formule et exemple en profondeur."
+    ),
+    "standard": (
+        "Priorité standard : intègre intégralement les notions clés dans la continuité logique du cours."
+    ),
+    "secondary": (
+        "Priorité complémentaire (document annexe) : synthétise les apports, nuances et exemples utiles "
+        "sans diluer les notions principales du cours."
+    ),
+}
 
 
 def clean_source_markdown(markdown: str) -> str:
@@ -84,10 +100,17 @@ def clean_source_markdown(markdown: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
-def plan_rewrite_chunks(resources: Sequence[tuple[str, str]]) -> list[RewriteChunk]:
-    """Découpe chaque ressource (titre, markdown) en extraits ≤ REWRITE_CHUNK_CHARS, sans perte."""
+def plan_rewrite_chunks(
+    resources: Sequence[tuple[str, str] | tuple[str, str, str]],
+) -> list[RewriteChunk]:
+    """Découpe chaque ressource (titre, markdown[, importance]) en extraits ≤ REWRITE_CHUNK_CHARS, sans perte."""
     chunks: list[RewriteChunk] = []
-    for r_idx, (title, markdown) in enumerate(resources, start=1):
+    for r_idx, res_item in enumerate(resources, start=1):
+        if len(res_item) >= 3:
+            title, markdown, raw_imp = res_item[0], res_item[1], res_item[2]
+        else:
+            title, markdown, raw_imp = res_item[0], res_item[1], "standard"
+        imp = raw_imp if raw_imp in _IMPORTANCE_DIRECTIVES else "standard"
         parts = split_text_chunks(clean_source_markdown(markdown), REWRITE_CHUNK_CHARS)
         for c_idx, part in enumerate(parts, start=1):
             chunks.append(
@@ -97,6 +120,7 @@ def plan_rewrite_chunks(resources: Sequence[tuple[str, str]]) -> list[RewriteChu
                     chunk_index=c_idx,
                     chunk_total=len(parts),
                     text=part,
+                    importance=imp,
                 )
             )
     return chunks
@@ -157,7 +181,7 @@ class RewrittenCourse:
 def rewrite_course_resources(
     *,
     course_title: str,
-    resources: Sequence[tuple[str, str]],
+    resources: Sequence[tuple[str, str] | tuple[str, str, str]],
     language_note: str,
     course_mode: CourseMode,
     settings: AppSettings,
@@ -180,8 +204,11 @@ def rewrite_course_resources(
             f"Ressource {chunk.resource_index}/{len(resources)} : « {chunk.resource_title} »"
             + (f" — extrait {chunk.chunk_index}/{chunk.chunk_total}" if chunk.chunk_total > 1 else "")
         )
+        importance_line = _IMPORTANCE_DIRECTIVES.get(
+            chunk.importance, _IMPORTANCE_DIRECTIVES["standard"]
+        )
         prompt = (
-            f"Cours : {course_title}\n{position}\n"
+            f"Cours : {course_title}\n{position}\n{importance_line}\n"
             + (
                 "Cet extrait poursuit le précédent : ne répète pas l'introduction du chapitre.\n"
                 if chunk.chunk_index > 1
@@ -191,8 +218,12 @@ def rewrite_course_resources(
         )
         try:
             res = adapter.generate_text(GenerationRequest(system_instruction=system_prompt, prompt=prompt), route)
-            body, title = _strip_output(res.text or "")
-            ok = len(body) >= min(200, len(chunk.text) // 3)
+            raw_text = (res.text or "").strip()
+            body, title = _strip_output(raw_text)
+            ok = (
+                not raw_text.startswith("[DEMO:")
+                and len(body) >= min(200, len(chunk.text) // 3)
+            )
         except AiProviderError as exc:
             logger.warning("Réécriture d'un extrait impossible (%s) : extrait conservé tel quel.", exc)
             body, title, ok = "", None, False
@@ -257,7 +288,7 @@ def compose_course_frame(
 def synthesize_course_markdown(
     *,
     course_title: str,
-    resources: Sequence[tuple[str, str]],
+    resources: Sequence[tuple[str, str] | tuple[str, str, str]],
     language_note: str,
     course_mode: CourseMode,
     settings: AppSettings,

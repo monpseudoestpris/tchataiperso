@@ -30,6 +30,15 @@ from app.flashback.zero_loss import estimate_token_count
 
 
 COURSE_PREPARING_MARKER = "Préparation du cours en cours..."
+DOCUMENT_IMPORTANCE_LEVELS = ("primary", "standard", "secondary")
+
+
+def normalize_document_importance(raw: Any) -> str:
+    """Normalise le niveau d'importance d'un document de cours (`primary | standard | secondary`)."""
+    val = str(raw or "").strip().lower()
+    if val in DOCUMENT_IMPORTANCE_LEVELS:
+        return val
+    return "standard"
 
 
 def is_course_preparing_placeholder(markdown: str | None) -> bool:
@@ -129,6 +138,7 @@ def list_course_documents_with_source_meta(
     payload: list[dict[str, Any]] = []
     for doc in docs:
         src = sources_by_id.get(doc.source_id) if doc.source_id else None
+        meta = dict(doc.section_meta_json or {})
         payload.append(
             {
                 "id": doc.id,
@@ -141,7 +151,8 @@ def list_course_documents_with_source_meta(
                 "mime_type": src.mime_type if src is not None else None,
                 "filename": src.original_filename if src is not None else None,
                 "markdown_content": doc.markdown_content,
-                "section_meta": dict(doc.section_meta_json or {}),
+                "importance": normalize_document_importance(meta.get("importance")),
+                "section_meta": meta,
                 "created_at": doc.created_at.isoformat(),
             }
         )
@@ -493,4 +504,63 @@ def delete_course_document(
         db,
         course=course,
         change_reason="document_removed",
+    )
+
+
+def reorder_and_prioritize_course_documents(
+    db: Session,
+    *,
+    user_id: str,
+    course_id: str,
+    items: list[dict[str, Any]],
+) -> Course:
+    """Met à jour l'ordre (`position`) et l'importance (`section_meta_json['importance']`) des documents d'un cours."""
+    course = db.execute(
+        select(Course).where(
+            Course.id == course_id,
+            Course.user_id == user_id,
+            Course.deleted_at.is_(None),
+        )
+    ).scalar_one_or_none()
+    if course is None:
+        raise ValueError("Cours introuvable.")
+
+    docs = ensure_course_has_initial_document(db, course=course)
+    docs_by_id = {d.id: d for d in docs}
+    if not items:
+        raise ValueError("Liste de documents vide.")
+
+    ordered_docs: list[CourseDocument] = []
+    seen_ids: set[str] = set()
+    for entry in items:
+        doc_id = str(entry.get("doc_id") or "").strip()
+        if not doc_id or doc_id in seen_ids:
+            continue
+        doc = docs_by_id.get(doc_id)
+        if doc is None:
+            raise ValueError(f"Document '{doc_id}' introuvable dans ce cours.")
+        seen_ids.add(doc_id)
+        if "importance" in entry and entry["importance"] is not None:
+            meta = dict(doc.section_meta_json or {})
+            meta["importance"] = normalize_document_importance(entry["importance"])
+            doc.section_meta_json = meta
+        ordered_docs.append(doc)
+
+    # Conserve en fin de liste tout document éventuellement omis pour éviter toute perte
+    for doc in docs:
+        if doc.id not in seen_ids:
+            ordered_docs.append(doc)
+
+    for idx, doc in enumerate(ordered_docs):
+        doc.position = idx
+
+    first_source_id = next((d.source_id for d in ordered_docs if d.source_id), None)
+    if first_source_id is not None:
+        course.source_id = first_source_id
+
+    db.flush()
+    return recompile_course_from_documents(
+        db,
+        course=course,
+        change_reason="documents_reordered",
     )

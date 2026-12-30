@@ -77,7 +77,7 @@ export interface ChatDiagramBlockProps {
 const KIND_META: Record<DiagramKind, { label: string; Icon: typeof Atom }> = {
   lewis: { label: "Lewis & Valence", Icon: Atom },
   molecule: { label: "Molécule 2D", Icon: FlaskConical },
-  plot: { label: "Courbe Math", Icon: LineChart },
+  plot: { label: "Graphique", Icon: LineChart },
   circuit: { label: "Circuit Électrique", Icon: Cpu },
   geometry: { label: "Géométrie Plane", Icon: Compass },
   variation: { label: "Tableau Variations", Icon: Table2 },

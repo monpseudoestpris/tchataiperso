@@ -1,4 +1,5 @@
 export type CourseDocumentKind = "imported_source" | "generated_section" | "manual_note";
+export type CourseDocumentImportance = "primary" | "standard" | "secondary";
 
 export interface CourseDocumentRecord {
   id: string;
@@ -11,8 +12,53 @@ export interface CourseDocumentRecord {
   mime_type: string | null;
   filename: string | null;
   markdown_content: string;
+  importance?: CourseDocumentImportance;
   section_meta?: Record<string, unknown>;
   created_at: string;
+}
+
+export function normalizeDocumentImportance(raw: unknown): CourseDocumentImportance {
+  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (val === "primary" || val === "secondary" || val === "standard") {
+    return val;
+  }
+  return "standard";
+}
+
+export function getDocumentImportance(
+  doc: Pick<CourseDocumentRecord, "importance" | "section_meta">,
+): CourseDocumentImportance {
+  if (doc.importance) {
+    return normalizeDocumentImportance(doc.importance);
+  }
+  return normalizeDocumentImportance(doc.section_meta?.importance);
+}
+
+export function countOcrWords(markdown: string | null | undefined): number {
+  const clean = (markdown ?? "").trim();
+  if (!clean) {
+    return 0;
+  }
+  return clean.split(/\s+/).filter(Boolean).length;
+}
+
+export function moveDocumentInList<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length
+  ) {
+    return [...items];
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  if (moved === undefined) {
+    return [...items];
+  }
+  next.splice(toIndex, 0, moved);
+  return next;
 }
 
 export interface TranscriptTimestampEntry {
@@ -199,4 +245,43 @@ export async function deleteCourseDocument(
     throw new Error(body?.detail ?? `Suppression impossible (HTTP ${resp.status}).`);
   }
   return (await resp.json()) as DeleteCourseDocumentResult;
+}
+
+export interface ReorderCourseDocumentItem {
+  doc_id: string;
+  importance: CourseDocumentImportance;
+}
+
+export interface ReorderCourseDocumentsResult {
+  course_id: string;
+  version: number;
+  ocr_markdown: string;
+  styled_html: string;
+  documents: CourseDocumentRecord[];
+  ai_digest?: CourseAiDigestDto;
+  regeneration_job_id?: string | null;
+  already_queued?: boolean;
+}
+
+export async function reorderCourseDocuments(
+  courseId: string,
+  items: ReorderCourseDocumentItem[],
+  regenerate = true,
+  fetcher: typeof fetch = fetch,
+): Promise<ReorderCourseDocumentsResult> {
+  const resp = await fetcher(
+    `/api/flashback/courses/${encodeURIComponent(courseId)}/documents/order`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items, regenerate }),
+    },
+  );
+  if (!resp.ok) {
+    const body = (await resp.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(
+      body?.detail ?? `Impossible d'enregistrer l'ordre des documents (HTTP ${resp.status}).`,
+    );
+  }
+  return (await resp.json()) as ReorderCourseDocumentsResult;
 }

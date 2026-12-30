@@ -42,6 +42,7 @@ import {
   deleteCourseDocument,
   regenerateCourseFull,
   renameCourseTitle,
+  reorderCourseDocuments,
 } from "@/lib/flashback/courseDocuments";
 import {
   type CourseRecord,
@@ -62,6 +63,7 @@ import type { IngestionJobItemDto } from "@/lib/flashback/processInboxApi";
 import type { UrlSourceKind } from "@/lib/flashback/ingestionApi";
 import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { QuickGoogleLinksButton } from "@/components/quick-google-links";
 import { useOfflineMode } from "@/lib/offline-mode";
 import { AudioRecorderPanel } from "./AudioRecorderPanel";
 import { ChatPersonasPanel } from "./ChatPersonasPanel";
@@ -640,14 +642,17 @@ export default function StudioShell({
         !completedRegenJobsRef.current.has(job.job_id)
       ) {
         completedRegenJobsRef.current.add(job.job_id);
-        if (activeCourse?.id === job.course_id) {
-          void refreshCourseDetail(job.course_id).then(() => {
-            setUiNotice("Cours complet régénéré et mis à jour !");
+        const completedCourseId = job.course_id;
+        void hydrateWorkspace()
+          .then(() => refreshCourseDetail(completedCourseId))
+          .then(() => {
+            if (activeCourse?.id === completedCourseId) {
+              setUiNotice("Cours mis à jour : HTML illustré et condensé IA régénérés !");
+            }
           });
-        }
       }
     }
-  }, [ingestionJobs, activeCourse?.id, refreshCourseDetail]);
+  }, [ingestionJobs, activeCourse?.id, hydrateWorkspace, refreshCourseDetail]);
 
   const handleRenameCourseTitle = useCallback(
     async (courseId: string, nextTitle: string) => {
@@ -1001,6 +1006,11 @@ export default function StudioShell({
   const chatsBusy =
     activeTid !== null &&
     Array.from(runningChatChannels).some((k) => k.startsWith(`${activeTid}::`));
+  const oscoursBusy =
+    activeTid !== null &&
+    Array.from(runningBackgroundKeys).some(
+      (k) => k.startsWith("oscours:") && k.endsWith(`:${activeTid}`),
+    );
   const workshopsBusy =
     activeTid !== null &&
     Array.from(runningBackgroundKeys).some(
@@ -1198,8 +1208,8 @@ export default function StudioShell({
                 >
                   <LifeBuoy size={13} strokeWidth={1.9} aria-hidden="true" />
                   Besoin d&apos;aide
-                  {chatsBusy && (
-                    <span className={styles.livePulseDot} aria-label="Réponse en cours" />
+                  {(chatsBusy || oscoursBusy) && (
+                    <span className={styles.livePulseDot} aria-label="Génération en cours" />
                   )}
                 </button>
                 <button
@@ -1239,6 +1249,7 @@ export default function StudioShell({
             inCourseStage ? (
               <>
                 {windowControls && <AiPremiumToggle scope="flashback" compact />}
+                {windowControls && <QuickGoogleLinksButton variant="compact" />}
                 {windowControls && <OfflineModeToggle variant="compact" />}
                 <button
                   type="button"
@@ -1263,6 +1274,7 @@ export default function StudioShell({
             ) : (
               <>
                 {windowControls && <AiPremiumToggle scope="flashback" compact />}
+                {windowControls && <QuickGoogleLinksButton variant="compact" />}
                 {windowControls && <OfflineModeToggle variant="compact" />}
                 {windowControls}
               </>
@@ -1846,6 +1858,27 @@ export default function StudioShell({
                             );
                           }
                         }}
+                        onReorderDocuments={async (cid, items, regenerate) => {
+                          try {
+                            await reorderCourseDocuments(cid, items, regenerate);
+                            await hydrateWorkspace().then(() => refreshCourseDetail(cid));
+                            if (regenerate) {
+                              void backgroundJobsStore.syncIngestionJobs();
+                              backgroundJobsStore.ensureInboxPolling();
+                              setUiNotice(
+                                "Ordre et importance enregistrés : régénération du cours HTML et du condensé IA en cours…",
+                              );
+                            } else {
+                              setUiNotice("Ordre et importance des documents enregistrés.");
+                            }
+                          } catch (err) {
+                            setUiBannerError(
+                              err instanceof Error
+                                ? err.message
+                                : "Impossible d'enregistrer l'ordre des documents.",
+                            );
+                          }
+                        }}
                         onChangeMarkdown={(md, reason) => void handleMarkdownChange(md, reason)}
                         onRestoredFromServer={(md, htmlDoc) => {
                           if (activeCourse && engineRef.current) {
@@ -1977,7 +2010,11 @@ export default function StudioShell({
           }}
           onCourseUpdated={(cid) => {
             void hydrateWorkspace().then(() => refreshCourseDetail(cid));
-            setUiNotice("Contenu ajouté : la page HTML unifiée et les documents ont été mis à jour.");
+            void backgroundJobsStore.syncIngestionJobs();
+            backgroundJobsStore.ensureInboxPolling();
+            setUiNotice(
+              "Document ajouté : régénération du cours HTML illustré et du condensé IA en cours…",
+            );
           }}
           onSwitchToAiBuilder={(course) => {
             setCourseBuilderState({

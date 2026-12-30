@@ -529,6 +529,15 @@ def generate_oscours_session(
     return serialize_oscours_session(session)
 
 
+def _reload_fresh_steps(db: Session, session: OscoursSession) -> list[dict[str, Any]]:
+    """Recharge `steps_json` depuis la base après un appel IA long pour éviter d'écraser une écriture concurrente."""
+    if not db.new and not db.dirty and not db.deleted:
+        db.rollback()
+    db.expire(session)
+    db.refresh(session)
+    return [dict(s) for s in (session.steps_json or []) if isinstance(s, dict)]
+
+
 def update_oscours_progress(
     db: Session,
     *,
@@ -620,10 +629,15 @@ def generate_simpler_step_explanation(
         or "Exemple minuscule : teste avec 0 ou 1 pour voir tout de suite comment la règle réagit.",
         "analogy_map": _normalize_analogy_map(parsed.get("analogy_map")),
     }
-    existing_versions.append(alt)
-    step["simpler_versions"] = existing_versions
-    steps[step_index] = step
-    session.steps_json = steps
+    fresh_steps = _reload_fresh_steps(db, session)
+    if step_index < 0 or step_index >= len(fresh_steps):
+        raise IndexError("Étape introuvable dans ce parcours Oscours.")
+    fresh_step = fresh_steps[step_index]
+    fresh_versions = list(fresh_step.get("simpler_versions") or [])
+    fresh_versions.append(alt)
+    fresh_step["simpler_versions"] = fresh_versions
+    fresh_steps[step_index] = fresh_step
+    session.steps_json = fresh_steps
     session.updated_at = utc_now()
     db.commit()
     db.refresh(session)
@@ -688,16 +702,21 @@ def answer_oscours_dumb_question(
             f"{step.get('core_idea') or 'concentre-toi sur le lien direct entre la donnée de départ et le résultat.'}"
         )
 
-    existing_qa.append(
+    fresh_steps = _reload_fresh_steps(db, session)
+    if step_index < 0 or step_index >= len(fresh_steps):
+        raise IndexError("Étape introuvable dans ce parcours Oscours.")
+    fresh_step = fresh_steps[step_index]
+    fresh_qa = list(fresh_step.get("dumb_qa") or [])
+    fresh_qa.append(
         {
             "question": cleaned_q[:800],
             "answer_markdown": answer_md[:2400],
             "created_at": utc_now().isoformat(),
         }
     )
-    step["dumb_qa"] = existing_qa
-    steps[step_index] = step
-    session.steps_json = steps
+    fresh_step["dumb_qa"] = fresh_qa
+    fresh_steps[step_index] = fresh_step
+    session.steps_json = fresh_steps
     session.updated_at = utc_now()
     db.commit()
     db.refresh(session)
@@ -842,11 +861,15 @@ def generate_oscours_step_illustration(
         filename=f"{session.id}_step_{step_index}.{ext}",
         content=img_bytes,
     )
-    step["image_storage_path"] = rel_path
-    step["image_mime"] = mime or "image/png"
-    step["image_version"] = int(step.get("image_version") or 0) + 1
-    steps[step_index] = step
-    session.steps_json = steps
+    fresh_steps = _reload_fresh_steps(db, session)
+    if step_index < 0 or step_index >= len(fresh_steps):
+        raise IndexError("Étape introuvable dans ce parcours Oscours.")
+    fresh_step = fresh_steps[step_index]
+    fresh_step["image_storage_path"] = rel_path
+    fresh_step["image_mime"] = mime or "image/png"
+    fresh_step["image_version"] = int(fresh_step.get("image_version") or 0) + 1
+    fresh_steps[step_index] = fresh_step
+    session.steps_json = fresh_steps
     session.updated_at = utc_now()
     db.commit()
     db.refresh(session)

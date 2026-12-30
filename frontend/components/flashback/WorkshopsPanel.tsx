@@ -16,10 +16,7 @@ import {
   Mic,
   Plus,
   RotateCcw,
-  Shuffle,
-  Target,
   Trash2,
-  X,
   Zap,
 } from "lucide-react";
 import {
@@ -30,11 +27,12 @@ import {
 } from "@/lib/flashback/backgroundJobsStore";
 import { BlankPageLab, QuickDrillLab, SaboteurLab } from "./ActiveRecallLabs";
 import { CommentaryLab } from "./CommentaryLab";
-import { DifficultySlider10, difficultyTierFromLevel10 } from "./DifficultySlider10";
+import { difficultyTierFromLevel10 } from "./DifficultySlider10";
 import { FlashcardDeck3D } from "./FlashcardDeck3D";
 import { FlashcardsManageDrawer } from "./FlashcardsManageDrawer";
 import { formatHistoryDate } from "./GenerationHistoryPicker";
 import { MethodoAutomatismesPanel } from "./MethodoAutomatismesPanel";
+import { QuizManageDrawer } from "./QuizManageDrawer";
 import { QuizStepViewer } from "./QuizStepViewer";
 import { RecitationLab } from "./RecitationLab";
 import { StemExerciseLab } from "./StemExerciseLab";
@@ -247,6 +245,7 @@ function WorkshopsPanelScoped({
 }: WorkshopsPanelProps) {
   const [subTab, setSubTabState] = useState<ActiveSubWorkshop>(() => readStoredSubTab(themeId));
   const [fcManageOpen, setFcManageOpen] = useState(false);
+  const [quizManageOpen, setQuizManageOpen] = useState(false);
   const [difficultyLevel, setDifficultyLevelState] = useState<number>(() =>
     readStoredDifficulty(themeId),
   );
@@ -918,39 +917,87 @@ function WorkshopsPanelScoped({
     }
     const targetThemeId = themeId;
     const targetSessionId = quizSessionId;
-    const batchIdx = quizBatchIdx;
+    const startBatchIdx = quizBatchIdx;
     const diffLevel = difficultyLevel;
     const diff = difficultyTierFromLevel10(diffLevel);
+    const desiredAdd = Math.max(WORKSHOP_BATCH_SIZE, Math.min(30, targetCount));
+    const totalWaves = Math.ceil(desiredAdd / WORKSHOP_BATCH_SIZE);
+    const activeFocus = focusPrompt.trim();
+
     void backgroundJobsStore.runTask(
       quizTaskKey,
-      async () => {
-        const resp = await fetch(`/api/flashback/workshops/themes/${targetThemeId}/quiz/batch-5`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            difficulty: diff,
-            difficulty_level: diffLevel,
-            batch_index: batchIdx,
-            exam_mode: false,
-            session_id: targetSessionId,
-            focus_prompt: focusPrompt.trim() || null,
-          }),
-        });
-        if (!resp.ok) {
-          throw new Error("Impossible d'ajouter 5 questions supplémentaires.");
+      async (signal) => {
+        let lastModel: string | null = null;
+        let addedSoFar = 0;
+
+        for (let waveIdx = 0; waveIdx < totalWaves; waveIdx += 1) {
+          if (signal.aborted) {
+            break;
+          }
+          const resp = await fetch(`/api/flashback/workshops/themes/${targetThemeId}/quiz/batch-5`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal,
+            body: JSON.stringify({
+              difficulty: diff,
+              difficulty_level: diffLevel,
+              batch_index: startBatchIdx + waveIdx,
+              total_batches: startBatchIdx + totalWaves,
+              exam_mode: false,
+              session_id: targetSessionId,
+              focus_prompt: activeFocus || null,
+            }),
+          });
+          if (!resp.ok) {
+            const errBody = (await resp.json().catch(() => ({}))) as { detail?: string };
+            if (waveIdx === 0) {
+              throw new Error(
+                errBody.detail || `Impossible d'ajouter ${desiredAdd} questions supplémentaires.`,
+              );
+            }
+            onError(
+              errBody.detail || `Ajout interrompu après ${addedSoFar}/${desiredAdd} questions.`,
+            );
+            break;
+          }
+          const data = (await resp.json()) as {
+            questions?: QuizQuestionDto[];
+            model_used?: string;
+          };
+          const waveQuestions = Array.isArray(data.questions) ? data.questions : [];
+          lastModel = data.model_used ?? lastModel;
+          if (waveQuestions.length === 0) {
+            break;
+          }
+          addedSoFar += waveQuestions.length;
+
+          const progressPayload = {
+            sessionId: targetSessionId,
+            modelUsed: lastModel,
+            examMode: false,
+            nextBatchIdx: startBatchIdx + waveIdx + 1,
+            generatedCount: Math.min(desiredAdd, addedSoFar),
+            targetCount: desiredAdd,
+            wave: waveIdx + 1,
+          };
+          if (waveIdx < totalWaves - 1) {
+            backgroundJobsStore.setTaskData(taskKeys.quiz(targetThemeId), progressPayload);
+          } else {
+            return progressPayload;
+          }
         }
-        const data = (await resp.json()) as { questions: QuizQuestionDto[]; model_used?: string };
+
         return {
           sessionId: targetSessionId,
-          modelUsed: data.model_used ?? null,
+          modelUsed: lastModel,
           examMode: false,
-          nextBatchIdx: batchIdx + 1,
-          generatedCount: (batchIdx + 1) * WORKSHOP_BATCH_SIZE,
-          targetCount: (batchIdx + 1) * WORKSHOP_BATCH_SIZE,
-          wave: 2,
+          nextBatchIdx: startBatchIdx + Math.max(1, Math.ceil(addedSoFar / WORKSHOP_BATCH_SIZE)),
+          generatedCount: Math.min(desiredAdd, addedSoFar),
+          targetCount: desiredAdd,
+          wave: Math.max(1, Math.ceil(addedSoFar / WORKSHOP_BATCH_SIZE)),
         };
       },
-      { onError },
+      { onError, preservePreviousData: false },
     );
   }
 
@@ -1260,31 +1307,6 @@ function WorkshopsPanelScoped({
             })()}
           </div>
         </div>
-
-        {subTab === "quiz" && (
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
-            <select
-              className={styles.selectInput}
-              style={{ width: "auto", padding: "0.4rem 0.7rem", fontSize: "0.83rem" }}
-              value={targetCount}
-              onChange={(e) => setTargetCount(Number(e.target.value))}
-              aria-label="Nombre de questions à générer"
-            >
-              {WORKSHOP_COUNT_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n} questions
-                </option>
-              ))}
-            </select>
-
-            <DifficultySlider10
-              id={`workshop-difficulty-${themeId}`}
-              value={difficultyLevel}
-              onChange={setDifficultyLevel}
-              compact
-            />
-          </div>
-        )}
       </div>
 
       {subTab === "flashcards" && (
@@ -1511,114 +1533,32 @@ function WorkshopsPanelScoped({
 
       {subTab === "quiz" && (
         <div className={wStyles.workshopStageFill}>
-          <div className={wStyles.workshopActionStrip}>
-            <div className={styles.topbarActions}>
-              <button
-                type="button"
-                className={`${styles.btnPrimary} tabular-nums`}
-                onClick={() => void startQuiz5x5(false)}
-                disabled={quizLoading || isOffline}
-                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
-              >
-                <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
-                {quizLoading ? quizProgressLabel : `Nouveau Set Quiz (${targetCount} q.)`}
-              </button>
-              <button
-                type="button"
-                className={styles.btnSecondary}
-                onClick={() => setFocusModalMode("quiz")}
-                disabled={quizLoading || isOffline}
-                title={isOffline ? OFFLINE_DISABLED_REASON : "Cibler une partie précise du cours avec un prompt ou 10 suggestions automatiques"}
-              >
-                <Target size={14} strokeWidth={1.9} aria-hidden="true" />
-                Cibler une partie…
-              </button>
-              <button
-                type="button"
-                className={styles.btnSecondary}
-                onClick={() => void startQuiz5x5(true)}
-                disabled={quizLoading || isOffline}
-                title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
-              >
-                <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
-                Mode Examen ({Math.max(10, targetCount)} min)
-              </button>
-              {quizQuestions.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    className={styles.btnSecondary}
-                    onClick={() => replayCurrentQuiz(false)}
-                    title="Réinitialiser les réponses et rejouer ce set de quiz (fonctionne 100 % hors-ligne)"
-                  >
-                    <RotateCcw size={14} strokeWidth={1.85} aria-hidden="true" />
-                    Rejouer ce quiz
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.btnGhost}
-                    onClick={() => replayCurrentQuiz(true)}
-                    title="Rejouer ce set existant en mode Examen chronométré (100 % hors-ligne)"
-                  >
-                    <Clock size={13} strokeWidth={1.8} aria-hidden="true" />
-                    Rejouer Examen
-                  </button>
-                  <label
-                    style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.77rem", cursor: "pointer" }}
-                    title="Mélanger l'ordre des questions et des choix QCM lors du rejeu"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={quizReplayShuffle}
-                      onChange={(e) => setQuizReplayShuffle(e.target.checked)}
-                    />
-                    <Shuffle size={12} aria-hidden="true" />
-                    <span>Mélanger</span>
-                  </label>
-                </>
-              )}
-              {focusPrompt.trim() && (
-                <span className={styles.modeChip} title={focusPrompt}>
-                  Cible : {focusPrompt.trim().slice(0, 36)}
-                  {focusPrompt.trim().length > 36 ? "…" : ""}
-                  <button
-                    type="button"
-                    onClick={() => setFocusPrompt("")}
-                    aria-label="Retirer le ciblage"
-                    style={{
-                      background: "transparent",
-                      border: "none",
-                      color: "inherit",
-                      cursor: "pointer",
-                      padding: 0,
-                      display: "inline-flex",
-                    }}
-                  >
-                    <X size={12} />
-                  </button>
-                </span>
-              )}
-              {quizSessionId && quizScore === null && (
-                <button
-                  type="button"
-                  className={styles.btnSecondary}
-                  onClick={() => void appendMoreQuizQuestions()}
-                  disabled={quizLoading || isOffline}
-                  title={isOffline ? OFFLINE_DISABLED_REASON : undefined}
+          <div
+            className={wStyles.workshopActionStrip}
+            style={{ justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}
+          >
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+              {quizSessions.length > 0 && (
+                <select
+                  className={styles.selectInput}
+                  style={{ width: "auto", maxWidth: "280px", padding: "0.34rem 0.65rem", fontSize: "0.82rem" }}
+                  value={quizSessionId ?? ""}
+                  onChange={(e) => {
+                    const found = quizSessions.find((s) => s.id === e.target.value);
+                    if (found) selectQuizSession(found);
+                  }}
+                  aria-label="Choisir un set de quiz"
                 >
-                  <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
-                  +5 questions
-                </button>
+                  {quizSessions.map((sess, sIdx) => (
+                    <option key={sess.id} value={sess.id}>
+                      Set #{quizSessions.length - sIdx} · {sess.difficulty_tier.toUpperCase()} ·{" "}
+                      {sess.questions.length} q.
+                      {sess.score_pct !== null ? ` · ${sess.score_pct}%` : ""}
+                    </option>
+                  ))}
+                </select>
               )}
-              {examSecondsLeft !== null && (
-                <span className={`${styles.modeChip} tabular-nums`}>
-                  Temps restant : {Math.floor(examSecondsLeft / 60)}:
-                  {String(examSecondsLeft % 60).padStart(2, "0")}
-                </span>
-              )}
-            </div>
 
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
               {quizQuestions.length > 0 && !isExamLocked && (
                 <div className={styles.tripleViewTabs} role="group" aria-label="Mode d'affichage du quiz">
                   <button
@@ -1637,68 +1577,94 @@ function WorkshopsPanelScoped({
                   </button>
                 </div>
               )}
+
+              {quizQuestions.length > 0 && !isExamLocked && (
+                <button
+                  type="button"
+                  className={styles.btnGhost}
+                  style={{ padding: "0.32rem 0.58rem", fontSize: "0.8rem" }}
+                  onClick={() => replayCurrentQuiz(false)}
+                  title="Réinitialiser les réponses et rejouer ce set de quiz (fonctionne 100 % hors-ligne)"
+                >
+                  <RotateCcw size={13} strokeWidth={1.85} aria-hidden="true" />
+                  Rejouer ce quiz
+                </button>
+              )}
+
               {isExamLocked && (
                 <span className={styles.modeChip}>
                   Examen en cours · Correction à la soumission
                 </span>
               )}
-              {quizModelUsed && quizScore === null && quizQuestions.length > 0 && (
-                <span className={wStyles.modelPill}>
-                  <Cpu size={12} strokeWidth={2} aria-hidden="true" />
-                  {quizModelUsed}
+
+              {examSecondsLeft !== null && (
+                <span className={`${styles.modeChip} tabular-nums`}>
+                  Temps restant : {Math.floor(examSecondsLeft / 60)}:
+                  {String(examSecondsLeft % 60).padStart(2, "0")}
                 </span>
               )}
             </div>
+
+            <button
+              type="button"
+              className={quizManageOpen ? styles.btnPrimary : styles.btnSecondary}
+              style={{ padding: "0.36rem 0.72rem", fontSize: "0.82rem" }}
+              onClick={() => setQuizManageOpen((prev) => !prev)}
+              aria-expanded={quizManageOpen}
+            >
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+              {quizLoading ? quizProgressLabel : "Créer / Gérer"}
+            </button>
           </div>
 
-          {quizSessions.length > 0 && (
-            <div className={styles.topbarActions} aria-label="Sets de quiz générés">
-              {quizSessions.map((sess, sIdx) => {
-                const isActive = sess.id === quizSessionId;
-                return (
-                  <div
-                    key={sess.id}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.25rem",
-                      padding: "0.2rem 0.35rem",
-                      borderRadius: "var(--radius-sm)",
-                      border: `1px solid ${isActive ? "var(--accent-primary)" : "var(--border-subtle)"}`,
-                      background: isActive ? "var(--accent-soft-bg)" : "var(--bg-panel)",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className={styles.btnGhost}
-                      style={{ padding: "0.14rem 0.4rem", fontSize: "0.74rem" }}
-                      onClick={() => selectQuizSession(sess)}
-                    >
-                      Set #{quizSessions.length - sIdx} · {sess.difficulty_tier.toUpperCase()} ·{" "}
-                      {sess.questions.length}q
-                      {sess.score_pct !== null ? ` · ${sess.score_pct}%` : ""}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.btnGhost}
-                      style={{ padding: "0.12rem 0.28rem" }}
-                      onClick={() =>
-                        setPendingConfirm({
-                          title: `Supprimer le set de quiz #${quizSessions.length - sIdx} ?`,
-                          detail: `Ce set de ${sess.questions.length} question(s) et son score seront supprimés définitivement.`,
-                          confirmLabel: "Supprimer le set",
-                          onConfirm: () => deleteQuizSession(sess.id),
-                        })
-                      }
-                      title="Supprimer ce set de quiz"
-                      aria-label={`Supprimer le set de quiz ${quizSessions.length - sIdx}`}
-                    >
-                      <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+          {quizManageOpen && (
+            <QuizManageDrawer
+              themeId={themeId}
+              targetCount={targetCount}
+              countOptions={WORKSHOP_COUNT_OPTIONS}
+              difficultyLevel={difficultyLevel}
+              focusPrompt={focusPrompt}
+              quizLoading={quizLoading}
+              quizProgressLabel={quizProgressLabel}
+              isOffline={isOffline}
+              canAppendToActive={Boolean(quizSessionId && quizScore === null)}
+              hasQuestions={quizQuestions.length > 0}
+              quizReplayShuffle={quizReplayShuffle}
+              quizSessions={quizSessions.map((s) => ({
+                id: s.id,
+                difficulty_tier: s.difficulty_tier,
+                score_pct: s.score_pct,
+                created_at: s.created_at,
+                question_count: s.questions.length,
+              }))}
+              activeSessionId={quizSessionId}
+              formatHistoryDate={formatHistoryDate}
+              onChangeTargetCount={setTargetCount}
+              onChangeDifficulty={setDifficultyLevel}
+              onClearFocusPrompt={() => setFocusPrompt("")}
+              onOpenFocusModal={() => setFocusModalMode("quiz")}
+              onStartNewQuiz={(exam) => void startQuiz5x5(exam)}
+              onAppendQuestions={() => void appendMoreQuizQuestions()}
+              onReplayQuiz={(exam) => {
+                replayCurrentQuiz(exam);
+                setQuizManageOpen(false);
+              }}
+              onToggleReplayShuffle={setQuizReplayShuffle}
+              onSelectSession={(id) => {
+                const found = quizSessions.find((s) => s.id === id);
+                if (found) selectQuizSession(found);
+                setQuizManageOpen(false);
+              }}
+              onRequestDeleteSession={(sess, displayIdx) =>
+                setPendingConfirm({
+                  title: `Supprimer le set de quiz #${displayIdx} ?`,
+                  detail: `Ce set de ${sess.question_count} question(s) et son score seront supprimés définitivement.`,
+                  confirmLabel: "Supprimer le set",
+                  onConfirm: () => deleteQuizSession(sess.id),
+                })
+              }
+              onClose={() => setQuizManageOpen(false)}
+            />
           )}
 
           {quizScore !== null && quizViewMode === "list" && (

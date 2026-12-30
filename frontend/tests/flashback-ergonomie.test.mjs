@@ -88,3 +88,16 @@ test("T4 — WorkshopsPanel sépare Réviser vs Créer / Gérer et FlashcardDeck
   assert.match(deck, /Vérifier la carte \(IA\)/);
   assert.match(deck, /Supprimer cette carte/);
 });
+
+test("T5 — Onglet Quiz aligné sur Cartes mémoire via QuizManageDrawer et ajout dynamique selon targetCount", () => {
+  const workshops = readRel("components/flashback/WorkshopsPanel.tsx");
+  const quizDrawer = readRel("components/flashback/QuizManageDrawer.tsx");
+
+  assert.match(workshops, /<QuizManageDrawer/);
+  assert.doesNotMatch(workshops, /\+5 questions/);
+
+  assert.match(quizDrawer, /Créer ou gérer mes quiz/);
+  assert.match(quizDrawer, /Générer \+\$\{targetCount\} questions/);
+  assert.match(quizDrawer, /Ajouter \+\{targetCount\} au quiz actuel/);
+  assert.match(quizDrawer, /Mes sets de quiz/);
+});

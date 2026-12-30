@@ -462,3 +462,103 @@ def test_oscours_diagnostic_quiz_endpoint_isolation_and_prod_guard(tmp_path: Pat
     assert "Signe de f'(x)" in prompt
 
 
+def test_oscours_concurrent_step_illustration_preserves_other_step_updates(tmp_path: Path) -> None:
+    """Régression : une génération d'image lente sur l'étape 0 ne doit pas écraser une écriture concurrente sur l'étape 1."""
+    from app.flashback.config_adapter import FlashbackSettingsAdapter
+    from app.flashback.models_learning import OscoursSession
+    from app.flashback.oscours_engine import (
+        generate_oscours_session,
+        generate_oscours_step_illustration,
+    )
+
+    app = _make_app(tmp_path, "oscours_race.db")
+    prod_settings = FlashbackSettingsAdapter(
+        Settings(
+            _env_file=None,
+            demo_mode=False,
+            database_url=f"sqlite:///{tmp_path / 'oscours_race.db'}",
+            app_data_dir=tmp_path / "data",
+            uploads_dir=tmp_path / "uploads",
+            finance_data_dir=tmp_path / "finance",
+            brain_data_dir=tmp_path / "brain",
+        )
+    )
+    demo_settings = FlashbackSettingsAdapter(
+        Settings(
+            _env_file=None,
+            demo_mode=True,
+            database_url=f"sqlite:///{tmp_path / 'oscours_race.db'}",
+            app_data_dir=tmp_path / "data",
+            uploads_dir=tmp_path / "uploads",
+            finance_data_dir=tmp_path / "finance",
+            brain_data_dir=tmp_path / "brain",
+        )
+    )
+
+    with app.state.sessions() as db:
+        u = User(username="nina", password_hash=hash_password("NinaPass123!"), is_admin=True)
+        db.add(u)
+        db.flush()
+        subj = Subject(user_id=u.id, name="SVT")
+        db.add(subj)
+        db.flush()
+        theme = Theme(user_id=u.id, subject_id=subj.id, title="Métabolisme")
+        db.add(theme)
+        db.flush()
+        db.add(Course(user_id=u.id, theme_id=theme.id, title="Métabolisme", ocr_markdown="Cours SVT."))
+        db.commit()
+        user_id = u.id
+        theme_id = theme.id
+
+        created = generate_oscours_session(
+            db,
+            user_id=user_id,
+            theme_id=theme_id,
+            entry_mode="from_scratch",
+            source_origin="tab",
+            target_topic="",
+            source_context=None,
+            settings=demo_settings,
+            vertex=None,  # type: ignore[arg-type]
+        )
+        session_id = created["id"]
+
+    # Pendant que l'image de l'étape 0 est générée, une requête concurrente enregistre l'image de l'étape 1
+    # et ajoute une Q&R sur l'étape 1 dans une autre session DB.
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+    class ConcurrentImageAdapter:
+        def generate_slide_image(self, *, prompt: str, aspect_ratio: str = "16:9"):
+            with app.state.sessions() as other_db:
+                other_sess = other_db.get(OscoursSession, session_id)
+                assert other_sess is not None
+                other_steps = [dict(s) for s in (other_sess.steps_json or [])]
+                other_steps[1]["image_storage_path"] = f"{user_id}/oscours/{session_id}_step_1.png"
+                other_steps[1]["image_mime"] = "image/png"
+                other_steps[1]["image_version"] = 1
+                other_steps[1]["dumb_qa"] = [
+                    {"question": "Q concurrente", "answer_markdown": "Réponse sauvée"}
+                ]
+                other_sess.steps_json = other_steps
+                other_db.commit()
+            return png_bytes, "image/png"
+
+    with app.state.sessions() as db:
+        sess = db.get(OscoursSession, session_id)
+        assert sess is not None
+        updated = generate_oscours_step_illustration(
+            db,
+            user_id=user_id,
+            session=sess,
+            step_index=0,
+            settings=prod_settings,
+            vertex=ConcurrentImageAdapter(),  # type: ignore[arg-type]
+            force=True,
+        )
+
+    assert updated["steps"][0]["image_url"] is not None
+    assert updated["steps"][1]["image_url"] is not None
+    assert len(updated["steps"][1]["dumb_qa"]) == 1
+
+
+

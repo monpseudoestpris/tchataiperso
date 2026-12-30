@@ -91,7 +91,9 @@ export function MathPlotView({
             </>
           ) : (
             <span className={styles.plotReadoutItem}>
-              Survolez la courbe pour lire les coordonnées (x, f(x))
+              {spec.xLabel
+                ? "Survolez la courbe pour lire les valeurs"
+                : "Survolez la courbe pour lire les coordonnées (x, f(x))"}
             </span>
           )}
         </div>
@@ -195,18 +197,36 @@ export function MathPlotView({
               />
             ))}
 
-            {geom.asymptotes.map((asym) => (
-              <line
-                key={asym.id}
-                x1={asym.x1}
-                y1={asym.y1}
-                x2={asym.x2}
-                y2={asym.y2}
-                stroke="var(--ink-muted)"
-                strokeWidth={1.4}
-                strokeDasharray="6 5"
-              />
-            ))}
+            {geom.asymptotes.map((asym) => {
+              const isVertical = Math.abs(asym.x1 - asym.x2) < 0.5;
+              const isHorizontal = Math.abs(asym.y1 - asym.y2) < 0.5;
+              return (
+                <g key={asym.id}>
+                  <line
+                    x1={asym.x1}
+                    y1={asym.y1}
+                    x2={asym.x2}
+                    y2={asym.y2}
+                    stroke="var(--ink-muted)"
+                    strokeWidth={1.4}
+                    strokeDasharray="6 5"
+                  />
+                  {asym.label && (
+                    <text
+                      x={isVertical ? Math.min(asym.x1 + 5, geom.width - geom.padRight - 6) : geom.width - geom.padRight - 6}
+                      y={isVertical ? geom.padTop + 14 : isHorizontal ? Math.max(asym.y1 - 5, geom.padTop + 12) : geom.padTop + 14}
+                      textAnchor={isVertical && asym.x1 < geom.width - geom.padRight - 90 ? "start" : "end"}
+                      fill="var(--ink-secondary)"
+                      fontSize={10.5}
+                      fontWeight={600}
+                      fontFamily="var(--font-sans)"
+                    >
+                      {asym.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
 
             {geom.curves.map((curve) => {
               if (hiddenCurves.has(curve.id)) return null;
@@ -353,11 +373,11 @@ export function MathPlotView({
 
           {spec.xLabel && (
             <text
-              x={geom.width - geom.padRight}
-              y={geom.height - 6}
-              textAnchor="end"
+              x={geom.padLeft + (geom.width - geom.padLeft - geom.padRight) / 2}
+              y={geom.height - 10}
+              textAnchor="middle"
               fill="var(--ink-secondary)"
-              fontSize={11.5}
+              fontSize={12}
               fontWeight={600}
               fontFamily="var(--font-sans)"
             >
@@ -366,11 +386,12 @@ export function MathPlotView({
           )}
           {spec.yLabel && (
             <text
-              x={geom.padLeft + 6}
-              y={geom.padTop + 12}
-              textAnchor="start"
+              x={16}
+              y={geom.padTop + (geom.height - geom.padTop - geom.padBottom) / 2}
+              textAnchor="middle"
+              transform={`rotate(-90 16 ${geom.padTop + (geom.height - geom.padTop - geom.padBottom) / 2})`}
               fill="var(--ink-secondary)"
-              fontSize={11.5}
+              fontSize={12}
               fontWeight={600}
               fontFamily="var(--font-sans)"
             >

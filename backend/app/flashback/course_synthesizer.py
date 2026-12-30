@@ -22,6 +22,7 @@ from app.flashback.course_documents_service import (
     _refresh_generated_course_block_anchors,
     ensure_course_has_initial_document,
     is_course_preparing_placeholder,
+    normalize_document_importance,
     recompile_course_from_documents,
 )
 from app.flashback.db import DatabaseManager
@@ -119,7 +120,7 @@ def generate_short_course_title(
         fallback_title=fallback_title,
     )
     adapter = ai_adapter
-    if adapter is None and settings.google_cloud_project:
+    if adapter is None and settings.google_cloud_project and not settings.demo_mode:
         try:
             adapter = VertexGenAiAdapter(settings)
         except Exception:
@@ -322,13 +323,15 @@ def _course_mode_of(course: Course) -> CourseMode:
 
 def _course_resources_snapshot(
     docs: list[CourseDocument], sources_by_id: dict[str, SourceDocument]
-) -> list[tuple[str, str]]:
-    """(titre lisible, markdown) de chaque ressource, capturés dans la session pour l'appel IA hors transaction."""
-    out: list[tuple[str, str]] = []
+) -> list[tuple[str, str, str]]:
+    """(titre lisible, markdown, importance) de chaque ressource, dans l'ordre `position`."""
+    out: list[tuple[str, str, str]] = []
     for doc in docs:
         src = sources_by_id.get(doc.source_id) if doc.source_id else None
         label = doc.title or (src.original_filename if src is not None else "") or "Ressource"
-        out.append((sanitize_short_course_title(label, fallback=label), doc.markdown_content or ""))
+        meta = dict(doc.section_meta_json or {})
+        imp = normalize_document_importance(meta.get("importance"))
+        out.append((sanitize_short_course_title(label, fallback=label), doc.markdown_content or "", imp))
     return out
 
 
@@ -395,7 +398,7 @@ def regenerate_full_course_with_ai(
         )
 
     adapter = ai_adapter
-    if adapter is None and settings.google_cloud_project:
+    if adapter is None and settings.google_cloud_project and not settings.demo_mode:
         try:
             adapter = VertexGenAiAdapter(settings)
         except Exception as exc:
@@ -561,12 +564,13 @@ def run_full_course_regeneration_job(
         language_note = _course_language_note(course)
         course_mode_snapshot = _course_mode_of(course)
         course_native_lang = course.native_language
+        course_target_lang = course.target_language
         course_title_snapshot = course.title
         resource_titles_snapshot = [d.title for d in non_empty_docs]
         doc_count = len(non_empty_docs)
 
     adapter = ai_adapter
-    if adapter is None and settings.google_cloud_project:
+    if adapter is None and settings.google_cloud_project and not settings.demo_mode:
         try:
             adapter = VertexGenAiAdapter(settings)
         except Exception as exc:
@@ -574,6 +578,7 @@ def run_full_course_regeneration_job(
             adapter = None
 
     synthesized_md = ""
+    parsed_h1_title: str | None = None
     fallback_ai_title: str | None = None
     if adapter is not None:
         if on_progress:
@@ -591,11 +596,11 @@ def run_full_course_regeneration_job(
 
         # Garantit un titre court frais même si la synthèse principale a omis la ligne `# Titre`
         if len(synthesized_md) >= 80:
-            parsed_h1, _, _, _ = _parse_synthesized_markdown_to_blocks(
+            parsed_h1_title, _, _, _ = _parse_synthesized_markdown_to_blocks(
                 synthesized_md,
                 fallback_title=course_title_snapshot,
             )
-            if not parsed_h1:
+            if not parsed_h1_title:
                 fallback_ai_title = generate_short_course_title(
                     content_markdown=synthesized_md,
                     fallback_title=course_title_snapshot,
@@ -611,10 +616,10 @@ def run_full_course_regeneration_job(
     digest_md = ""
     if len(synthesized_md) >= 80:
         digest_md = generate_course_ai_digest(
-            course_title=fallback_ai_title or course_title_snapshot,
+            course_title=parsed_h1_title or fallback_ai_title or course_title_snapshot,
             content_markdown=synthesized_md,
             native_language=course_native_lang,
-            target_language=None,
+            target_language=course_target_lang,
             course_mode=course_mode_snapshot.value,
             settings=settings,
             ai_adapter=adapter,
@@ -692,4 +697,24 @@ def run_full_course_regeneration_job(
         _refresh_generated_course_block_anchors(s, course=course)
         _invalidate_linked_theme_bundles(s, course=course)
         s.flush()
-        return course.id
+        resolved_theme_id = course.theme_id
+        resolved_course_id = course.id
+
+    if adapter is not None and resolved_theme_id:
+        try:
+            from app.flashback.definitions_engine import generate_theme_definitions
+            from app.offline_mode import OfflineModeError
+
+            with db_manager.session_scope() as s:
+                generate_theme_definitions(
+                    s,
+                    user_id=user_id,
+                    theme_id=resolved_theme_id,
+                    settings=settings,
+                    vertex=adapter,  # type: ignore[arg-type]
+                    force=True,
+                )
+        except (OfflineModeError, LookupError, ValueError, RuntimeError, OSError) as exc:
+            logger.debug("Auto-génération des définitions ignorée après régénération : %s", exc)
+
+    return resolved_course_id

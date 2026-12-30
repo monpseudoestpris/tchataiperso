@@ -34,6 +34,12 @@ from app.flashback.mindmap_engine import (
 )
 from app.flashback.models import FbCitationAnchor, FbTheme
 from app.flashback.models_learning import FbMemoSheet, FbThemeTransversalLink
+from app.flashback.definitions_engine import (
+    add_custom_theme_definition,
+    delete_theme_definition,
+    generate_theme_definitions,
+    get_theme_definitions,
+)
 from app.flashback.synthesis_tf_engine import (
     SynthesisDifficulty,
     generate_theme_synthesis_tf,
@@ -443,3 +449,99 @@ def generate_theme_synthesis_tf_endpoint(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Synthèse Vrai/Faux indisponible : {exc}",
         ) from exc
+
+
+class DefinitionsGenerateRequest(BaseModel):
+    force: bool = False
+
+
+class CustomDefinitionCreateRequest(BaseModel):
+    term: str = Field(..., min_length=1, max_length=140)
+    definition: str = Field(..., min_length=1, max_length=700)
+
+
+@router.get("/themes/{theme_id}/definitions")
+def get_theme_definitions_endpoint(
+    theme_id: str,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    """Retourne les définitions à connaître persistées pour ce thème (hors-ligne inclus)."""
+    try:
+        return get_theme_definitions(db, user_id=current_user.id, theme_id=theme_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/themes/{theme_id}/definitions")
+def generate_theme_definitions_endpoint(
+    theme_id: str,
+    payload: DefinitionsGenerateRequest | None = None,
+    current_user: CurrentUser = Depends(require_current_user),
+    settings: FlashbackSettingsAdapter = Depends(get_fb_settings),
+    db: Session = Depends(get_fb_db_session),
+    vertex: VertexGenAiAdapter = Depends(get_fb_vertex),
+) -> dict[str, Any]:
+    """Extrait par IA les définitions à connaître du cours et les persiste."""
+    try:
+        return generate_theme_definitions(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            settings=settings,
+            vertex=vertex,
+            force=bool(payload.force) if payload else False,
+        )
+    except OfflineModeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "OFFLINE_MODE", "message": str(exc)},
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except AiProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Extraction des définitions indisponible : {exc}",
+        ) from exc
+
+
+@router.post("/themes/{theme_id}/definitions/custom", status_code=status.HTTP_201_CREATED)
+def add_custom_theme_definition_endpoint(
+    theme_id: str,
+    payload: CustomDefinitionCreateRequest,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    """Ajoute une définition manuelle locale dans le thème (hors-ligne inclus)."""
+    try:
+        return add_custom_theme_definition(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            term=payload.term,
+            definition=payload.definition,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+
+@router.delete("/themes/{theme_id}/definitions/{item_id}")
+def delete_theme_definition_endpoint(
+    theme_id: str,
+    item_id: str,
+    current_user: CurrentUser = Depends(require_current_user),
+    db: Session = Depends(get_fb_db_session),
+) -> dict[str, Any]:
+    """Supprime une définition du thème (hors-ligne inclus)."""
+    try:
+        return delete_theme_definition(
+            db,
+            user_id=current_user.id,
+            theme_id=theme_id,
+            item_id=item_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

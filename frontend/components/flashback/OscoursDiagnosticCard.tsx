@@ -21,6 +21,15 @@ import {
   type OscoursDiagnosticAnswer,
   type OscoursDiagnosticQuizDto,
 } from "@/lib/flashback/oscoursDiagnostic";
+import {
+  backgroundJobsStore,
+  taskKeys,
+  useBackgroundTask,
+} from "@/lib/flashback/backgroundJobsStore";
+import {
+  readPersistedOscoursDiagnostic,
+  writePersistedOscoursDiagnostic,
+} from "@/lib/flashback/oscoursPersistence";
 import { OFFLINE_DISABLED_REASON } from "@/lib/offline-mode";
 import { SmartMathContent } from "./RichMarkdownMath";
 import oStyles from "./OscoursPanel.module.css";
@@ -50,52 +59,79 @@ export function OscoursDiagnosticCard({
   onReturnToOrigin,
   onError,
 }: OscoursDiagnosticCardProps) {
-  const [phase, setPhase] = useState<"idle" | "loading" | "quiz" | "result">("idle");
-  const [quiz, setQuiz] = useState<OscoursDiagnosticQuizDto | null>(null);
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, OscoursDiagnosticAnswer>>({});
-  const abortRef = useRef<AbortController | null>(null);
+  const initialPersisted = useMemo(() => readPersistedOscoursDiagnostic(themeId), [themeId]);
+  const [phase, setPhase] = useState<"idle" | "quiz" | "result">(
+    () => initialPersisted?.phase ?? "idle",
+  );
+  const [quiz, setQuiz] = useState<OscoursDiagnosticQuizDto | null>(
+    () => initialPersisted?.quiz ?? null,
+  );
+  const [currentIdx, setCurrentIdx] = useState<number>(
+    () => initialPersisted?.currentIdx ?? 0,
+  );
+  const [answers, setAnswers] = useState<Record<string, OscoursDiagnosticAnswer>>(
+    () => initialPersisted?.answers ?? {},
+  );
+
+  const diagTaskKey = taskKeys.oscoursDiagnostic(themeId);
+  const diagTask = useBackgroundTask<OscoursDiagnosticQuizDto>(diagTaskKey);
+  const lastAppliedDiagRevRef = useRef<number>(diagTask.revision);
+  const effectivePhase: "idle" | "loading" | "quiz" | "result" =
+    diagTask.status === "running" ? "loading" : phase;
 
   useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
-
-  const handleLaunchDiagnostic = useCallback(async () => {
-    if (isOffline || phase === "loading") {
+    if (
+      diagTask.status !== "success" ||
+      !diagTask.data ||
+      diagTask.revision <= lastAppliedDiagRevRef.current
+    ) {
       return;
     }
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setPhase("loading");
+    lastAppliedDiagRevRef.current = diagTask.revision;
+    const loadedQuiz = diagTask.data;
+    queueMicrotask(() => {
+      setQuiz(loadedQuiz);
+      setAnswers({});
+      setCurrentIdx(0);
+      setPhase("quiz");
+    });
+  }, [diagTask.data, diagTask.revision, diagTask.status]);
+
+  const handleLaunchDiagnostic = useCallback(async () => {
+    if (isOffline || diagTask.status === "running") {
+      return;
+    }
     setAnswers({});
     setCurrentIdx(0);
-    try {
-      const data = await generateOscoursDiagnosticQuiz(themeId, targetTopic, controller.signal);
-      if (controller.signal.aborted) {
-        return;
-      }
-      setQuiz(data);
-      setPhase("quiz");
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") {
-        setPhase("idle");
-        onError(
-          err instanceof Error ? err.message : "Impossible de lancer le mini-quiz diagnostic.",
-        );
-      }
-    }
-  }, [isOffline, onError, phase, targetTopic, themeId]);
+    await backgroundJobsStore.runTask<OscoursDiagnosticQuizDto>(
+      diagTaskKey,
+      (signal) => generateOscoursDiagnosticQuiz(themeId, targetTopic, signal),
+      {
+        preservePreviousData: false,
+        onSuccess: (data) => {
+          writePersistedOscoursDiagnostic(themeId, {
+            quiz: data,
+            answers: {},
+            currentIdx: 0,
+            phase: "quiz",
+            savedAt: new Date().toISOString(),
+          });
+        },
+        onError: (msg) => {
+          onError(msg || "Impossible de lancer le mini-quiz diagnostic.");
+        },
+      },
+    );
+  }, [diagTask.status, diagTaskKey, isOffline, onError, targetTopic, themeId]);
 
   const handleReset = useCallback(() => {
-    abortRef.current?.abort();
+    backgroundJobsStore.cancelTask(diagTaskKey);
     setPhase("idle");
     setQuiz(null);
     setAnswers({});
     setCurrentIdx(0);
-  }, []);
+    writePersistedOscoursDiagnostic(themeId, null);
+  }, [diagTaskKey, themeId]);
 
   const currentQuestion = quiz?.questions[currentIdx] ?? null;
 
@@ -106,23 +142,33 @@ export function OscoursDiagnosticCard({
       }
       const nextAnswers = { ...answers, [currentQuestion.id]: answer };
       setAnswers(nextAnswers);
-      if (currentIdx + 1 >= quiz.questions.length) {
+      const isFinished = currentIdx + 1 >= quiz.questions.length;
+      const nextIdx = isFinished ? currentIdx : currentIdx + 1;
+      const nextPhase = isFinished ? "result" : "quiz";
+      if (isFinished) {
         setPhase("result");
       } else {
-        setCurrentIdx((idx) => idx + 1);
+        setCurrentIdx(nextIdx);
       }
+      writePersistedOscoursDiagnostic(themeId, {
+        quiz,
+        answers: nextAnswers,
+        currentIdx: nextIdx,
+        phase: nextPhase,
+        savedAt: new Date().toISOString(),
+      });
     },
-    [answers, currentIdx, currentQuestion, quiz],
+    [answers, currentIdx, currentQuestion, quiz, themeId],
   );
 
   const evaluation = useMemo(() => {
-    if (!quiz || phase !== "result") {
+    if (!quiz || effectivePhase !== "result") {
       return null;
     }
     return evaluateOscoursDiagnostic(quiz.questions, answers, quiz.target_topic || targetTopic);
-  }, [answers, phase, quiz, targetTopic]);
+  }, [answers, effectivePhase, quiz, targetTopic]);
 
-  if (phase === "idle") {
+  if (effectivePhase === "idle") {
     return (
       <div className={oStyles.diagnosticIntroCard}>
         <div className={oStyles.diagnosticIntroTop}>
@@ -155,7 +201,7 @@ export function OscoursDiagnosticCard({
     );
   }
 
-  if (phase === "loading") {
+  if (effectivePhase === "loading") {
     return (
       <div className={oStyles.diagnosticCard}>
         <div className={oStyles.loadingHero} style={{ border: "none", padding: "1.4rem 0.5rem" }}>
@@ -169,7 +215,7 @@ export function OscoursDiagnosticCard({
     );
   }
 
-  if (phase === "quiz" && quiz && currentQuestion) {
+  if (effectivePhase === "quiz" && quiz && currentQuestion) {
     const pct = Math.round(((currentIdx + 1) / Math.max(1, quiz.questions.length)) * 100);
     return (
       <div className={oStyles.diagnosticCard}>
@@ -218,7 +264,7 @@ export function OscoursDiagnosticCard({
     );
   }
 
-  if (phase === "result" && evaluation) {
+  if (effectivePhase === "result" && evaluation) {
     const verdictClass =
       evaluation.verdict === "all_good"
         ? oStyles.verdictAllGood

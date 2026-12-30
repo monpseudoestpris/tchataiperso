@@ -40,6 +40,19 @@ import {
   type OscoursSourceOrigin,
   type OscoursStep,
 } from "@/lib/flashback/oscoursApi";
+import {
+  backgroundJobsStore,
+  taskKeys,
+  useBackgroundTask,
+} from "@/lib/flashback/backgroundJobsStore";
+import {
+  findMatchingOscoursSession,
+  pickInitialOscoursSession,
+  readLastOscoursSessionId,
+  readOscoursUiDraft,
+  writeLastOscoursSessionId,
+  writeOscoursUiDraft,
+} from "@/lib/flashback/oscoursPersistence";
 import { safeGetStorageItem, safeSetStorageItem } from "@/lib/safe-storage";
 import { synthesizeSpeech } from "@/lib/voice-api";
 import { OFFLINE_DISABLED_REASON, useOfflineMode } from "@/lib/offline-mode";
@@ -81,32 +94,76 @@ function OscoursPanelScoped({
   const [showSummary, setShowSummary] = useState(false);
 
   const [loadingList, setLoadingList] = useState(true);
-  const [generating, setGenerating] = useState(false);
-  const [simplerBusy, setSimplerBusy] = useState(false);
-  const [askBusy, setAskBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
 
-  const [customTopic, setCustomTopic] = useState("");
-  const [selectedUniverse, setSelectedUniverse] = useState<OscoursAnalogyUniverse>("auto");
+  const initialDraft = readOscoursUiDraft(themeId);
+  const [customTopic, setCustomTopic] = useState(() => initialDraft.customTopic);
+  const [selectedUniverse, setSelectedUniverse] = useState<OscoursAnalogyUniverse>(
+    () => initialDraft.selectedUniverse,
+  );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
-  const [askDraft, setAskDraft] = useState("");
-  const [selectedMicroChoice, setSelectedMicroChoice] = useState<Record<string, number>>({});
+  const [askDraft, setAskDraft] = useState(() => initialDraft.askDraft);
+  const [selectedMicroChoice, setSelectedMicroChoice] = useState<Record<string, number>>(
+    () => initialDraft.selectedMicroChoice,
+  );
   const [notice, setNotice] = useState<string | null>(null);
+
+  const genTaskKey = taskKeys.oscoursGenerate(themeId);
+  const genTask = useBackgroundTask<OscoursSessionDto>(genTaskKey);
+  const generating = genTask.status === "running";
+
+  const currentImgTaskKey = activeSession
+    ? taskKeys.oscoursIllustration(activeSession.id, stepIdx, themeId)
+    : "__oscours_img_idle__";
+  const currentImgTask = useBackgroundTask<OscoursSessionDto>(currentImgTaskKey);
+  const isCurrentImgLoading = Boolean(activeSession && currentImgTask.status === "running");
+  const isCurrentImgFailed = Boolean(activeSession && currentImgTask.status === "error");
+
+  const currentSimplerTaskKey = activeSession
+    ? taskKeys.oscoursSimpler(activeSession.id, stepIdx, themeId)
+    : "__oscours_simpler_idle__";
+  const currentSimplerTask = useBackgroundTask<OscoursSessionDto>(currentSimplerTaskKey);
+  const simplerBusy = Boolean(activeSession && currentSimplerTask.status === "running");
+
+  const currentAskTaskKey = activeSession
+    ? taskKeys.oscoursAsk(activeSession.id, stepIdx, themeId)
+    : "__oscours_ask_idle__";
+  const currentAskTask = useBackgroundTask<OscoursSessionDto>(currentAskTaskKey);
+  const askBusy = Boolean(activeSession && currentAskTask.status === "running");
 
   const [ttsState, setTtsState] = useState<"idle" | "loading" | "playing">("idle");
   const [autoSpeak, setAutoSpeak] = useState<boolean>(
     () => safeGetStorageItem(OSCOURS_AUTOSPEAK_KEY) === "1",
   );
   const { isOffline } = useOfflineMode();
-  const [imgLoadingKey, setImgLoadingKey] = useState<string | null>(null);
-  const [imgFailedKeys, setImgFailedKeys] = useState<Record<string, boolean>>({});
-  const inFlightImgKeysRef = useRef<Set<string>>(new Set());
-  const genAbortRef = useRef<AbortController | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const lastConsumedNonceRef = useRef<number>(0);
+  const lastAppliedGenRevRef = useRef<number>(genTask.revision);
+  const lastAppliedImgTokenRef = useRef<string>(`${currentImgTaskKey}:${currentImgTask.revision}`);
+  const lastAppliedSimplerTokenRef = useRef<string>(
+    `${currentSimplerTaskKey}:${currentSimplerTask.revision}`,
+  );
+  const lastAppliedAskTokenRef = useRef<string>(`${currentAskTaskKey}:${currentAskTask.revision}`);
+  const hasPendingTriggerRef = useRef<boolean>(Boolean(pendingTrigger));
+  const ensureStepIllustrationRef = useRef<
+    (sessionId: string, targetIdx: number, force?: boolean) => void
+  >(() => {});
+
+  useEffect(() => {
+    writeOscoursUiDraft(themeId, {
+      customTopic,
+      selectedUniverse,
+      selectedMicroChoice,
+      askDraft,
+    });
+  }, [askDraft, customTopic, selectedMicroChoice, selectedUniverse, themeId]);
+
+  useEffect(() => {
+    hasPendingTriggerRef.current = Boolean(pendingTrigger);
+  }, [pendingTrigger]);
 
   const stopSpeech = useCallback(() => {
     if (ttsAbortRef.current) {
@@ -126,7 +183,6 @@ function OscoursPanelScoped({
 
   useEffect(() => {
     return () => {
-      genAbortRef.current?.abort();
       stopSpeech();
     };
   }, [stopSpeech]);
@@ -139,6 +195,26 @@ function OscoursPanelScoped({
         if (!active) return;
         setSessions(data.sessions);
         setSuggestedTopics(data.suggested_topics);
+        if (!hasPendingTriggerRef.current && data.sessions.length > 0) {
+          const initial = pickInitialOscoursSession(
+            data.sessions,
+            readLastOscoursSessionId(themeId),
+          );
+          if (initial) {
+            const targetIdx = Math.max(
+              0,
+              Math.min(initial.current_step_index, Math.max(0, initial.steps.length - 1)),
+            );
+            setActiveSession((prev) => prev ?? initial);
+            setStepIdx(targetIdx);
+            setShowSummary(initial.status === "completed");
+            writeLastOscoursSessionId(themeId, initial.id);
+            const step = initial.steps[targetIdx] ?? null;
+            if (initial.status !== "completed" && step && !step.image_url) {
+              ensureStepIllustrationRef.current(initial.id, targetIdx, false);
+            }
+          }
+        }
       })
       .catch((err: unknown) => {
         if (!active) return;
@@ -201,28 +277,24 @@ function OscoursPanelScoped({
       if (isOffline) {
         return;
       }
-      const key = `${sessionId}:${targetIdx}`;
-      if (!force && inFlightImgKeysRef.current.has(key)) {
-        return;
+      const imgTaskKey = taskKeys.oscoursIllustration(sessionId, targetIdx, themeId);
+      if (force) {
+        backgroundJobsStore.cancelTask(imgTaskKey);
       }
-      inFlightImgKeysRef.current.add(key);
-      setImgLoadingKey(key);
-      setImgFailedKeys((prev) => ({ ...prev, [key]: false }));
-      generateOscoursStepIllustration(sessionId, targetIdx, force)
-        .then((updated) => {
-          setActiveSession((prev) => (prev?.id === updated.id ? updated : prev));
-          setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-        })
-        .catch(() => {
-          setImgFailedKeys((prev) => ({ ...prev, [key]: true }));
-        })
-        .finally(() => {
-          inFlightImgKeysRef.current.delete(key);
-          setImgLoadingKey((prev) => (prev === key ? null : prev));
-        });
+      void backgroundJobsStore.runTask<OscoursSessionDto>(
+        imgTaskKey,
+        () => generateOscoursStepIllustration(sessionId, targetIdx, force),
+        {
+          preservePreviousData: false,
+        },
+      );
     },
-    [isOffline],
+    [isOffline, themeId],
   );
+
+  useEffect(() => {
+    ensureStepIllustrationRef.current = ensureStepIllustration;
+  }, [ensureStepIllustration]);
 
   const handleStartSession = useCallback(
     async (
@@ -238,71 +310,126 @@ function OscoursPanelScoped({
         return;
       }
       stopSpeech();
-      genAbortRef.current?.abort();
-      const controller = new AbortController();
-      genAbortRef.current = controller;
-      setGenerating(true);
       setNotice(null);
-      try {
-        const created = await createOscoursSession(
-          themeId,
-          {
-            entry_mode: entryMode,
-            source_origin: opts?.sourceOrigin ?? "tab",
-            target_topic: opts?.targetTopic ?? "",
-            source_context: opts?.sourceContext ?? null,
-            analogy_universe: opts?.analogyUniverse ?? selectedUniverse,
+      await backgroundJobsStore.runTask<OscoursSessionDto>(
+        genTaskKey,
+        (signal) =>
+          createOscoursSession(
+            themeId,
+            {
+              entry_mode: entryMode,
+              source_origin: opts?.sourceOrigin ?? "tab",
+              target_topic: opts?.targetTopic ?? "",
+              source_context: opts?.sourceContext ?? null,
+              analogy_universe: opts?.analogyUniverse ?? selectedUniverse,
+            },
+            signal,
+          ),
+        {
+          preservePreviousData: false,
+          onSuccess: (created) => {
+            writeLastOscoursSessionId(themeId, created.id);
           },
-          controller.signal,
-        );
-        if (controller.signal.aborted) {
-          return;
-        }
-        setSessions((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
-        setActiveSession(created);
-        setStepIdx(0);
-        setShowSummary(false);
-        setAskOpen(false);
-        setAskDraft("");
-        const firstStep = created.steps[0] ?? null;
-        if (firstStep && !firstStep.image_url) {
-          ensureStepIllustration(created.id, 0, false);
-        }
-        if (autoSpeak && firstStep) {
-          void speakStep(firstStep, true);
-        }
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          onError(err instanceof Error ? err.message : "Impossible de générer le parcours Oscours.");
-        }
-      } finally {
-        if (genAbortRef.current === controller) {
-          genAbortRef.current = null;
-        }
-        setGenerating(false);
-      }
+          onError: (msg) => {
+            onError(msg || "Impossible de générer le parcours Oscours.");
+          },
+        },
+      );
     },
-    [autoSpeak, ensureStepIllustration, generating, onError, selectedUniverse, speakStep, stopSpeech, themeId],
+    [genTaskKey, generating, onError, selectedUniverse, stopSpeech, themeId],
   );
 
   useEffect(() => {
-    if (!pendingTrigger || pendingTrigger.nonce === lastConsumedNonceRef.current) {
+    if (
+      genTask.status !== "success" ||
+      !genTask.data ||
+      genTask.revision <= lastAppliedGenRevRef.current
+    ) {
       return;
     }
-    lastConsumedNonceRef.current = pendingTrigger.nonce;
-    onTriggerConsumed?.();
-    void handleStartSession("contextual_sos", {
-      sourceOrigin: pendingTrigger.source_origin,
-      targetTopic: pendingTrigger.target_topic,
-      sourceContext: pendingTrigger.source_context,
+    lastAppliedGenRevRef.current = genTask.revision;
+    const created = genTask.data;
+    queueMicrotask(() => {
+      setSessions((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+      setActiveSession(created);
+      writeLastOscoursSessionId(themeId, created.id);
+      setStepIdx(0);
+      setShowSummary(false);
+      setAskOpen(false);
+      setAskDraft("");
+      const firstStep = created.steps[0] ?? null;
+      if (firstStep && !firstStep.image_url) {
+        ensureStepIllustrationRef.current(created.id, 0, false);
+      }
+      if (autoSpeak && firstStep) {
+        void speakStep(firstStep, true);
+      }
     });
-  }, [handleStartSession, onTriggerConsumed, pendingTrigger]);
+  }, [autoSpeak, genTask.data, genTask.revision, genTask.status, speakStep, themeId]);
+
+  useEffect(() => {
+    const token = `${currentImgTaskKey}:${currentImgTask.revision}`;
+    if (
+      currentImgTask.status !== "success" ||
+      !currentImgTask.data ||
+      lastAppliedImgTokenRef.current === token
+    ) {
+      return;
+    }
+    lastAppliedImgTokenRef.current = token;
+    const updated = currentImgTask.data;
+    queueMicrotask(() => {
+      setActiveSession((prev) => (prev?.id === updated.id ? updated : prev));
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    });
+  }, [currentImgTask.data, currentImgTask.revision, currentImgTask.status, currentImgTaskKey]);
+
+  useEffect(() => {
+    const token = `${currentSimplerTaskKey}:${currentSimplerTask.revision}`;
+    if (
+      currentSimplerTask.status !== "success" ||
+      !currentSimplerTask.data ||
+      lastAppliedSimplerTokenRef.current === token
+    ) {
+      return;
+    }
+    lastAppliedSimplerTokenRef.current = token;
+    const updated = currentSimplerTask.data;
+    queueMicrotask(() => {
+      setActiveSession((prev) => (prev?.id === updated.id ? updated : prev));
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    });
+  }, [
+    currentSimplerTask.data,
+    currentSimplerTask.revision,
+    currentSimplerTask.status,
+    currentSimplerTaskKey,
+  ]);
+
+  useEffect(() => {
+    const token = `${currentAskTaskKey}:${currentAskTask.revision}`;
+    if (
+      currentAskTask.status !== "success" ||
+      !currentAskTask.data ||
+      lastAppliedAskTokenRef.current === token
+    ) {
+      return;
+    }
+    lastAppliedAskTokenRef.current = token;
+    const updated = currentAskTask.data;
+    queueMicrotask(() => {
+      setActiveSession((prev) => (prev?.id === updated.id ? updated : prev));
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setAskDraft("");
+    });
+  }, [currentAskTask.data, currentAskTask.revision, currentAskTask.status, currentAskTaskKey]);
 
   const selectExistingSession = useCallback(
     (sess: OscoursSessionDto) => {
       stopSpeech();
       const targetIdx = Math.max(0, Math.min(sess.current_step_index, Math.max(0, sess.steps.length - 1)));
       setActiveSession(sess);
+      writeLastOscoursSessionId(themeId, sess.id);
       setStepIdx(targetIdx);
       setShowSummary(sess.status === "completed");
       setAskOpen(false);
@@ -315,13 +442,40 @@ function OscoursPanelScoped({
         void speakStep(step, true);
       }
     },
-    [autoSpeak, ensureStepIllustration, speakStep, stopSpeech],
+    [autoSpeak, ensureStepIllustration, speakStep, stopSpeech, themeId],
   );
+
+  useEffect(() => {
+    if (loadingList || !pendingTrigger || pendingTrigger.nonce === lastConsumedNonceRef.current) {
+      return;
+    }
+    lastConsumedNonceRef.current = pendingTrigger.nonce;
+    const triggerSnapshot = pendingTrigger;
+    const existing = findMatchingOscoursSession(sessions, triggerSnapshot);
+    onTriggerConsumed?.();
+    queueMicrotask(() => {
+      if (existing) {
+        selectExistingSession(existing);
+        setNotice(
+          "Parcours déjà enregistré repris. Clique sur « Nouveau déclic » si tu veux en générer un autre.",
+        );
+        return;
+      }
+      void handleStartSession("contextual_sos", {
+        sourceOrigin: triggerSnapshot.source_origin,
+        targetTopic: triggerSnapshot.target_topic,
+        sourceContext: triggerSnapshot.source_context,
+      });
+    });
+  }, [handleStartSession, loadingList, onTriggerConsumed, pendingTrigger, selectExistingSession, sessions]);
 
   const handleDeleteSession = useCallback(
     async (sessionId: string) => {
       try {
         await deleteOscoursSession(sessionId);
+        if (readLastOscoursSessionId(themeId) === sessionId) {
+          writeLastOscoursSessionId(themeId, null);
+        }
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
         setActiveSession((prev) => {
           if (prev?.id === sessionId) {
@@ -335,13 +489,10 @@ function OscoursPanelScoped({
         onError(err instanceof Error ? err.message : "Suppression impossible.");
       }
     },
-    [onError, stopSpeech],
+    [onError, stopSpeech, themeId],
   );
 
   const currentStep = activeSession?.steps[stepIdx] ?? null;
-  const currentImgKey = activeSession ? `${activeSession.id}:${stepIdx}` : "";
-  const isCurrentImgLoading = Boolean(currentImgKey && imgLoadingKey === currentImgKey);
-  const isCurrentImgFailed = Boolean(currentImgKey && imgFailedKeys[currentImgKey]);
 
   // Précharge silencieusement l'illustration de l'étape suivante pour supprimer l'attente au clic
   useEffect(() => {
@@ -371,6 +522,19 @@ function OscoursPanelScoped({
       if (autoSpeak && targetStep) {
         void speakStep(targetStep, true);
       }
+      const sessionId = activeSession.id;
+      void updateOscoursProgress(sessionId, {
+        current_step_index: targetIdx,
+        completed_steps: activeSession.completed_steps,
+        mark_completed: activeSession.status === "completed",
+      })
+        .then((updated) => {
+          setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+          setActiveSession((prev) => (prev?.id === updated.id ? updated : prev));
+        })
+        .catch(() => {
+          // Navigation locale conservée même si la sauvegarde réseau échoue ponctuellement
+        });
     },
     [activeSession, autoSpeak, ensureStepIllustration, speakStep, stopSpeech],
   );
@@ -429,19 +593,18 @@ function OscoursPanelScoped({
       if (!activeSession || simplerBusy) {
         return;
       }
-      setSimplerBusy(true);
       setNotice(null);
-      try {
-        const updated = await requestSimplerOscoursStep(activeSession.id, stepIdx, preferredUniverse);
-        setActiveSession(updated);
-        setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      } catch (err) {
-        onError(err instanceof Error ? err.message : "Impossible de générer une autre analogie.");
-      } finally {
-        setSimplerBusy(false);
-      }
+      const taskKey = taskKeys.oscoursSimpler(activeSession.id, stepIdx, themeId);
+      await backgroundJobsStore.runTask<OscoursSessionDto>(
+        taskKey,
+        () => requestSimplerOscoursStep(activeSession.id, stepIdx, preferredUniverse),
+        {
+          preservePreviousData: false,
+          onError: (msg) => onError(msg || "Impossible de générer une autre analogie."),
+        },
+      );
     },
-    [activeSession, onError, simplerBusy, stepIdx],
+    [activeSession, onError, simplerBusy, stepIdx, themeId],
   );
 
   const handleAskDumbQuestion = useCallback(
@@ -450,19 +613,18 @@ function OscoursPanelScoped({
       if (!activeSession || askBusy || !askDraft.trim()) {
         return;
       }
-      setAskBusy(true);
-      try {
-        const updated = await askOscoursStepQuestion(activeSession.id, stepIdx, askDraft.trim());
-        setActiveSession(updated);
-        setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-        setAskDraft("");
-      } catch (err) {
-        onError(err instanceof Error ? err.message : "Impossible de répondre à ta question.");
-      } finally {
-        setAskBusy(false);
-      }
+      const questionText = askDraft.trim();
+      const taskKey = taskKeys.oscoursAsk(activeSession.id, stepIdx, themeId);
+      await backgroundJobsStore.runTask<OscoursSessionDto>(
+        taskKey,
+        () => askOscoursStepQuestion(activeSession.id, stepIdx, questionText),
+        {
+          preservePreviousData: false,
+          onError: (msg) => onError(msg || "Impossible de répondre à ta question."),
+        },
+      );
     },
-    [activeSession, askBusy, askDraft, onError, stepIdx],
+    [activeSession, askBusy, askDraft, onError, stepIdx, themeId],
   );
 
   const handleExportFsrs = useCallback(async () => {
@@ -746,8 +908,7 @@ function OscoursPanelScoped({
             type="button"
             className={styles.btnGhost}
             onClick={() => {
-              genAbortRef.current?.abort();
-              setGenerating(false);
+              backgroundJobsStore.cancelTask(genTaskKey);
             }}
           >
             Annuler

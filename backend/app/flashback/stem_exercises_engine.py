@@ -37,6 +37,7 @@ from app.flashback.pedagogical_prompts import (
     build_difficulty_10_directive,
     difficulty_tier_from_level_10,
 )
+from app.scientific_diagrams_prompt import CLAIR_PLOT_STRICT_RULES
 
 VALID_DISCIPLINES = ("math", "physics", "svt", "technology", "history_geo", "languages")
 VALID_LEVELS = ("college", "seconde", "premiere", "terminale", "superieur")
@@ -403,7 +404,7 @@ def _demo_exercise_payload(
     statement = (
         "On considère la fonction définie sur $\\mathbb{R}$ par $f(x) = x^3 - 3x$.\n\n"
         "```clair-plot\n"
-        '{"title":"Courbe de f(x) = x³ - 3x","domain":[-2.8,2.8],"range":[-4,4],"functions":[{"expr":"x^3-3*x","label":"f(x)=x³-3x"}],"points":[{"x":-1,"y":2,"label":"A(-1;2)"},{"x":1,"y":-2,"label":"B(1;-2)"}]}\n'
+        '{"title":"Courbe de f(x) = x³ - 3x","xLabel":"x","yLabel":"f(x)","domain":[-2.8,2.8],"range":[-4,4],"functions":[{"expr":"x^3-3*x","label":"f(x)=x³-3x"}],"points":[{"x":-1,"y":2,"label":"A(-1;2)"},{"x":1,"y":-2,"label":"B(1;-2)"}]}\n'
         "```\n\n"
         "```clair-variation\n"
         '{"title":"Tableau de signes et variations","xValues":["-∞","-1","1","+∞"],"rows":[{"label":"f\'(x)","type":"sign","values":["+","0","-","0","+"]},{"label":"f(x)","type":"variation","items":[{"value":"-∞","pos":"bottom"},{"value":"2","pos":"top"},{"value":"-2","pos":"bottom"},{"value":"+∞","pos":"top"}]}]}\n'
@@ -627,9 +628,7 @@ async def generate_stem_exercise(
             "RÈGLES PÉDAGOGIQUES STRICTES :\n"
             f"- Discipline : {disc_meta['label']} (`{clean_disc}`) | Niveau : {clean_level} | Format : {clean_fmt}.\n"
             f"{visual_instruction}"
-            "- COHÉRENCE GRAPHIQUE STRICTE (`clair-plot`) : pour une courbe de lecture graphique définie par des points remarquables (A, B, C…), "
-            "utilise TOUJOURS `\"functions\":[{\"label\":\"Cf\",\"points\":[[-4,-5],[-2,2],...]}]` (spline monotone passant EXACTEMENT par chaque point) "
-            "au lieu d'inventer un polynôme `expr` approximatif ; si tu donnes une formule `expr`, vérifie que chaque point `(x, y)` satisfait EXACTEMENT `y = f(x)`.\n"
+            f"{CLAIR_PLOT_STRICT_RULES}"
             "- Produis 3 à 5 questions progressives (`numeric`, `mcq` ou `open`), total = 20 points.\n"
             "- Chaque question DOIT contenir 3 indices graduels `hints` : "
             "[1: rappel de notion, 2: piste de méthode, 3: amorce de réponse/calcul] sans donner directement la réponse finale dans l'indice 1.\n"
