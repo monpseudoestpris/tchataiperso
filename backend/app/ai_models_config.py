@@ -46,6 +46,7 @@ _DEFAULT_TASKS: dict[str, str] = {
     "finance_portfolio_import": "google/gemini-3.8-flash",
     "presentations": "google/gemini-helium",
     "writing": "google/gemini-helium",
+    "interior_architect": "google/gemini-helium",
     "books": "google/gemini-helium",
     "brain": "google/gemini-3.8-flash",
     "blogs": "google/gemini-3.8-flash",
@@ -94,6 +95,7 @@ _DEFAULT_TASK_REASONING: dict[str, str] = {
     "finance_portfolio_import": "low",
     "presentations": "medium",
     "writing": "medium",
+    "interior_architect": "medium",
     "books": "medium",
     "brain": "low",
     "blogs": "low",
@@ -169,6 +171,7 @@ TASK_CATALOG: tuple[dict[str, str], ...] = (
     # Studios Créatifs & Savoir
     {"key": "presentations", "group": "Studios Créatifs & Savoir", "label": "Studio Présentations", "description": "Storyboard et bible visuelle"},
     {"key": "writing", "group": "Studios Créatifs & Savoir", "label": "Création Littéraire", "description": "Relecture, Prof, Ateliers et Écriture auto"},
+    {"key": "interior_architect", "group": "Studios Créatifs & Savoir", "label": "Aménagement d'Intérieur", "description": "Architecte IA multimodal (pièces, plans, couleurs & matériaux)"},
     {"key": "books", "group": "Studios Créatifs & Savoir", "label": "Fiches de Lecture", "description": "Synthèse, morale, concepts et flashcards livres"},
     {"key": "brain", "group": "Studios Créatifs & Savoir", "label": "Deuxième Cerveau (Brain)", "description": "Triage, synthèse de notes et SRS"},
     {"key": "blogs", "group": "Studios Créatifs & Savoir", "label": "Studio Blogs", "description": "Rédaction et synthèse d'actualités"},

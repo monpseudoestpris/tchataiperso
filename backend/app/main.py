@@ -30,6 +30,7 @@ from .routers import (
     writing,
     writing_auto,
     writing_workshops,
+    interior,
     brain,
     code_studio,
     components,
@@ -279,6 +280,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(writing.router)
     app.include_router(writing_workshops.router)
     app.include_router(writing_auto.router)
+    app.include_router(interior.router)
     app.include_router(doc_reader.router)
     app.include_router(settings_router.router)
     app.include_router(agent_teams.router)

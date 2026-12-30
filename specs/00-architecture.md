@@ -27,11 +27,12 @@ L'application utilise un stockage **hybride multi-moteurs** (`ADR-0001`, `ADR-00
 ## 3. Proxy Frontend & Streaming SSE (`ADR-0002`)
 
 - `frontend/next.config.ts` configure `proxyClientMaxBodySize: "160mb"`, `proxyTimeout: 660_000` et redirige `/api/:path*` et `/p/:path*` vers `BACKEND_URL` (`http://clair-api:8001`).
-- Les routes critiques SSE passent par **4 Route Handlers dédiés** (`frontend/app/api/`) pour empêcher le buffering (`X-Accel-Buffering: no`), filtrer les en-têtes hop-by-hop (`host`, `connection`, `content-length`, `x-forwarded-for`, `x-real-ip`) et valider l'identifiant (`^[A-Za-z0-9_-]{1,64}$`) :
+- Les routes critiques SSE passent par **5 Route Handlers dédiés** (`frontend/app/api/`) pour empêcher le buffering (`X-Accel-Buffering: no`), filtrer les en-têtes hop-by-hop (`host`, `connection`, `content-length`, `x-forwarded-for`, `x-real-ip`) et valider l'identifiant (`^[A-Za-z0-9_-]{1,64}$`) :
   - `POST /api/conversations/[id]/messages` (JSON ≤ 10 Mo, propage `Set-Cookie`)
   - `POST /api/conversations/[id]/jarvis` (binaire ≤ 16 Mo multipart côté proxy / 15 Mo audio backend, propage `Set-Cookie`)
   - `GET /api/arena/debates/[id]/events` (SSE GET ré-attachable, `X-Content-Type-Options: nosniff` + propagation `Set-Cookie`)
   - `POST /api/flashback/chats/[sessionId]/messages` (SSE tuteurs IA du Studio Cours, JSON ≤ 512 Ko, `X-Accel-Buffering: no` + propagation `Set-Cookie`)
+  - `POST /api/books/[sheetId]/tutors/[persona]/messages` (SSE 4 tuteurs IA des Fiches de Lecture, JSON ≤ 512 Ko, whitelist persona, `X-Accel-Buffering: no` + propagation `Set-Cookie`)
 - Les studios autonomes s'ouvrent dans des onglets dédiés via `/studio/[tool]` (`ADR-0011`).
 
 ## 4. Routage LLM Hybride (`ADR-0003`)

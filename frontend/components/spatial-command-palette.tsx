@@ -8,6 +8,7 @@ import {
   Brain,
   Code2,
   Compass,
+  ExternalLink,
   Feather,
   FileImage,
   Globe,
@@ -44,6 +45,7 @@ import {
   type CommandMenuItemData,
 } from "@/components/ui/command-menu";
 import { KeyCaps } from "@/lib/key-cap";
+import { GOOGLE_LINKS, isSafeExternalHttpUrl } from "@/lib/external-links-catalog";
 import { isModuleEnabled } from "@/lib/user-modules";
 import {
   INTERFACE_THEMES,
@@ -346,6 +348,21 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
             },
           ]
         : []),
+      ...(isModuleEnabled(disabledList, "interior")
+        ? [
+            {
+              value: "studio:interior",
+              label: "Aménagement d'Intérieur",
+              description: "Photos de pièces, plans 2D, roue chromatique & neutres, matériauthèque, Architecte IA et rendus Avant/Après",
+              group: "Studios IA",
+              icon: Palette,
+              keywords: ["deco", "interieur", "amenagement", "architecture", "meuble", "carrelage", "couleurs", "piece"],
+              onSelect: () => {
+                window.open("/studio/interior", "_blank", "noopener,noreferrer");
+              },
+            },
+          ]
+        : []),
       ...(isModuleEnabled(disabledList, "books")
         ? [
             {
@@ -489,6 +506,20 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
         : []),
     ];
 
+    const googleLinks: CommandMenuItemData[] = GOOGLE_LINKS.filter((link) =>
+      isSafeExternalHttpUrl(link.url),
+    ).map((link) => ({
+      value: `link:${link.id}`,
+      label: link.title,
+      description: `${link.badge} · ${link.domain}`,
+      group: "Liens Google",
+      icon: ExternalLink,
+      keywords: [...link.keywords, link.domain, link.badge.toLowerCase()],
+      onSelect: () => {
+        window.open(link.url, "_blank", "noopener,noreferrer");
+      },
+    }));
+
     const themes: CommandMenuItemData[] = INTERFACE_THEMES.map((theme) => ({
       value: `theme:${theme.id}`,
       label: `Thème ${theme.label}`,
@@ -501,7 +532,7 @@ export function SpatialCommandPalette(props: SpatialCommandPaletteProps) {
       },
     }));
 
-    return [...coreActions, ...studios, ...themes];
+    return [...coreActions, ...studios, ...googleLinks, ...themes];
   }, [currentModelName, disabledKey, isOffline, toggleOfflineMode]);
 
   return (

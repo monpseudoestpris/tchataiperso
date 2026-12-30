@@ -15,6 +15,7 @@ import { AiTierFetchBridge } from "@/components/ai-premium-toggle";
 import { InterfaceThemeSync } from "@/components/interface-theme-sync";
 import { MotionProvider } from "@/components/motion-provider";
 import { OnlineFontsLoader } from "@/components/offline-mode-toggle";
+import { GlobalQuickLinksHost } from "@/components/quick-google-links";
 import { interfaceThemeBootstrap } from "@/lib/interface-themes";
 
 const fontFunDisplay = localFont({
@@ -57,6 +58,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <AiTierFetchBridge />
         <InterfaceThemeSync />
         <OnlineFontsLoader />
+        <GlobalQuickLinksHost />
         <MotionProvider>{children}</MotionProvider>
       </body>
     </html>

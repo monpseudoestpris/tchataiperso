@@ -1856,6 +1856,7 @@ async def generate_google_cloud_image(
     aspect_ratio: str = "1:1",
     negative_prompt: str | None = None,
     reference_image: tuple[bytes, str] | None = None,
+    extra_reference_images: list[tuple[bytes, str, str | None]] | None = None,
     mask_image: tuple[bytes, str] | None = None,
     edit_action: str | None = None,
     transparent_background: bool = False,
@@ -1930,6 +1931,7 @@ async def generate_google_cloud_image(
             aspect_ratio=aspect_ratio,
             negative_prompt=negative_prompt,
             reference_image=reference_image,
+            extra_reference_images=extra_reference_images,
             mask_image=mask_image,
             edit_action=edit_action,
             transparent_background=transparent_background,
@@ -1952,6 +1954,19 @@ async def generate_google_cloud_image(
                     "data": base64.b64encode(ref_bytes).decode("ascii"),
                 }
             })
+        if extra_reference_images:
+            for extra_bytes, extra_mime, extra_label in extra_reference_images[:6]:
+                if not extra_bytes:
+                    continue
+                clean_label = (extra_label or "").strip()[:120]
+                if clean_label:
+                    parts.append({"text": f"[Référence: {clean_label}]"})
+                parts.append({
+                    "inlineData": {
+                        "mimeType": extra_mime or "image/png",
+                        "data": base64.b64encode(extra_bytes).decode("ascii"),
+                    }
+                })
         image_cfg: dict[str, Any] = {}
         if aspect_ratio:
             image_cfg["aspectRatio"] = aspect_ratio

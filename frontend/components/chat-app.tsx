@@ -78,6 +78,7 @@ import {
 } from "@/components/reasoning-effort-control";
 import { QuickThemeToggle } from "@/components/quick-theme-toggle";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { QuickGoogleLinksButton } from "@/components/quick-google-links";
 import {
   OFFLINE_DISABLED_REASON,
   hydrateOfflineModeFromServer,
@@ -2681,6 +2682,10 @@ export function ChatApp() {
         setWritingStudioOpen(true);
         break;
       }
+      case "interior": {
+        window.open("/studio/interior", "_blank", "noopener,noreferrer");
+        break;
+      }
       case "images": {
         const iTab = action.tab === "svg" ? "svg" : action.tab === "upscale" ? "upscale" : "create";
         openImageStudio(action.prompt ?? "", iTab, action.aspect_ratio ?? "1:1", action.resource_id ?? null);
@@ -4508,6 +4513,9 @@ export function ChatApp() {
 
           {/* Bascule 1-clic vers HTTPS (:3443) si ouvert en HTTP sur le réseau local */}
           <LanHttpsSwitchButton httpsPort={config?.jarvis?.https_port} variant="topbar" />
+
+          {/* Liens rapides Google accessibles partout (Alt+G) */}
+          <QuickGoogleLinksButton variant="topbar" />
 
           {/* Interrupteur explicite Mode Hors-Ligne */}
           <OfflineModeToggle variant="topbar" />

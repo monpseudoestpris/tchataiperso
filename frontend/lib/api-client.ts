@@ -37,14 +37,24 @@ export class ApiError extends Error {
 }
 
 export async function responseError(response: Response): Promise<ApiError> {
-  let detail = `Le serveur a renvoyé une erreur (${response.status}).`;
+  let detail =
+    response.status === 502 || response.status === 504
+      ? `Le serveur a mis trop de temps à répondre (${response.status}) — une tâche longue est peut-être en cours.`
+      : response.status === 503
+        ? "Service momentanément occupé ou hors-ligne (503). Réessayez dans quelques secondes."
+        : `Le serveur a renvoyé une erreur (${response.status}).`;
   try {
     const body = await response.json();
     if (typeof body.detail === "string") detail = body.detail;
     else if (Array.isArray(body.detail)) {
       detail = body.detail.map((item: { msg?: string }) => item.msg ?? "Valeur invalide").join(" · ");
     } else if (typeof body.message === "string") detail = body.message;
-  } catch { /* Keep the HTTP status for non-JSON gateway failures. */ }
+  } catch {
+    if (response.status === 500) {
+      detail =
+        "Coupure ou erreur interne du serveur (500). Consultez le Journal en direct de la synchronisation pour les détails.";
+    }
+  }
   return new ApiError(detail, response.status);
 }
 

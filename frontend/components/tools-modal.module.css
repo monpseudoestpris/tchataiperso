@@ -533,6 +533,317 @@
   outline-offset: 2px;
 }
 
+/* Zone Liens externes (Écosystème Google) */
+.linksHeaderMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.linksOfflineBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--status-warning-ink);
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+}
+
+.linksSubFilterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.linksSubFilterBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+}
+
+.linksSubFilterBtn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.linksSubFilterBtnActive {
+  border-color: color-mix(in srgb, var(--chroma-cyan, #0891b2) 45%, var(--border-subtle));
+  background: color-mix(in srgb, var(--chroma-cyan, #0891b2) 11%, var(--bg-surface));
+  color: var(--chroma-cyan, #0891b2);
+}
+
+.linksSubFilterCount {
+  font-size: 10.5px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+.linksSubGroupsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.linksSubGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.linksSubGroupTitle {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  letter-spacing: 0.02em;
+}
+
+.linkCard {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.linkCard:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.linkCardBody {
+  width: 100%;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 11px;
+  text-align: left;
+}
+
+.linkCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+}
+
+.linkDomain {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.linkOpenPill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  transition: color var(--dur-fast, 130ms) var(--ease-out, ease-out);
+}
+
+.linkCard:hover .linkOpenPill {
+  color: var(--accent-ink);
+}
+
+/* Favoris & Mode Réorganisation */
+.themeTabsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reorderActionsBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.reorderToggleBtn,
+.reorderResetBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+}
+
+.reorderToggleBtn:hover,
+.reorderResetBtn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.reorderToggleBtnActive {
+  background: var(--action-bg);
+  color: var(--action-ink);
+  border-color: transparent;
+}
+
+.reorderToggleBtnActive:hover {
+  background: var(--action-bg-hover);
+  color: var(--action-ink);
+}
+
+.reorderHintBanner {
+  padding: 8px 12px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px dashed color-mix(in srgb, var(--accent-primary) 50%, var(--border-subtle));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.linkCardWrap {
+  position: relative;
+}
+
+.toolCardHeaderWithStar {
+  padding-right: 30px;
+}
+
+.cardHeaderRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.starBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: background-color 130ms ease-out, color 130ms ease-out, border-color 130ms ease-out, opacity 130ms ease-out;
+}
+
+.starBtnFloating {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+}
+
+.toolCard:hover .starBtn,
+.starBtn:focus-visible,
+.starBtnActive {
+  opacity: 1;
+}
+
+.starBtn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--chroma-amber, #d97706);
+}
+
+.starBtnActive {
+  color: var(--chroma-amber, #d97706);
+}
+
+.dragGrip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-muted);
+  cursor: grab;
+}
+
+.cardReordering {
+  cursor: grab;
+  user-select: none;
+}
+
+.cardReordering:active {
+  cursor: grabbing;
+}
+
+.cardDropTarget {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 28%, transparent);
+}
+
+.reorderCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+}
+
+.reorderMoveBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reorderMiniBtn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-xs, 6px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+
+.reorderMiniBtn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.reorderMiniBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .backdrop,
   .modal,

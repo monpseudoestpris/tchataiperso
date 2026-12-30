@@ -212,7 +212,7 @@ export function AiPremiumToggle({
         aria-pressed={state.premium}
         title={tooltip}
       >
-        <Sparkles size={compact ? 12 : 13} className={styles.icon} aria-hidden="true" />
+        <Sparkles size={compact ? 15 : 16} className={styles.icon} aria-hidden="true" />
         <span className={styles.label}>{activeLabel}</span>
       </button>
       <button
@@ -231,7 +231,7 @@ export function AiPremiumToggle({
         aria-label="Choisir le modèle Google pour ce module"
         title="Choisir un autre modèle Google pour ce module"
       >
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={15} aria-hidden="true" />
       </button>
       {menuPortal}
     </div>

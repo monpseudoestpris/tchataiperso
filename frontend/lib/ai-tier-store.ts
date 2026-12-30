@@ -15,6 +15,7 @@ export type AiTierScope =
   | "flashback"
   | "finance"
   | "writing"
+  | "interior"
   | "presentations"
   | "brain"
   | "books"
@@ -219,6 +220,7 @@ const API_PREFIX_TO_SCOPE: ReadonlyArray<readonly [string, AiTierScope]> = [
   ["/api/courses", "flashback"],
   ["/api/finance/", "finance"],
   ["/api/writing/", "writing"],
+  ["/api/interior/", "interior"],
   ["/api/presentations", "presentations"],
   ["/api/brain/", "brain"],
   ["/api/books", "books"],

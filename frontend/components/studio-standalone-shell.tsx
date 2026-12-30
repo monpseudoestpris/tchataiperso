@@ -29,9 +29,11 @@ import { MiniaturePaintModal, type MiniaturePaintTabId } from "@/components/mini
 import { BookSheetsModal } from "@/components/book-sheets-modal";
 import { DocReaderModal } from "@/components/doc-reader-modal";
 import { WritingStudioModal } from "@/components/writing-studio-modal";
+import { InteriorStudioModal } from "@/components/interior-studio-modal";
 import { LanHttpsSwitchButton } from "@/components/lan-https-switch-button";
 import { AiPremiumToggle } from "@/components/ai-premium-toggle";
 import { OfflineModeToggle } from "@/components/offline-mode-toggle";
+import { QuickGoogleLinksButton } from "@/components/quick-google-links";
 import type { AiTierScope } from "@/lib/ai-tier-store";
 import { QuitAppButton } from "@/components/quit-app-modal";
 import { CourseStudioModal } from "@/components/course-studio-modal";
@@ -87,6 +89,8 @@ function studioAiScopeForSlug(slug: StandaloneStudioSlug): AiTierScope {
       return "finance";
     case "writing":
       return "writing";
+    case "interior":
+      return "interior";
     case "presentations":
       return "presentations";
     case "notes":
@@ -152,7 +156,7 @@ const STUDIO_CATEGORIES: ReadonlyArray<{
   slugs: readonly StandaloneStudioSlug[];
 }> = [
   { label: "Savoir & Notes", accentFrom: "var(--chroma-indigo, #4f46e5)", accentTo: "var(--chroma-violet, #7c3aed)", slugs: ["notes", "learn", "study", "visual-docs", "books", "doc-reader"] },
-  { label: "Création", accentFrom: "var(--chroma-rose, #e11d48)", accentTo: "var(--chroma-amber, #d97706)", slugs: ["images", "presentations", "pages", "sounds", "blogs", "miniature-paint"] },
+  { label: "Création", accentFrom: "var(--chroma-rose, #e11d48)", accentTo: "var(--chroma-amber, #d97706)", slugs: ["images", "presentations", "pages", "sounds", "blogs", "miniature-paint", "interior"] },
   { label: "Analyse & Marchés", accentFrom: "var(--chroma-emerald, #059669)", accentTo: "var(--chroma-cyan, #0891b2)", slugs: ["finance", "deepsearch", "videos"] },
   { label: "Apprentissage & Dev", accentFrom: "var(--chroma-amber, #d97706)", accentTo: "var(--chroma-indigo, #4f46e5)", slugs: ["code", "language", "components", "hermes", "arena"] },
 ];
@@ -595,6 +599,7 @@ export function StudioStandaloneShell({
           </Link>
           <LanHttpsSwitchButton httpsPort={config.jarvis?.https_port} variant="topbar" />
           <AiPremiumToggle scope={studioAiScopeForSlug(spec.slug)} compact />
+          <QuickGoogleLinksButton variant="topbar" />
           <OfflineModeToggle variant="topbar" />
           {user.is_admin && <QuitAppButton variant="topbar" />}
           <QuickThemeToggle />
@@ -635,6 +640,7 @@ export function StudioStandaloneShell({
       {ribbonHidden && (
         <div className={styles.floatingFsControls} role="toolbar" aria-label="Contrôles plein écran">
           <AiPremiumToggle scope={studioAiScopeForSlug(spec.slug)} compact />
+          <QuickGoogleLinksButton variant="icon" />
           <OfflineModeToggle variant="icon" />
           {user.is_admin && <QuitAppButton variant="icon" />}
           <button
@@ -877,6 +883,14 @@ export function StudioStandaloneShell({
             open
             standalone
             initialTab={initialTab}
+            onClose={exitStandaloneStudio}
+          />
+        )}
+
+        {spec.slug === "interior" && (
+          <InteriorStudioModal
+            open
+            standalone
             onClose={exitStandaloneStudio}
           />
         )}
