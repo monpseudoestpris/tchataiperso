@@ -21,7 +21,8 @@ export type StandaloneStudioSlug =
   | "miniature-paint"
   | "books"
   | "doc-reader"
-  | "writing";
+  | "writing"
+  | "interior";
 
 export interface StandaloneStudioSpec {
   slug: StandaloneStudioSlug;
@@ -99,6 +100,13 @@ export const STANDALONE_STUDIO_SPECS: readonly StandaloneStudioSpec[] = [
     title: "Création Littéraire",
     shortTitle: "Écriture",
     aliases: ["ecriture", "atelier", "roman", "litterature", "scenario", "nouvelle"],
+  },
+  {
+    slug: "interior",
+    studio: "interior",
+    title: "Aménagement d'Intérieur",
+    shortTitle: "Intérieur",
+    aliases: ["deco", "interieur", "amenagement", "architecture"],
   },
   {
     slug: "pages",

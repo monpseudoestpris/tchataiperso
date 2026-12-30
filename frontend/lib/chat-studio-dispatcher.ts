@@ -27,6 +27,7 @@ export type StudioToolId =
   | "books"
   | "doc_reader"
   | "writing"
+  | "interior"
   | "toolbox";
 
 export interface ChatToolAction {
@@ -115,6 +116,24 @@ export const SLASH_TOOL_COMMANDS: SlashToolCommandSpec[] = [
     description: "Traitement de texte hors-ligne, ouvrages & chapitres, 10 écrivains célèbres, ateliers d'écriture & scénarios illustrés",
     placeholderHint: "Entrée pour ouvrir le Studio Création Littéraire",
     keywords: ["ecriture", "roman", "nouvelle", "atelier", "litterature", "scenario", "jdr", "synonymes"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "deco",
+    studio: "interior",
+    label: "Studio Aménagement d'Intérieur",
+    description: "Photos de pièce, plan 2D, roue chromatique & neutres, matériauthèque, Architecte IA et rendus Avant/Après",
+    placeholderHint: "Entrée pour ouvrir le Studio Aménagement d'Intérieur",
+    keywords: ["deco", "interieur", "amenagement", "architecture", "meuble", "carrelage", "couleurs"],
+    directOpenWhenEmpty: true,
+  },
+  {
+    command: "interieur",
+    studio: "interior",
+    label: "Aménagement d'Intérieur",
+    description: "Ouvrir le Studio Aménagement d'Intérieur (projets, pièces, matériauthèque & rendus)",
+    placeholderHint: "Entrée pour ouvrir le Studio Aménagement d'Intérieur",
+    keywords: ["interieur", "deco", "salon", "cuisine", "chambre", "piece"],
     directOpenWhenEmpty: true,
   },
   {

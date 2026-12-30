@@ -116,6 +116,7 @@ def build_nb3_generate_content_body(
     aspect_ratio: str | None = "1:1",
     negative_prompt: str | None = None,
     reference_image: tuple[bytes, str] | None = None,
+    extra_reference_images: list[tuple[bytes, str, str | None]] | None = None,
     mask_image: tuple[bytes, str] | None = None,
     edit_action: str | None = None,
     transparent_background: bool = False,
@@ -139,6 +140,8 @@ def build_nb3_generate_content_body(
     parts: list[dict[str, Any]] = [{"text": final_prompt}]
     if reference_image is not None:
         ref_bytes, ref_mime = reference_image
+        if extra_reference_images:
+            parts.append({"text": "[IMAGE 1 — BASE ROOM PHOTO TO EDIT]"})
         ref_part: dict[str, Any] = {
             "inlineData": {
                 "mimeType": ref_mime,
@@ -148,6 +151,22 @@ def build_nb3_generate_content_body(
         if mask_image is not None:
             ref_part["imageMetadata"] = {"reference_type": "BASE_IMAGE"}
         parts.append(ref_part)
+
+    if extra_reference_images:
+        for idx, (extra_bytes, extra_mime, extra_label) in enumerate(extra_reference_images[:6], start=2):
+            if not extra_bytes:
+                continue
+            clean_label = (extra_label or "").strip()[:120]
+            if clean_label:
+                parts.append({"text": f"[IMAGE {idx} — REFERENCE MATERIAL/ITEM TO APPLY: {clean_label}]"})
+            parts.append(
+                {
+                    "inlineData": {
+                        "mimeType": extra_mime or "image/png",
+                        "data": base64.b64encode(extra_bytes).decode("ascii"),
+                    }
+                }
+            )
 
     if mask_image is not None:
         mask_bytes, mask_mime = mask_image

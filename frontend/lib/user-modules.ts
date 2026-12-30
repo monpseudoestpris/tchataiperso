@@ -13,6 +13,7 @@ export type UserModuleId =
   | "sounds"
   | "blogs"
   | "miniature-paint"
+  | "interior"
   | "finance"
   | "deepsearch"
   | "videos"
@@ -114,6 +115,12 @@ export const USER_MODULE_SPECS: readonly UserModuleSpec[] = [
     id: "miniature-paint",
     title: "Atelier Peinture Figurines",
     description: "Roue RYB, ombres 3D, NMM/glacis/lavis, dégradés, mélanges Kubelka-Munk et Hue Shifting.",
+    category: "creation",
+  },
+  {
+    id: "interior",
+    title: "Aménagement d'Intérieur",
+    description: "Photos de pièces, plans 2D, roue chromatique & neutres, matériauthèque, Architecte IA et rendus Avant/Après.",
     category: "creation",
   },
   // Analyse & Marchés

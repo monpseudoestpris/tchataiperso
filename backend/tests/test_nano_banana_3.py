@@ -148,3 +148,22 @@ def test_normalize_hex_colors_and_augment_prompt():
     prompt = augment_nb3_prompt("Une affiche", hex_colors=["#bb800c"], typography_font="Inter Bold")
     assert "#BB800C" in prompt
     assert "Inter Bold" in prompt
+
+
+def test_nb3_extra_reference_images_and_cap():
+    extras = [(_MINI_PNG, "image/png", f"Matériau {i}") for i in range(8)]
+    body = build_nb3_generate_content_body(
+        "Réaménage le salon",
+        reference_image=(_MINI_PNG, "image/png"),
+        extra_reference_images=extras,
+        image_size="1K",
+        hex_colors=["#F5F2EB", "#7D8C75"],
+    )
+    parts = body["contents"][0]["parts"]
+    inline_parts = [p for p in parts if "inlineData" in p]
+    # 1 base reference + max 6 extra references = 7
+    assert len(inline_parts) == 7
+    text_labels = [p["text"] for p in parts if "text" in p]
+    assert any("Matériau 0" in t for t in text_labels)
+    assert any("Matériau 5" in t for t in text_labels)
+    assert not any("Matériau 6" in t for t in text_labels)
