@@ -52,6 +52,7 @@ import {
   retryFailedBookComicPages,
   reviewBookFlashcard,
   toggleBookSource,
+  updateBookFlashcard,
   updateBookSheet,
   updateBookTasteProfile,
   type BookPreferredLength,
@@ -84,6 +85,7 @@ import { BookFlashcardsTab } from "./book-sheets-flashcards-tab";
 import { BookNotesTab } from "./book-sheets-notes-tab";
 import { BookQuizTab } from "./book-sheets-quiz-tab";
 import { BookSourcesTab } from "./book-sheets-sources-tab";
+import { BookTutorsTab } from "./book-sheets-tutors-tab";
 import styles from "./book-sheets-modal.module.css";
 
 export type BookSheetTabId =
@@ -95,6 +97,7 @@ export type BookSheetTabId =
   | "plots_critiques"
   | "french_studies"
   | "revision"
+  | "tutors"
   | "notes";
 
 export interface BookSheetsModalProps {
@@ -117,7 +120,9 @@ export function BookSheetsModal({
   const [viewMode, setViewMode] = useState<"sheets" | "discover">(
     initialTab === "discover" ? "discover" : "sheets",
   );
-  const [activeTab, setActiveTab] = useState<BookSheetTabId>("summary");
+  const [activeTab, setActiveTab] = useState<BookSheetTabId>(
+    initialTab === "tutors" ? "tutors" : "summary",
+  );
   const [revisionSubTab, setRevisionSubTab] = useState<"flashcards" | "quiz">("flashcards");
 
   const [sheets, setSheets] = useState<BookSheetSummary[]>([]);
@@ -955,8 +960,9 @@ export function BookSheetsModal({
                       ],
                       ["characters_places", "Personnages & Lieux"],
                       ["plots_critiques", "Intrigues & Critiques"],
-                      ["french_studies", "Études de Français"],
-                      ["revision", `Révision (${activeSheet.flashcards.length} · ${activeSheet.quiz.length})`],
+                      ["french_studies", "Auteur, Histoire & Français"],
+                      ["revision", `Flashcards & Quiz (${activeSheet.flashcards.length} · ${activeSheet.quiz.length})`],
+                      ["tutors", "Tuteurs IA"],
                       ["notes", "Mes Notes"],
                     ] as const
                   ).map(([id, label]) => (
@@ -1175,6 +1181,15 @@ export function BookSheetsModal({
                             flashcards: [...activeSheet.flashcards, created],
                           });
                         }}
+                        onUpdateCard={async (cardId, payload) => {
+                          const updatedCard = await updateBookFlashcard(activeSheet.id, cardId, payload);
+                          syncSummaryInList({
+                            ...activeSheet,
+                            flashcards: activeSheet.flashcards.map((c) =>
+                              c.id === cardId ? updatedCard : c,
+                            ),
+                          });
+                        }}
                         onDeleteCard={async (cardId) => {
                           await deleteBookFlashcard(activeSheet.id, cardId);
                           syncSummaryInList({
@@ -1182,17 +1197,22 @@ export function BookSheetsModal({
                             flashcards: activeSheet.flashcards.filter((c) => c.id !== cardId),
                           });
                         }}
-                        onGenerateMore={async () => {
+                        onGenerateMore={async ({ count, theme }) => {
                           setRegenerating(true);
                           setErrorMsg(null);
+                          const before = activeSheet.flashcards.length;
                           try {
                             const updated = await regenerateBookRevision(activeSheet.id, {
                               regenerate_quiz: false,
                               add_flashcards: true,
+                              count,
+                              theme,
                             });
                             syncSummaryInList(updated);
+                            return Math.max(0, updated.flashcards.length - before);
                           } catch (err) {
                             setErrorMsg(err instanceof Error ? err.message : "Erreur de génération de flashcards.");
+                            return 0;
                           } finally {
                             setRegenerating(false);
                           }
@@ -1200,8 +1220,9 @@ export function BookSheetsModal({
                       />
                     ) : (
                       <BookQuizTab
-                        key={`${activeSheet.id}:${activeSheet.quiz.length}`}
+                        key={`${activeSheet.id}:${activeSheet.quiz.length}:${activeSheet.quiz[0]?.question ?? ""}`}
                         sheetId={activeSheet.id}
+                        bookTitle={activeSheet.title}
                         questions={activeSheet.quiz}
                         bestScorePct={activeSheet.quiz_best_score_pct}
                         attemptsCount={activeSheet.quiz_attempts_count}
@@ -1215,13 +1236,16 @@ export function BookSheetsModal({
                             quiz_attempts_count: summary.quiz_attempts_count,
                           });
                         }}
-                        onRegenerateQuiz={async () => {
+                        onRegenerateQuiz={async ({ count, theme, quizMode }) => {
                           setRegenerating(true);
                           setErrorMsg(null);
                           try {
                             const updated = await regenerateBookRevision(activeSheet.id, {
                               regenerate_quiz: true,
                               add_flashcards: false,
+                              count,
+                              theme,
+                              quiz_mode: quizMode,
                             });
                             syncSummaryInList(updated);
                           } catch (err) {
@@ -1230,9 +1254,36 @@ export function BookSheetsModal({
                             setRegenerating(false);
                           }
                         }}
+                        onCreateFlashcardFromError={async (payload) => {
+                          const created = await createBookFlashcard(activeSheet.id, payload);
+                          syncSummaryInList({
+                            ...activeSheet,
+                            flashcards: [...activeSheet.flashcards, created],
+                          });
+                        }}
                       />
                     )}
                   </>
+                )}
+
+                {activeTab === "tutors" && (
+                  <BookTutorsTab
+                    key={activeSheet.id}
+                    sheet={activeSheet}
+                    offline={offline}
+                    onOpenSummary={() => setActiveTab("summary")}
+                    onThreadUpdated={(persona, thread) => {
+                      const updated: BookSheetDetail = {
+                        ...activeSheet,
+                        tutor_chats: {
+                          ...(activeSheet.tutor_chats ?? {}),
+                          [persona]: thread,
+                        },
+                      };
+                      setLoadedSheet(updated);
+                      saveCachedBookSheet(updated);
+                    }}
+                  />
                 )}
 
                 {activeTab === "notes" && (

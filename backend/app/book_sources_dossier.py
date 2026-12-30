@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .blog import search_web_videos
+from .book_document_extract import classify_book_document_kind, is_source_relevant_to_book
 from .book_generator import _call_book_llm
 from .book_research import (
     _fetch_single_page_text,
@@ -196,7 +197,12 @@ async def collect_broad_book_sources(
         search_web_videos(settings, video_query_2, limit=3),
     )
 
-    web_sources = deduplicate_book_sources(batches, limit=MAX_DOSSIER_WEB_SOURCES)
+    web_sources = deduplicate_book_sources(
+        batches,
+        limit=MAX_DOSSIER_WEB_SOURCES,
+        title=clean_title,
+        author=clean_author,
+    )
     if len(web_sources) < 3:
         fallback_batches = await _safe_search_batch(
             settings,
@@ -206,7 +212,12 @@ async def collect_broad_book_sources(
             ],
             per_query_limit=6,
         )
-        web_sources = deduplicate_book_sources(batches + fallback_batches, limit=MAX_DOSSIER_WEB_SOURCES)
+        web_sources = deduplicate_book_sources(
+            batches + fallback_batches,
+            limit=MAX_DOSSIER_WEB_SOURCES,
+            title=clean_title,
+            author=clean_author,
+        )
 
     web_sources, full_texts = await enrich_sources_with_full_text(web_sources, max_pages=MAX_DOSSIER_FETCH_WEB)
 
@@ -217,6 +228,8 @@ async def collect_broad_book_sources(
         v_url = str(raw_v.get("url") or raw_v.get("video_url") or "").strip()
         yt_id = extract_youtube_video_id(v_url)
         if not yt_id or yt_id in seen_vids:
+            continue
+        if not is_source_relevant_to_book(raw_v, title=clean_title, author=clean_author):
             continue
         seen_vids.add(yt_id)
         video_items.append(
@@ -250,29 +263,35 @@ async def collect_broad_book_sources(
         title_s = str(src.get("title") or "")
         raw_text = full_texts.get(url) or str(src.get("snippet") or "")
         cat = classify_source_category(dom, title_s, "web")
-        cards.append(
-            {
-                "id": str(uuid4()),
-                "selected": True,
-                "source_type": "radio" if cat == "radio_podcasts" else "web",
-                "category": cat,
-                "title": title_s,
-                "editorial_title": title_s,
-                "url": url,
-                "domain": dom,
-                "author_or_channel": dom,
-                "snippet": str(src.get("snippet") or ""),
-                "summary": str(src.get("snippet") or ""),
-                "key_points": [],
-                "spoiler_warning": False,
-                "video_id": None,
-                "embed_url": None,
-                "thumbnail": None,
-                "fetched": bool(src.get("fetched")),
-                "extracted_chars": int(src.get("extracted_chars") or 0),
-                "raw_excerpt": raw_text[:MAX_RAW_EXCERPT_CHARS],
-            }
+        doc_kind = src.get("document_kind") or classify_book_document_kind(
+            url=url,
+            title=title_s,
+            snippet=str(src.get("snippet") or ""),
         )
+        card_item: dict[str, Any] = {
+            "id": str(uuid4()),
+            "selected": True,
+            "source_type": "radio" if cat == "radio_podcasts" else "web",
+            "category": cat,
+            "title": title_s,
+            "editorial_title": title_s,
+            "url": url,
+            "domain": dom,
+            "author_or_channel": dom,
+            "snippet": str(src.get("snippet") or ""),
+            "summary": str(src.get("snippet") or ""),
+            "key_points": [],
+            "spoiler_warning": False,
+            "video_id": None,
+            "embed_url": None,
+            "thumbnail": None,
+            "fetched": bool(src.get("fetched")),
+            "extracted_chars": int(src.get("extracted_chars") or 0),
+            "raw_excerpt": raw_text[:MAX_RAW_EXCERPT_CHARS],
+        }
+        if doc_kind:
+            card_item["document_kind"] = doc_kind
+        cards.append(card_item)
 
     for idx, vid in enumerate(video_items):
         tr = transcripts[idx] if idx < len(transcripts) else ""
@@ -474,7 +493,8 @@ async def build_manual_source_card(
         dom = (urlsplit(clean_url).hostname or "").lower().removeprefix("www.")
         fetched_txt = "" if getattr(settings, "demo_mode", False) else await _fetch_single_page_text(clean_url)
         body = clean_text or fetched_txt
-        return {
+        doc_kind = classify_book_document_kind(url=clean_url, title=clean_title, snippet=body[:300])
+        card: dict[str, Any] = {
             "id": str(uuid4()),
             "selected": True,
             "source_type": "manual",
@@ -495,6 +515,9 @@ async def build_manual_source_card(
             "extracted_chars": len(body),
             "raw_excerpt": body[:MAX_RAW_EXCERPT_CHARS],
         }
+        if doc_kind:
+            card["document_kind"] = doc_kind
+        return card
 
     # Texte collé (ex. 4e de couverture, résumé officiel, notes de cours) — 100 % actif hors-ligne !
     return {

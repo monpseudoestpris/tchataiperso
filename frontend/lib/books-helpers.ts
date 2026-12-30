@@ -5,9 +5,36 @@
 import type {
   BookFlashcard,
   BookPreferredLength,
+  BookQuizMode,
+  BookQuizQuestion,
+  BookRevisionCount,
+  BookRevisionTheme,
   BookSheetDetail,
   BookStudyLevel,
 } from "./books-api";
+
+export const REVISION_COUNT_OPTIONS: ReadonlyArray<BookRevisionCount> = [10, 20, 30];
+
+export const REVISION_THEME_OPTIONS: ReadonlyArray<{ id: BookRevisionTheme; label: string }> = [
+  { id: "all", label: "Tout le livre (équilibré)" },
+  { id: "lecture_comprehension", label: "Lecture & compréhension" },
+  { id: "personnages", label: "Personnages" },
+  { id: "lieux", label: "Lieux clés" },
+  { id: "intrigue", label: "Intrigues & structure" },
+  { id: "interet", label: "Intérêt, intention & morale" },
+  { id: "style", label: "Style & écriture" },
+  { id: "auteur", label: "L'auteur" },
+  { id: "contexte_historique", label: "Faits historiques" },
+  { id: "citations", label: "Citations clés" },
+  { id: "etudes_francais", label: "Études de français" },
+  { id: "critiques", label: "Critiques & réception" },
+];
+
+export const QUIZ_MODE_OPTIONS: ReadonlyArray<{ id: BookQuizMode; label: string; shortLabel: string }> = [
+  { id: "mixte", label: "Complet (Lecture + Compréhension)", shortLabel: "Complet" },
+  { id: "controle_lecture", label: "Contrôle de lecture (faits & scènes)", shortLabel: "Contrôle de lecture" },
+  { id: "comprehension", label: "Compréhension & Analyse", shortLabel: "Compréhension" },
+];
 
 export const STUDY_LEVEL_OPTIONS: ReadonlyArray<{ id: BookStudyLevel; label: string; shortLabel: string }> = [
   { id: "college", label: "Collège / Brevet", shortLabel: "Collège" },
@@ -17,9 +44,14 @@ export const STUDY_LEVEL_OPTIONS: ReadonlyArray<{ id: BookStudyLevel; label: str
 ];
 
 export const FLASHCARD_CATEGORY_LABELS: Record<string, string> = {
+  lecture_comprehension: "Lecture & compréhension",
   personnages: "Personnages",
   lieux: "Lieux clés",
   intrigue: "Intrigues",
+  interet: "Intérêt & morale",
+  style: "Style & écriture",
+  auteur: "L'auteur",
+  contexte_historique: "Faits historiques",
   citations: "Citations",
   etudes_francais: "Études de Français",
   critiques: "Critiques",
@@ -124,6 +156,26 @@ export function formatEpistemicTag(basis: string, sourceRef?: string): string {
     return ref ? `[Sourcé + Interprété : ${ref}]` : "[Sourcé + Interprété]";
   }
   return "[Interprété]";
+}
+
+export function buildFlashcardFromQuizQuestion(
+  bookTitle: string,
+  question: BookQuizQuestion,
+): { front: string; back: string; hint: string; category: string } {
+  const cleanTitle = bookTitle.trim();
+  const rawQuestion = question.question.trim();
+  const mentionsBook =
+    cleanTitle.length > 0 && rawQuestion.toLowerCase().includes(cleanTitle.toLowerCase());
+  const front = mentionsBook || !cleanTitle ? rawQuestion : `Dans « ${cleanTitle} » : ${rawQuestion}`;
+  const correctOption = question.options[question.correct_index] ?? "";
+  const explanation = (question.explanation || "").trim();
+  const back = explanation ? `${correctOption}\n\n${explanation}` : correctOption;
+  return {
+    front: front.slice(0, 2000),
+    back: back.slice(0, 3000),
+    hint: (question.hint || "").trim().slice(0, 500),
+    category: (question.category || "lecture_comprehension").slice(0, 48),
+  };
 }
 
 export function buildBookSheetMarkdownExport(sheet: BookSheetDetail): string {
@@ -258,15 +310,50 @@ export function buildBookSheetMarkdownExport(sheet: BookSheetDetail): string {
   }
 
   const {
+    author_profile: authorProfile,
     historical_context: histCtx,
+    historical_facts: histFacts,
+    style_overview: styleOverview,
     themes,
     essay_topics: essayTopics,
     key_quotes: quotes,
   } = sheet.french_studies;
-  if (histCtx || themes.length > 0) {
-    lines.push("", "## 6. Enseignements pour les études (Français)");
+  if (
+    authorProfile ||
+    histCtx ||
+    (histFacts && histFacts.length > 0) ||
+    styleOverview ||
+    themes.length > 0
+  ) {
+    lines.push("", "## 6. Auteur, Faits historiques, Style & Études de Français");
+    if (authorProfile) {
+      lines.push("", "### L'auteur");
+      if (authorProfile.bio_summary) lines.push(authorProfile.bio_summary);
+      if (authorProfile.dates_and_background) {
+        lines.push(`- **Époque & parcours** : ${authorProfile.dates_and_background}`);
+      }
+      if (authorProfile.literary_position) {
+        lines.push(`- **Place littéraire** : ${authorProfile.literary_position}`);
+      }
+      if (authorProfile.link_to_book) {
+        lines.push(`- **Lien avec ce livre** : ${authorProfile.link_to_book}`);
+      }
+      if (authorProfile.other_key_works?.length) {
+        lines.push(`- **Autres œuvres majeures** : ${authorProfile.other_key_works.join(" · ")}`);
+      }
+    }
     if (histCtx) {
-      lines.push("", histCtx);
+      lines.push("", "### Contexte & faits historiques", "", histCtx);
+    }
+    if (histFacts && histFacts.length > 0) {
+      if (!histCtx) lines.push("", "### Faits historiques clés");
+      for (const f of histFacts) {
+        const period = f.date_or_period ? `**${f.date_or_period}** — ` : "";
+        lines.push(`- ${period}**${f.event}** : ${f.explanation}${f.link_to_book ? ` *(${f.link_to_book})*` : ""}`);
+      }
+    }
+    if (styleOverview) {
+      lines.push("", "### Style & écriture", "", styleOverview);
     }
     if (themes.length > 0) {
       lines.push("", "### Thèmes majeurs");

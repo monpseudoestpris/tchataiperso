@@ -149,10 +149,11 @@ def normalize_summary_payload(raw: Any, *, summary_mode: str, summary_pages: int
     }
 
 
-def normalize_quiz_items(raw: Any) -> list[dict[str, Any]]:
+def normalize_quiz_items(raw: Any, *, max_items: int = 30) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
     out: list[dict[str, Any]] = []
+    cap = max(1, min(30, int(max_items)))
     for item in raw:
         if not isinstance(item, dict):
             continue
@@ -167,25 +168,28 @@ def normalize_quiz_items(raw: Any) -> list[dict[str, Any]]:
             correct_idx = 0
         if not (0 <= correct_idx < len(options)):
             correct_idx = 0
-        out.append(
-            {
-                "question": question,
-                "options": options,
-                "correct_index": correct_idx,
-                "hint": _str(item.get("hint"), "", 400),
-                "explanation": _str(item.get("explanation"), "", 1000),
-                "category": _str(item.get("category"), "general", 48),
-            }
-        )
-        if len(out) >= 15:
+        entry: dict[str, Any] = {
+            "question": question,
+            "options": options,
+            "correct_index": correct_idx,
+            "hint": _str(item.get("hint"), "", 400),
+            "explanation": _str(item.get("explanation"), "", 1000),
+            "category": _str(item.get("category"), "general", 48),
+        }
+        focus_mode = _str(item.get("focus_mode"), "", 32)
+        if focus_mode in ("controle_lecture", "comprehension"):
+            entry["focus_mode"] = focus_mode
+        out.append(entry)
+        if len(out) >= cap:
             break
     return out
 
 
-def normalize_flashcards_items(raw: Any) -> list[dict[str, str]]:
+def normalize_flashcards_items(raw: Any, *, max_items: int = 30) -> list[dict[str, str]]:
     if not isinstance(raw, list):
         return []
     out: list[dict[str, str]] = []
+    cap = max(1, min(30, int(max_items)))
     for item in raw:
         if not isinstance(item, dict):
             continue
@@ -201,7 +205,7 @@ def normalize_flashcards_items(raw: Any) -> list[dict[str, str]]:
                 "hint": _str(item.get("hint"), "", 400),
             }
         )
-        if len(out) >= 24:
+        if len(out) >= cap:
             break
     return out
 
@@ -286,6 +290,46 @@ def _normalize_critiques(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _normalize_author_profile(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    bio = _str(raw.get("bio_summary"), "", 1800)
+    dates = _str(raw.get("dates_and_background"), "", 600)
+    position = _str(raw.get("literary_position"), "", 1000)
+    link = _str(raw.get("link_to_book"), "", 1200)
+    other_works = _str_list(raw.get("other_key_works"), max_items=6, max_len=240)
+    if not any((bio, dates, position, link, other_works)):
+        return None
+    return {
+        "bio_summary": bio,
+        "dates_and_background": dates,
+        "literary_position": position,
+        "link_to_book": link,
+        "other_key_works": other_works,
+    }
+
+
+def _normalize_historical_facts(raw: Any) -> list[dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in raw[:8]:
+        if not isinstance(item, dict):
+            continue
+        event = _str(item.get("event"), "", 200)
+        if not event:
+            continue
+        out.append(
+            {
+                "date_or_period": _str(item.get("date_or_period"), "", 80),
+                "event": event,
+                "explanation": _str(item.get("explanation"), "", 800),
+                "link_to_book": _str(item.get("link_to_book"), "", 800),
+            }
+        )
+    return out
+
+
 def _normalize_french_studies(raw: Any) -> dict[str, Any]:
     data = raw if isinstance(raw, dict) else {}
     essay_raw = data.get("essay_topics") if isinstance(data.get("essay_topics"), list) else []
@@ -317,8 +361,10 @@ def _normalize_french_studies(raw: Any) -> dict[str, Any]:
         for d in devices_raw[:10]
         if isinstance(d, dict) and _str(d.get("device"))
     ]
-    return {
+    out: dict[str, Any] = {
         "historical_context": _str(data.get("historical_context"), "", 2000),
+        "historical_facts": _normalize_historical_facts(data.get("historical_facts")),
+        "style_overview": _str(data.get("style_overview"), "", 1600),
         "themes": _str_list(data.get("themes"), max_items=10, max_len=400),
         "essay_topics": essay_topics,
         "stylistic_devices": stylistic_devices,
@@ -326,6 +372,10 @@ def _normalize_french_studies(raw: Any) -> dict[str, Any]:
         "comparable_works": _str_list(data.get("comparable_works"), max_items=8, max_len=350),
         "exam_tips": _str_list(data.get("exam_tips"), max_items=8, max_len=400),
     }
+    author_profile = _normalize_author_profile(data.get("author_profile"))
+    if author_profile is not None:
+        out["author_profile"] = author_profile
+    return out
 
 
 # ------------------------------------------------------------------ Demo mode
@@ -463,7 +513,38 @@ def build_demo_book_sheet(
             "purpose_and_takeaways": build_demo_purpose_and_takeaways(title=clean_title, author=clean_author),
         },
         "french_studies": {
+            "author_profile": {
+                "bio_summary": f"{clean_author} est une figure majeure de la littérature française dont l'observation sociale et psychologique nourrit directement {clean_title}.",
+                "dates_and_background": "XIXe siècle — parcours marqué par le réalisme, la presse et l'observation de la société bourgeoise.",
+                "literary_position": "Recherche d'une écriture précise, lucide et dépouillée d'emphase romantique.",
+                "link_to_book": f"{clean_title} condense ses obsessions sur les conventions sociales, les secrets de famille et l'écart entre idéal et réel.",
+                "other_key_works": [
+                    "Une autre œuvre emblématique du même courant",
+                    "Un recueil de nouvelles ou roman majeur de sa maturité",
+                ],
+            },
             "historical_context": f"Inscrite dans son siècle, {clean_title} reflète les mutations sociales et esthétiques majeures de son époque ({_STUDY_LEVEL_LABELS.get(study_level, 'Lycée')}).",
+            "historical_facts": [
+                {
+                    "date_or_period": "Seconde moitié du XIXe siècle",
+                    "event": "Essor de la bourgeoisie urbaine et des codes d'héritage",
+                    "explanation": "La respectabilité sociale, le patrimoine familial et la transmission de la fortune structurent rigidement les destins individuels.",
+                    "link_to_book": f"Explique dans {clean_title} le poids des conventions matérielles et familiales sur les choix des personnages.",
+                },
+                {
+                    "date_or_period": "Années 1850–1890",
+                    "event": "Débat littéraire entre réalisme, naturalisme et roman psychologique",
+                    "explanation": "Les écrivains cherchent à peindre le vrai avec rigueur plutôt que d'idéaliser les passions.",
+                    "link_to_book": f"Éclaire le parti pris narratif de {clean_author} dans {clean_title}, qui refuse le mélodrame au profit de l'observation fine.",
+                },
+                {
+                    "date_or_period": "Époque de parution",
+                    "event": "Place de la presse, de la censure et des mœurs publiques",
+                    "explanation": "Les romans publiés en feuilleton ou en volume font l'objet de débats moraux vifs dans l'opinion.",
+                    "link_to_book": f"Permet de comprendre pourquoi certains thèmes de {clean_title} (argent, morale, vérité) ont autant marqué les contemporains.",
+                },
+            ],
+            "style_overview": f"Dans {clean_title}, {clean_author} privilégie une prose sobre, précise et ciselée : focalisation serrée sur les perceptions intimes, ironie discrète et contrastes entre les gestes ordinaires et les tempêtes intérieures.",
             "themes": [
                 "Désillusion et bovarysme / quête d'idéal",
                 "Critique des mœurs et des conventions bourgeoises",
@@ -750,7 +831,18 @@ Retourne exactement cet objet JSON :
   }},
 {PURPOSE_PROMPT_JSON_SCHEMA},
   "french_studies": {{
-    "historical_context": "...",
+    "author_profile": {{
+      "bio_summary": "Biographie synthétique et utile de l'auteur pour comprendre l'œuvre (3-5 phrases)",
+      "dates_and_background": "Dates, époque, milieu et parcours marquant",
+      "literary_position": "Place dans l'histoire littéraire, esthétique et engagements",
+      "link_to_book": "En quoi la vie, la pensée ou le contexte personnel de l'auteur éclaire directement ce livre",
+      "other_key_works": ["Œuvre majeure 1 (année)", "Œuvre majeure 2 (année)"]
+    }},
+    "historical_context": "Synthèse du contexte historique, social et culturel de l'œuvre",
+    "historical_facts": [
+      {{"date_or_period": "Date ou période précise", "event": "Fait historique / social / politique clé", "explanation": "Ce qui s'est passé", "link_to_book": "En quoi ce fait permet concrètement de comprendre le livre, une scène ou un personnage"}}
+    ],
+    "style_overview": "Synthèse claire du style d'écriture (ton, registres, point de vue narratif, rythme, singularité de la langue)",
     "themes": ["..."],
     "essay_topics": [{{"question": "Problématique de dissertation / commentaire", "axes": ["I. ...", "II. ...", "III. ..."]}}],
     "stylistic_devices": [{{"device": "Nom du procédé", "effect": "Effet de sens", "example": "Exemple précis dans le livre"}}],
@@ -870,7 +962,9 @@ async def refresh_book_web_analysis(
         "{\n"
         '  "critiques": {"historical_reception": "...", "modern_analysis": "...", "strengths": ["..."], "debates_and_limits": ["..."], "legacy": "..."},\n'
         f"{PURPOSE_PROMPT_JSON_SCHEMA},\n"
-        '  "french_studies": {"historical_context": "...", "themes": ["..."], "essay_topics": [{"question": "...", "axes": ["..."]}], '
+        '  "french_studies": {"author_profile": {"bio_summary": "...", "dates_and_background": "...", "literary_position": "...", "link_to_book": "...", "other_key_works": ["..."]}, '
+        '"historical_context": "...", "historical_facts": [{"date_or_period": "...", "event": "...", "explanation": "...", "link_to_book": "..."}], '
+        '"style_overview": "...", "themes": ["..."], "essay_topics": [{"question": "...", "axes": ["..."]}], '
         '"stylistic_devices": [{"device": "...", "effect": "...", "example": "..."}], "key_quotes": [{"quote": "...", "context": "...", "analysis": "..."}], '
         '"comparable_works": ["..."], "exam_tips": ["..."]}\n'
         "}"

@@ -17,18 +17,26 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .book_document_extract import (
+    MAX_DOC_EXTRACTED_CHARS,
+    MAX_DOC_FETCH_BYTES,
+    classify_book_document_kind,
+    detect_document_format,
+    extract_book_document_text,
+    is_source_relevant_to_book,
+)
 from .offline_mode import OfflineModeError, assert_online_provider
 from .providers_web_search import search_web
 from .web import DEFAULT_USER_AGENT, WebPageContentExtractor, safe_stream_get
 
 _logger = logging.getLogger("uvicorn.error")
 
-MAX_RESEARCH_CHARS = 36_000
+MAX_RESEARCH_CHARS = 48_000
 MAX_SOURCES_PER_SHEET = 16
 MAX_SOURCES_DISCOVER = 12
 MAX_SNIPPET_CHARS = 700
-MAX_FETCH_PAGES = 4
-MAX_FETCH_BYTES_PER_PAGE = 1_500_000  # 1,5 MiB
+MAX_FETCH_PAGES = 6
+MAX_FETCH_BYTES_PER_PAGE = 1_500_000  # 1,5 MiB (HTML)
 MAX_EXTRACTED_CHARS_PER_PAGE = 7_500
 
 _JUNK_DOMAINS = (
@@ -42,9 +50,21 @@ _JUNK_DOMAINS = (
     "tiktok.",
     "instagram.",
     "facebook.",
+    "learn.microsoft.com",
+    "support.microsoft.com",
+    "answers.microsoft.com",
+    "stackoverflow.com",
+    "stackexchange.com",
+    "superuser.com",
+    "serverfault.com",
+    "support.google.com",
+    "support.apple.com",
+    "developer.mozilla.org",
+    "docs.aws.amazon.com",
+    "cloud.google.com",
 )
 
-# Domaines littéraires, encyclopédiques et quatrièmes de couverture officielles à privilégier
+# Domaines littéraires, bibliothèques numériques et académies à privilégier
 _HIGH_VALUE_LITERARY_DOMAINS = (
     "fr.wikipedia.org",
     "en.wikipedia.org",
@@ -61,6 +81,11 @@ _HIGH_VALUE_LITERARY_DOMAINS = (
     "radiofrance.fr",
     "gallica.bnf.fr",
     "wikisource.org",
+    "ebooksgratuits.com",
+    "beq.ebooksgratuits.com",
+    "gutenberg.org",
+    "eduscol.education.fr",
+    "reseau-canope.fr",
     "lisez.com",
     "decitre.fr",
     "placedeslibraires.fr",
@@ -101,13 +126,22 @@ def _source_priority_score(src: dict[str, Any]) -> int:
     domain = str(src.get("domain") or "").lower()
     title = str(src.get("title") or "").lower()
     url = str(src.get("url") or "").lower()
+    doc_kind = str(src.get("document_kind") or "")
     score = 0
     if domain == "fr.wikipedia.org":
         score += 55
     elif domain in {"babelio.com", "senscritique.com"}:
         score += 48
     elif any(domain == d or domain.endswith("." + d) for d in _HIGH_VALUE_LITERARY_DOMAINS):
-        score += 32
+        score += 36
+    elif ".ac-" in domain or domain.startswith("ac-") and domain.endswith(".fr"):
+        score += 34
+    if doc_kind == "full_book_pdf":
+        score += 38
+    elif doc_kind == "study_sheet_pdf":
+        score += 34
+    elif doc_kind == "doc":
+        score += 28
     if any(k in title or k in url for k in ("chapitre", "resume", "résumé", "analyse", "fiche", "personnage", "livre", "roman")):
         score += 15
     if len(str(src.get("snippet") or "")) > 120:
@@ -119,8 +153,10 @@ def deduplicate_book_sources(
     raw_batches: list[list[dict[str, str]]],
     *,
     limit: int = MAX_SOURCES_PER_SHEET,
+    title: str = "",
+    author: str = "",
 ) -> list[dict[str, Any]]:
-    """Déduplique, filtre et trie par pertinence littéraire les résultats SearXNG multi-requêtes."""
+    """Déduplique, filtre (anti-junk + pertinence livre) et trie par pertinence littéraire."""
     seen_urls: set[str] = set()
     cleaned: list[dict[str, Any]] = []
     for batch in raw_batches:
@@ -131,45 +167,55 @@ def deduplicate_book_sources(
             key = url.split("#", 1)[0].rstrip("/").lower()
             if key in seen_urls:
                 continue
+            if title and not is_source_relevant_to_book(item, title=title, author=author):
+                continue
             seen_urls.add(key)
-            title = " ".join(str(item.get("title") or "").split()).strip()[:200]
+            item_title = " ".join(str(item.get("title") or "").split()).strip()[:200]
             snippet = " ".join(str(item.get("snippet") or item.get("content") or "").split()).strip()[:MAX_SNIPPET_CHARS]
             domain = _extract_domain(url)
-            if not title:
-                title = domain or "Source littéraire"
-            cleaned.append(
-                {
-                    "title": title,
-                    "url": url,
-                    "domain": domain,
-                    "snippet": snippet,
-                    "fetched": False,
-                    "extracted_chars": 0,
-                }
-            )
+            if not item_title:
+                item_title = domain or "Source littéraire"
+            doc_kind = classify_book_document_kind(url=url, title=item_title, snippet=snippet)
+            entry: dict[str, Any] = {
+                "title": item_title,
+                "url": url,
+                "domain": domain,
+                "snippet": snippet,
+                "fetched": False,
+                "extracted_chars": 0,
+            }
+            if doc_kind:
+                entry["document_kind"] = doc_kind
+            cleaned.append(entry)
     cleaned.sort(key=_source_priority_score, reverse=True)
     return cleaned[:limit]
 
 
 async def _fetch_single_page_text(url: str) -> str:
-    """Télécharge et extrait le texte propre d'une page web publique (anti-SSRF strict, borné)."""
+    """Télécharge et extrait le texte propre d'une page HTML ou d'un document PDF/DOCX/DOC public (anti-SSRF strict)."""
     headers = {
         "User-Agent": DEFAULT_USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5",
+        "Accept": "text/html,application/xhtml+xml,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain;q=0.8,*/*;q=0.5",
         "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.6",
     }
+    is_likely_doc = detect_document_format(url) is not None
+    max_bytes = MAX_DOC_FETCH_BYTES if is_likely_doc else MAX_FETCH_BYTES_PER_PAGE
+    timeout_s = 12.0 if is_likely_doc else 8.0
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0), follow_redirects=False, headers=headers) as client:
-            _final_url, status_code, resp_headers, content, resp_encoding = await safe_stream_get(
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_s, connect=4.0), follow_redirects=False, headers=headers) as client:
+            final_url, status_code, resp_headers, content, resp_encoding = await safe_stream_get(
                 client,
                 url,
-                max_bytes=MAX_FETCH_BYTES_PER_PAGE,
+                max_bytes=max_bytes,
                 max_redirects=4,
                 allow_private=False,
             )
         if status_code >= 400 or not content:
             return ""
         ctype = (resp_headers.get("content-type") or "").lower()
+        doc_fmt = detect_document_format(final_url or url, ctype, content[:16])
+        if doc_fmt is not None:
+            return extract_book_document_text(content, doc_fmt, max_chars=MAX_DOC_EXTRACTED_CHARS)
         if "html" not in ctype and "text/plain" not in ctype:
             return ""
         decoded = content.decode(resp_encoding or "utf-8", errors="replace")
@@ -257,7 +303,7 @@ def build_book_search_queries(
     author: str = "",
     study_level: str = "lycee",
 ) -> list[str]:
-    """Construit 6 requêtes SearXNG précises incluant toujours le titre exact et l'auteur (si fourni)."""
+    """Construit 8 requêtes SearXNG précises (web littéraire + fiches PDF/DOC + texte intégral PDF)."""
     clean_title = title.strip()
     clean_author = author.strip()
     quoted_ref = f'"{clean_title}" "{clean_author}"' if clean_author else f'"{clean_title}"'
@@ -270,6 +316,8 @@ def build_book_search_queries(
         f"{plain_ref} résumé détaillé chapitres",
         f"{plain_ref} personnages intrigue analyse",
         f"{plain_ref} {level_hint}",
+        f'{plain_ref} ("fiche de lecture" OR "dossier pédagogique" OR "résumé détaillé") (filetype:pdf OR filetype:docx OR filetype:doc OR pdf)',
+        f'{plain_ref} ("texte intégral" OR "livre entier" OR "ebook" OR "ebooksgratuits" OR "wikisource") (filetype:pdf OR pdf)',
     ]
 
 
@@ -315,7 +363,7 @@ async def research_book_on_searxng(
 
     queries = build_book_search_queries(title=title, author=author, study_level=study_level)
     batches = await _safe_search_batch(settings, queries, per_query_limit=5)
-    sources = deduplicate_book_sources(batches, limit=MAX_SOURCES_PER_SHEET)
+    sources = deduplicate_book_sources(batches, limit=MAX_SOURCES_PER_SHEET, title=title, author=author)
 
     # Passe de secours sans guillemets stricts si trop peu de résultats (ex. faute d'orthographe sur l'auteur ou titre)
     if len(sources) < 3:
@@ -324,7 +372,12 @@ async def research_book_on_searxng(
             f"{title.strip()} {author.strip()} roman éditeur critique".strip(),
         ]
         extra_batches = await _safe_search_batch(settings, fallback_queries, per_query_limit=6)
-        sources = deduplicate_book_sources(batches + extra_batches, limit=MAX_SOURCES_PER_SHEET)
+        sources = deduplicate_book_sources(
+            batches + extra_batches,
+            limit=MAX_SOURCES_PER_SHEET,
+            title=title,
+            author=author,
+        )
 
     full_texts: dict[str, str] = {}
     if fetch_full_pages and sources:
@@ -409,5 +462,5 @@ async def research_book_reviews_on_searxng(
         f"{book_ref} critique littéraire presse le monde télérama",
     ]
     batches = await _safe_search_batch(settings, queries, per_query_limit=6)
-    sources = deduplicate_book_sources(batches, limit=MAX_SOURCES_DISCOVER)
+    sources = deduplicate_book_sources(batches, limit=MAX_SOURCES_DISCOVER, title=title, author=author)
     return sources, format_sources_context(sources)

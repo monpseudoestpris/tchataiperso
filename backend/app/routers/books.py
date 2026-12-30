@@ -12,6 +12,7 @@ import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -42,9 +43,9 @@ from ..book_generator import (
     generate_book_sheet_content,
     refresh_book_web_analysis,
     regenerate_book_purpose,
-    regenerate_book_revision,
     regenerate_book_summary,
 )
+from ..book_revision import generate_targeted_book_revision
 from ..book_purpose_grounding import merge_unique_book_sources
 from ..book_probe import get_cached_probe, probe_book_coverage
 from ..book_research import (
@@ -65,13 +66,16 @@ from ..book_store import (
     flashcard_to_dict,
     get_book_flashcard,
     get_book_sheet,
+    get_book_tutor_thread,
     get_or_create_taste_profile,
     list_book_sheets,
     list_highly_rated_books,
     record_quiz_result,
     refresh_book_sheet_web_data,
     remove_wishlist_item,
+    reset_book_tutor_thread,
     review_book_flashcard,
+    save_book_tutor_thread,
     save_last_recommendations,
     sheet_to_detail_dict,
     sheet_to_summary_dict,
@@ -83,7 +87,15 @@ from ..book_store import (
     update_book_sheet_purpose,
     update_book_sources_dossier,
     update_book_summary,
+    update_book_tutor_settings,
     update_taste_profile,
+)
+from ..book_tutors import (
+    BOOK_TUTOR_PERSONAS,
+    compute_book_socrates_progress,
+    generate_book_tutor_opener,
+    stream_book_tutor_turn,
+    validate_book_tutor_persona,
 )
 from ..config import Settings
 from ..deps import current_user, get_db, get_settings
@@ -134,6 +146,22 @@ class RegeneratePurposeRequest(BaseModel):
 class RegenerateRevisionRequest(BaseModel):
     regenerate_quiz: bool = True
     add_flashcards: bool = True
+    count: Literal[10, 20, 30] = 10
+    theme: Literal[
+        "all",
+        "lecture_comprehension",
+        "personnages",
+        "lieux",
+        "intrigue",
+        "interet",
+        "style",
+        "auteur",
+        "contexte_historique",
+        "citations",
+        "etudes_francais",
+        "critiques",
+    ] = "all"
+    quiz_mode: Literal["mixte", "controle_lecture", "comprehension"] = "mixte"
 
 
 class QuizResultRequest(BaseModel):
@@ -1171,16 +1199,15 @@ async def regenerate_revision_route(
     sheet = get_book_sheet(db, user.id, sheet_id)
     if sheet is None:
         raise HTTPException(404, "Fiche de lecture introuvable.")
-    overview = str((sheet.summary_json or {}).get("overview") or "")
-    existing_fronts = [c.front for c in (sheet.flashcards or [])]
     try:
-        new_quiz, new_cards = await regenerate_book_revision(
+        new_quiz, new_cards = await generate_targeted_book_revision(
             settings,
-            title=sheet.title,
-            author=sheet.author,
-            study_level=sheet.study_level,
-            summary_overview=overview,
-            existing_fronts=existing_fronts,
+            sheet=sheet,
+            count=body.count,
+            theme=body.theme,
+            quiz_mode=body.quiz_mode,
+            regenerate_quiz=body.regenerate_quiz,
+            add_flashcards=body.add_flashcards,
         )
     except BookLLMUnavailable as exc:
         raise HTTPException(503, str(exc)) from None
@@ -1294,3 +1321,219 @@ def review_flashcard_route(
     review_book_flashcard(db, card, body.quality)
     _safe_auto_backup(db, user.id, settings, reason="card_review")
     return flashcard_to_dict(card)
+
+
+# ------------------------------------------------------------ Tuteurs IA Livre
+
+
+class BookTutorSettingsRequest(BaseModel):
+    allow_off_book: bool | None = None
+    difficulty_level: int | None = Field(default=None, ge=1, le=10)
+
+
+class BookTutorOpenerRequest(BaseModel):
+    difficulty_level: int | None = Field(default=None, ge=1, le=10)
+
+
+class BookTutorMessageRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=16_000)
+    difficulty_level: int | None = Field(default=None, ge=1, le=10)
+
+
+def _require_valid_tutor_persona(persona: str) -> str:
+    try:
+        return validate_book_tutor_persona(persona)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _serialize_tutor_thread_response(thread: dict[str, Any], persona: str) -> dict[str, Any]:
+    messages = list(thread.get("messages") or [])
+    return {
+        "persona": persona,
+        "allow_off_book": bool(thread.get("allow_off_book", False)),
+        "difficulty_level": int(thread.get("difficulty_level") or 5),
+        "messages": messages,
+        "socrates_progress": compute_book_socrates_progress(messages) if persona == "socrates" else None,
+        "updated_at": thread.get("updated_at"),
+    }
+
+
+@router.get("/{sheet_id}/tutors/{persona}")
+def get_book_tutor_route(
+    sheet_id: str,
+    persona: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    clean_persona = _require_valid_tutor_persona(persona)
+    sheet = get_book_sheet(db, user.id, sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "Fiche de lecture introuvable.")
+    thread = get_book_tutor_thread(sheet, clean_persona)
+    return _serialize_tutor_thread_response(thread, clean_persona)
+
+
+@router.patch("/{sheet_id}/tutors/{persona}/settings")
+def update_book_tutor_settings_route(
+    sheet_id: str,
+    persona: str,
+    body: BookTutorSettingsRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    clean_persona = _require_valid_tutor_persona(persona)
+    sheet = get_book_sheet(db, user.id, sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "Fiche de lecture introuvable.")
+    thread = update_book_tutor_settings(
+        db,
+        sheet,
+        clean_persona,
+        allow_off_book=body.allow_off_book,
+        difficulty_level=body.difficulty_level,
+    )
+    _safe_auto_backup(db, user.id, settings, reason="tutor_settings")
+    return _serialize_tutor_thread_response(thread, clean_persona)
+
+
+@router.post("/{sheet_id}/tutors/{persona}/opener")
+async def create_book_tutor_opener_route(
+    sheet_id: str,
+    persona: str,
+    body: BookTutorOpenerRequest | None = None,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    clean_persona = _require_valid_tutor_persona(persona)
+    sheet = get_book_sheet(db, user.id, sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "Fiche de lecture introuvable.")
+
+    thread = get_book_tutor_thread(sheet, clean_persona)
+    existing_messages = list(thread["messages"])
+    if existing_messages:
+        first_assistant = next((m for m in existing_messages if m.get("role") == "assistant"), existing_messages[0])
+        return {
+            "created": False,
+            "message": first_assistant,
+            "socrates_progress": (
+                compute_book_socrates_progress(existing_messages) if clean_persona == "socrates" else None
+            ),
+        }
+
+    assert_online_provider(settings, "l'amorce du tuteur de fiche de lecture")
+    try:
+        created, opener_msg = await generate_book_tutor_opener(
+            sheet=sheet,
+            persona=clean_persona,
+            existing_messages=existing_messages,
+            settings=settings,
+            difficulty_level=body.difficulty_level if body else thread["difficulty_level"],
+        )
+    except BookLLMUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(503, f"Tuteur indisponible : {exc}") from exc
+
+    if created:
+        updated_messages = [opener_msg]
+        save_book_tutor_thread(
+            db,
+            sheet,
+            clean_persona,
+            messages=updated_messages,
+            difficulty_level=body.difficulty_level if body and body.difficulty_level is not None else None,
+        )
+        _safe_auto_backup(db, user.id, settings, reason="tutor_opener")
+    else:
+        updated_messages = existing_messages
+
+    return {
+        "created": created,
+        "message": opener_msg,
+        "socrates_progress": (
+            compute_book_socrates_progress(updated_messages) if clean_persona == "socrates" else None
+        ),
+    }
+
+
+@router.post("/{sheet_id}/tutors/{persona}/messages")
+async def stream_book_tutor_message_route(
+    sheet_id: str,
+    persona: str,
+    body: BookTutorMessageRequest,
+    request: Request,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> StreamingResponse:
+    clean_persona = _require_valid_tutor_persona(persona)
+    sheet = get_book_sheet(db, user.id, sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "Fiche de lecture introuvable.")
+    assert_online_provider(settings, "la discussion avec le tuteur de fiche de lecture")
+
+    existing_thread = get_book_tutor_thread(sheet, clean_persona)
+    sessions_factory = request.app.state.sessions
+    user_id = user.id
+
+    def _persist_turn(
+        *,
+        updated_messages: list[dict[str, Any]],
+        allow_off_book: bool,
+        difficulty_level: int,
+    ) -> None:
+        with sessions_factory() as persist_db:
+            fresh_sheet = get_book_sheet(persist_db, user_id, sheet_id)
+            if fresh_sheet is None:
+                return
+            save_book_tutor_thread(
+                persist_db,
+                fresh_sheet,
+                clean_persona,
+                messages=updated_messages,
+                allow_off_book=allow_off_book,
+                difficulty_level=difficulty_level,
+            )
+            _safe_auto_backup(persist_db, user_id, settings, reason="tutor_chat")
+
+    generator = stream_book_tutor_turn(
+        db=db,
+        sheet=sheet,
+        user_id=user_id,
+        persona=clean_persona,
+        question=body.question,
+        existing_thread=existing_thread,
+        settings=settings,
+        difficulty_level=body.difficulty_level,
+        on_persist=_persist_turn,
+    )
+    return StreamingResponse(
+        generator,
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.delete("/{sheet_id}/tutors/{persona}")
+def reset_book_tutor_route(
+    sheet_id: str,
+    persona: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    clean_persona = _require_valid_tutor_persona(persona)
+    sheet = get_book_sheet(db, user.id, sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "Fiche de lecture introuvable.")
+    thread = reset_book_tutor_thread(db, sheet, clean_persona)
+    _safe_auto_backup(db, user.id, settings, reason="tutor_reset")
+    return _serialize_tutor_thread_response(thread, clean_persona)

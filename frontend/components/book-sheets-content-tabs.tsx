@@ -675,7 +675,10 @@ export function BookPlotsCritiquesTab({ sheet }: { sheet: BookSheetDetail }) {
 
 export function BookFrenchStudiesTab({ sheet }: { sheet: BookSheetDetail }) {
   const {
+    author_profile: authorProfile,
     historical_context: histCtx,
+    historical_facts: histFacts = [],
+    style_overview: styleOverview,
     themes,
     essay_topics: essayTopics,
     stylistic_devices: devices,
@@ -686,15 +689,81 @@ export function BookFrenchStudiesTab({ sheet }: { sheet: BookSheetDetail }) {
 
   return (
     <>
+      {authorProfile && (
+        <section className={styles.card}>
+          <h3 className={styles.cardTitle}>
+            <GraduationCap size={18} />
+            L&apos;auteur{sheet.author ? ` — ${sheet.author}` : ""}
+          </h3>
+          {authorProfile.bio_summary && <p className={styles.prose}>{authorProfile.bio_summary}</p>}
+          <div className={styles.grid2}>
+            {authorProfile.dates_and_background && (
+              <div className={styles.card}>
+                <strong>Époque &amp; parcours</strong>
+                <p className={styles.prose}>{authorProfile.dates_and_background}</p>
+              </div>
+            )}
+            {authorProfile.literary_position && (
+              <div className={styles.card}>
+                <strong>Place littéraire &amp; engagements</strong>
+                <p className={styles.prose}>{authorProfile.literary_position}</p>
+              </div>
+            )}
+          </div>
+          {authorProfile.link_to_book && (
+            <div className={styles.card}>
+              <strong>Ce qui éclaire ce livre</strong>
+              <p className={styles.prose}>{authorProfile.link_to_book}</p>
+            </div>
+          )}
+          {authorProfile.other_key_works?.length > 0 && (
+            <div className={styles.chipRow}>
+              <strong style={{ fontSize: "0.84rem" }}>Autres œuvres clés :</strong>
+              {authorProfile.other_key_works.map((w, idx) => (
+                <span key={idx} className={styles.badge}>{w}</span>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {(histCtx || histFacts.length > 0) && (
+        <section className={styles.card}>
+          <h3 className={styles.cardTitle}>
+            Faits historiques pour comprendre le livre
+          </h3>
+          {histCtx && <p className={styles.prose}>{histCtx}</p>}
+          {histFacts.length > 0 && (
+            <div className={styles.grid2}>
+              {histFacts.map((fact, idx) => (
+                <div key={idx} className={styles.card}>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
+                    {fact.date_or_period && (
+                      <span className={`${styles.badge} ${styles.badgeAccent}`}>{fact.date_or_period}</span>
+                    )}
+                    <strong>{fact.event}</strong>
+                  </div>
+                  {fact.explanation && <p className={styles.prose}>{fact.explanation}</p>}
+                  {fact.link_to_book && (
+                    <p className={styles.muted} style={{ margin: 0 }}>
+                      <strong>Lien avec le livre :</strong> {fact.link_to_book}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <section className={styles.card}>
         <h3 className={styles.cardTitle}>
           <GraduationCap size={18} />
-          Enseignements pour les études de Français ({studyLevelLabel(sheet.study_level)})
+          Études de Français ({studyLevelLabel(sheet.study_level)})
         </h3>
-        {histCtx && <p className={styles.prose}>{histCtx}</p>}
         {themes.length > 0 && (
           <div>
-            <strong style={{ fontSize: "0.86rem" }}>Thèmes majeurs & enjeux</strong>
+            <strong style={{ fontSize: "0.86rem" }}>Thèmes majeurs &amp; enjeux</strong>
             <div className={styles.chipRow} style={{ marginTop: 6 }}>
               {themes.map((th, idx) => (
                 <span key={idx} className={styles.badge}>{th}</span>
@@ -704,9 +773,27 @@ export function BookFrenchStudiesTab({ sheet }: { sheet: BookSheetDetail }) {
         )}
       </section>
 
+      {(styleOverview || devices.length > 0) && (
+        <section className={styles.card}>
+          <h4 className={styles.cardTitle}>Style, écriture &amp; procédés stylistiques</h4>
+          {styleOverview && <p className={styles.prose}>{styleOverview}</p>}
+          {devices.length > 0 && (
+            <div className={styles.grid2}>
+              {devices.map((dev, idx) => (
+                <div key={idx} className={styles.card}>
+                  <strong>{dev.device}</strong>
+                  <p className={styles.prose}>{dev.effect}</p>
+                  {dev.example && <p className={styles.muted} style={{ margin: 0 }}><em>Ex. : {dev.example}</em></p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {essayTopics.length > 0 && (
         <section className={styles.card}>
-          <h4 className={styles.cardTitle}>Problématiques types & Plans (Dissertation / Commentaire)</h4>
+          <h4 className={styles.cardTitle}>Problématiques types &amp; Plans (Dissertation / Commentaire)</h4>
           {essayTopics.map((topic, idx) => (
             <div key={idx} className={styles.card}>
               <strong>{topic.question}</strong>
@@ -717,21 +804,6 @@ export function BookFrenchStudiesTab({ sheet }: { sheet: BookSheetDetail }) {
               </ul>
             </div>
           ))}
-        </section>
-      )}
-
-      {devices.length > 0 && (
-        <section className={styles.card}>
-          <h4 className={styles.cardTitle}>Procédés stylistiques & registres</h4>
-          <div className={styles.grid2}>
-            {devices.map((dev, idx) => (
-              <div key={idx} className={styles.card}>
-                <strong>{dev.device}</strong>
-                <p className={styles.prose}>{dev.effect}</p>
-                {dev.example && <p className={styles.muted} style={{ margin: 0 }}><em>Ex. : {dev.example}</em></p>}
-              </div>
-            ))}
-          </div>
         </section>
       )}
 

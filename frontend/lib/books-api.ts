@@ -3,6 +3,7 @@
  * Propage automatiquement `X-Clair-Offline: 1` via `withOfflineHeader`.
  */
 
+import { getAiTierHeadersForUrl } from "./ai-tier-store";
 import {
   loadCachedBookList,
   loadCachedBookSheet,
@@ -12,11 +13,80 @@ import {
   saveCachedBookSheet,
   saveCachedTasteProfile,
 } from "./books-offline-cache";
+import {
+  parseSseEventsFromBuffer,
+  type BookTutorPersona,
+} from "./books-tutors-helpers";
 import { withOfflineHeader } from "./offline-mode-store";
+
+export type { BookTutorPersona };
+
+export interface BookTutorMessage {
+  id: string;
+  role: "user" | "assistant";
+  content_markdown: string;
+  quick_replies: string[];
+  is_absent_from_book?: boolean;
+  includes_off_book_supplement?: boolean;
+  model_id?: string | null;
+  created_at: string;
+}
+
+export interface BookTutorSocratesProgress {
+  current_turn: number;
+  max_turns: number;
+  stage_label: string;
+  bridge_ready: boolean;
+}
+
+export interface BookTutorThread {
+  persona: BookTutorPersona;
+  allow_off_book: boolean;
+  difficulty_level: number;
+  messages: BookTutorMessage[];
+  socrates_progress?: BookTutorSocratesProgress | null;
+  updated_at?: string | null;
+}
+
+export type BookTutorStreamEvent =
+  | {
+      event: "meta";
+      data: {
+        persona: BookTutorPersona;
+        model_id?: string | null;
+        allow_off_book?: boolean;
+        difficulty_level?: number;
+      };
+    }
+  | { event: "delta"; data: { text: string } }
+  | {
+      event: "done";
+      data: {
+        user_message: BookTutorMessage;
+        assistant_message: BookTutorMessage;
+        socrates_progress?: BookTutorSocratesProgress | null;
+      };
+    }
+  | { event: "error"; data: { detail?: string; code?: string } };
 
 export type BookStudyLevel = "college" | "lycee" | "prepa" | "general";
 export type BookSummaryMode = "pages" | "chapters";
 export type BookPreferredLength = "short" | "medium" | "long" | "any";
+export type BookRevisionCount = 10 | 20 | 30;
+export type BookQuizMode = "mixte" | "controle_lecture" | "comprehension";
+export type BookRevisionTheme =
+  | "all"
+  | "lecture_comprehension"
+  | "personnages"
+  | "lieux"
+  | "intrigue"
+  | "interet"
+  | "style"
+  | "auteur"
+  | "contexte_historique"
+  | "citations"
+  | "etudes_francais"
+  | "critiques";
 export type BookComicStyle =
   | "franco_belge"
   | "moderne"
@@ -95,6 +165,7 @@ export interface BookSource {
   thumbnail?: string | null;
   fetched?: boolean;
   extracted_chars?: number;
+  document_kind?: "full_book_pdf" | "study_sheet_pdf" | "doc";
 }
 
 export interface BookSourcesDossierMeta {
@@ -235,8 +306,26 @@ export interface BookKeyQuote {
   analysis: string;
 }
 
+export interface BookAuthorProfile {
+  bio_summary: string;
+  dates_and_background: string;
+  literary_position: string;
+  link_to_book: string;
+  other_key_works: string[];
+}
+
+export interface BookHistoricalFact {
+  date_or_period: string;
+  event: string;
+  explanation: string;
+  link_to_book: string;
+}
+
 export interface BookFrenchStudies {
+  author_profile?: BookAuthorProfile | null;
   historical_context: string;
+  historical_facts?: BookHistoricalFact[];
+  style_overview?: string;
   themes: string[];
   essay_topics: BookEssayTopic[];
   stylistic_devices: BookStylisticDevice[];
@@ -252,6 +341,7 @@ export interface BookQuizQuestion {
   hint: string;
   explanation: string;
   category: string;
+  focus_mode?: "controle_lecture" | "comprehension";
 }
 
 export interface BookFlashcard {
@@ -298,6 +388,7 @@ export interface BookSheetDetail extends BookSheetSummary {
   summary: BookSummaryPayload;
   comic_presentation?: BookComicPresentation | null;
   sources_dossier?: BookSourcesDossierMeta | null;
+  tutor_chats?: Partial<Record<BookTutorPersona, BookTutorThread>>;
   characters: BookCharacter[];
   places: BookPlace[];
   plots: BookPlots;
@@ -642,7 +733,13 @@ export async function regenerateBookSummary(
 
 export async function regenerateBookRevision(
   sheetId: string,
-  payload: { regenerate_quiz: boolean; add_flashcards: boolean },
+  payload: {
+    regenerate_quiz: boolean;
+    add_flashcards: boolean;
+    count?: BookRevisionCount;
+    theme?: BookRevisionTheme;
+    quiz_mode?: BookQuizMode;
+  },
 ): Promise<BookSheetDetail> {
   return booksRequest<BookSheetDetail>(`/${encodeURIComponent(sheetId)}/regenerate-revision`, {
     method: "POST",
@@ -841,4 +938,145 @@ export async function refreshBookSheetWeb(
     `/${encodeURIComponent(sheetId)}/refresh-web`,
     { method: "POST" },
   );
+}
+
+// ------------------------------------------------------------ Tuteurs IA Livre
+
+export async function getBookTutorThread(
+  sheetId: string,
+  persona: BookTutorPersona,
+): Promise<BookTutorThread> {
+  return booksRequest<BookTutorThread>(
+    `/${encodeURIComponent(sheetId)}/tutors/${encodeURIComponent(persona)}`,
+  );
+}
+
+export async function updateBookTutorSettings(
+  sheetId: string,
+  persona: BookTutorPersona,
+  payload: { allow_off_book?: boolean; difficulty_level?: number },
+): Promise<BookTutorThread> {
+  return booksRequest<BookTutorThread>(
+    `/${encodeURIComponent(sheetId)}/tutors/${encodeURIComponent(persona)}/settings`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function ensureBookTutorOpener(
+  sheetId: string,
+  persona: BookTutorPersona,
+  difficultyLevel?: number,
+): Promise<{
+  created: boolean;
+  message: BookTutorMessage;
+  socrates_progress?: BookTutorSocratesProgress | null;
+}> {
+  const path = `/${encodeURIComponent(sheetId)}/tutors/${encodeURIComponent(persona)}/opener`;
+  const url = `/api/books${path}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...withOfflineHeader(),
+      ...getAiTierHeadersForUrl(url),
+    },
+    body: JSON.stringify(difficultyLevel != null ? { difficulty_level: difficultyLevel } : {}),
+  });
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      data = { detail: text };
+    }
+  }
+  if (!res.ok) {
+    const detail =
+      typeof data.detail === "string"
+        ? data.detail
+        : typeof data.message === "string"
+          ? data.message
+          : `Erreur HTTP ${res.status}`;
+    throw new Error(detail);
+  }
+  return data as {
+    created: boolean;
+    message: BookTutorMessage;
+    socrates_progress?: BookTutorSocratesProgress | null;
+  };
+}
+
+export async function resetBookTutorThread(
+  sheetId: string,
+  persona: BookTutorPersona,
+): Promise<BookTutorThread> {
+  return booksRequest<BookTutorThread>(
+    `/${encodeURIComponent(sheetId)}/tutors/${encodeURIComponent(persona)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function streamBookTutorMessage(
+  sheetId: string,
+  persona: BookTutorPersona,
+  payload: { question: string; difficulty_level?: number },
+  onEvent: (ev: BookTutorStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const url = `/api/books/${encodeURIComponent(sheetId)}/tutors/${encodeURIComponent(persona)}/messages`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      ...withOfflineHeader(),
+      ...getAiTierHeadersForUrl(url),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    const errText = await res.text();
+    let msg = `Erreur HTTP ${res.status}`;
+    if (errText) {
+      try {
+        const parsed = JSON.parse(errText) as Record<string, unknown>;
+        if (typeof parsed.detail === "string") msg = parsed.detail;
+        else if (parsed.detail && typeof parsed.detail === "object") {
+          const inner = parsed.detail as Record<string, unknown>;
+          if (typeof inner.message === "string") msg = inner.message;
+        }
+      } catch {
+        msg = errText.slice(0, 240);
+      }
+    }
+    throw new Error(msg);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const { events, rest } = parseSseEventsFromBuffer(buffer);
+    buffer = rest;
+    for (const ev of events) {
+      onEvent(ev as unknown as BookTutorStreamEvent);
+    }
+  }
+
+  if (buffer.trim()) {
+    const { events } = parseSseEventsFromBuffer(`${buffer}\n\n`);
+    for (const ev of events) {
+      onEvent(ev as unknown as BookTutorStreamEvent);
+    }
+  }
 }

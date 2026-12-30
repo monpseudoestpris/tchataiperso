@@ -96,7 +96,36 @@ test("buildBookSheetMarkdownExport exporte toutes les sections et les notes pers
   assert.match(md, /# Madame Bovary/);
   assert.match(md, /Chapitre 1 — La casquette de Charles/);
   assert.match(md, /## 2\. Personnages clés/);
-  assert.match(md, /## 6\. Enseignements pour les études/);
+  assert.match(md, /## 6\. Auteur, Faits historiques, Style & Études de Français/);
   assert.match(md, /Relire la scène des comices agricoles/);
   assert.match(md, /https:\/\/fr\.wikipedia\.org\//);
+});
+
+test("options 10/20/30, thèmes enrichis et pont quiz -> flashcard SM-2", () => {
+  assert.deepEqual(helpers.REVISION_COUNT_OPTIONS, [10, 20, 30]);
+  const themeIds = helpers.REVISION_THEME_OPTIONS.map((t) => t.id);
+  for (const required of [
+    "all",
+    "lecture_comprehension",
+    "personnages",
+    "lieux",
+    "interet",
+    "style",
+    "auteur",
+    "contexte_historique",
+  ]) {
+    assert.ok(themeIds.includes(required), `Thème manquant: ${required}`);
+  }
+
+  const card = helpers.buildFlashcardFromQuizQuestion("Pierre et Jean", {
+    question: "Pourquoi Pierre jalouse-t-il son frère Jean ?",
+    options: ["À cause de l'héritage de Maréchal", "Pour un voyage", "Pour un cheval", "Sans raison"],
+    correct_index: 0,
+    hint: "Pensez au notaire",
+    explanation: "L'héritage exclusif reçu par Jean éveille les soupçons de Pierre.",
+    category: "lecture_comprehension",
+  });
+  assert.match(card.front, /Pierre et Jean/);
+  assert.match(card.back, /Maréchal/);
+  assert.equal(card.category, "lecture_comprehension");
 });

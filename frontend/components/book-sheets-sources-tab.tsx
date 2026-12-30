@@ -327,13 +327,13 @@ export function BookSourcesTab({
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.label}>URL web ou YouTube (en ligne)</span>
+              <span className={styles.label}>URL web, PDF, DOCX ou YouTube (en ligne)</span>
               <input
                 className={styles.input}
                 value={manualUrl}
                 onChange={(e) => setManualUrl(e.target.value)}
                 disabled={offline}
-                placeholder={offline ? "Indisponible hors-ligne — collez du texte ci-dessous" : "https://..."}
+                placeholder={offline ? "Indisponible hors-ligne — collez du texte ci-dessous" : "https://... (.pdf, .docx, page web, YouTube)"}
               />
             </label>
           </div>
@@ -407,7 +407,16 @@ export function BookSourcesTab({
               thumbnail,
               fetched,
               extracted_chars: extChars,
+              document_kind: docKind,
             } = src;
+            const docBadge =
+              docKind === "full_book_pdf"
+                ? "PDF · Livre entier"
+                : docKind === "study_sheet_pdf"
+                  ? "PDF · Fiche"
+                  : docKind === "doc"
+                    ? "DOC / DOCX"
+                    : null;
             const safeEmbed = embedUrl ? sanitizeSafeVideoEmbedUrl(embedUrl) : null;
             const cardUid = srcId || `${url}-${idx}`;
 
@@ -442,6 +451,9 @@ export function BookSourcesTab({
                     )}
                     {fetched && (extChars ?? 0) > 0 && (
                       <span className={styles.badge}>Lu ({Math.round((extChars ?? 0) / 100) / 10}k car.)</span>
+                    )}
+                    {docBadge && (
+                      <span className={`${styles.badge} ${styles.badgeAccent}`}>{docBadge}</span>
                     )}
                     {hasSpoiler && (
                       <span className={styles.badge} style={{ color: "#b45309" }}>

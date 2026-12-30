@@ -103,6 +103,7 @@ def sheet_to_detail_dict(sheet: BookSheet, ref: datetime | None = None) -> dict[
             "summary": sheet.summary_json or {},
             "comic_presentation": (sheet.summary_json or {}).get("comic_presentation"),
             "sources_dossier": (sheet.summary_json or {}).get("sources_dossier"),
+            "tutor_chats": (sheet.summary_json or {}).get("tutor_chats") or {},
             "characters": sheet.characters_json or [],
             "places": sheet.places_json or [],
             "plots": sheet.plots_json or {},
@@ -267,11 +268,14 @@ def update_book_summary(
 ) -> BookSheet:
     existing_comic = (sheet.summary_json or {}).get("comic_presentation")
     existing_dossier = (sheet.summary_json or {}).get("sources_dossier")
+    existing_tutors = (sheet.summary_json or {}).get("tutor_chats")
     merged_summary = dict(summary_json or {})
     if existing_comic is not None:
         merged_summary["comic_presentation"] = existing_comic
     if existing_dossier is not None:
         merged_summary["sources_dossier"] = existing_dossier
+    if existing_tutors is not None:
+        merged_summary["tutor_chats"] = existing_tutors
     sheet.summary_mode = summary_mode
     sheet.summary_pages = max(1, min(15, int(summary_pages)))
     sheet.summary_json = merged_summary
@@ -314,11 +318,14 @@ def apply_generated_content_to_existing_sheet(
     ts = now()
     existing_comic = (sheet.summary_json or {}).get("comic_presentation")
     existing_dossier = (sheet.summary_json or {}).get("sources_dossier")
+    existing_tutors = (sheet.summary_json or {}).get("tutor_chats")
     merged_summary = dict(payload.get("summary") or {})
     if existing_comic is not None:
         merged_summary["comic_presentation"] = existing_comic
     if existing_dossier is not None:
         merged_summary["sources_dossier"] = existing_dossier
+    if existing_tutors is not None:
+        merged_summary["tutor_chats"] = existing_tutors
 
     if payload.get("title"):
         sheet.title = str(payload["title"]).strip()[:200]
@@ -664,3 +671,92 @@ def list_highly_rated_books(db: Session, user_id: str) -> list[dict[str, Any]]:
         {"title": s.title, "author": s.author or "", "rating": int(s.rating or 4)}
         for s in db.scalars(stmt).all()
     ]
+
+
+# ------------------------------------------------------------ Book Tutor Chats
+
+
+def get_book_tutor_thread(sheet: BookSheet, persona: str) -> dict[str, Any]:
+    """Retourne le fil normalisé d'un tuteur (`socrates|professor|feynman|coach`) depuis `summary_json`."""
+    summary = sheet.summary_json if isinstance(sheet.summary_json, dict) else {}
+    tutors_map = summary.get("tutor_chats") if isinstance(summary.get("tutor_chats"), dict) else {}
+    raw = tutors_map.get(persona) if isinstance(tutors_map.get(persona), dict) else {}
+    raw_messages = raw.get("messages") if isinstance(raw.get("messages"), list) else []
+    diff = raw.get("difficulty_level")
+    try:
+        difficulty_level = max(1, min(10, int(diff))) if diff is not None else 5
+    except (TypeError, ValueError):
+        difficulty_level = 5
+    return {
+        "persona": persona,
+        "allow_off_book": bool(raw.get("allow_off_book", False)),
+        "difficulty_level": difficulty_level,
+        "messages": [m for m in raw_messages if isinstance(m, dict)],
+        "updated_at": raw.get("updated_at"),
+    }
+
+
+def save_book_tutor_thread(
+    db: Session,
+    sheet: BookSheet,
+    persona: str,
+    *,
+    messages: list[dict[str, Any]],
+    allow_off_book: bool | None = None,
+    difficulty_level: int | None = None,
+) -> dict[str, Any]:
+    """Persiste de façon atomique le fil d'un tuteur dans `summary_json['tutor_chats']`."""
+    current = get_book_tutor_thread(sheet, persona)
+    ts_iso = _iso(now())
+    thread = {
+        "persona": persona,
+        "allow_off_book": current["allow_off_book"] if allow_off_book is None else bool(allow_off_book),
+        "difficulty_level": (
+            current["difficulty_level"]
+            if difficulty_level is None
+            else max(1, min(10, int(difficulty_level)))
+        ),
+        "messages": messages[-80:],
+        "updated_at": ts_iso,
+    }
+    merged_summary = dict(sheet.summary_json or {})
+    tutors_map = dict(merged_summary.get("tutor_chats") or {})
+    tutors_map[persona] = thread
+    merged_summary["tutor_chats"] = tutors_map
+    sheet.summary_json = merged_summary
+    sheet.updated_at = now()
+    db.commit()
+    db.refresh(sheet)
+    return thread
+
+
+def update_book_tutor_settings(
+    db: Session,
+    sheet: BookSheet,
+    persona: str,
+    *,
+    allow_off_book: bool | None = None,
+    difficulty_level: int | None = None,
+) -> dict[str, Any]:
+    current = get_book_tutor_thread(sheet, persona)
+    return save_book_tutor_thread(
+        db,
+        sheet,
+        persona,
+        messages=list(current["messages"]),
+        allow_off_book=allow_off_book,
+        difficulty_level=difficulty_level,
+    )
+
+
+def reset_book_tutor_thread(db: Session, sheet: BookSheet, persona: str) -> dict[str, Any]:
+    """Efface les messages d'un tuteur en conservant ses préférences (`allow_off_book`, `difficulty_level`)."""
+    current = get_book_tutor_thread(sheet, persona)
+    return save_book_tutor_thread(
+        db,
+        sheet,
+        persona,
+        messages=[],
+        allow_off_book=current["allow_off_book"],
+        difficulty_level=current["difficulty_level"],
+    )
