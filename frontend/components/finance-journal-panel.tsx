@@ -299,7 +299,9 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
                 }`}
               >
                 {isAdvisory
-                  ? "Conseils & Macro"
+                  ? art.origin === "eodhd"
+                    ? "EODHD · Macro"
+                    : "Conseils & Macro"
                   : isPress
                     ? "Presse"
                     : art.origin === "yahoo_finance"
@@ -418,7 +420,7 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
             </span>
             <h2 className={styles.mastheadTitle}>Le Journal de la Bourse</h2>
             <p className={styles.mastheadSub}>
-              Actualités EODHD de vos entreprises &amp; indices suivis, complétées par la presse financière vérifiée (SearXNG).
+              Actualités EODHD (marchés, macro, entreprises &amp; indices suivis), complétées par la presse financière vérifiée (SearXNG).
             </p>
           </div>
 
@@ -439,7 +441,7 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
               title={
                 offline
                   ? "Actualisation désactivée en Mode Hors-Ligne"
-                  : "Rafraîchir les dépêches EODHD et la presse financière SearXNG"
+                  : "Rafraîchir les dépêches EODHD (marchés, macro & suivis) et la presse financière SearXNG"
               }
             >
               <RefreshCw size={14} className={refreshing ? "spin" : ""} />
@@ -692,7 +694,7 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
         <section className={styles.sectionBlock}>
           <div className={styles.sectionHeader}>
             <h3 className={styles.sectionTitle}>
-              <Newspaper size={17} /> Presse Financière &amp; Marchés (SearXNG)
+              <Newspaper size={17} /> Presse Financière &amp; Marchés (EODHD · SearXNG)
             </h3>
             <span className={styles.sectionSub}>{filteredPress.length} article(s) vérifiés</span>
           </div>
@@ -704,7 +706,7 @@ export function FinanceJournalPanel({ onOpenStock }: Props) {
         <section className={styles.sectionBlock}>
           <div className={styles.sectionHeader}>
             <h3 className={styles.sectionTitle}>
-              <BookOpen size={17} /> Conseils, Paroles de Gérants &amp; Macro (Investir · Le Revenu · Les Échos)
+              <BookOpen size={17} /> Conseils, Paroles de Gérants &amp; Macro (EODHD · Investir · Le Revenu · Les Échos)
             </h3>
             <span className={styles.sectionSub}>{filteredAdvisory.length} dossier(s) &amp; analyses</span>
           </div>

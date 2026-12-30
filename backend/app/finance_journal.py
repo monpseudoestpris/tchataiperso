@@ -25,6 +25,13 @@ from sqlalchemy.orm import sessionmaker
 from .blog import is_landing_or_index_url, looks_like_article_url
 from .config import Settings
 from .finance_indices import INDEX_DEFINITIONS
+from .finance_journal_eodhd import (
+    collect_eodhd_journal_market_news,
+    is_article_relevant_to_company,
+    is_non_equity_journal_holding,
+    load_offline_eodhd_market_articles,
+    resolve_holding_journal_symbol,
+)
 from .finance_news import get_cached_or_fetch_eodhd_news_feed
 from .finance_warehouse import (
     _connect,
@@ -40,7 +47,8 @@ from .providers import _check_response, _json, _safe_web_url
 _logger = logging.getLogger("uvicorn.error")
 
 _JOURNAL_CACHE_TTL_SEC = 3 * 3600.0
-_MAX_COMPANY_FEEDS = 14
+_JOURNAL_SCHEMA_VERSION = 2
+_MAX_COMPANY_FEEDS = 24
 _MAX_INDEX_FEEDS = 6
 _MAX_EOD_CONCURRENCY = 4
 _SEARXNG_TIMEOUT_SEC = 10.0
@@ -362,6 +370,7 @@ def resolve_user_followed_universe(
         in_portfolio: bool = False,
         watchlist_name: str | None = None,
         weight_hint: float = 0.0,
+        asset_type: str = "stock",
     ) -> None:
         sym = (raw_sym or "").strip().upper()
         if not sym or sym.startswith("CASH") or sym.startswith("MANUAL:"):
@@ -377,6 +386,12 @@ def resolve_user_followed_universe(
             if sym not in extra_index_codes:
                 extra_index_codes.append(sym)
             return
+        if is_non_equity_journal_holding(sym, name, asset_type):
+            return
+
+        # Les actions pures passent avant les ETFs dans la collecte de news individuelles
+        is_etf = (asset_type or "").strip().lower() == "etf"
+        adj_weight = float(weight_hint) - (5000.0 if is_etf else 0.0)
 
         entry = companies_map.get(sym)
         if entry is None:
@@ -385,7 +400,7 @@ def resolve_user_followed_universe(
                 "name": (name or sym).strip()[:120],
                 "in_portfolio": bool(in_portfolio),
                 "watchlists": [],
-                "priority_score": float(weight_hint),
+                "priority_score": adj_weight,
             }
             companies_map[sym] = entry
         else:
@@ -393,7 +408,7 @@ def resolve_user_followed_universe(
                 entry["in_portfolio"] = True
             if name and (not entry["name"] or entry["name"] == sym):
                 entry["name"] = name.strip()[:120]
-            entry["priority_score"] = max(float(entry["priority_score"]), float(weight_hint))
+            entry["priority_score"] = max(float(entry["priority_score"]), adj_weight)
         if watchlist_name and watchlist_name not in entry["watchlists"]:
             entry["watchlists"].append(watchlist_name)
 
@@ -403,7 +418,8 @@ def resolve_user_followed_universe(
                 # 1) Positions du portefeuille de l'utilisateur
                 hold_rows = conn.execute(
                     """
-                    SELECT h.symbol, h.name, h.quantity, h.avg_cost, h.manual_price
+                    SELECT h.symbol, h.eod_ticker, h.yahoo_symbol, h.isin,
+                           h.name, h.asset_type, h.quantity, h.avg_cost, h.manual_price
                     FROM finance_user_portfolio_holdings h
                     WHERE h.user_id = ?
                     ORDER BY h.position ASC
@@ -411,20 +427,36 @@ def resolve_user_followed_universe(
                     (user_id,),
                 ).fetchall()
                 for row in hold_rows:
-                    sym = str(row["symbol"] or "").strip()
+                    raw_sym = str(row["symbol"] or "").strip()
+                    raw_name = str(row["name"] or "").strip()
+                    atype = str(row["asset_type"] or "stock").strip().lower()
+                    if is_non_equity_journal_holding(raw_sym, raw_name, atype):
+                        continue
+                    resolved = resolve_holding_journal_symbol(
+                        conn,
+                        raw_sym,
+                        raw_name,
+                        eod_ticker=str(row["eod_ticker"] or ""),
+                        yahoo_symbol=str(row["yahoo_symbol"] or ""),
+                        isin=str(row["isin"] or ""),
+                    )
+                    if resolved is None:
+                        continue
+                    sym, display_name = resolved
                     qty = float(row["quantity"] or 0.0)
                     px = float(row["manual_price"] or row["avg_cost"] or 0.0)
                     _register_symbol(
                         sym,
-                        str(row["name"] or ""),
+                        display_name,
                         in_portfolio=True,
                         weight_hint=10000.0 + max(0.0, qty * px),
+                        asset_type=atype,
                     )
 
                 # 2) Watchlists de l'utilisateur
                 wl_rows = conn.execute(
                     """
-                    SELECT i.symbol, i.name, w.name AS wl_name
+                    SELECT i.symbol, i.eod_ticker, i.yahoo_symbol, i.name, w.name AS wl_name
                     FROM finance_user_watchlist_items i
                     JOIN finance_user_watchlists w ON w.id = i.list_id
                     WHERE w.user_id = ?
@@ -433,9 +465,23 @@ def resolve_user_followed_universe(
                     (user_id,),
                 ).fetchall()
                 for row in wl_rows:
+                    raw_sym = str(row["symbol"] or "").strip()
+                    raw_name = str(row["name"] or "").strip()
+                    if is_non_equity_journal_holding(raw_sym, raw_name):
+                        continue
+                    resolved = resolve_holding_journal_symbol(
+                        conn,
+                        raw_sym,
+                        raw_name,
+                        eod_ticker=str(row["eod_ticker"] or ""),
+                        yahoo_symbol=str(row["yahoo_symbol"] or ""),
+                    )
+                    if resolved is None:
+                        continue
+                    sym, display_name = resolved
                     _register_symbol(
-                        str(row["symbol"] or ""),
-                        str(row["name"] or ""),
+                        sym,
+                        display_name,
                         in_portfolio=False,
                         watchlist_name=str(row["wl_name"] or ""),
                         weight_hint=100.0,
@@ -934,13 +980,15 @@ def _build_offline_from_local_news(
         items = norm.get("items") if isinstance(norm, dict) else None
         if not isinstance(items, list):
             continue
-        for it in items[:6]:
+        for it in items[:15]:
             if not isinstance(it, dict):
                 continue
             url = str(it.get("url") or "").strip()
             title = str(it.get("title") or "").strip()
             snippet = str(it.get("snippet") or "").strip()
             if not is_valid_journal_article(url, title, snippet, strict_web_filter=False):
+                continue
+            if not is_article_relevant_to_company(it, sym, comp["name"]):
                 continue
             sent = it.get("sentiment") if isinstance(it.get("sentiment"), dict) else None
             comp_articles.append(
@@ -963,6 +1011,8 @@ def _build_offline_from_local_news(
                     "watchlists": list(comp.get("watchlists") or []),
                 }
             )
+            if sum(1 for a in comp_articles if sym in (a.get("symbols") or [])) >= 6:
+                break
 
     for idx in followed_indices[:_MAX_INDEX_FEEDS]:
         eod_sym = idx.get("eod_ticker") or idx.get("yahoo_symbol") or idx["code"]
@@ -1034,8 +1084,12 @@ async def build_finance_journal(
         resolve_user_followed_universe, settings, user_id, sessions=sessions
     )
 
-    # 1) Retour immédiat depuis le cache si frais (ou Mode Hors-Ligne)
-    if not refresh and previous_cached is not None:
+    # 1) Retour immédiat depuis le cache si frais (ou Mode Hors-Ligne).
+    # En ligne, un ancien cache d'une version antérieure (`schema_version < _JOURNAL_SCHEMA_VERSION`)
+    # est automatiquement reconstruit une fois pour activer les nouveaux flux EODHD & filtres.
+    cache_version = int(previous_cached.get("schema_version") or 1) if isinstance(previous_cached, dict) else 0
+    cache_is_usable = previous_cached is not None and (offline or cache_version >= _JOURNAL_SCHEMA_VERSION)
+    if not refresh and cache_is_usable:
         resp = dict(previous_cached)
         resp["from_cache"] = True
         resp["offline"] = offline
@@ -1043,20 +1097,55 @@ async def build_finance_journal(
         resp["followed_indices"] = followed_indices
         secs = dict(resp.get("sections") or {})
         secs.setdefault("advisory_news", [])
+        # Purger d'éventuelles dépêches hors-sujet d'anciens caches lorsque l'univers suivi est connu
+        followed_names = {c["symbol"]: c["name"] for c in followed_companies}
+        raw_comp_news = list(secs.get("companies_news") or [])
+        if followed_names:
+            filtered_comp_news = [
+                a
+                for a in raw_comp_news
+                if not a.get("symbols")
+                or any(
+                    is_article_relevant_to_company(a, str(s).upper(), followed_names.get(str(s).upper(), ""))
+                    for s in (a.get("symbols") or [])
+                    if str(s).upper() in followed_names
+                )
+            ]
+        else:
+            filtered_comp_news = raw_comp_news
+        secs["companies_news"] = filtered_comp_news
         resp["sections"] = secs
-        if not isinstance(resp.get("company_digests"), list):
-            resp["company_digests"] = _build_company_digests(
-                followed_companies, list(secs.get("companies_news") or [])
-            )
+        if len(filtered_comp_news) != len(raw_comp_news) or not isinstance(resp.get("company_digests"), list):
+            resp["company_digests"] = _build_company_digests(followed_companies, filtered_comp_news)
+        elif followed_names:
+            # Ne garder que les digests des entreprises encore suivies (hors livrets/fonds euros)
+            resp["company_digests"] = [
+                d for d in resp["company_digests"] if str(d.get("symbol") or "").upper() in followed_names
+            ]
         st = dict(resp.get("stats") or {})
+        st["companies_count"] = len(filtered_comp_news)
+        st["tracked_companies"] = len(followed_companies)
+        st["tracked_indices"] = len(followed_indices)
         st.setdefault("advisory_count", len(secs["advisory_news"]))
+        st["total_articles"] = (
+            len(filtered_comp_news)
+            + len(secs.get("indices_news") or [])
+            + len(secs.get("press_news") or [])
+            + len(secs.get("advisory_news") or [])
+        )
         resp["stats"] = st
         return resp
 
     if offline:
+        followed_company_names = {c["symbol"]: c["name"] for c in followed_companies}
         comp_news, idx_news = await asyncio.to_thread(
             _build_offline_from_local_news, db_path, followed_companies, followed_indices
         )
+        eod_press_off, eod_adv_off = await asyncio.to_thread(
+            load_offline_eodhd_market_articles, db_path, followed_company_names
+        )
+        press_off = _deduplicate_articles(eod_press_off)[:40]
+        adv_off = _deduplicate_articles(eod_adv_off)[:35]
         company_digests = _build_company_digests(followed_companies, comp_news[:50])
         warnings = ["Mode Hors-Ligne actif : affichage des dépêches déjà présentes en base locale."]
         return {
@@ -1069,15 +1158,15 @@ async def build_finance_journal(
             "sections": {
                 "companies_news": comp_news[:50],
                 "indices_news": idx_news[:30],
-                "press_news": [],
-                "advisory_news": [],
+                "press_news": press_off,
+                "advisory_news": adv_off,
             },
             "stats": {
                 "companies_count": len(comp_news[:50]),
                 "indices_count": len(idx_news[:30]),
-                "press_count": 0,
-                "advisory_count": 0,
-                "total_articles": len(comp_news[:50]) + len(idx_news[:30]),
+                "press_count": len(press_off),
+                "advisory_count": len(adv_off),
+                "total_articles": len(comp_news[:50]) + len(idx_news[:30]) + len(press_off) + len(adv_off),
                 "tracked_companies": len(followed_companies),
                 "tracked_indices": len(followed_indices),
             },
@@ -1093,7 +1182,7 @@ async def build_finance_journal(
         async with sem:
             try:
                 feed = await get_cached_or_fetch_eodhd_news_feed(
-                    settings, sym, refresh=refresh, limit=6
+                    settings, sym, refresh=refresh, limit=15
                 )
             except Exception as exc:
                 _logger.debug("Erreur news entreprise %s: %s", sym, exc)
@@ -1107,6 +1196,8 @@ async def build_finance_journal(
             title = str(it.get("title") or "").strip()
             snippet = str(it.get("snippet") or "").strip()
             if not is_valid_journal_article(url, title, snippet, strict_web_filter=False):
+                continue
+            if not is_article_relevant_to_company(it, sym, comp["name"]):
                 continue
             sent = it.get("sentiment") if isinstance(it.get("sentiment"), dict) else None
             out.append(
@@ -1129,6 +1220,8 @@ async def build_finance_journal(
                     "watchlists": list(comp.get("watchlists") or []),
                 }
             )
+            if len(out) >= 6:
+                break
         return out
 
     async def _fetch_index(idx: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1236,18 +1329,25 @@ async def build_finance_journal(
                     press_raw.extend(res)
         return press_raw, idx_press_raw, advisory_raw
 
+    followed_company_names = {c["symbol"]: c["name"] for c in followed_companies}
     comp_tasks = [_fetch_company(c) for c in followed_companies[:_MAX_COMPANY_FEEDS]]
     idx_tasks = [_fetch_index(i) for i in followed_indices[:_MAX_INDEX_FEEDS]]
-    comp_results, idx_results, (press_raw, idx_press_raw, advisory_raw) = await asyncio.gather(
+    (
+        comp_results,
+        idx_results,
+        (press_raw, idx_press_raw, advisory_raw),
+        (eod_press_raw, eod_advisory_raw),
+    ) = await asyncio.gather(
         asyncio.gather(*comp_tasks),
         asyncio.gather(*idx_tasks),
         _fetch_searxng_press(),
+        collect_eodhd_journal_market_news(settings, followed_company_names, refresh=refresh),
     )
 
     comp_news = _deduplicate_articles([a for sub in comp_results for a in sub])[:60]
     idx_news = _deduplicate_articles([a for sub in idx_results for a in sub] + idx_press_raw)[:35]
-    press_news = _deduplicate_articles(press_raw)[:40]
-    advisory_news = _deduplicate_articles(advisory_raw)[:35]
+    press_news = _deduplicate_articles(press_raw + eod_press_raw)[:50]
+    advisory_news = _deduplicate_articles(advisory_raw + eod_advisory_raw)[:40]
 
     # Zéro-écrasement : si une source renvoie vide lors d'un refresh, conserver la rubrique précédente
     prev_sections = (
@@ -1262,7 +1362,7 @@ async def build_finance_journal(
         idx_news = list(prev_sections["indices_news"])
     if not press_news and prev_sections.get("press_news"):
         press_news = list(prev_sections["press_news"])
-        warnings.append("Presse SearXNG temporairement indisponible : conservation des articles précédents.")
+        warnings.append("Presse financière (EODHD / SearXNG) temporairement indisponible : conservation des articles précédents.")
     if not advisory_news and prev_sections.get("advisory_news"):
         advisory_news = list(prev_sections["advisory_news"])
 
@@ -1275,6 +1375,7 @@ async def build_finance_journal(
     await _enrich_company_digests_with_llm(settings, company_digests)
 
     edition: dict[str, Any] = {
+        "schema_version": _JOURNAL_SCHEMA_VERSION,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "from_cache": False,
         "offline": False,

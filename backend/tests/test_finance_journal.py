@@ -296,3 +296,226 @@ async def test_journal_french_detection_and_translation(tmp_path, monkeypatch) -
     assert articles[1]["translated"] is True
     assert articles[1]["original_title"].startswith("Apple shares rise")
     assert "Apple progressent" in articles[1]["title"]
+
+
+@pytest.mark.anyio
+async def test_build_finance_journal_merges_eodhd_market_and_macro_news(tmp_path, monkeypatch) -> None:
+    """Vérifie l'intégration des flux EODHD général (`press_news`) et macro (`advisory_news`),
+    la conservation des tickers/sentiments, le fonctionnement sans SearXNG, le zéro-écrasement
+    et la reconstruction hors-ligne depuis les snapshots locaux."""
+    settings = Settings(
+        _env_file=None,
+        demo_mode=False,
+        data_dir=tmp_path,
+        searxng_url="",
+        eod_historical_data_key="test-eod-key",
+    )
+    db_path = warehouse_db_path(settings)
+    init_warehouse(db_path)
+
+    p_a = create_user_portfolio(db_path, "user-eod", name="Mon PEA", account_type="pea")
+    add_portfolio_holding(db_path, "user-eod", p_a["id"], symbol="AI.PA", name="Air Liquide", quantity=10, avg_cost=165.0)
+
+    async def _empty_ticker_feed(_settings, _symbol, *, refresh=False, limit=20):
+        return {"provider": "eodhd", "source": "EOD Historical Data", "items": []}
+
+    calls: list[tuple[str | None, int]] = []
+
+    async def _fake_market_news(_api_key, *, topic=None, limit=30):
+        calls.append((topic, limit))
+        if topic == "economy":
+            return [
+                {
+                    "title": "La BCE observe un ralentissement graduel de l'inflation en zone euro",
+                    "url": "https://www.reuters.com/markets/europe/ecb-inflation-slows-2026-12-30/",
+                    "source": "reuters.com",
+                    "published_at": "2026-12-30 08:45",
+                    "snippet": "Les membres du conseil des gouverneurs restent attentifs aux salaires et aux taux.",
+                    "tags": ["ECONOMY", "ECB"],
+                    "symbols": ["AI.PA"],
+                    "sentiment": {"polarity": 0.28, "pos": 0.45, "neu": 0.45, "neg": 0.1},
+                }
+            ]
+        return [
+            {
+                "title": "Wall Street termine proche de ses records grâce aux valeurs technologiques",
+                "url": "https://www.marketwatch.com/story/wall-street-records-tech-2026-12-30",
+                "source": "marketwatch.com",
+                "published_at": "2026-12-30 09:15",
+                "snippet": "Les indices américains progressent sur fond de résultats trimestriels solides.",
+                "tags": ["FINANCIAL RESULTS", "MARKETS"],
+                "symbols": ["AI.PA", "NVDA.US"],
+                "sentiment": {"polarity": 0.51, "pos": 0.65, "neu": 0.3, "neg": 0.05},
+            }
+        ]
+
+    monkeypatch.setattr("app.finance_journal.get_cached_or_fetch_eodhd_news_feed", _empty_ticker_feed)
+    monkeypatch.setattr("app.finance_journal_eodhd.fetch_eodhd_market_news", _fake_market_news)
+
+    edition = await build_finance_journal(settings, "user-eod", refresh=True)
+    assert len(calls) == 2
+    assert (None, 30) in calls
+    assert ("economy", 15) in calls
+
+    # Même sans SearXNG, press_news et advisory_news sont alimentés par EODHD
+    assert edition["stats"]["press_count"] == 1
+    assert edition["stats"]["advisory_count"] == 1
+
+    press_art = edition["sections"]["press_news"][0]
+    assert press_art["origin"] == "eodhd"
+    assert press_art["category"] == "press"
+    assert press_art["sentiment_label"] == "positive"
+    assert press_art["symbols"] == ["AI.PA", "NVDA.US"]
+    assert press_art["company_names"] == {"AI.PA": "Air Liquide"}
+
+    adv_art = edition["sections"]["advisory_news"][0]
+    assert adv_art["origin"] == "eodhd"
+    assert adv_art["category"] == "advisory"
+    assert "Macro EODHD" in adv_art["tags"]
+    assert adv_art["sentiment_label"] == "positive"
+
+    # Zéro-écrasement : si EODHD échoue sur un refresh suivant, le cache local est conservé
+    async def _failing_market_news(_api_key, *, topic=None, limit=30):
+        return None
+
+    monkeypatch.setattr("app.finance_journal_eodhd.fetch_eodhd_market_news", _failing_market_news)
+    edition_retry = await build_finance_journal(settings, "user-eod", refresh=True)
+    assert edition_retry["stats"]["press_count"] == 1
+    assert edition_retry["stats"]["advisory_count"] == 1
+
+    # Reconstruction hors-ligne pour un AUTRE utilisateur sans cache __JOURNAL__ dédié
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("Aucun appel réseau ne doit avoir lieu hors-ligne")
+
+    monkeypatch.setattr("app.finance_journal_eodhd.fetch_eodhd_market_news", _boom)
+    set_offline_mode(settings, True)
+    try:
+        offline_other = await build_finance_journal(settings, "user-fresh-offline", refresh=True)
+        assert offline_other["offline"] is True
+        assert offline_other["stats"]["press_count"] == 1
+        assert offline_other["stats"]["advisory_count"] == 1
+        assert offline_other["sections"]["press_news"][0]["origin"] == "eodhd"
+        assert offline_other["sections"]["advisory_news"][0]["origin"] == "eodhd"
+    finally:
+        set_offline_mode(settings, False)
+
+
+@pytest.mark.anyio
+async def test_journal_filters_unrelated_company_news_and_resolves_manual_apple(tmp_path, monkeypatch) -> None:
+    """Reproduit les 2 bugs signalés :
+    1) Des dépêches hors-sujet (Bitcoin, FTSE 100, Fed) rattachées à TTE.PA/EC.PA doivent être filtrées.
+    2) Les livrets/fonds euros/comptes bancaires/EUFUND sont exclus du Journal des entreprises et un
+       libellé manuel comme `ACTION APPLE INC` est résolu localement vers `AAPL.US`.
+    """
+    from app.finance_journal_eodhd import is_article_relevant_to_company, is_non_equity_journal_holding
+    from app.finance_warehouse import _connect
+
+    assert is_non_equity_journal_holding("LIVRET A", "Livret A") is True
+    assert is_non_equity_journal_holding("FONDS EURO GÉNÉRAL", "Fonds Euro Général") is True
+    assert is_non_equity_journal_holding("COMTE BANQUE", "Comte banque") is True
+    assert is_non_equity_journal_holding("COMPTE INDIVIDUEL", "compte individuel") is True
+    assert is_non_equity_journal_holding("SUR000001719.EUFUND", "Fonds EU", "fund") is True
+    assert is_non_equity_journal_holding("TTE.PA", "TotalEnergies SE", "stock") is False
+
+    # Pertinence par société
+    bitcoin_art = {
+        "title": "Le Bitcoin se dirige vers quelque chose qu'il n'a jamais fait auparavant",
+        "snippet": "Les cryptomonnaies évoluent dans un marché volatil.",
+    }
+    ftse_art = {
+        "title": "FTSE 100 aujourd'hui : Les actions baissent alors que les investisseurs pèsent les restrictions",
+        "snippet": "La Bourse de Londres recule en séance, tandis que TotalEnergies et Shell évoluent en ordre dispersé.",
+    }
+    total_art = {
+        "title": "TotalEnergies augmente sa production de GNL au quatrième trimestre",
+        "snippet": "Le groupe énergétique français confirme ses perspectives de cash-flow.",
+    }
+    assert is_article_relevant_to_company(bitcoin_art, "TTE.PA", "TotalEnergies SE") is False
+    assert is_article_relevant_to_company(ftse_art, "TTE.PA", "TotalEnergies SE") is False
+    assert is_article_relevant_to_company(total_art, "TTE.PA", "TotalEnergies SE") is True
+
+    settings = Settings(_env_file=None, demo_mode=False, data_dir=tmp_path, searxng_url="")
+    db_path = warehouse_db_path(settings)
+    init_warehouse(db_path)
+
+    # Peupler l'entrepôt avec APC.XETRA ('Apple Inc' sans point) ET AAPL.US ('Apple Inc.' avec point)
+    # pour vérifier que la cotation principale US gagne toujours sur XETRA.
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO finance_instruments (symbol, eod_ticker, yahoo_symbol, short_name, long_name, exchange, currency)
+            VALUES
+                ('APC.XETRA', 'APC.XETRA', 'APC.DE', 'Apple Inc', 'Apple Inc', 'XETRA', 'EUR'),
+                ('AAPL.US', 'AAPL.US', 'AAPL', 'Apple Inc.', 'Apple Inc.', 'US', 'USD')
+            """
+        )
+        conn.commit()
+
+    port = create_user_portfolio(db_path, "user-real", name="Mon Portefeuille", account_type="cto")
+    add_portfolio_holding(db_path, "user-real", port["id"], symbol="LIVRET A", name="Livret A", quantity=1, avg_cost=22950.0)
+    add_portfolio_holding(db_path, "user-real", port["id"], symbol="FONDS EURO GÉNÉRAL", name="Fonds Euro Général", quantity=1, avg_cost=50000.0)
+    add_portfolio_holding(db_path, "user-real", port["id"], symbol="COMTE BANQUE", name="Comte banque", quantity=1, avg_cost=15000.0)
+    add_portfolio_holding(db_path, "user-real", port["id"], symbol="SUR000001719.EUFUND", name="Fonds EU", asset_type="fund", quantity=100, avg_cost=120.0)
+    add_portfolio_holding(db_path, "user-real", port["id"], symbol="TTE.PA", name="TotalEnergies SE", quantity=20, avg_cost=60.0)
+    add_portfolio_holding(db_path, "user-real", port["id"], symbol="ACTION APPLE INC", name="Action Apple INC", quantity=10, avg_cost=200.0)
+
+    comps, _ = resolve_user_followed_universe(settings, "user-real")
+    syms = [c["symbol"] for c in comps]
+    assert "AAPL.US" in syms
+    assert "TTE.PA" in syms
+    assert all(s not in syms for s in ("LIVRET A", "FONDS EURO GÉNÉRAL", "COMTE BANQUE", "SUR000001719.EUFUND", "ACTION APPLE INC"))
+
+    async def _fake_eod_feed(_settings, symbol, *, refresh=False, limit=20):
+        if symbol == "TTE.PA":
+            return {
+                "provider": "eodhd",
+                "source": "EOD Historical Data",
+                "items": [
+                    {
+                        "title": bitcoin_art["title"],
+                        "url": "https://finance.yahoo.com/news/bitcoin-something-never-done-123456.html",
+                        "source": "finance.yahoo.com",
+                        "published_at": "2026-12-21 12:30",
+                        "snippet": bitcoin_art["snippet"],
+                        "sentiment": {"polarity": 0.0},
+                    },
+                    {
+                        "title": total_art["title"],
+                        "url": "https://www.zonebourse.com/actualite-bourse/TotalEnergies-gnl-48900001/",
+                        "source": "zonebourse.com",
+                        "published_at": "2026-12-21 10:00",
+                        "snippet": total_art["snippet"],
+                        "sentiment": {"polarity": 0.48},
+                    },
+                ],
+            }
+        if symbol == "AAPL.US":
+            return {
+                "provider": "eodhd",
+                "source": "EOD Historical Data",
+                "items": [
+                    {
+                        "title": "Apple dévoile une croissance record de ses services au trimestre",
+                        "url": "https://www.reuters.com/technology/apple-services-record-2026-12-21/",
+                        "source": "reuters.com",
+                        "published_at": "2026-12-21 11:00",
+                        "snippet": "Apple dépasse les attentes du marché grâce à l'App Store et iCloud.",
+                        "sentiment": {"polarity": 0.55},
+                    }
+                ],
+            }
+        return {"provider": "eodhd", "source": "EOD Historical Data", "items": []}
+
+    monkeypatch.setattr("app.finance_journal.get_cached_or_fetch_eodhd_news_feed", _fake_eod_feed)
+
+    edition = await build_finance_journal(settings, "user-real", refresh=True)
+    by_sym = {d["symbol"]: d for d in edition["company_digests"]}
+    assert "TTE.PA" in by_sym
+    assert "AAPL.US" in by_sym
+    assert "LIVRET A" not in by_sym
+    # Seul le vrai article TotalEnergies est conservé (Bitcoin rejeté)
+    assert by_sym["TTE.PA"]["article_count"] == 1
+    assert "TotalEnergies" in by_sym["TTE.PA"]["articles"][0]["title"]
+    # Apple reçoit bien ses dépêches via AAPL.US
+    assert by_sym["AAPL.US"]["article_count"] == 1
+    assert "Apple" in by_sym["AAPL.US"]["articles"][0]["title"]

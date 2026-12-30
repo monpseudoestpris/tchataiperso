@@ -269,6 +269,68 @@ def load_stored_news_snapshot(
     return None
 
 
+def _parse_eodhd_news_items(raw: Any, limit: int) -> list[dict[str, Any]] | None:
+    """Normalise une réponse JSON brute d'EODHD `/api/news` (ticker, topic ou flux global)."""
+    if not isinstance(raw, list):
+        return None
+
+    articles: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        link = str(item.get("link") or item.get("url") or "").strip()
+        title = str(item.get("title") or "").strip()
+        if not link or not title or not _safe_web_url(link):
+            continue
+        host = urllib.parse.urlparse(link).hostname or "EOD Historical Data"
+        if host.startswith("www."):
+            host = host[4:]
+        raw_date = str(item.get("date") or "").strip()
+        published_at = raw_date[:16].replace("T", " ") if raw_date else ""
+        content = str(item.get("content") or "").strip()
+        snippet = " ".join(content.split())[:420]
+        raw_tags = item.get("tags")
+        tags = (
+            [str(t).strip()[:40] for t in raw_tags[:5] if t and str(t).strip()]
+            if isinstance(raw_tags, list)
+            else []
+        )
+        raw_symbols = item.get("symbols")
+        symbols: list[str] = []
+        if isinstance(raw_symbols, list):
+            for s in raw_symbols:
+                clean_s = str(s or "").strip().upper()[:24]
+                if clean_s and clean_s not in symbols:
+                    symbols.append(clean_s)
+                if len(symbols) >= 4:
+                    break
+        sent_raw = item.get("sentiment")
+        sentiment: dict[str, float] | None = None
+        if isinstance(sent_raw, dict):
+            parsed_sent: dict[str, float] = {}
+            for sk in ("polarity", "pos", "neu", "neg"):
+                sv = sent_raw.get(sk)
+                if isinstance(sv, (int, float)) and not isinstance(sv, bool):
+                    parsed_sent[sk] = round(float(sv), 3)
+            if parsed_sent:
+                sentiment = parsed_sent
+        entry: dict[str, Any] = {
+            "title": title[:300],
+            "url": link,
+            "source": host[:80],
+            "published_at": published_at,
+            "snippet": snippet,
+            "tags": tags,
+            "sentiment": sentiment,
+        }
+        if symbols:
+            entry["symbols"] = symbols
+        articles.append(entry)
+        if len(articles) >= limit:
+            break
+    return articles
+
+
 async def fetch_eodhd_news(
     ticker: str,
     api_key: str,
@@ -297,48 +359,49 @@ async def fetch_eodhd_news(
         _logger.debug("Erreur récupération news EODHD (%s): %s", clean_sym, exc)
         return None
 
-    if not isinstance(raw, list):
+    return _parse_eodhd_news_items(raw, limit)
+
+
+async def fetch_eodhd_market_news(
+    api_key: str,
+    *,
+    topic: str | None = None,
+    limit: int = 30,
+) -> list[dict[str, Any]] | None:
+    """Récupère les actualités générales ou thématiques EODHD (`/api/news`, 5 crédits).
+
+    - Sans `topic` : flux général des dernières dépêches financières mondiales.
+    - Avec `topic` (ex. `"economy"`) : flux thématique filtré via `&t=<topic>`.
+    Retourne `None` en cas d'erreur HTTP/réseau ou clé manquante.
+    """
+    clean_key = (api_key or "").strip()
+    if not clean_key:
+        return None
+    clean_topic = (topic or "").strip()
+    bounded_limit = max(1, min(int(limit or 30), 50))
+    params = [f"limit={bounded_limit}", "fmt=json"]
+    if clean_topic:
+        params.append(f"t={urllib.parse.quote(clean_topic)}")
+    params.append(f"api_token={urllib.parse.quote(clean_key)}")
+    url = f"https://eodhd.com/api/news?{'&'.join(params)}"
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+            record_eodhd_call(url)
+            resp = await client.get(url)
+            if resp.status_code != 200:
+                return None
+            raw = resp.json()
+    except Exception as exc:
+        _logger.debug("Erreur récupération news marchés EODHD (topic=%r): %s", clean_topic, exc)
         return None
 
-    articles: list[dict[str, Any]] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        link = str(item.get("link") or item.get("url") or "").strip()
-        title = str(item.get("title") or "").strip()
-        if not link or not title or not _safe_web_url(link):
-            continue
-        host = urllib.parse.urlparse(link).hostname or "EOD Historical Data"
-        if host.startswith("www."):
-            host = host[4:]
-        raw_date = str(item.get("date") or "").strip()
-        published_at = raw_date[:16].replace("T", " ") if raw_date else ""
-        content = str(item.get("content") or "").strip()
-        snippet = " ".join(content.split())[:420]
-        raw_tags = item.get("tags")
-        tags = [str(t).strip()[:40] for t in raw_tags[:5] if t and str(t).strip()] if isinstance(raw_tags, list) else []
-        sent_raw = item.get("sentiment")
-        sentiment: dict[str, float] | None = None
-        if isinstance(sent_raw, dict):
-            parsed_sent: dict[str, float] = {}
-            for sk in ("polarity", "pos", "neu", "neg"):
-                sv = sent_raw.get(sk)
-                if isinstance(sv, (int, float)) and not isinstance(sv, bool):
-                    parsed_sent[sk] = round(float(sv), 3)
-            if parsed_sent:
-                sentiment = parsed_sent
-        articles.append({
-            "title": title[:300],
-            "url": link,
-            "source": host[:80],
-            "published_at": published_at,
-            "snippet": snippet,
-            "tags": tags,
-            "sentiment": sentiment,
-        })
-        if len(articles) >= limit:
-            break
-    return articles
+    parsed = _parse_eodhd_news_items(raw, bounded_limit)
+    if parsed:
+        return parsed
+    # Certains plans EODHD exigent `t=` quand `s=` est absent : repli sur `financial results`
+    if not clean_topic:
+        return await fetch_eodhd_market_news(clean_key, topic="financial results", limit=bounded_limit)
+    return parsed
 
 
 async def fetch_yahoo_symbol_news(
@@ -409,6 +472,8 @@ def _deduplicate_articles(articles: list[dict[str, Any]], limit: int = 12) -> li
         }
         if art.get("tags"):
             entry["tags"] = list(art["tags"])
+        if art.get("symbols"):
+            entry["symbols"] = list(art["symbols"])
         if art.get("sentiment"):
             entry["sentiment"] = dict(art["sentiment"])
         result.append(entry)

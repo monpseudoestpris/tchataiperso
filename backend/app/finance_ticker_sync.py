@@ -371,6 +371,10 @@ def get_warehouse_sync_coverage(db_path: Path) -> dict[str, Any]:
         "eod_up_to_date_pct": 0.0,
         "eod_synced_today": 0,
         "reference_market_date": market_day_iso,
+        "funds_total": 0,
+        "funds_loaded": 0,
+        "funds_loaded_pct": 0.0,
+        "funds_latest_date": None,
         "fundamentals_tracked": 0,
         "fundamentals_up_to_date": 0,
         "fundamentals_up_to_date_pct": 0.0,
@@ -380,7 +384,7 @@ def get_warehouse_sync_coverage(db_path: Path) -> dict[str, Any]:
 
     from .finance_warehouse import memoize_by_db_stamp
 
-    cache_key = f"ticker_sync_coverage:{today_iso}:{market_day_iso}"
+    cache_key = f"ticker_sync_coverage_v2:{today_iso}:{market_day_iso}"
 
     def _compute() -> dict[str, Any]:
         try:
@@ -393,12 +397,37 @@ def get_warehouse_sync_coverage(db_path: Path) -> dict[str, Any]:
                         SUM(CASE WHEN eod_synced_date >= ? THEN 1 ELSE 0 END) AS synced_market_day,
                         SUM(CASE WHEN eod_synced_date = ? THEN 1 ELSE 0 END) AS synced_today
                     FROM finance_instruments
+                    WHERE UPPER(COALESCE(exchange, '')) != 'EUFUND'
+                      AND UPPER(symbol) NOT LIKE '%.EUFUND'
                     """,
                     (market_day_iso, today_iso),
                 ).fetchone()
                 tracked = int((inst_row[0] if inst_row else 0) or 0)
                 eod_up_to_date = int((inst_row[1] if inst_row else 0) or 0)
                 eod_today = int((inst_row[2] if inst_row else 0) or 0)
+
+                fund_inst_row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) AS loaded,
+                        MAX(eod_synced_date) AS latest_date
+                    FROM finance_instruments
+                    WHERE UPPER(COALESCE(exchange, '')) = 'EUFUND'
+                       OR UPPER(symbol) LIKE '%.EUFUND'
+                    """
+                ).fetchone()
+                funds_loaded = int((fund_inst_row[0] if fund_inst_row else 0) or 0)
+                funds_latest_date = str(fund_inst_row[1]) if (fund_inst_row and fund_inst_row[1]) else None
+
+                fund_cat_row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS cat_total
+                    FROM finance_exchange_symbols
+                    WHERE UPPER(exchange_code) = 'EUFUND'
+                    """
+                ).fetchone()
+                funds_catalog_total = int((fund_cat_row[0] if fund_cat_row else 0) or 0)
+                funds_total = max(funds_catalog_total, funds_loaded)
 
                 from .finance_fundamentals_queue import queue_stats
 
@@ -407,6 +436,7 @@ def get_warehouse_sync_coverage(db_path: Path) -> dict[str, Any]:
                 fund_up_to_date = int(fq.get("up_to_date") or 0)
 
                 eod_pct = round((eod_up_to_date / tracked) * 100.0, 1) if tracked > 0 else 0.0
+                funds_pct = round((funds_loaded / funds_total) * 100.0, 1) if funds_total > 0 else 0.0
                 fund_pct = round((fund_up_to_date / fund_tracked) * 100.0, 1) if fund_tracked > 0 else 0.0
                 return {
                     "tracked_tickers": tracked,
@@ -414,6 +444,10 @@ def get_warehouse_sync_coverage(db_path: Path) -> dict[str, Any]:
                     "eod_up_to_date_pct": eod_pct,
                     "eod_synced_today": eod_today,
                     "reference_market_date": market_day_iso,
+                    "funds_total": funds_total,
+                    "funds_loaded": funds_loaded,
+                    "funds_loaded_pct": funds_pct,
+                    "funds_latest_date": funds_latest_date,
                     "fundamentals_tracked": fund_tracked,
                     "fundamentals_up_to_date": fund_up_to_date,
                     "fundamentals_up_to_date_pct": fund_pct,

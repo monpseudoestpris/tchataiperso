@@ -256,7 +256,7 @@ export type ScreenerRow = {
   symbol: string;
   eod_ticker: string | null;
   yahoo_symbol: string | null;
-  asset_type?: "stock" | "etf";
+  asset_type?: "stock" | "etf" | "fund";
   name: string;
   exchange: string;
   country: string;
@@ -567,12 +567,19 @@ export async function queryFinanceScreener(
   });
 }
 
-export async function rebuildFinanceScreener(): Promise<{
-  indexed_count: number;
-  coverage: ScreenerCoverage;
+export async function rebuildFinanceScreener(options?: {
+  background?: boolean;
+}): Promise<{
+  indexed_count?: number;
+  coverage?: ScreenerCoverage;
+  started?: boolean;
+  already_running?: boolean;
+  progress?: FinanceSyncProgress;
+  summary?: { skipped?: boolean; background?: boolean };
 }> {
-  return api<{ indexed_count: number; coverage: ScreenerCoverage }>("/finance/screener/rebuild", {
+  return api("/finance/screener/rebuild", {
     method: "POST",
+    body: JSON.stringify({ background: options?.background ?? true }),
   });
 }
 

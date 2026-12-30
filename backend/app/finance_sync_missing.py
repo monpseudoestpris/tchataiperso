@@ -158,75 +158,84 @@ def _missing_watchlist_symbols(db_path: Path, prefs: dict[str, Any]) -> list[str
 
 
 def compute_missing_data_summary(settings: Settings) -> dict[str, Any]:
-    """Inventaire 100 % local (0 crédit API) de tout ce qui manque sur les sources Finance configurées."""
+    """Inventaire 100 % local (0 crédit API, mémoïsé) de tout ce qui manque sur les sources Finance configurées."""
+    import sqlite3
     from .finance_commodities import get_commodities_sync_summary
+    from .finance_warehouse import memoize_by_db_stamp
 
     db_path = warehouse_db_path(settings)
-    prefs = get_sync_preferences(db_path)
-    _, stock_codes, etf_codes, all_catalogs = _collect_configured_codes(prefs)
 
-    missing_catalogs = [
-        c for c in all_catalogs if int(get_exchange_catalog_meta(db_path, c).get("total") or 0) == 0
-    ]
-    missing_wl_syms = _missing_watchlist_symbols(db_path, prefs)
-    missing_watchlist_bars = len(missing_wl_syms)
+    def _compute() -> dict[str, Any]:
+        prefs = get_sync_preferences(db_path)
+        _, stock_codes, etf_codes, all_catalogs = _collect_configured_codes(prefs)
 
-    missing_commodities = 0
-    if prefs.get("commodities"):
-        comm = get_commodities_sync_summary(db_path)
-        missing_commodities = max(0, int(comm.get("total") or 0) - int(comm.get("loaded_count") or 0))
+        missing_catalogs = [
+            c for c in all_catalogs if int(get_exchange_catalog_meta(db_path, c).get("total") or 0) == 0
+        ]
+        missing_wl_syms = _missing_watchlist_symbols(db_path, prefs)
+        missing_watchlist_bars = len(missing_wl_syms)
 
-    index_codes = _collect_followed_index_codes(prefs)
-    missing_index_bars, incomplete_indices = _missing_index_details(db_path, index_codes)
+        missing_commodities = 0
+        if prefs.get("commodities"):
+            comm = get_commodities_sync_summary(db_path)
+            missing_commodities = max(0, int(comm.get("total") or 0) - int(comm.get("loaded_count") or 0))
 
-    stock_bars_by_exch = _count_missing_exchange_bars(db_path, stock_codes, "stock")
-    etf_bars_by_exch = _count_missing_exchange_bars(db_path, etf_codes, "etf")
-    missing_stock_bars = sum(stock_bars_by_exch.values())
-    missing_etf_bars = sum(etf_bars_by_exch.values())
+        index_codes = _collect_followed_index_codes(prefs)
+        missing_index_bars, incomplete_indices = _missing_index_details(db_path, index_codes)
 
-    refresh_queue_from_preferences(settings)
-    q_stats = queue_stats(db_path)
-    missing_fundamentals = int(q_stats.get("to_process") or 0)
+        stock_bars_by_exch = _count_missing_exchange_bars(db_path, stock_codes, "stock")
+        etf_bars_by_exch = _count_missing_exchange_bars(db_path, etf_codes, "etf")
+        missing_stock_bars = sum(stock_bars_by_exch.values())
+        missing_etf_bars = sum(etf_bars_by_exch.values())
 
-    total_bars_missing = (
-        missing_watchlist_bars
-        + missing_commodities
-        + missing_index_bars
-        + missing_stock_bars
-        + missing_etf_bars
-    )
-    total_missing_items = len(missing_catalogs) + total_bars_missing + missing_fundamentals
+        try:
+            refresh_queue_from_preferences(settings)
+        except sqlite3.OperationalError:
+            pass
+        q_stats = queue_stats(db_path)
+        missing_fundamentals = int(q_stats.get("to_process") or 0)
 
-    eod_cost = endpoint_cost("eod")
-    estimated_calls = (
-        len(missing_catalogs) * eod_cost
-        + total_bars_missing * eod_cost
-        + missing_fundamentals * LIGHT_LOAD_CALLS
-    )
+        total_bars_missing = (
+            missing_watchlist_bars
+            + missing_commodities
+            + missing_index_bars
+            + missing_stock_bars
+            + missing_etf_bars
+        )
+        total_missing_items = len(missing_catalogs) + total_bars_missing + missing_fundamentals
 
-    return {
-        "missing_catalogs": missing_catalogs,
-        "missing_catalogs_count": len(missing_catalogs),
-        "missing_watchlist_bars": missing_watchlist_bars,
-        "missing_commodities": missing_commodities,
-        "missing_index_bars": missing_index_bars,
-        "incomplete_indices": incomplete_indices,
-        "missing_stock_bars": missing_stock_bars,
-        "missing_stock_bars_by_exchange": stock_bars_by_exch,
-        "missing_etf_bars": missing_etf_bars,
-        "missing_etf_bars_by_exchange": etf_bars_by_exch,
-        "total_missing_bars": total_bars_missing,
-        "missing_fundamentals": missing_fundamentals,
-        "fundamentals_breakdown": {
-            "never_loaded": int(q_stats.get("never_loaded") or 0),
-            "reported": int(q_stats.get("reported") or 0),
-            "due": int(q_stats.get("due") or 0),
-            "boosted": int(q_stats.get("boosted") or 0),
-        },
-        "total_missing_items": total_missing_items,
-        "estimated_calls": estimated_calls,
-        "safety_floor_pct": int(prefs.get("fundamentals_quota_safety_pct") or 15),
-    }
+        eod_cost = endpoint_cost("eod")
+        estimated_calls = (
+            len(missing_catalogs) * eod_cost
+            + total_bars_missing * eod_cost
+            + missing_fundamentals * LIGHT_LOAD_CALLS
+        )
+
+        return {
+            "missing_catalogs": missing_catalogs,
+            "missing_catalogs_count": len(missing_catalogs),
+            "missing_watchlist_bars": missing_watchlist_bars,
+            "missing_commodities": missing_commodities,
+            "missing_index_bars": missing_index_bars,
+            "incomplete_indices": incomplete_indices,
+            "missing_stock_bars": missing_stock_bars,
+            "missing_stock_bars_by_exchange": stock_bars_by_exch,
+            "missing_etf_bars": missing_etf_bars,
+            "missing_etf_bars_by_exchange": etf_bars_by_exch,
+            "total_missing_bars": total_bars_missing,
+            "missing_fundamentals": missing_fundamentals,
+            "fundamentals_breakdown": {
+                "never_loaded": int(q_stats.get("never_loaded") or 0),
+                "reported": int(q_stats.get("reported") or 0),
+                "due": int(q_stats.get("due") or 0),
+                "boosted": int(q_stats.get("boosted") or 0),
+            },
+            "total_missing_items": total_missing_items,
+            "estimated_calls": estimated_calls,
+            "safety_floor_pct": int(prefs.get("fundamentals_quota_safety_pct") or 15),
+        }
+
+    return memoize_by_db_stamp(db_path, "missing_data_summary", _compute)
 
 
 async def run_load_all_missing(

@@ -78,6 +78,10 @@ def configure_sync_state_db(db_path: Path | None) -> None:
 
 
 def _update_sync_progress(**patch: Any) -> None:
+    from .finance_sync_log import append_sync_log
+
+    prev_label = str(_DAILY_SYNC_PROGRESS.get("current_label") or "")
+    prev_msg = str(_DAILY_SYNC_PROGRESS.get("last_message") or "")
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     _DAILY_SYNC_PROGRESS.update(patch)
     _DAILY_SYNC_PROGRESS["updated_at"] = now_iso
@@ -87,6 +91,17 @@ def _update_sync_progress(**patch: Any) -> None:
         _DAILY_SYNC_PROGRESS["percent"] = max(0, min(100, round((done / total) * 100)))
     elif not _DAILY_SYNC_PROGRESS.get("is_running"):
         _DAILY_SYNC_PROGRESS["percent"] = 0
+
+    phase = str(_DAILY_SYNC_PROGRESS.get("phase") or "sync")
+    new_label = str(_DAILY_SYNC_PROGRESS.get("current_label") or "").strip()
+    new_msg = str(_DAILY_SYNC_PROGRESS.get("last_message") or "").strip()
+    if "current_label" in patch and new_label and new_label != prev_label:
+        append_sync_log(new_label, level="info", phase=phase)
+    if "last_message" in patch and new_msg and new_msg != prev_msg:
+        low = new_msg.lower()
+        lvl = "error" if ("erreur" in low or "échec" in low) else ("warning" if ("arrêt" in low or "quota" in low) else "success")
+        append_sync_log(new_msg, level=lvl, phase=phase)
+
     if _SYNC_STATE_DB_PATH is not None:
         try:
             import sqlite3
@@ -99,6 +114,8 @@ def _update_sync_progress(**patch: Any) -> None:
 
 def get_daily_sync_status(*, db_path: Path | None = None) -> dict[str, Any]:
     """Retourne l'état de la synchro (cache RAM actif, ou relecture SQLite WAL après redémarrage)."""
+    from .finance_sync_log import get_sync_log_counts
+
     target_db = db_path or _SYNC_STATE_DB_PATH
     if _DAILY_SYNC_PROGRESS.get("updated_at") is None and target_db is not None:
         try:
@@ -111,10 +128,13 @@ def get_daily_sync_status(*, db_path: Path | None = None) -> dict[str, Any]:
                 merged.update(persisted)
                 if not _DAILY_SYNC_RUNNING:
                     merged["is_running"] = False
+                merged["log_counts"] = get_sync_log_counts()
                 return merged
         except (sqlite3.Error, OSError) as exc:
             _logger.debug("Lecture état de synchro SQLite ignorée: %s", exc)
-    return dict(_DAILY_SYNC_PROGRESS)
+    out = dict(_DAILY_SYNC_PROGRESS)
+    out["log_counts"] = get_sync_log_counts()
+    return out
 
 
 _USER_AGENT = (
@@ -1717,7 +1737,7 @@ async def _run_eufund_bulk_locked(
     settings: Settings,
     *,
     mode: str = "monthly_5y_20y",
-    currency_filter: str = "EUR",
+    currency_filter: str = "ALL",
 ) -> dict[str, Any]:
     global _DAILY_SYNC_RUNNING
     from .finance_eufund_bulk import run_eufund_bulk_backfill
@@ -1778,7 +1798,7 @@ async def start_eufund_bulk_background(
     settings: Settings,
     *,
     mode: str = "monthly_5y_20y",
-    currency_filter: str = "EUR",
+    currency_filter: str = "ALL",
 ) -> dict[str, Any]:
     """Lance le Backfill Bulk Historique `.EUFUND` en tâche de fond détachée (arrêt coopératif supporté)."""
     started = _spawn_detached_sync_task(
@@ -1800,7 +1820,7 @@ async def run_eufund_bulk_now(
     settings: Settings,
     *,
     mode: str = "monthly_5y_20y",
-    currency_filter: str = "EUR",
+    currency_filter: str = "ALL",
 ) -> dict[str, Any]:
     """Exécute en premier plan le Backfill Bulk Historique `.EUFUND`."""
     if _get_daily_sync_lock().locked():
@@ -1809,6 +1829,84 @@ async def run_eufund_bulk_now(
     res = await _run_eufund_bulk_locked(settings, mode=mode, currency_filter=currency_filter)
     state = await get_daily_sync_state(settings)
     return {**state, "started": True, "already_running": False, "summary": {"skipped": False, **res}}
+
+
+async def _run_screener_rebuild_locked(settings: Settings) -> dict[str, Any]:
+    global _DAILY_SYNC_RUNNING
+    from .finance_screener import rebuild_screener_snapshots_from_warehouse
+    from .finance_warehouse import warehouse_db_path
+    from .finance_worker import run_in_finance_worker
+
+    async with _get_daily_sync_lock():
+        _DAILY_SYNC_RUNNING = True
+        started_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        _update_sync_progress(
+            is_running=True,
+            trigger="manual",
+            phase="screener_rebuild",
+            current_label="Réindexation locale du Screener (0 crédit)…",
+            completed_steps=0,
+            total_steps=100,
+            fundamentals_done=0,
+            fundamentals_total=0,
+            started_at=started_iso,
+        )
+
+        def _on_progress(done_n: int, tot_n: int, label: str) -> None:
+            _update_sync_progress(
+                phase="screener_rebuild",
+                current_label=label,
+                completed_steps=done_n,
+                total_steps=max(1, tot_n),
+            )
+
+        try:
+            res = await run_in_finance_worker(
+                rebuild_screener_snapshots_from_warehouse,
+                warehouse_db_path(settings),
+                None,
+                progress_cb=_on_progress,
+                should_stop=lambda: not _DAILY_SYNC_RUNNING,
+            )
+            indexed = int(res.get("indexed_count") or 0)
+            stopped = bool(res.get("stopped"))
+            msg = (
+                f"Réindexation Screener arrêtée après {indexed:,} valeur(s).".replace(",", " ")
+                if stopped
+                else f"Screener local réindexé (0 crédit) : {indexed:,} valeur(s) analysée(s).".replace(",", " ")
+            )
+            _update_sync_progress(
+                last_message=msg,
+                last_completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            )
+            return res
+        finally:
+            _DAILY_SYNC_RUNNING = False
+            _update_sync_progress(
+                is_running=False,
+                phase="idle",
+                current_label="",
+                completed_steps=1,
+                total_steps=1,
+                percent=100,
+            )
+
+
+async def start_screener_rebuild_background(settings: Settings) -> dict[str, Any]:
+    """Lance la réindexation complète du Screener en tâche de fond détachée (anti-timeout proxy)."""
+    started = _spawn_detached_sync_task(
+        _run_screener_rebuild_locked(settings),
+        phase="screener_rebuild",
+        label="Réindexation locale du Screener (0 crédit)…",
+        trigger="manual",
+    )
+    state = await get_daily_sync_state(settings)
+    return {
+        **state,
+        "started": started,
+        "already_running": not started,
+        "summary": {"skipped": not started, "background": started},
+    }
 
 
 def _resolve_sync_timezone(tz_name: str) -> datetime.tzinfo:

@@ -517,16 +517,16 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .table thead th {
   text-align: left;
-  padding: 9px 8px;
-  font-size: 10.5px;
+  padding: 7px 6px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--ink-muted);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-subtle);
@@ -550,7 +550,7 @@
 }
 
 .table td {
-  padding: 8px 8px;
+  padding: 6px 6px;
   white-space: nowrap;
   color: var(--ink-primary);
 }
@@ -592,8 +592,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  max-width: 320px;
+  max-width: 360px;
 }
 
 .stockHoverTooltip {
@@ -634,13 +633,13 @@
 }
 
 .symbolBadge {
-  padding: 2px 6px;
-  border-radius: var(--radius-xs, 6px);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs, 5px);
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   color: var(--ink-primary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -648,31 +647,38 @@
 .stockMeta {
   display: flex;
   flex-direction: column;
+  gap: 3px;
   min-width: 0;
+  width: 100%;
 }
 
 .stockName {
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.25;
   color: var(--ink-primary);
-  white-space: nowrap;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.stockNameRow {
+.stockMetaRow {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
 .etfBadge,
 .exchBadge {
-  padding: 1px 5px;
+  padding: 0 4px;
   border-radius: 4px;
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 700;
+  line-height: 1.5;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   flex-shrink: 0;
@@ -691,11 +697,12 @@
 }
 
 .stockSub {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .curr {

@@ -2695,32 +2695,36 @@ def _normalize_sync_preferences(raw: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def get_sync_preferences(db_path: Path, pref_key: str = "default") -> dict[str, Any]:
-    """Lit les préférences de synchronisation quotidienne enregistrées (indices activés par défaut)."""
+    """Lit les préférences de synchronisation quotidienne enregistrées en lecture seule (`mode=ro`)."""
+    default_payload = {
+        **DEFAULT_SYNC_PREFERENCES,
+        "last_run_at": None,
+        "last_fundamentals_run_at": None,
+        "last_status": None,
+        "updated_at": None,
+    }
     if not db_path.exists():
-        return {
-            **DEFAULT_SYNC_PREFERENCES,
-            "last_run_at": None,
-            "last_fundamentals_run_at": None,
-            "last_status": None,
-            "updated_at": None,
-        }
-    with _connect(db_path) as conn:
-        row = conn.execute(
-            """
-            SELECT config_json, last_run_at, last_fundamentals_run_at, last_status_json, updated_at
-            FROM finance_sync_preferences
-            WHERE pref_key = ?
-            """,
-            (pref_key,),
-        ).fetchone()
+        return default_payload
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout=10000;")
+            conn.execute("PRAGMA mmap_size=0;")
+            row = conn.execute(
+                """
+                SELECT config_json, last_run_at, last_fundamentals_run_at, last_status_json, updated_at
+                FROM finance_sync_preferences
+                WHERE pref_key = ?
+                """,
+                (pref_key,),
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.OperationalError:
+        return default_payload
     if not row:
-        return {
-            **DEFAULT_SYNC_PREFERENCES,
-            "last_run_at": None,
-            "last_fundamentals_run_at": None,
-            "last_status": None,
-            "updated_at": None,
-        }
+        return default_payload
     try:
         cfg = _normalize_sync_preferences(json.loads(row["config_json"] or "{}"))
     except (json.JSONDecodeError, TypeError, ValueError):

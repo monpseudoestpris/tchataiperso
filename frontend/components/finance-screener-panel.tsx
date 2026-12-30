@@ -301,19 +301,19 @@ export function FinanceScreenerPanel({
   const [savingQuickUpdate, setSavingQuickUpdate] = useState<boolean>(false);
   const { isOffline } = useOfflineMode();
   const [nameColWidth, setNameColWidth] = useState<number>(() => {
-    if (typeof window === "undefined") return 320;
+    if (typeof window === "undefined") return 360;
     try {
       const saved = window.localStorage.getItem("clair:screener:nameColWidth");
       if (saved) {
         const parsed = Number(saved);
-        if (Number.isFinite(parsed) && parsed >= 200 && parsed <= 680) {
+        if (Number.isFinite(parsed) && parsed >= 220 && parsed <= 720) {
           return parsed;
         }
       }
     } catch {
       /* ignore storage errors */
     }
-    return 320;
+    return 360;
   });
 
   function handleStartResizeNameCol(event: React.MouseEvent<HTMLSpanElement>) {
@@ -325,7 +325,7 @@ export function FinanceScreenerPanel({
 
     function onMouseMove(moveEvent: MouseEvent) {
       const delta = moveEvent.clientX - startX;
-      latestWidth = Math.max(200, Math.min(680, Math.round(startWidth + delta)));
+      latestWidth = Math.max(220, Math.min(720, Math.round(startWidth + delta)));
       setNameColWidth(latestWidth);
     }
 
@@ -346,7 +346,7 @@ export function FinanceScreenerPanel({
   function handleResetNameColWidth(event: React.MouseEvent<HTMLSpanElement>) {
     event.preventDefault();
     event.stopPropagation();
-    setNameColWidth(320);
+    setNameColWidth(360);
     try {
       window.localStorage.removeItem("clair:screener:nameColWidth");
     } catch {
@@ -1142,14 +1142,15 @@ export function FinanceScreenerPanel({
             style={{ width: nameColWidth, maxWidth: nameColWidth }}
             title={tooltipText}
           >
-            <span className={styles.symbolBadge}>{row.symbol}</span>
             <div className={styles.stockMeta}>
-              <div className={styles.stockNameRow}>
-                <strong className={styles.stockName}>{fullName}</strong>
+              <strong className={styles.stockName}>{fullName}</strong>
+              <div className={styles.stockMetaRow}>
+                <span className={styles.symbolBadge}>{row.symbol}</span>
                 {row.asset_type === "etf" && <span className={styles.etfBadge}>ETF</span>}
+                {row.asset_type === "fund" && <span className={styles.etfBadge}>Fonds</span>}
                 {row.exchange && <span className={styles.exchBadge}>{row.exchange}</span>}
+                {subLabel !== "—" && <small className={styles.stockSub}>{subLabel}</small>}
               </div>
-              <small className={styles.stockSub}>{subLabel}</small>
             </div>
             <div className={styles.stockHoverTooltip} role="tooltip">
               <strong>{fullName}</strong>

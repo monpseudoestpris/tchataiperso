@@ -1347,21 +1347,41 @@ def build_screener_snapshot_from_warehouse(
 def rebuild_screener_snapshots_from_warehouse(
     db_path: Path,
     symbols: list[str] | None = None,
+    *,
+    progress_cb: Callable[[int, int, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Reconstruit les tables matérialisées du Screener (`snapshots` + 4 unités techniques) depuis le cache local."""
+    """Reconstruit les tables matérialisées du Screener (`snapshots` + 4 unités techniques) par lots depuis le cache local."""
     target_syms = (
         [_norm_sym(s) for s in symbols if _norm_sym(s)]
         if symbols is not None
         else list_warehouse_screener_symbols(db_path)
     )
     if not target_syms:
-        return {"indexed_count": 0, "coverage": get_screener_coverage(db_path)}
+        return {"indexed_count": 0, "stopped": False, "coverage": get_screener_coverage(db_path)}
 
+    total = len(target_syms)
     idx_map = get_symbol_indices_map(db_path)
     fx_map = load_fx_to_eur_map(db_path)
     snap_rows: list[dict[str, Any]] = []
     tech_rows: list[dict[str, Any]] = []
+    indexed = 0
+    stopped = False
+    flush_every = 250
+
+    def _flush() -> None:
+        nonlocal indexed
+        if snap_rows:
+            indexed += upsert_screener_snapshots(db_path, snap_rows, preserve_fundamentals_if_missing=True, batch_size=50)
+            snap_rows.clear()
+        if tech_rows:
+            upsert_screener_technicals(db_path, tech_rows, batch_size=100)
+            tech_rows.clear()
+
     for idx, sym in enumerate(target_syms, start=1):
+        if should_stop and should_stop():
+            stopped = True
+            break
         if idx % 20 == 0:
             time.sleep(0.002)
         try:
@@ -1373,23 +1393,29 @@ def rebuild_screener_snapshots_from_warehouse(
         except Exception as exc:
             _logger.debug("Snapshot screener ignoré pour %s: %s", sym, exc)
 
-    indexed = upsert_screener_snapshots(db_path, snap_rows, preserve_fundamentals_if_missing=True, batch_size=40)
-    if tech_rows:
-        upsert_screener_technicals(db_path, tech_rows, batch_size=80)
-    if symbols is None:
+        if len(snap_rows) >= flush_every:
+            _flush()
+            if progress_cb:
+                progress_cb(idx, total, f"Réindexation Screener ({idx:,} / {total:,})…".replace(",", " "))
+
+    _flush()
+    if symbols is None and not stopped:
+        if progress_cb:
+            progress_cb(total, total, "Finalisation des catalogues & réconciliation des places…")
         seed_screener_from_exchange_catalogs(db_path)
         from .finance_universe_dedup import reconcile_screener_primary_listings
 
         reconcile_screener_primary_listings(db_path)
-    try:
-        from .finance_annual_store import ensure_annual_computed_backfill_async
+    if not stopped:
+        try:
+            from .finance_annual_store import ensure_annual_computed_backfill_async
 
-        ensure_annual_computed_backfill_async(db_path)
-    except (OSError, RuntimeError) as exc:
-        logging.getLogger("uvicorn.error").warning(
-            "finance_screener.annual_backfill_trigger_failed err=%s", exc
-        )
-    return {"indexed_count": indexed, "coverage": get_screener_coverage(db_path)}
+            ensure_annual_computed_backfill_async(db_path)
+        except (OSError, RuntimeError) as exc:
+            logging.getLogger("uvicorn.error").warning(
+                "finance_screener.annual_backfill_trigger_failed err=%s", exc
+            )
+    return {"indexed_count": indexed, "stopped": stopped, "coverage": get_screener_coverage(db_path)}
 
 
 # ---------------------------------------------------------------------------
@@ -2017,7 +2043,7 @@ def query_screener(
         )
     main_tf = _normalize_timeframe(timeframe, default="day")
     clean_asset = str(asset_type or "").strip().lower()
-    if clean_asset not in ("stock", "etf"):
+    if clean_asset not in ("stock", "etf", "fund"):
         clean_asset = ""
     db_path = warehouse_db_path(settings)
     cov = get_screener_coverage(db_path, asset_type=clean_asset)
@@ -2384,7 +2410,7 @@ def get_screener_metadata(
 ) -> dict[str, Any]:
     """Retourne le schéma des filtres, les unités temporelles, les 7 familles de presets et la couverture locale."""
     clean_asset = str(asset_type or "").strip().lower()
-    if clean_asset not in ("stock", "etf"):
+    if clean_asset not in ("stock", "etf", "fund"):
         clean_asset = ""
     db_path = warehouse_db_path(settings)
     cov = get_screener_coverage(db_path, asset_type=clean_asset)

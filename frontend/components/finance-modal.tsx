@@ -90,6 +90,7 @@ import {
 import { FinanceThematicReportsPanel } from "@/components/finance-thematic-reports-panel";
 import { FinanceScreenerPanel } from "@/components/finance-screener-panel";
 import { FinanceCommoditiesStrip } from "@/components/finance-commodities-strip";
+import { FinanceSyncMonitorModal } from "@/components/finance-sync-monitor-modal";
 import { FinanceSyncPanel } from "@/components/finance-sync-panel";
 import { FinanceStatements } from "@/components/finance-statements";
 import { FinanceTvChart } from "@/components/finance-tv-chart";
@@ -575,6 +576,7 @@ export function FinanceModal({
   const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
   const [editingIndicator, setEditingIndicator] = useState<CustomIndicator | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [syncMonitorOpen, setSyncMonitorOpen] = useState(false);
   const [helpGuide, setHelpGuide] = useState<FinanceHelpGuideId>("intrinsic");
   const [helpGlossaryQuery, setHelpGlossaryQuery] = useState<string>("");
   const [guidesMenuOpen, setGuidesMenuOpen] = useState(false);
@@ -2168,6 +2170,7 @@ export function FinanceModal({
                 syncProgress={syncProgress}
                 tickerSyncStatus={tickerSyncStatus}
                 onOpenDataSync={() => switchMainTab("data_sync")}
+                onOpenSyncMonitor={() => setSyncMonitorOpen(true)}
               />
               <button
                 type="button"
@@ -2803,6 +2806,7 @@ export function FinanceModal({
                   onSynced={() => {
                     void loadWorkspaceData(false);
                   }}
+                  onOpenSyncMonitor={() => setSyncMonitorOpen(true)}
                 />
               </div>
             )}
@@ -3937,6 +3941,11 @@ export function FinanceModal({
         initialGuide={helpGuide}
         initialGlossaryQuery={helpGlossaryQuery}
         onClose={() => setHelpOpen(false)}
+      />
+
+      <FinanceSyncMonitorModal
+        open={syncMonitorOpen}
+        onClose={() => setSyncMonitorOpen(false)}
       />
 
       {modelModalOpen && (

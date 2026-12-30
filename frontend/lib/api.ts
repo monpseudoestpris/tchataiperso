@@ -3135,6 +3135,10 @@ export type FinanceSyncCoverage = {
   eod_up_to_date_pct: number;
   eod_synced_today?: number;
   reference_market_date?: string;
+  funds_total?: number;
+  funds_loaded?: number;
+  funds_loaded_pct?: number;
+  funds_latest_date?: string | null;
   fundamentals_tracked: number;
   fundamentals_up_to_date: number;
   fundamentals_up_to_date_pct: number;
@@ -3158,6 +3162,7 @@ export type FinanceSyncProgress = {
   last_completed_at?: string | null;
   coverage?: FinanceSyncCoverage;
   active_ticker_syncs?: TickerSyncStatus[];
+  log_counts?: FinanceSyncLogCounts;
   scheduled_hour?: number;
   scheduled_timezone?: string;
   next_auto_sync_at?: string;
@@ -3458,8 +3463,53 @@ export type FinanceEufundBulkSummary = {
   modes: FinanceEufundBulkModeSummary[];
 };
 
-export async function fetchEufundBulkSummary(): Promise<FinanceEufundBulkSummary> {
-  return api<FinanceEufundBulkSummary>("/finance/sync-preferences/eufund-bulk-summary");
+export type FinanceSyncLogLevel = "info" | "success" | "warning" | "error";
+
+export type FinanceSyncLogEvent = {
+  id: number;
+  ts: string;
+  level: FinanceSyncLogLevel;
+  phase: string;
+  message: string;
+  detail?: string | null;
+};
+
+export type FinanceSyncLogCounts = {
+  total: number;
+  errors: number;
+  warnings: number;
+  successes: number;
+};
+
+export type FinanceSyncLogsResponse = {
+  events: FinanceSyncLogEvent[];
+  counts: FinanceSyncLogCounts;
+  progress: FinanceSyncProgress;
+  active_ticker_syncs: TickerSyncStatus[];
+};
+
+export async function fetchFinanceSyncLogs(options?: {
+  limit?: number;
+  level?: "all" | FinanceSyncLogLevel;
+  afterId?: number;
+}): Promise<FinanceSyncLogsResponse> {
+  const params = new URLSearchParams();
+  if (options?.limit) params.set("limit", String(options.limit));
+  if (options?.level && options.level !== "all") params.set("level", options.level);
+  if (options?.afterId && options.afterId > 0) params.set("after_id", String(options.afterId));
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  return api<FinanceSyncLogsResponse>(`/finance/sync-preferences/logs${qs}`);
+}
+
+export async function clearFinanceSyncLogs(): Promise<{ cleared: number }> {
+  return api<{ cleared: number }>("/finance/sync-preferences/logs/clear", { method: "POST" });
+}
+
+export async function fetchEufundBulkSummary(
+  currencyFilter: "EUR" | "ALL" = "ALL",
+): Promise<FinanceEufundBulkSummary> {
+  const qs = `?currency_filter=${encodeURIComponent(currencyFilter)}`;
+  return api<FinanceEufundBulkSummary>(`/finance/sync-preferences/eufund-bulk-summary${qs}`);
 }
 
 export async function runEufundBulkBackfill(options: {
@@ -3471,7 +3521,7 @@ export async function runEufundBulkBackfill(options: {
     method: "POST",
     body: JSON.stringify({
       mode: options.mode,
-      currency_filter: options.currency_filter ?? "EUR",
+      currency_filter: options.currency_filter ?? "ALL",
       background: options.background ?? true,
     }),
   });

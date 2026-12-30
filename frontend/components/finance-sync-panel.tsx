@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   CalendarClock,
   Check,
   Database,
@@ -65,6 +66,7 @@ type FinanceSyncPanelProps = {
   activeListId?: string | null;
   onSynced?: () => void;
   onClose?: () => void;
+  onOpenSyncMonitor?: () => void;
 };
 
 type SyncSourceRowProps = {
@@ -165,7 +167,12 @@ function SyncSourceRow({
  * 2. Les Données Fondamentales — chargement étalé sous budget & rafraîchissement après résultats.
  * 3. Pied de page — calls API EODHD, état de la base synchronisée et migration / réindexation.
  */
-export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: FinanceSyncPanelProps) {
+export function FinanceSyncPanel({
+  watchlists = [],
+  onSynced,
+  onClose,
+  onOpenSyncMonitor,
+}: FinanceSyncPanelProps) {
   const [sectionTab, setSectionTab] = useState<"essential" | "markets" | "quota" | "backups">("essential");
   const [prefs, setPrefs] = useState<FinanceSyncPreferences | null>(null);
   const [indices, setIndices] = useState<FinanceSyncAvailableIndex[]>([]);
@@ -599,11 +606,23 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
     setError(null);
     setSavedBanner(null);
     try {
-      const res = await rebuildFinanceScreener();
-      const refreshed = await fetchFinanceSyncPreferences();
-      applyStateResponse(refreshed);
-      setSavedBanner(`Screener local réindexé (0 call) : ${res.indexed_count} valeur(s) analysée(s).`);
-      if (onSynced) onSynced();
+      const res = await rebuildFinanceScreener({ background: true });
+      if (res.started) {
+        if (res.progress) {
+          setLiveProgress(res.progress);
+        }
+        window.dispatchEvent(new Event("finance-sync-started"));
+        setSavedBanner(
+          "Réindexation locale du Screener lancée en arrière-plan (0 crédit) — suivez l'avancement dans le Journal en direct.",
+        );
+      } else if (res.already_running || res.summary?.skipped) {
+        setSavedBanner("Une synchronisation est déjà en cours en arrière-plan.");
+      } else {
+        const refreshed = await fetchFinanceSyncPreferences();
+        applyStateResponse(refreshed);
+        setSavedBanner(`Screener local réindexé (0 call) : ${res.indexed_count ?? 0} valeur(s) analysée(s).`);
+        if (onSynced) onSynced();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Échec de réindexation locale du Screener.");
     } finally {
@@ -968,6 +987,17 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
               <RefreshCw size={12} className={isSyncActive ? "spin" : ""} />
               <span>Forcer</span>
             </button>
+            {onOpenSyncMonitor && (
+              <button
+                type="button"
+                className={styles.ghostBtn}
+                onClick={onOpenSyncMonitor}
+                title="Ouvrir la fenêtre détaillée du journal de synchronisation en direct"
+              >
+                <Activity size={13} />
+                <span>Journal en direct</span>
+              </button>
+            )}
             {onClose && (
               <button type="button" className={styles.ghostBtn} onClick={onClose} aria-label="Fermer">
                 <X size={13} />
@@ -989,6 +1019,17 @@ export function FinanceSyncPanel({ watchlists = [], onSynced, onClose }: Finance
               </span>
               <span className="finance-sync-progress-pct" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                 {liveProgress?.total_steps ? `${liveProgress.percent}%` : ""}
+                {onOpenSyncMonitor && (
+                  <button
+                    type="button"
+                    className={styles.ghostBtn}
+                    onClick={onOpenSyncMonitor}
+                    title="Voir tous les détails et événements en direct de la synchronisation"
+                  >
+                    <Activity size={12} />
+                    <span>Détails</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className={styles.stopBtn}

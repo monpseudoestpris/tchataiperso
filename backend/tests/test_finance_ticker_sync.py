@@ -399,3 +399,79 @@ def test_warehouse_sync_coverage_reads_fundamentals_queue_via_canonical_stats(tm
     assert cov["fundamentals_tracked"] == 2
     assert cov["fundamentals_up_to_date"] == 1
     assert cov["fundamentals_up_to_date_pct"] == 50.0
+
+
+def test_warehouse_sync_coverage_excludes_eufund_from_eod_and_tracks_all_catalog_funds(tmp_path: Path) -> None:
+    import sqlite3
+    from app.finance_ticker_sync import _latest_market_day_iso, get_warehouse_sync_coverage
+
+    settings = _make_settings(tmp_path)
+    db_path = settings.finance_data_dir / "finance_warehouse.db"
+    init_warehouse(db_path)
+    market_day = _latest_market_day_iso()
+
+    # 2 actions/ETFs : 1 à jour, 1 ancien
+    upsert_instrument(
+        db_path,
+        {
+            "symbol": "AI.PA",
+            "eod_ticker": "AI.PA",
+            "yahoo_symbol": "AI.PA",
+            "short_name": "Air Liquide",
+            "exchange": "PA",
+            "currency": "EUR",
+        },
+    )
+    upsert_instrument(
+        db_path,
+        {
+            "symbol": "AAPL.US",
+            "eod_ticker": "AAPL.US",
+            "yahoo_symbol": "AAPL",
+            "short_name": "Apple",
+            "exchange": "US",
+            "currency": "USD",
+        },
+    )
+    # 1 fonds .EUFUND chargé (EUR) avec une vieille date
+    upsert_instrument(
+        db_path,
+        {
+            "symbol": "FR0010315770.EUFUND",
+            "eod_ticker": "FR0010315770.EUFUND",
+            "yahoo_symbol": "FR0010315770.EUFUND",
+            "short_name": "Comgest Monde",
+            "exchange": "EUFUND",
+            "currency": "EUR",
+        },
+    )
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE finance_instruments SET eod_synced_date = ? WHERE symbol = 'AI.PA'", (market_day,))
+        conn.execute("UPDATE finance_instruments SET eod_synced_date = '2026-01-01' WHERE symbol = 'AAPL.US'")
+        conn.execute("UPDATE finance_instruments SET eod_synced_date = '2026-12-27' WHERE symbol = 'FR0010315770.EUFUND'")
+        # Catalogue EUFUND contenant 4 fonds toutes devises confondues (EUR, GBP, USD, CHF)
+        conn.executemany(
+            """
+            INSERT INTO finance_exchange_symbols (exchange_code, symbol, eod_ticker, name, currency, type, fetched_at)
+            VALUES ('EUFUND', ?, ?, ?, ?, 'FUND', '2026-12-27T04:00:00Z')
+            """,
+            [
+                ("FR0010315770", "FR0010315770.EUFUND", "Comgest Monde EUR", "EUR"),
+                ("LU0000000001", "LU0000000001.EUFUND", "Fund GBP", "GBP"),
+                ("LU0000000002", "LU0000000002.EUFUND", "Fund USD", "USD"),
+                ("LU0000000003", "LU0000000003.EUFUND", "Fund CHF", "CHF"),
+            ],
+        )
+        conn.commit()
+
+    cov = get_warehouse_sync_coverage(db_path)
+    # Cours EOD exclut .EUFUND : 1/2 = 50%
+    assert cov["tracked_tickers"] == 2
+    assert cov["eod_up_to_date"] == 1
+    assert cov["eod_up_to_date_pct"] == 50.0
+    # Fonds : 1 chargé sur 4 au catalogue (toutes devises) = 25%
+    assert cov["funds_total"] == 4
+    assert cov["funds_loaded"] == 1
+    assert cov["funds_loaded_pct"] == 25.0
+    assert cov["funds_latest_date"] == "2026-12-27"

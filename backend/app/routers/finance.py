@@ -1173,15 +1173,22 @@ def get_finance_sync_status_endpoint(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     """Retourne instantanément l'état, le stade en direct, la planification 04h00 et le % de tickers à jour."""
+    import sqlite3
     from ..finance_funds import compute_auto_sync_schedule
     from ..finance_ticker_sync import get_warehouse_sync_coverage, list_active_ticker_syncs
     from ..finance_warehouse import get_sync_preferences
 
     db_path = warehouse_db_path(settings)
     status = get_daily_sync_status()
-    status["coverage"] = get_warehouse_sync_coverage(db_path)
+    try:
+        status["coverage"] = get_warehouse_sync_coverage(db_path)
+        prefs = get_sync_preferences(db_path)
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(
+            503,
+            "Entrepôt Finance momentanément occupé par une écriture en cours, réessayez dans quelques secondes.",
+        ) from exc
     status["active_ticker_syncs"] = list_active_ticker_syncs()
-    prefs = get_sync_preferences(db_path)
     sched = compute_auto_sync_schedule(
         settings,
         str(prefs.get("last_run_at") or ""),
@@ -1191,6 +1198,41 @@ def get_finance_sync_status_endpoint(
     status["scheduled_timezone"] = sched["scheduled_timezone"]
     status["next_auto_sync_at"] = sched["next_auto_sync_at"]
     return status
+
+
+@router.get("/sync-preferences/logs")
+def get_finance_sync_logs_endpoint(
+    limit: int = Query(200, ge=1, le=300),
+    level: str = Query("all", max_length=16),
+    after_id: int = Query(0, ge=0),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Retourne le journal horodaté en direct de la synchronisation Finance + état courant."""
+    from ..finance_sync_log import get_sync_log_counts, get_sync_logs
+    from ..finance_ticker_sync import get_warehouse_sync_coverage, list_active_ticker_syncs
+
+    db_path = warehouse_db_path(settings)
+    progress = get_daily_sync_status()
+    progress["coverage"] = get_warehouse_sync_coverage(db_path)
+    active_tickers = list_active_ticker_syncs()
+    return {
+        "events": get_sync_logs(limit=limit, level=level, after_id=after_id),
+        "counts": get_sync_log_counts(),
+        "progress": progress,
+        "active_ticker_syncs": active_tickers,
+    }
+
+
+@router.post("/sync-preferences/logs/clear")
+def clear_finance_sync_logs_endpoint(
+    user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Vide le journal en mémoire des événements de synchronisation Finance."""
+    from ..finance_sync_log import clear_sync_logs
+
+    cleared = clear_sync_logs()
+    return {"cleared": cleared}
 
 
 @router.get("/eodhd-usage")
@@ -1300,9 +1342,16 @@ def get_finance_sync_missing_summary_endpoint(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     """Retourne l'inventaire 100 % local (0 crédit API) de tout ce qui manque sur les sources Finance configurées."""
+    import sqlite3
     from ..finance_sync_missing import compute_missing_data_summary
 
-    return compute_missing_data_summary(settings)
+    try:
+        return compute_missing_data_summary(settings)
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(
+            503,
+            "Entrepôt Finance momentanément occupé par une écriture en cours, réessayez dans quelques secondes.",
+        ) from exc
 
 
 @router.post("/sync-preferences/load-missing", dependencies=[Depends(require_online_mode)])
@@ -1348,13 +1397,22 @@ async def stop_finance_sync_endpoint(
 
 @router.get("/sync-preferences/eufund-bulk-summary")
 def get_finance_eufund_bulk_summary_endpoint(
+    currency_filter: str = Query("ALL", max_length=8, description="Filtre devise ('ALL' ou 'EUR')"),
     settings: Settings = Depends(get_settings),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     """Inventaire 100 % local (0 crédit, actif hors-ligne) pour le Backfill Bulk Historique `.EUFUND`."""
+    import sqlite3
     from ..finance_eufund_bulk import compute_eufund_bulk_summary
 
-    return compute_eufund_bulk_summary(settings)
+    clean_curr = "EUR" if str(currency_filter or "ALL").strip().upper() == "EUR" else "ALL"
+    try:
+        return compute_eufund_bulk_summary(settings, currency_filter=clean_curr)
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(
+            503,
+            "Entrepôt Finance momentanément occupé par une écriture en cours, réessayez dans quelques secondes.",
+        ) from exc
 
 
 @router.post("/sync-preferences/eufund-bulk-run", dependencies=[Depends(require_online_mode)])
@@ -1370,7 +1428,7 @@ async def run_finance_eufund_bulk_endpoint(
     mode = str(body.get("mode") or "monthly_5y_20y").strip()
     if mode not in EUFUND_BULK_MODES:
         raise HTTPException(400, f"Mode Bulk .EUFUND invalide : {mode}")
-    currency_filter = str(body.get("currency_filter") or "EUR").strip().upper()
+    currency_filter = str(body.get("currency_filter") or "ALL").strip().upper()
     if currency_filter not in ("EUR", "ALL"):
         raise HTTPException(400, "currency_filter doit être 'EUR' ou 'ALL'.")
     if bool(body.get("background", True)):
@@ -2817,14 +2875,33 @@ def query_finance_screener(
 
 
 @router.post("/screener/rebuild")
-def rebuild_finance_screener(
+async def rebuild_finance_screener(
+    body: dict[str, Any] = Body(default_factory=dict),
     settings: Settings = Depends(get_settings),
     user: User = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Reconstruit immédiatement l'index matérialisé du Screener à partir du cache local (0 appel réseau)."""
-    from ..finance_screener import rebuild_screener_snapshots_from_warehouse
+    """Reconstruit l'index matérialisé du Screener à partir du cache local (0 appel réseau).
 
-    return rebuild_screener_snapshots_from_warehouse(warehouse_db_path(settings))
+    Supporte `background: true` (recommandé depuis l'UI, anti-timeout proxy + verrou synchro)
+    et conserve le mode synchrone par défaut pour rétro-compatibilité API/tests.
+    """
+    import sqlite3
+    from ..finance_funds import start_screener_rebuild_background
+    from ..finance_screener import rebuild_screener_snapshots_from_warehouse
+    from ..finance_worker import run_in_finance_worker
+
+    if isinstance(body, dict) and bool(body.get("background", False)):
+        return await start_screener_rebuild_background(settings)
+    try:
+        return await run_in_finance_worker(
+            rebuild_screener_snapshots_from_warehouse,
+            warehouse_db_path(settings),
+        )
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(
+            503,
+            "Entrepôt Finance momentanément occupé par une écriture en cours, réessayez dans quelques secondes.",
+        ) from exc
 
 
 @router.post("/screener/hydrate", dependencies=[Depends(require_online_mode)])

@@ -54,3 +54,15 @@ test("FinanceSyncPanel is simplified into 4 tabs and mounts FinanceEufundBulkCar
   const backupsApiSrc = readRel("lib/finance-backups-api.ts");
   assert.doesNotMatch(backupsApiSrc, /\bapi(?:<[^>]+>)?\(\s*["'`]\/api\//);
 });
+
+test("FinanceHeaderSyncPill displays Cours (actions/ETFs) and Fonds (.EUFUND all currencies) separately", () => {
+  const pillSrc = readRel("components/finance-global-ticker-search.tsx");
+  const apiSrc = readRel("lib/api.ts");
+
+  assert.match(apiSrc, /funds_total\?: number;/);
+  assert.match(apiSrc, /funds_loaded\?: number;/);
+  assert.match(apiSrc, /funds_loaded_pct\?: number;/);
+  assert.match(pillSrc, /Cours EOD \(actions\/ETFs\)/);
+  assert.match(pillSrc, /Fonds \.EUFUND \(toutes devises\)/);
+  assert.match(pillSrc, /fundsTotal > 0/);
+});

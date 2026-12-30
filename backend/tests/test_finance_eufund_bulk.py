@@ -104,20 +104,39 @@ def test_resolve_symbol_asset_type_and_screener_fund_query(tmp_path: Path) -> No
             "isin": "FR0010315770",
         },
     )
+    # Ajouter une action (TSLA.US) pour prouver que asset_type='fund' l'exclut réellement
+    upsert_instrument(
+        db_path,
+        {
+            "symbol": "TSLA.US",
+            "eod_ticker": "TSLA.US",
+            "yahoo_symbol": "TSLA",
+            "short_name": "Tesla Inc",
+            "long_name": "Tesla Inc",
+            "exchange": "US",
+            "currency": "USD",
+        },
+    )
     bars = _make_monthly_bars(years=20, annual_growth=0.09)
-    upsert_eod_bars_bulk(db_path, [(sym, b) for b in bars], "eodhd")
+    upsert_eod_bars_bulk(db_path, [(sym, b) for b in bars] + [("TSLA.US", b) for b in bars], "eodhd")
 
-    rebuilt = rebuild_screener_snapshots_from_warehouse(db_path, [sym])
-    assert rebuilt["indexed_count"] == 1
+    rebuilt = rebuild_screener_snapshots_from_warehouse(db_path, [sym, "TSLA.US"])
+    assert rebuilt["indexed_count"] == 2
 
     cov = get_screener_coverage(db_path, asset_type="fund")
     assert cov["fund_count"] == 1
+    assert cov["stock_count"] == 1
 
     q_res = query_screener(settings, asset_type="fund", sort_by="sharpe_5y", sort_dir="desc", limit=10)
     assert q_res["total"] == 1
+    assert q_res["universe_total"] == 1
     item = q_res["items"][0]
     assert item["symbol"] == sym
     assert item["asset_type"] == "fund"
+
+    q_stock = query_screener(settings, asset_type="stock", limit=10)
+    assert q_stock["total"] == 1
+    assert q_stock["items"][0]["symbol"] == "TSLA.US"
     assert item["change_5y_pct"] is not None and item["change_5y_pct"] > 35
     assert item["change_10y_pct"] is not None
     assert item["change_20y_pct"] is not None
@@ -259,3 +278,57 @@ def test_backfill_long_term_perf_fast_populates_existing_etf_snapshots(tmp_path:
 
     # Idempotence : un second appel ne retraite pas l'ETF déjà peuplé
     assert backfill_long_term_perf_fast(db_path) == 0
+
+
+def test_eufund_loaded_dates_distinguishes_eur_only_vs_all_currencies(tmp_path: Path) -> None:
+    """En mode ALL (défaut), une date chargée uniquement en EUR ne doit pas être sautée tant que les non-EUR manquent."""
+    from app.finance_eufund_bulk import _get_loaded_eufund_dates
+    from app.finance_warehouse import _connect, init_warehouse, upsert_eod_bars_bulk, upsert_instrument
+
+    db_path = tmp_path / "wh_eufund_curr.db"
+    init_warehouse(db_path)
+    dt = "2026-12-18"
+
+    # Catalogue avec 55 fonds EUR et 55 fonds USD
+    with _connect(db_path) as conn:
+        cat_rows = [
+            ("EUFUND", f"EUR{i:04d}", f"EUR{i:04d}.EUFUND", f"Fund EUR {i}", "EUR", "FUND", "2026-12-27T04:00:00Z")
+            for i in range(55)
+        ] + [
+            ("EUFUND", f"USD{i:04d}", f"USD{i:04d}.EUFUND", f"Fund USD {i}", "USD", "FUND", "2026-12-27T04:00:00Z")
+            for i in range(55)
+        ]
+        conn.executemany(
+            """
+            INSERT INTO finance_exchange_symbols (exchange_code, symbol, eod_ticker, name, currency, type, fetched_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            cat_rows,
+        )
+
+    # 1. Seulement les 55 fonds EUR ont une barre à `dt`
+    eur_bars = []
+    for i in range(55):
+        sym = f"EUR{i:04d}.EUFUND"
+        upsert_instrument(
+            db_path,
+            {"symbol": sym, "eod_ticker": sym, "yahoo_symbol": sym, "short_name": f"Fund EUR {i}", "exchange": "EUFUND", "currency": "EUR"},
+        )
+        eur_bars.append((sym, {"date": dt, "close": 100.0, "adjusted_close": 100.0}))
+    upsert_eod_bars_bulk(db_path, eur_bars, "eodhd")
+
+    assert dt in _get_loaded_eufund_dates(db_path, "EUR")
+    assert dt not in _get_loaded_eufund_dates(db_path, "ALL")
+
+    # 2. Une fois les 55 fonds USD chargés à `dt`, la date est complète en mode ALL aussi
+    usd_bars = []
+    for i in range(55):
+        sym = f"USD{i:04d}.EUFUND"
+        upsert_instrument(
+            db_path,
+            {"symbol": sym, "eod_ticker": sym, "yahoo_symbol": sym, "short_name": f"Fund USD {i}", "exchange": "EUFUND", "currency": "USD"},
+        )
+        usd_bars.append((sym, {"date": dt, "close": 120.0, "adjusted_close": 120.0}))
+    upsert_eod_bars_bulk(db_path, usd_bars, "eodhd")
+
+    assert dt in _get_loaded_eufund_dates(db_path, "ALL")

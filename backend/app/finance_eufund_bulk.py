@@ -269,11 +269,37 @@ def compute_long_term_perf_and_risk(bars: list[dict[str, Any]]) -> dict[str, flo
     return out
 
 
-def _get_loaded_eufund_dates(db_path: Path) -> set[str]:
-    """Retourne les dates déjà présentes en masse (>= 50 fonds) dans `finance_eod_bars` pour `.EUFUND`."""
+def _get_loaded_eufund_dates(db_path: Path, currency_filter: str = "ALL") -> set[str]:
+    """Retourne les dates déjà présentes en masse (>= 50 fonds) dans `finance_eod_bars` pour `.EUFUND`.
+
+    En mode ``ALL`` (toutes devises), une date n'est considérée comme chargée que si des fonds
+    non-EUR (>= 50) y figurent également (évite de sauter les séances chargées jadis en ``EUR`` seul).
+    """
     if not db_path.exists():
         return set()
+    clean_curr = "EUR" if str(currency_filter or "ALL").strip().upper() == "EUR" else "ALL"
     with _connect(db_path) as conn:
+        if clean_curr == "ALL":
+            has_non_eur_cat = conn.execute(
+                """
+                SELECT 1 FROM finance_exchange_symbols
+                WHERE exchange_code = 'EUFUND' AND UPPER(COALESCE(currency, '')) NOT IN ('', 'EUR')
+                LIMIT 1
+                """
+            ).fetchone()
+            if has_non_eur_cat is not None:
+                rows = conn.execute(
+                    """
+                    SELECT b.bar_date, COUNT(*) AS cnt
+                    FROM finance_eod_bars b
+                    JOIN finance_instruments i ON i.symbol = b.symbol
+                    WHERE b.symbol LIKE '%.EUFUND'
+                      AND UPPER(COALESCE(i.currency, '')) NOT IN ('', 'EUR')
+                    GROUP BY b.bar_date
+                    HAVING cnt >= 50
+                    """
+                ).fetchall()
+                return {str(r["bar_date"])[:10] for r in rows if r["bar_date"]}
         rows = conn.execute(
             """
             SELECT b.bar_date, COUNT(*) AS cnt
@@ -286,75 +312,84 @@ def _get_loaded_eufund_dates(db_path: Path) -> set[str]:
     return {str(r["bar_date"])[:10] for r in rows if r["bar_date"]}
 
 
-def compute_eufund_bulk_summary(settings: Settings) -> dict[str, Any]:
-    """Inventaire 100 % local (0 crédit API, actif hors-ligne) pour le Backfill Bulk `.EUFUND`."""
+def compute_eufund_bulk_summary(settings: Settings, *, currency_filter: str = "ALL") -> dict[str, Any]:
+    """Inventaire 100 % local (0 crédit API, actif hors-ligne, mémoïsé) pour le Backfill Bulk `.EUFUND`."""
+    from .finance_warehouse import memoize_by_db_stamp
+
     db_path = warehouse_db_path(settings)
     bulk_cost = endpoint_cost("eod-bulk-last-day")
-    catalog_total = 0
-    catalog_eur = 0
-    screener_funds_total = 0
-    screener_funds_with_bars = 0
-    loaded_dates: set[str] = set()
+    clean_curr = "EUR" if str(currency_filter or "ALL").strip().upper() == "EUR" else "ALL"
+    today_iso = datetime.date.today().isoformat()
 
-    if db_path.exists():
-        with _connect(db_path) as conn:
-            cat_row = conn.execute(
-                """
-                SELECT COUNT(*) AS tot,
-                       SUM(CASE WHEN UPPER(COALESCE(currency, '')) = 'EUR' THEN 1 ELSE 0 END) AS eur_cnt
-                FROM finance_exchange_symbols
-                WHERE exchange_code = 'EUFUND'
-                """
-            ).fetchone()
-            if cat_row:
-                catalog_total = int(cat_row["tot"] or 0)
-                catalog_eur = int(cat_row["eur_cnt"] or 0)
+    def _compute() -> dict[str, Any]:
+        catalog_total = 0
+        catalog_eur = 0
+        screener_funds_total = 0
+        screener_funds_with_bars = 0
+        loaded_dates: set[str] = set()
 
-            scr_row = conn.execute(
-                """
-                SELECT COUNT(*) AS tot,
-                       SUM(CASE WHEN COALESCE(bars_count, 0) > 0 THEN 1 ELSE 0 END) AS with_bars
-                FROM finance_screener_snapshots
-                WHERE asset_type = 'fund'
-                """
-            ).fetchone()
-            if scr_row:
-                screener_funds_total = int(scr_row["tot"] or 0)
-                screener_funds_with_bars = int(scr_row["with_bars"] or 0)
-        loaded_dates = _get_loaded_eufund_dates(db_path)
+        if db_path.exists():
+            with _connect(db_path) as conn:
+                cat_row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS tot,
+                           SUM(CASE WHEN UPPER(COALESCE(currency, '')) = 'EUR' THEN 1 ELSE 0 END) AS eur_cnt
+                    FROM finance_exchange_symbols
+                    WHERE exchange_code = 'EUFUND'
+                    """
+                ).fetchone()
+                if cat_row:
+                    catalog_total = int(cat_row["tot"] or 0)
+                    catalog_eur = int(cat_row["eur_cnt"] or 0)
 
-    modes_summary: list[dict[str, Any]] = []
-    for mode_id, meta in EUFUND_BULK_MODES.items():
-        all_dates = build_eufund_bulk_dates(mode_id)
-        missing = [d for d in all_dates if d not in loaded_dates]
-        modes_summary.append(
-            {
-                "id": mode_id,
-                "label": meta["label"],
-                "description": meta["description"],
-                "total_dates": len(all_dates),
-                "loaded_dates": len(all_dates) - len(missing),
-                "missing_dates": len(missing),
-                "estimated_credits": len(missing) * bulk_cost,
-            }
-        )
+                scr_row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS tot,
+                           SUM(CASE WHEN COALESCE(bars_count, 0) > 0 THEN 1 ELSE 0 END) AS with_bars
+                    FROM finance_screener_snapshots
+                    WHERE asset_type = 'fund'
+                    """
+                ).fetchone()
+                if scr_row:
+                    screener_funds_total = int(scr_row["tot"] or 0)
+                    screener_funds_with_bars = int(scr_row["with_bars"] or 0)
+            loaded_dates = _get_loaded_eufund_dates(db_path, currency_filter=clean_curr)
 
-    return {
-        "catalog_total": catalog_total,
-        "catalog_eur": catalog_eur,
-        "screener_funds_total": screener_funds_total,
-        "screener_funds_with_bars": screener_funds_with_bars,
-        "loaded_bulk_dates_count": len(loaded_dates),
-        "bulk_cost_per_date": bulk_cost,
-        "modes": modes_summary,
-    }
+        modes_summary: list[dict[str, Any]] = []
+        for mode_id, meta in EUFUND_BULK_MODES.items():
+            all_dates = build_eufund_bulk_dates(mode_id)
+            missing = [d for d in all_dates if d not in loaded_dates]
+            modes_summary.append(
+                {
+                    "id": mode_id,
+                    "label": meta["label"],
+                    "description": meta["description"],
+                    "total_dates": len(all_dates),
+                    "loaded_dates": len(all_dates) - len(missing),
+                    "missing_dates": len(missing),
+                    "estimated_credits": len(missing) * bulk_cost,
+                }
+            )
+
+        return {
+            "currency_filter": clean_curr,
+            "catalog_total": catalog_total,
+            "catalog_eur": catalog_eur,
+            "screener_funds_total": screener_funds_total,
+            "screener_funds_with_bars": screener_funds_with_bars,
+            "loaded_bulk_dates_count": len(loaded_dates),
+            "bulk_cost_per_date": bulk_cost,
+            "modes": modes_summary,
+        }
+
+    return memoize_by_db_stamp(db_path, f"eufund_bulk_summary:{clean_curr}:{today_iso}", _compute)
 
 
 def _load_eufund_catalog_index(db_path: Path, currency_filter: str) -> dict[str, dict[str, str]]:
     """Retourne `{eod_ticker: {name, currency, country, isin, type}}` depuis le catalogue `EUFUND`."""
     if not db_path.exists():
         return {}
-    clean_curr = (currency_filter or "EUR").strip().upper()
+    clean_curr = (currency_filter or "ALL").strip().upper()
     out: dict[str, dict[str, str]] = {}
     with _connect(db_path) as conn:
         if clean_curr and clean_curr != "ALL":
@@ -380,7 +415,7 @@ def _load_eufund_catalog_index(db_path: Path, currency_filter: str) -> dict[str,
             continue
         out[tkr] = {
             "name": str(r["name"] or tkr),
-            "currency": str(r["currency"] or clean_curr or "EUR"),
+            "currency": str(r["currency"] or (clean_curr if clean_curr != "ALL" else "")),
             "country": str(r["country"] or ""),
             "isin": str(r["isin"] or ""),
             "type": str(r["type"] or "Fund"),
@@ -476,7 +511,7 @@ async def run_eufund_bulk_backfill(
     settings: Settings,
     *,
     mode: str = "monthly_5y_20y",
-    currency_filter: str = "EUR",
+    currency_filter: str = "ALL",
     progress_cb: Callable[[int, int, str], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
@@ -487,7 +522,7 @@ async def run_eufund_bulk_backfill(
     from .offline_mode import is_offline_mode
 
     clean_mode = mode if mode in EUFUND_BULK_MODES else "monthly_5y_20y"
-    clean_curr = "ALL" if str(currency_filter or "EUR").strip().upper() == "ALL" else "EUR"
+    clean_curr = "EUR" if str(currency_filter or "ALL").strip().upper() == "EUR" else "ALL"
     summary: dict[str, Any] = {
         "mode": clean_mode,
         "currency_filter": clean_curr,
@@ -520,7 +555,7 @@ async def run_eufund_bulk_backfill(
         cat_index = await run_in_finance_worker(_load_eufund_catalog_index, db_path, clean_curr)
 
     all_dates = build_eufund_bulk_dates(clean_mode)
-    loaded_dates = await run_in_finance_worker(_get_loaded_eufund_dates, db_path)
+    loaded_dates = await run_in_finance_worker(_get_loaded_eufund_dates, db_path, clean_curr)
     missing_dates = [d for d in all_dates if d not in loaded_dates]
     summary["dates_skipped"] = len(all_dates) - len(missing_dates)
 
@@ -550,9 +585,11 @@ async def run_eufund_bulk_backfill(
                 break
             if remaining_safe < bulk_cost:
                 summary["quota_stopped"] = True
-                summary["errors"].append(
-                    f"Marge de sécurité quota EODHD atteinte ({safety_pct} % conservés)."
-                )
+                msg = f"Marge de sécurité quota EODHD atteinte ({safety_pct} % conservés)."
+                summary["errors"].append(msg)
+                from .finance_sync_log import append_sync_log
+
+                append_sync_log(msg, level="warning", phase="eufund_bulk")
                 break
 
             if progress_cb:
@@ -571,7 +608,11 @@ async def run_eufund_bulk_backfill(
                 resp = await client.get(url)
                 remaining_safe -= bulk_cost
                 if resp.status_code != 200:
+                    err_msg = f"Bulk .EUFUND {dt_iso} : HTTP {resp.status_code}"
                     summary["errors"].append(f"{dt_iso}: HTTP {resp.status_code}")
+                    from .finance_sync_log import append_sync_log
+
+                    append_sync_log(err_msg, level="warning", phase="eufund_bulk")
                     continue
                 raw = resp.json()
                 if not isinstance(raw, list) or not raw:

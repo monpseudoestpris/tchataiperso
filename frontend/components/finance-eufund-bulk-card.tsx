@@ -36,24 +36,24 @@ export function FinanceEufundBulkCard({
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedMode, setSelectedMode] = useState<FinanceEufundBulkMode>("monthly_5y_20y");
-  const [currencyFilter, setCurrencyFilter] = useState<"EUR" | "ALL">("EUR");
+  const [currencyFilter, setCurrencyFilter] = useState<"EUR" | "ALL">("ALL");
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchEufundBulkSummary();
+      const res = await fetchEufundBulkSummary(currencyFilter);
       setSummary(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Impossible de lire l'inventaire .EUFUND.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currencyFilter]);
 
   useEffect(() => {
     let cancelled = false;
-    fetchEufundBulkSummary()
+    fetchEufundBulkSummary(currencyFilter)
       .then((res) => {
         if (!cancelled) {
           setSummary(res);
@@ -71,7 +71,7 @@ export function FinanceEufundBulkCard({
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, currencyFilter]);
 
   const activeModeMeta = summary?.modes.find(m => m.id === selectedMode) ?? null;
 
@@ -176,17 +176,17 @@ export function FinanceEufundBulkCard({
               <span className={styles.currLabel}>Devise à indexer :</span>
               <button
                 type="button"
-                className={`${styles.currBtn} ${currencyFilter === "EUR" ? styles.isActive : ""}`}
-                onClick={() => setCurrencyFilter("EUR")}
-              >
-                EUR uniquement (Recommandé)
-              </button>
-              <button
-                type="button"
                 className={`${styles.currBtn} ${currencyFilter === "ALL" ? styles.isActive : ""}`}
                 onClick={() => setCurrencyFilter("ALL")}
               >
-                Toutes devises
+                Toutes devises (Recommandé)
+              </button>
+              <button
+                type="button"
+                className={`${styles.currBtn} ${currencyFilter === "EUR" ? styles.isActive : ""}`}
+                onClick={() => setCurrencyFilter("EUR")}
+              >
+                EUR uniquement
               </button>
             </div>
 

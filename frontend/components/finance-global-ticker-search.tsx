@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   BookOpen,
   Check,
   ChevronLeft,
@@ -644,6 +645,7 @@ type FinanceHeaderSyncPillProps = {
   syncProgress: FinanceSyncProgress | null;
   tickerSyncStatus: TickerSyncStatus | null;
   onOpenDataSync: () => void;
+  onOpenSyncMonitor?: () => void;
 };
 
 /**
@@ -654,11 +656,15 @@ export function FinanceHeaderSyncPill({
   syncProgress,
   tickerSyncStatus,
   onOpenDataSync,
+  onOpenSyncMonitor,
 }: FinanceHeaderSyncPillProps) {
   const coverage = syncProgress?.coverage;
   const tracked = coverage?.tracked_tickers ?? 0;
   const eodUpToDate = coverage?.eod_up_to_date ?? 0;
   const eodPct = coverage?.eod_up_to_date_pct ?? 0;
+  const fundsTotal = coverage?.funds_total ?? 0;
+  const fundsLoaded = coverage?.funds_loaded ?? 0;
+  const fundsPct = coverage?.funds_loaded_pct ?? 0;
   const fundTracked = coverage?.fundamentals_tracked ?? 0;
   const fundUpToDate = coverage?.fundamentals_up_to_date ?? 0;
   const fundPct = coverage?.fundamentals_up_to_date_pct ?? 0;
@@ -689,18 +695,27 @@ export function FinanceHeaderSyncPill({
   }
 
   const eodRounded = tracked > 0 ? Math.round(eodPct) : null;
+  const fundsRounded = fundsTotal > 0 ? Math.round(fundsPct) : null;
   const fundRounded = fundTracked > 0 ? Math.round(fundPct) : null;
   const eodGood = (eodRounded ?? 0) >= 80;
   const eodWarn = (eodRounded ?? 0) >= 30 && !eodGood;
+  const fundsGood = (fundsRounded ?? 0) >= 80;
+  const fundsWarn = (fundsRounded ?? 0) >= 30 && !fundsGood;
   const fundGood = (fundRounded ?? 0) >= 80;
   const fundWarn = (fundRounded ?? 0) >= 30 && !fundGood;
 
   const refDateLabel = coverage?.reference_market_date ? ` (séance ${coverage.reference_market_date})` : "";
+  const fundsDateLabel = coverage?.funds_latest_date ? ` (maj ${coverage.funds_latest_date})` : "";
   const tooltipLines = [
     `Stade : ${stageText}`,
     tracked > 0
-      ? `Cours EOD à jour${refDateLabel} : ${eodUpToDate.toLocaleString("fr-FR")} / ${tracked.toLocaleString("fr-FR")} (${eodPct.toFixed(1)}%)`
+      ? `Cours EOD (actions/ETFs)${refDateLabel} : ${eodUpToDate.toLocaleString("fr-FR")} / ${tracked.toLocaleString("fr-FR")} (${eodPct.toFixed(1)}%)`
       : "Aucun cours suivi dans l'entrepôt local",
+    ...(fundsTotal > 0
+      ? [
+          `Fonds .EUFUND (toutes devises)${fundsDateLabel} : ${fundsLoaded.toLocaleString("fr-FR")} / ${fundsTotal.toLocaleString("fr-FR")} (${fundsPct.toFixed(1)}%)`,
+        ]
+      : []),
     fundTracked > 0
       ? `Données fondamentales à jour : ${fundUpToDate.toLocaleString("fr-FR")} / ${fundTracked.toLocaleString("fr-FR")} (${fundPct.toFixed(1)}%)`
       : "Aucune donnée fondamentale suivie dans la file",
@@ -708,14 +723,17 @@ export function FinanceHeaderSyncPill({
     "Cliquer pour ouvrir l'onglet Données & Synchro",
   ];
 
+  const logErrors = syncProgress?.log_counts?.errors ?? 0;
+
   return (
-    <button
-      type="button"
-      className={`${styles.statusPill} ${isSyncing ? styles.isSyncing : ""}`}
-      onClick={onOpenDataSync}
-      title={tooltipLines.join("\n")}
-      aria-label={`${stageText}${eodRounded != null ? ` — Cours ${eodRounded}%` : ""}${fundRounded != null ? `, Fondamentaux ${fundRounded}%` : ""}`}
-    >
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+      <button
+        type="button"
+        className={`${styles.statusPill} ${isSyncing ? styles.isSyncing : ""}`}
+        onClick={onOpenDataSync}
+        title={tooltipLines.join("\n")}
+        aria-label={`${stageText}${eodRounded != null ? ` — Cours ${eodRounded}%` : ""}${fundsRounded != null ? `, Fonds ${fundsRounded}%` : ""}${fundRounded != null ? `, Fondamentaux ${fundRounded}%` : ""}`}
+      >
       <span className={styles.statusStage}>
         {isSyncing ? (
           <LoaderCircle size={13} className="spin" />
@@ -729,7 +747,7 @@ export function FinanceHeaderSyncPill({
 
       <span className={styles.statusDivider} aria-hidden="true" />
       <span className={styles.statusMetrics}>
-        <span className={styles.statusMetric} title={`Cours EOD : ${eodUpToDate.toLocaleString("fr-FR")} / ${tracked.toLocaleString("fr-FR")}`}>
+        <span className={styles.statusMetric} title={`Cours EOD (actions/ETFs) : ${eodUpToDate.toLocaleString("fr-FR")} / ${tracked.toLocaleString("fr-FR")}`}>
           <span
             className={`${styles.statusDot} ${eodGood ? styles.statusDotGood : eodWarn ? styles.statusDotWarn : ""}`}
             aria-hidden="true"
@@ -739,12 +757,24 @@ export function FinanceHeaderSyncPill({
             {eodRounded != null ? `${eodRounded}%` : "—"}
           </span>
         </span>
+        {fundsTotal > 0 && (
+          <span className={styles.statusMetric} title={`Fonds .EUFUND (toutes devises)${fundsDateLabel} : ${fundsLoaded.toLocaleString("fr-FR")} / ${fundsTotal.toLocaleString("fr-FR")}`}>
+            <span
+              className={`${styles.statusDot} ${fundsGood ? styles.statusDotGood : fundsWarn ? styles.statusDotWarn : ""}`}
+              aria-hidden="true"
+            />
+            <span className={styles.statusMetricLabel}>Fonds</span>
+            <span className={fundsGood ? styles.statusMetricGood : fundsWarn ? styles.statusMetricWarn : undefined}>
+              {fundsRounded != null ? `${fundsRounded}%` : "—"}
+            </span>
+          </span>
+        )}
         <span className={styles.statusMetric} title={`Données fondamentales : ${fundUpToDate.toLocaleString("fr-FR")} / ${fundTracked.toLocaleString("fr-FR")}`}>
           <span
             className={`${styles.statusDot} ${fundGood ? styles.statusDotGood : fundWarn ? styles.statusDotWarn : ""}`}
             aria-hidden="true"
           />
-          <span className={styles.statusMetricLabel}>Fond.</span>
+          <span className={styles.statusMetricLabel}>{fundsTotal > 0 ? "Fondam." : "Fond."}</span>
           <span className={fundGood ? styles.statusMetricGood : fundWarn ? styles.statusMetricWarn : undefined}>
             {fundRounded != null ? `${fundRounded}%` : "—"}
           </span>
@@ -759,6 +789,25 @@ export function FinanceHeaderSyncPill({
           style={{ width: `${Math.max(isSyncing ? 8 : 0, Math.min(100, barPct))}%` }}
         />
       </span>
-    </button>
+      </button>
+      {onOpenSyncMonitor && (
+        <button
+          type="button"
+          className={styles.statusPill}
+          onClick={onOpenSyncMonitor}
+          title={
+            logErrors > 0
+              ? `Ouvrir le Moniteur & Journal de Synchronisation (${logErrors} erreur(s))`
+              : "Ouvrir le Moniteur & Journal de Synchronisation en direct"
+          }
+          aria-label="Ouvrir le journal détaillé de synchronisation"
+          style={{ padding: "0 8px", gap: 4 }}
+        >
+          <Activity size={13} aria-hidden="true" />
+          <span className={styles.statusMetricLabel}>Journal</span>
+          {logErrors > 0 && <span className={styles.statusMetricWarn}>{logErrors}</span>}
+        </button>
+      )}
+    </div>
   );
 }
