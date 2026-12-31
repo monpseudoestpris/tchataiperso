@@ -4,21 +4,24 @@ Invariants (ADR-0016) :
 - Les fichiers Markdown du coffre (`BRAIN_DATA_DIR/<safe_user_id>/`) restent la source de vérité ;
   cet index (`brain_index.db`) peut être détruit et reconstruit intégralement via `sync_user_vault`.
 - Toutes les tables et requêtes FTS5 filtrent strictement par `user_id` pour l'isolation multi-utilisateurs.
-- `_DB_LOCK` (`RLock` mono-processus) sérialise l'initialisation DDL et les transactions d'indexation.
+- `_DB_LOCK` (`RLock` mono-processus) sérialise l'initialisation DDL et les transactions d'indexation ;
+  `connect_brain_db` active `PRAGMA foreign_keys=ON` et `PRAGMA mmap_size=0`, et `checkpoint_brain_index`
+  vide le journal WAL lors de l'arrêt gracieux (`SIGTERM` / `prepare-shutdown`).
 """
 
 from __future__ import annotations
 
-from collections import deque
-from contextlib import contextmanager
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import re
 import sqlite3
 import threading
+from collections import deque
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterator
 
+from .brain_themes import THEME_SCHEMA_SQL, refresh_user_themes
 from .brain_vault import (
     ParsedNote,
     get_user_vault_root,
@@ -190,7 +193,7 @@ CREATE TABLE IF NOT EXISTS brain_zoom_cache (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, note_id, zoom_kind)
 );
-"""
+""" + THEME_SCHEMA_SQL
 
 
 def get_index_db_path(brain_data_dir: Path) -> Path:
@@ -206,9 +209,11 @@ def connect_brain_db(brain_data_dir: Path) -> Iterator[sqlite3.Connection]:
     with _DB_LOCK:
         conn = sqlite3.connect(db_id, timeout=15.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout=15000")
+        conn.execute("PRAGMA mmap_size=0")
         if db_id not in _INITIALIZED_DBS:
             conn.executescript(_SCHEMA_SQL)
             _INITIALIZED_DBS.add(db_id)
@@ -373,6 +378,7 @@ def upsert_indexed_note(brain_data_dir: Path, user_id: str, note: ParsedNote, mt
     with connect_brain_db(brain_data_dir) as conn:
         _upsert_note_in_conn(conn, user_id, note, mtime)
         _resolve_user_links(conn, user_id)
+        refresh_user_themes(conn, user_id)
 
 
 def delete_indexed_note(brain_data_dir: Path, user_id: str, note_id: str) -> None:
@@ -388,6 +394,7 @@ def delete_indexed_note(brain_data_dir: Path, user_id: str, note_id: str) -> Non
         conn.execute("DELETE FROM brain_embeddings WHERE user_id = ? AND note_id = ?", (user_id, note_id))
         conn.execute("DELETE FROM brain_views WHERE user_id = ? AND note_id = ?", (user_id, note_id))
         conn.execute("DELETE FROM brain_zoom_cache WHERE user_id = ? AND note_id = ?", (user_id, note_id))
+        refresh_user_themes(conn, user_id)
 
 
 def sync_user_vault(brain_data_dir: Path, user_id: str, *, force: bool = False) -> dict[str, int]:
@@ -445,6 +452,7 @@ def sync_user_vault(brain_data_dir: Path, user_id: str, *, force: bool = False) 
 
         if indexed_count > 0 or removed_count > 0 or force:
             _resolve_user_links(conn, user_id)
+            refresh_user_themes(conn, user_id)
 
         total = int(
             conn.execute("SELECT COUNT(*) FROM brain_notes WHERE user_id = ?", (user_id,)).fetchone()[0]
